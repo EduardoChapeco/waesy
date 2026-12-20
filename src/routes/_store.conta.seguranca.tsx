@@ -149,7 +149,7 @@ function SecurityAndDevicesPage() {
       ]);
       setLogs(freshLogs || []);
       setDevices(freshDevices || []);
-      toast.success("Telemetria e dispositivos auditados com sucesso.");
+      toast.success("Dispositivos e acessos atualizados com sucesso.");
     } catch (e: any) {
       toast.error("Erro ao atualizar telemetria: " + (e?.message || "Falha de rede"));
     } finally {
@@ -220,7 +220,7 @@ function SecurityAndDevicesPage() {
       className="rounded-lg text-xs font-semibold h-11 min-h-11 px-4 gap-2 cursor-pointer border-border/70 bg-card hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-primary"
     >
       <RefreshCw className={`size-4 ${isRefreshing ? "animate-spin motion-reduce:animate-none" : ""}`} />
-      <span>Atualizar Telemetria</span>
+      <span>Atualizar Acessos</span>
     </Button>
   );
 
@@ -466,7 +466,7 @@ function SecurityAndDevicesPage() {
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <Activity className="size-4 text-primary" />
-            <span>Trilha de Auditoria Forense ({logs.length} eventos)</span>
+            <span>Histórico de Acessos e Segurança ({logs.length} registros)</span>
           </h2>
         </div>
 

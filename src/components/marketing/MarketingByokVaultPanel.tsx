@@ -228,7 +228,7 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Chaves próprias (BYOK) para Meta Graph v22.0, Lead Ads Webhook, Google Ads v19 e Data Manager v1.
+              Chaves de integração para Meta Ads e Google Ads.
             </p>
           </div>
         </div>
@@ -271,7 +271,7 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2"
         >
           <RefreshCw className={`size-4 ${isRunningTick ? "animate-spin motion-reduce:animate-none" : ""}`} />
-          <span>Processar Cadências e Outbox</span>
+          <span>Processar Envios Pendentes</span>
         </Button>
       </div>
 

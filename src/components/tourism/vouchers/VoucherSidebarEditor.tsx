@@ -66,7 +66,7 @@ export interface VoucherSidebarEditorProps {
 }
 
 const PDF_TEMPLATES: Array<{ id: VoucherPdfTemplateId; label: string; desc: string }> = [
-  { id: "a4-boarding", label: "Guia A4 Clássico", desc: "Cartão de embarque estruturado com QR" },
+  { id: "a4-boarding", label: "Guia A4 Clássico", desc: "Voucher estruturado para impressão e PDF" },
   { id: "editorial-clean", label: "Editorial Boutique", desc: "Capa panorâmica e blocos limpos" },
   { id: "executive-dark", label: "Executivo Noturno", desc: "Alto contraste escuro com acento" },
   { id: "story-916", label: "Story 9:16 (WhatsApp)", desc: "Formato vertical rápido para celular" },
@@ -1007,6 +1007,78 @@ export function VoucherSidebarEditor({
                 </div>
               ))}
             </div>
+
+            <div className="pt-3 border-t border-border/60 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
+                    Números Locais do Destino ({(voucher.studio_config?.local_emergency_contacts || []).length})
+                  </span>
+                  <span className="text-2xs text-muted-foreground">
+                    190, 192, 193, 191 e 199 já aparecem automaticamente.
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    updateStudioConfig({
+                      local_emergency_contacts: [
+                        ...(voucher.studio_config?.local_emergency_contacts || []),
+                        { name: "", phone: "", category: "Apoio Local", whatsapp: false, is24h: true },
+                      ],
+                    })
+                  }
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs"
+                >
+                  <Plus className="size-3.5" /> Local
+                </Button>
+              </div>
+              {(voucher.studio_config?.local_emergency_contacts || []).map((lc, idx) => (
+                <div key={idx} className="p-3 rounded-xl border border-border/80 bg-muted/20 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-muted-foreground">Local #{idx + 1}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="iconSm"
+                      onClick={() =>
+                        updateStudioConfig({
+                          local_emergency_contacts: (voucher.studio_config?.local_emergency_contacts || []).filter(
+                            (_, i) => i !== idx,
+                          ),
+                        })
+                      }
+                    >
+                      <Trash2 className="size-3.5 text-destructive" />
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      value={lc.name || ""}
+                      onChange={(e) => {
+                        const next = [...(voucher.studio_config?.local_emergency_contacts || [])];
+                        next[idx] = { ...next[idx], name: e.target.value };
+                        updateStudioConfig({ local_emergency_contacts: next });
+                      }}
+                      placeholder="Ex: Delegacia do Turista / Hospital"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                    />
+                    <Input
+                      value={lc.phone || ""}
+                      onChange={(e) => {
+                        const next = [...(voucher.studio_config?.local_emergency_contacts || [])];
+                        next[idx] = { ...next[idx], phone: e.target.value };
+                        updateStudioConfig({ local_emergency_contacts: next });
+                      }}
+                      placeholder="Telefone local"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
           </TabsContent>
 
           {/* ── 6. ROTEIRO DIA A DIA ── */}
@@ -1090,6 +1162,53 @@ export function VoucherSidebarEditor({
                 />
               </div>
             ))}
+
+            <div className="pt-3 border-t border-border/60 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  O que fazer no destino ({(voucher.studio_config?.destination_tips || []).length})
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    updateStudioConfig({
+                      destination_tips: [...(voucher.studio_config?.destination_tips || []), ""],
+                    })
+                  }
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs"
+                >
+                  <Plus className="size-3.5" /> Dica
+                </Button>
+              </div>
+              {(voucher.studio_config?.destination_tips || []).map((tip, idx) => (
+                <div key={idx} className="flex items-center gap-2">
+                  <Input
+                    value={tip}
+                    onChange={(e) => {
+                      const next = [...(voucher.studio_config?.destination_tips || [])];
+                      next[idx] = e.target.value;
+                      updateStudioConfig({ destination_tips: next });
+                    }}
+                    placeholder="Ex: Passeio de barco ao pôr do sol, restaurante local..."
+                    className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="iconSm"
+                    onClick={() =>
+                      updateStudioConfig({
+                        destination_tips: (voucher.studio_config?.destination_tips || []).filter((_, i) => i !== idx),
+                      })
+                    }
+                  >
+                    <Trash2 className="size-3.5 text-destructive" />
+                  </Button>
+                </div>
+              ))}
+            </div>
           </TabsContent>
 
           {/* ── 7. APOIO, SEGURO & REGRAS ── */}
@@ -1258,6 +1377,78 @@ export function VoucherSidebarEditor({
                         onChange({ ...voucher, emergency_contacts: next });
                       }}
                       placeholder="Telefone / WhatsApp"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-3 border-t border-border/60 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
+                    Números Locais do Destino ({(voucher.studio_config?.local_emergency_contacts || []).length})
+                  </span>
+                  <span className="text-2xs text-muted-foreground">
+                    190, 192, 193, 191 e 199 já aparecem automaticamente.
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    updateStudioConfig({
+                      local_emergency_contacts: [
+                        ...(voucher.studio_config?.local_emergency_contacts || []),
+                        { name: "", phone: "", category: "Apoio Local", whatsapp: false, is24h: true },
+                      ],
+                    })
+                  }
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 gap-2 text-xs"
+                >
+                  <Plus className="size-3.5" /> Local
+                </Button>
+              </div>
+              {(voucher.studio_config?.local_emergency_contacts || []).map((lc, idx) => (
+                <div key={idx} className="p-3 rounded-xl border border-border/80 bg-muted/20 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-muted-foreground">Local #{idx + 1}</span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="iconSm"
+                      onClick={() =>
+                        updateStudioConfig({
+                          local_emergency_contacts: (voucher.studio_config?.local_emergency_contacts || []).filter(
+                            (_, i) => i !== idx,
+                          ),
+                        })
+                      }
+                    >
+                      <Trash2 className="size-3.5 text-destructive" />
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      value={lc.name || ""}
+                      onChange={(e) => {
+                        const next = [...(voucher.studio_config?.local_emergency_contacts || [])];
+                        next[idx] = { ...next[idx], name: e.target.value };
+                        updateStudioConfig({ local_emergency_contacts: next });
+                      }}
+                      placeholder="Ex: Delegacia do Turista / Hospital"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                    />
+                    <Input
+                      value={lc.phone || ""}
+                      onChange={(e) => {
+                        const next = [...(voucher.studio_config?.local_emergency_contacts || [])];
+                        next[idx] = { ...next[idx], phone: e.target.value };
+                        updateStudioConfig({ local_emergency_contacts: next });
+                      }}
+                      placeholder="Telefone local"
                       className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                   </div>
@@ -1499,8 +1690,8 @@ export function VoucherSidebarEditor({
 
             <div className="flex items-center justify-between p-3 rounded-xl border border-border/80 bg-muted/20">
               <div>
-                <p className="text-xs font-bold">Exibir QR Code Oficial</p>
-                <p className="text-xs text-muted-foreground">Autenticidade digital e embarque</p>
+                <p className="text-xs font-bold">QR Code da Versão Digital (PDF)</p>
+                <p className="text-xs text-muted-foreground">Abre o voucher no celular ao escanear o PDF impresso</p>
               </div>
               <Switch
                 checked={voucher.studio_config?.show_qr_code !== false}

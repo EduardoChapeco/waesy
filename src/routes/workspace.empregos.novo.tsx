@@ -15,6 +15,7 @@ import { formatPhone } from "@/lib/document-validator";
 import { createStoreJob } from "@/services/jobs.functions";
 import { getWorkspaceLinkedInStatus, syndicateJobToLinkedIn } from "@/services/linkedin-integrations.functions";
 import { ProUpgradePaywallModal } from "@/components/monetization/pro-upgrade-paywall-modal";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/empregos/novo")({
   head: () => ({ meta: [{ title: "Nova Vaga de Emprego | Workspace Waesy" }] }),
@@ -48,7 +49,15 @@ export const Route = createFileRoute("/workspace/empregos/novo")({
       };
     }
   },
-  component: WorkspaceNewJobPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["jobs", "organizations", "services"]}
+      toolTitle="Nova Vaga de Emprego"
+      toolDescription="A publicação de vagas de emprego é exclusiva para operações de RH, recrutamento e organizações."
+    >
+      <WorkspaceNewJobPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WorkspaceNewJobPage() {

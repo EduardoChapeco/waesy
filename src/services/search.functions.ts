@@ -226,7 +226,11 @@ async function _federatedSearch(input: FederatedSearchInput): Promise<FederatedS
 
  if (store_id) q = q.eq("store_id", store_id);
         if (normalizedCity) {
-          q = q.or(`city.ilike.%${normalizedCity}%,location.ilike.%${normalizedCity}%`);
+          const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+          const safeCity = sanitizePostgrestFilterValue(normalizedCity, 100);
+          if (safeCity) {
+            q = q.or(`city.ilike.%${safeCity}%,location.ilike.%${safeCity}%`);
+          }
         }
 
  try {
@@ -283,7 +287,11 @@ async function _federatedSearch(input: FederatedSearchInput): Promise<FederatedS
  .order("created_at", { ascending: false })
  .limit(limit);
         if (normalizedCity) {
-          q = q.or(`city.ilike.%${normalizedCity}%,location_text.ilike.%${normalizedCity}%`);
+          const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+          const safeCity = sanitizePostgrestFilterValue(normalizedCity, 100);
+          if (safeCity) {
+            q = q.or(`city.ilike.%${safeCity}%,location_text.ilike.%${safeCity}%`);
+          }
         }
 
  try {

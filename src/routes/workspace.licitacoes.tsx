@@ -8,7 +8,8 @@
 
 import React, { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { FileText, Search, Star, Building, Calendar, AlertCircle, CheckCircle2, Lock, ExternalLink, Bell, Coins, ShieldCheck, ChevronRight, Filter, DollarSign, Clock, Briefcase, SlidersHorizontal, Loader2, X } from "lucide-react";
+import { FileText, Search, Star, Building, Calendar, AlertCircle, CheckCircle2, Lock, ExternalLink, Bell, Coins, ShieldCheck, ChevronRight, Filter, DollarSign, Clock, Briefcase, SlidersHorizontal, Loader2, X, BarChart3 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -21,7 +22,7 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/workspace/licitacoes")({
   head: () => ({
-    meta: [{ title: "Licitações Públicas (Gov Harvester) | Workspace Waesy" }],
+    meta: [{ title: "Licitações Públicas | Workspace Waesy" }],
   }),
   loader: async () => {
     try {
@@ -172,134 +173,127 @@ export default function WorkspaceTendersPage() {
 
   return (
     <div className="flex-1 overflow-y-auto no-scrollbar p-6 md:p-8 space-y-6 bg-background">
-      {/* Top Header Silencioso (Apple HIG) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/40 pb-5">
-        <div>
+      {/* Toolbar Canônica */}
+      <WorkspaceCanonicalToolbar
+        title="Licitações"
+        tabs={[
+          { id: "oportunidades", label: "Oportunidades", icon: FileText, count: tenders.length },
+          { id: "alertas", label: "Radar de Alertas", icon: Bell, count: alertKeywords.length },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        searchPlaceholder="Buscar por objeto, órgão ou produto..."
+        searchValue={activeTab === "oportunidades" ? searchQuery : undefined}
+        onSearchChange={activeTab === "oportunidades" ? setSearchQuery : undefined}
+        filters={
+          activeTab === "oportunidades"
+            ? [
+                {
+                  id: "city",
+                  label: "Cidade",
+                  value: selectedCity,
+                  defaultValue: "todas",
+                  onChange: setSelectedCity,
+                  options: [
+                    { label: "Todas Cidades", value: "todas" },
+                    { label: "Chapecó", value: "Chapecó" },
+                    { label: "São Miguel do Oeste", value: "São Miguel do Oeste" },
+                    { label: "Florianópolis", value: "Florianópolis" },
+                  ],
+                },
+                {
+                  id: "modality",
+                  label: "Modalidade",
+                  value: selectedModality,
+                  defaultValue: "todas",
+                  onChange: setSelectedModality,
+                  options: [
+                    { label: "Todas Modalidades", value: "todas" },
+                    { label: "Pregão Eletrônico", value: "Pregão Eletrônico" },
+                    { label: "Dispensa Eletrônica", value: "Dispensa Eletrônica" },
+                    { label: "Chamada Pública", value: "Chamada Pública" },
+                    { label: "Concorrência", value: "Concorrência" },
+                  ],
+                },
+              ]
+            : undefined
+        }
+        filterSlot={
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight text-foreground">Licitações</h1>
-            <Badge variant="outline" className="text-xs text-emerald-600 dark:text-emerald-400 border-emerald-500/30">
-              PNCP Gov Harvester
-            </Badge>
-          </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Oportunidades municipais e estaduais mineradas em tempo real com análise preditiva de IA.
-          </p>
-        </div>
-
-        {wallet && (
-          <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border/60 bg-card text-xs">
-            <Coins className="size-3.5 text-primary" />
-            <span className="text-muted-foreground">Saldo:</span>
-            <span className="font-semibold text-foreground">{(wallet.balance || 0).toLocaleString()}</span>
-            <span className="text-xs text-muted-foreground">Tokens</span>
-          </div>
-        )}
-      </div>
-
-      {/* Grid de Métricas B2B */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 rounded-lg border border-border/60 bg-card">
-          <span className="text-xs text-muted-foreground font-medium block">Editais Abertos</span>
-          <div className="text-2xl font-bold tracking-tight text-foreground mt-1">
-            {tenders.length}
-          </div>
-          <span className="text-xs text-muted-foreground">Chapecó e Região Oeste</span>
-        </div>
-
-        <div className="p-4 rounded-lg border border-border/60 bg-card">
-          <span className="text-xs text-muted-foreground font-medium block">Volume em Disputa</span>
-          <div className="text-2xl font-bold tracking-tight text-primary mt-1">
-            {totalAmountBrl.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
-          </div>
-          <span className="text-xs text-muted-foreground">valor total estimado</span>
-        </div>
-
-        <div className="p-4 rounded-lg border border-border/60 bg-card">
-          <span className="text-xs text-muted-foreground font-medium block">Dossiês Desbloqueados</span>
-          <div className="text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400 mt-1">
-            {tenders.filter((t) => t.is_unlocked).length}
-          </div>
-          <span className="text-xs text-muted-foreground">com checklist de proposta</span>
-        </div>
-
-        <div className="p-4 rounded-lg border border-border/60 bg-card">
-          <span className="text-xs text-muted-foreground font-medium block">Alertas de Nicho</span>
-          <div className="text-2xl font-bold tracking-tight text-foreground mt-1">
-            {alertKeywords.length}
-          </div>
-          <span className="text-xs text-muted-foreground">palavras-chave ativas</span>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <TabsList className="waesy-tab-strip items-center justify-start gap-2 w-full sm:w-auto max-w-full min-w-0 p-1 rounded-lg h-11 min-h-11 sm:h-10 sm:min-h-10">
-          <TabsTrigger value="oportunidades" className="text-xs shrink-0 whitespace-nowrap">
-            Oportunidades em Aberto
-          </TabsTrigger>
-          <TabsTrigger value="alertas" className="text-xs shrink-0 whitespace-nowrap">
-            Filtros e Radar de Alertas
-          </TabsTrigger>
-        </TabsList>
-
-        {/* Tab 1: Oportunidades */}
-        <TabsContent value="oportunidades" className="space-y-4">
-          {/* Barra de Filtros Silenciosa */}
-          <div className="p-4 rounded-lg border border-border/60 bg-card flex flex-col md:flex-row items-center gap-3">
-            <div className="relative flex-1 w-full">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
-              <Input
-                placeholder="Buscar por objeto, órgão ou produto (ex: merenda, transporte, limpeza)..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleFilter()}
-                className="pl-9 h-9 text-xs"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 w-full md:w-auto">
-              <Select value={selectedCity} onValueChange={setSelectedCity}>
-                <SelectTrigger className="w-35 h-9 text-xs">
-                  <SelectValue placeholder="Cidade" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="todas">Todas Cidades</SelectItem>
-                  <SelectItem value="Chapecó">Chapecó</SelectItem>
-                  <SelectItem value="São Miguel do Oeste">São Miguel do Oeste</SelectItem>
-                  <SelectItem value="Florianópolis">Florianópolis</SelectItem>
-                </SelectContent>
-              </Select>
-
-              <Select value={selectedModality} onValueChange={setSelectedModality}>
-                <SelectTrigger className="w-40 h-9 text-xs">
-                  <SelectValue placeholder="Modalidade" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="todas">Todas Modalidades</SelectItem>
-                  <SelectItem value="Pregão Eletrônico">Pregão Eletrônico</SelectItem>
-                  <SelectItem value="Dispensa Eletrônica">Dispensa Eletrônica</SelectItem>
-                  <SelectItem value="Chamada Pública">Chamada Pública</SelectItem>
-                  <SelectItem value="Concorrência">Concorrência</SelectItem>
-                </SelectContent>
-              </Select>
-
+            {activeTab === "oportunidades" && (
               <Button
                 variant={filterUnlockedOnly ? "secondary" : "ghost"}
-                onClick={() => {
-                  setFilterUnlockedOnly(!filterUnlockedOnly);
-                }}
-                className="h-9 px-3 text-xs gap-2 min-h-11 sm:min-h-0"
+                onClick={() => setFilterUnlockedOnly(!filterUnlockedOnly)}
+                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 text-xs gap-2 focus-visible:ring-2 focus-visible:ring-primary"
               >
                 <ShieldCheck className="size-3.5" />
                 Desbloqueados
               </Button>
+            )}
+            {wallet && (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border/60 bg-card text-xs">
+                <Coins className="size-3.5 text-primary" />
+                <span className="text-muted-foreground">Saldo:</span>
+                <span className="font-semibold text-foreground">{(wallet.balance || 0).toLocaleString()}</span>
+                <span className="text-xs text-muted-foreground">Tokens</span>
+              </div>
+            )}
+          </div>
+        }
+        primaryAction={
+          activeTab === "oportunidades"
+            ? {
+                label: isLoading ? "Filtrando..." : "Filtrar",
+                icon: Filter,
+                onClick: handleFilter,
+                disabled: isLoading,
+                loading: isLoading,
+              }
+            : undefined
+        }
+      />
 
-              <Button onClick={handleFilter} disabled={isLoading} className="h-9 px-4 text-xs font-semibold min-h-11 sm:min-h-0">
-                {isLoading ? <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" /> : "Filtrar"}
-              </Button>
+      {/* Tabs */}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+        <TabsContent value="dashboard" className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="p-4 rounded-lg border border-border/60 bg-card">
+              <span className="text-xs text-muted-foreground font-medium block">Editais Abertos</span>
+              <div className="text-2xl font-bold tracking-tight text-foreground mt-1">
+                {tenders.length}
+              </div>
+              <span className="text-xs text-muted-foreground">Chapecó e Região Oeste</span>
+            </div>
+
+            <div className="p-4 rounded-lg border border-border/60 bg-card">
+              <span className="text-xs text-muted-foreground font-medium block">Volume em Disputa</span>
+              <div className="text-2xl font-bold tracking-tight text-primary mt-1">
+                {totalAmountBrl.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}
+              </div>
+              <span className="text-xs text-muted-foreground">valor total estimado</span>
+            </div>
+
+            <div className="p-4 rounded-lg border border-border/60 bg-card">
+              <span className="text-xs text-muted-foreground font-medium block">Dossiês Desbloqueados</span>
+              <div className="text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400 mt-1">
+                {tenders.filter((t) => t.is_unlocked).length}
+              </div>
+              <span className="text-xs text-muted-foreground">com checklist de proposta</span>
+            </div>
+
+            <div className="p-4 rounded-lg border border-border/60 bg-card">
+              <span className="text-xs text-muted-foreground font-medium block">Alertas de Nicho</span>
+              <div className="text-2xl font-bold tracking-tight text-foreground mt-1">
+                {alertKeywords.length}
+              </div>
+              <span className="text-xs text-muted-foreground">palavras-chave ativas</span>
             </div>
           </div>
+        </TabsContent>
 
+        {/* Tab 1: Oportunidades */}
+        <TabsContent value="oportunidades" className="space-y-4">
           {/* Lista de Editais */}
           <div className="space-y-3">
             {tenders.length === 0 ? (
@@ -307,7 +301,7 @@ export default function WorkspaceTendersPage() {
                 <FileText className="size-8 text-muted-foreground mx-auto mb-2 opacity-50" />
                 <h3 className="text-sm font-semibold">Nenhuma licitação encontrada</h3>
                 <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
-                  Ajuste os filtros ou aguarde a próxima varredura automática do Gov Harvester.
+                  Ajuste os filtros ou aguarde a próxima busca automática de licitações.
                 </p>
               </div>
             ) : (
@@ -403,7 +397,7 @@ export default function WorkspaceTendersPage() {
             <div>
               <h2 className="text-base font-bold text-foreground">Radar de Alertas Proativo</h2>
               <p className="text-xs text-muted-foreground mt-1">
-                Defina palavras-chave do seu nicho. Quando o Gov Harvester minerar uma licitação correspondente no PNCP, você será notificado imediatamente.
+                Defina palavras-chave do seu ramo. Quando uma nova licitação correspondente for publicada no PNCP, você será notificado imediatamente.
               </p>
             </div>
 

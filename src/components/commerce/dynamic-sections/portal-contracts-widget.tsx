@@ -1,9 +1,7 @@
-import * as React from "react";
 import { useState } from "react";
-import { FileText, CheckCircle2, Clock, Download, PenTool, Shield, ExternalLink } from "lucide-react";
+import { FileText, CheckCircle2, Clock, Download, PenTool, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/state/states";
 import { cn } from "@/lib/utils";
@@ -28,40 +26,46 @@ interface PortalContractsWidgetProps {
  design_tokens?: any;
 }
 
-export function PortalContractsWidget({ content, design_tokens }: PortalContractsWidgetProps) {
- const [selectedContract, setSelectedContract] = useState<PortalContractItem | null>(null);
- const [isSigningModalOpen, setIsSigningModalOpen] = useState(false);
- const [signatureName, setSignatureName] = useState("");
- const [isSubmitting, setIsSubmitting] = useState(false);
+export function resolveSafeContractPdfUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed === "#") return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
 
-  const [contractsList, setContractsList] = useState<PortalContractItem[]>(
+export function PortalContractsWidget({ content, design_tokens }: PortalContractsWidgetProps) {
+  const [contractsList] = useState<PortalContractItem[]>(
     content?.contracts || [],
   );
 
-  const handleSign = () => {
-    if (!signatureName.trim()) {
-      toast.error("Por favor, digite seu nome completo para continuar.");
-      return;
-    }
-    if (!selectedContract?.id) {
+  const handleOpenSigningFlow = (ct: PortalContractItem) => {
+    if (!ct?.id) {
       toast.error("Contrato inválido para assinatura.");
       return;
     }
-    setIsSubmitting(true);
-    try {
-      setIsSigningModalOpen(false);
-      window.location.assign(`/contrato/${encodeURIComponent(selectedContract.id)}`);
-    } finally {
-      setIsSubmitting(false);
-    }
+    window.location.assign(`/contrato/${encodeURIComponent(ct.id)}`);
   };
 
   const handleDownloadPdf = (ct: PortalContractItem) => {
-    if (ct.pdf_url && ct.pdf_url !== "#") {
-      window.open(ct.pdf_url, "_blank", "noopener,noreferrer");
-    } else {
-      window.print();
+    const safeUrl = resolveSafeContractPdfUrl(ct.pdf_url);
+    if (safeUrl) {
+      window.open(safeUrl, "_blank", "noopener,noreferrer");
+      return;
     }
+    if (ct.id) {
+      window.location.assign(`/contrato/${encodeURIComponent(ct.id)}`);
+      return;
+    }
+    toast.error("Via em PDF ainda não disponível para este contrato.");
   };
 
  return (
@@ -126,83 +130,31 @@ export function PortalContractsWidget({ content, design_tokens }: PortalContract
  </div>
 
  <div className="flex items-center gap-2 w-full md:w-auto">
- {ct.status === "pending_signature" ? (
- <Button
- size="sm"
- className="min-h-11 flex-1 md:flex-none gap-2 bg-primary text-primary-foreground "
- onClick={() => {
- setSelectedContract(ct);
- setIsSigningModalOpen(true);
- }}
- >
- <PenTool className="w-4 h-4" />
- Assinar Agora
- </Button>
- ) : (
+  {ct.status === "pending_signature" ? (
+  <Button
+  size="sm"
+  className="min-h-11 flex-1 md:flex-none gap-2 bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring"
+  onClick={() => handleOpenSigningFlow(ct)}
+  >
+  <PenTool className="w-4 h-4" />
+  Assinar Contrato
+  </Button>
+  ) : (
                 <Button
                   size="sm"
                   variant="outline"
-                  className="min-h-11 flex-1 md:flex-none gap-2"
+                  className="min-h-11 flex-1 md:flex-none gap-2 focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() => handleDownloadPdf(ct)}
                 >
                   <Download className="w-4 h-4" />
                   Baixar Via PDF
                 </Button>
- )}
- </div>
- </div>
- ))}
- </div>
- )}
-
- {/* Modal de Assinatura Digital */}
- <Dialog open={isSigningModalOpen} onOpenChange={setIsSigningModalOpen}>
- <DialogContent className="max-w-md rounded-lg">
- <DialogHeader>
- <DialogTitle className="flex items-center gap-2">
- <PenTool className="w-5 h-5 text-primary" />
- Assinatura Eletrônica de Contrato
- </DialogTitle>
- <DialogDescription>
- Você está assinando: <strong>{selectedContract?.title}</strong>
- </DialogDescription>
- </DialogHeader>
-
- <div className="space-y-4 py-3">
- <div className="p-3 bg-muted/40 rounded-lg text-xs space-y-1 text-muted-foreground border border-border/40">
- <p>• Validade jurídica garantida pela MP nº 2.200-2/2001 e Lei 14.063/2020.</p>
- <p>• Registro criptográfico de IP, timestamp e hash SHA-256 do documento.</p>
- </div>
-
- <div className="space-y-2">
- <label className="text-xs font-semibold text-foreground">Digite seu Nome Completo como no documento:</label>
- <input
- type="text"
- placeholder="Ex: João da Silva Sauro"
- value={signatureName}
- onChange={(e) => setSignatureName(e.target.value)}
- className="w-full px-4 py-3 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary min-h-11"
- />
- </div>
-
- <div className="p-4 rounded-lg border-2 border-dashed border-border/80 bg-card text-center">
- <span className="text-xs text-muted-foreground block mb-1">Prévia da Rubrica Gerada:</span>
- <span className="text-xl font-serif italic text-primary font-bold">
- {signatureName || "Sua Assinatura Aqui"}
- </span>
- </div>
- </div>
-
- <DialogFooter className="gap-2 sm:gap-0">
- <Button variant="ghost" onClick={() => setIsSigningModalOpen(false)} className="min-h-11">
- Cancelar
- </Button>
- <Button onClick={handleSign} disabled={isSubmitting} className="min-h-11 gap-2">
- {isSubmitting ? "Gerando Assinatura..." : "Confirmar Assinatura Digital"}
- </Button>
- </DialogFooter>
- </DialogContent>
- </Dialog>
- </div>
- );
+  )}
+  </div>
+  </div>
+  ))}
+  </div>
+  )}
+  </div>
+  );
 }

@@ -1,14 +1,31 @@
 import React, { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Layers, Search } from "lucide-react";
+import { Check, Eye, Layers, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { EmptyState, ErrorState } from "@/components/state/states";
+import {
+  SectionThumbnailPreview,
+  TemplatePhoneMiniMockup,
+} from "@/components/branded-app/studio/section-thumbnail-preview";
 import { BRANDED_APP_NATIVE_TEMPLATES } from "@/lib/branded-app-templates-library";
 import { getBrandedAppSectionMeta } from "@/lib/branded-app-sections-registry";
 import { listReusableVitrineTemplatesFn } from "@/services/branded-app.functions";
+import {
+  CANONICAL_STARTER_LIBRARY,
+  materializeCanonicalStarter,
+  type CanonicalStarterId,
+} from "@/features/branded-app/templates/canonical-starters";
+import { AppDocumentRenderer } from "@/features/branded-app/runtime/AppDocumentRenderer";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { cn } from "@/lib/utils";
 import type { BrandedAppReusableVitrineTemplateDTO } from "@/types/branded-app";
@@ -35,8 +52,8 @@ const SEGMENT_FILTERS: SegmentFilterOption[] = [
   },
   {
     id: "services",
-    label: "Serviços",
-    matcher: (t) => t.niche === "services" || /clinic|salao|estetica|servic/i.test(`${t.title} ${t.tags.join(" ")}`),
+    label: "Serviços & Academia",
+    matcher: (t) => t.niche === "services" || /clinic|salao|estetica|servic|academ|fitness/i.test(`${t.title} ${t.tags.join(" ")}`),
   },
   {
     id: "commerce",
@@ -57,6 +74,7 @@ const SEGMENT_FILTERS: SegmentFilterOption[] = [
 
 export interface BrandedAppTemplateGalleryProps {
   storeId?: string;
+  storeNiche?: string | null;
   activeTemplateId?: string | null;
   onApplyTemplate: (
     template: BrandedAppReusableVitrineTemplateDTO,
@@ -64,15 +82,44 @@ export interface BrandedAppTemplateGalleryProps {
   ) => void;
 }
 
+function resolveSegmentIdForNiche(storeNiche?: string | null): string {
+  const n = String(storeNiche || "").trim().toLowerCase();
+  if (!n || n === "generic" || n === "all") return "all";
+  if (n === "tourism") return "tourism";
+  if (n === "gastronomy" || n === "market_perishables") return "food";
+  if (["services", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "vet_petshop", "education", "law_firm", "accounting", "automotive"].includes(n)) {
+    return "services";
+  }
+  if (["real_estate", "rental", "vehicles"].includes(n)) return "real_estate";
+  if (["news", "creator"].includes(n)) return "creator";
+  if (["retail", "pharmacy", "supermarket", "wholesale"].includes(n)) return "commerce";
+  return "all";
+}
+
 export function BrandedAppTemplateGallery({
   storeId,
+  storeNiche,
   activeTemplateId,
   onApplyTemplate,
 }: BrandedAppTemplateGalleryProps) {
+  const scopedSegmentId = useMemo(() => resolveSegmentIdForNiche(storeNiche), [storeNiche]);
   const [librarySource, setLibrarySource] = useState<"native" | "vitrines">("native");
   const [search, setSearch] = useState("");
-  const [segment, setSegment] = useState("all");
+  const [segment, setSegment] = useState(() => scopedSegmentId);
   const [applyMode, setApplyMode] = useState<TemplateApplyMode>("replace_tab");
+  const [previewedTemplate, setPreviewedTemplate] =
+    useState<BrandedAppReusableVitrineTemplateDTO | null>(null);
+  const [previewScreenId, setPreviewScreenId] = useState<string | undefined>(undefined);
+
+  const previewStarterDoc = useMemo(() => {
+    if (!previewedTemplate?.id?.startsWith("starter_")) return null;
+    const starterKey = previewedTemplate.id.replace(/^starter_/, "") as CanonicalStarterId;
+    if (!(starterKey in CANONICAL_STARTER_LIBRARY)) return null;
+    return materializeCanonicalStarter(starterKey, {
+      appId: previewedTemplate.id,
+      appName: previewedTemplate.title,
+    });
+  }, [previewedTemplate]);
 
   const {
     data: catalogData,
@@ -92,9 +139,15 @@ export function BrandedAppTemplateGallery({
 
   const activeList = librarySource === "vitrines" ? vitrineTemplates : nativeTemplates;
 
+  const visibleSegmentFilters = useMemo(() => {
+    if (scopedSegmentId === "all") return SEGMENT_FILTERS;
+    return SEGMENT_FILTERS.filter((s) => s.id === scopedSegmentId);
+  }, [scopedSegmentId]);
+
   const filtered = useMemo(() => {
+    const activeSegId = scopedSegmentId !== "all" ? scopedSegmentId : segment;
     const segMatcher =
-      SEGMENT_FILTERS.find((s) => s.id === segment)?.matcher || SEGMENT_FILTERS[0].matcher;
+      SEGMENT_FILTERS.find((s) => s.id === activeSegId)?.matcher || SEGMENT_FILTERS[0].matcher;
     const q = search.trim().toLowerCase();
     return activeList.filter((tpl) => {
       if (librarySource === "native" && !segMatcher(tpl)) return false;
@@ -105,7 +158,7 @@ export function BrandedAppTemplateGallery({
       const hay = `${tpl.title} ${tpl.niche} ${tpl.badge} ${tpl.description || ""} ${tpl.tags.join(" ")} ${secLabels}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [activeList, librarySource, segment, search]);
+  }, [activeList, librarySource, segment, scopedSegmentId, search]);
 
   return (
     <section
@@ -113,11 +166,9 @@ export function BrandedAppTemplateGallery({
       className="space-y-4 pb-5 border-b border-border/60"
     >
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-foreground">
-            Templates & Vitrines ({nativeTemplates.length + vitrineTemplates.length})
-          </h2>
-        </div>
+        <h2 className="text-sm font-semibold text-foreground">
+          Modelos &amp; Vitrines ({nativeTemplates.length + vitrineTemplates.length})
+        </h2>
         <div className="flex items-center gap-1 rounded-lg bg-muted/60 p-1">
           <button
             type="button"
@@ -183,15 +234,15 @@ export function BrandedAppTemplateGallery({
         <Input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Buscar template ou vitrine (Turismo, Delivery, Moda...)"
+          placeholder="Buscar modelo (Turismo, Delivery, Moda, Clínica...)"
           aria-label="Buscar template ou vitrine"
           className="h-11 min-h-11 pl-9 rounded-xl text-xs bg-background"
         />
       </div>
 
       {librarySource === "native" && (
-        <div className="flex items-center gap-1 flex-wrap">
-          {SEGMENT_FILTERS.map((opt) => {
+        <div className="flex items-center gap-1 overflow-x-auto scroll-area-carousel no-scrollbar pb-1">
+          {visibleSegmentFilters.map((opt) => {
             const active = segment === opt.id;
             return (
               <button
@@ -199,7 +250,7 @@ export function BrandedAppTemplateGallery({
                 type="button"
                 onClick={() => setSegment(opt.id)}
                 className={cn(
-                  "h-11 min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "h-11 min-h-11 px-3 rounded-lg border text-xs font-semibold shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   active
                     ? "border-primary bg-primary/10 text-primary"
                     : "border-border bg-background text-muted-foreground hover:text-foreground",
@@ -220,8 +271,8 @@ export function BrandedAppTemplateGallery({
         />
       ) : librarySource === "vitrines" && loadingVitrines ? (
         <div className="space-y-2">
-          <Skeleton className="h-28 w-full rounded-xl" />
-          <Skeleton className="h-28 w-full rounded-xl" />
+          <Skeleton className="h-36 w-full rounded-xl" />
+          <Skeleton className="h-36 w-full rounded-xl" />
         </div>
       ) : filtered.length === 0 ? (
         <EmptyState
@@ -243,86 +294,164 @@ export function BrandedAppTemplateGallery({
             const primaryHex = tpl.theme?.primaryColor || TOKEN_HEX.accentDefault;
             const bgHex = tpl.theme?.backgroundColor || TOKEN_HEX.white;
             const textHex = tpl.theme?.textColor || TOKEN_HEX.neutral900;
-            const secLabels = tpl.sections
-              .slice(0, 4)
-              .map((s) => s.title || getBrandedAppSectionMeta(s.section_type).label);
 
             return (
               <article
                 key={tpl.id}
                 data-studio-template-id={tpl.id}
                 className={cn(
-                  "rounded-xl border p-3 space-y-3 bg-background transition-colors",
+                  "rounded-2xl border p-3 space-y-3 bg-background transition-colors",
                   isSelected ? "border-primary ring-1 ring-primary/30" : "border-border",
                 )}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="text-xs font-bold text-foreground break-words">
-                        {tpl.title}
-                      </h3>
-                      <Badge variant="outline" className="text-xs">
-                        {tpl.badge}
-                      </Badge>
-                    </div>
-                    {tpl.description && (
-                      <p className="text-xs text-muted-foreground line-clamp-2">
-                        {tpl.description}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0 pt-1" aria-hidden="true">
-                    <span
-                      style={{ "--dyn-bg": primaryHex } as React.CSSProperties}
-                      className="size-4 rounded border border-border waesy-dyn-bg"
-                    />
-                    <span
-                      style={{ "--dyn-bg": bgHex } as React.CSSProperties}
-                      className="size-4 rounded border border-border waesy-dyn-bg"
-                    />
-                    <span
-                      style={{ "--dyn-bg": textHex } as React.CSSProperties}
-                      className="size-4 rounded border border-border waesy-dyn-bg"
-                    />
-                  </div>
-                </div>
+                <TemplatePhoneMiniMockup
+                  primaryHex={primaryHex}
+                  bgHex={bgHex}
+                  textHex={textHex}
+                  headerStyle={tpl.headerStyle}
+                  sectionTypes={tpl.sections.map((s) => s.section_type)}
+                />
 
-                <div className="flex items-center gap-1 flex-wrap text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1 font-semibold text-foreground pr-1">
-                    <Layers className="size-3.5 text-primary" />
-                    <span>{tpl.sections.length} seções:</span>
-                  </span>
-                  {secLabels.map((lbl, idx) => (
-                    <Badge key={`${tpl.id}-sec-${idx}`} variant="secondary" className="text-xs">
-                      {lbl}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-extrabold text-foreground truncate">
+                      {tpl.title}
+                    </h3>
+                    <Badge variant="secondary" className="text-2xs shrink-0">
+                      {tpl.badge} · {tpl.sections.length}
                     </Badge>
-                  ))}
-                  {tpl.sections.length > secLabels.length && (
-                    <span className="text-xs font-mono">
-                      +{tpl.sections.length - secLabels.length}
-                    </span>
+                  </div>
+                  {tpl.description && (
+                    <p className="text-xs text-muted-foreground line-clamp-2 leading-relaxed">
+                      {tpl.description}
+                    </p>
                   )}
                 </div>
 
-                <Button
-                  type="button"
-                  variant={isSelected ? "secondary" : "default"}
-                  onClick={() => onApplyTemplate(tpl, applyMode)}
-                  className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Check className="size-4" />
-                  <span>
-                    {applyMode === "replace_tab"
-                      ? "Aplicar Template na Aba"
-                      : "Adicionar Seções na Aba"}
-                  </span>
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setPreviewedTemplate(tpl)}
+                    className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Eye className="size-4" />
+                    <span>Prévia</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant={isSelected ? "secondary" : "default"}
+                    onClick={() => onApplyTemplate(tpl, applyMode)}
+                    className="flex-1 h-11 min-h-11 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Check className="size-4" />
+                    <span>
+                      {applyMode === "replace_tab" ? "Aplicar Modelo" : "Adicionar Seções"}
+                    </span>
+                  </Button>
+                </div>
               </article>
             );
           })}
         </div>
       )}
+
+      {/* Modal de Prévia Estrutural Real do Modelo */}
+      <Dialog
+        open={Boolean(previewedTemplate)}
+        onOpenChange={(open) => !open && setPreviewedTemplate(null)}
+      >
+        <DialogContent className="max-w-xl rounded-2xl p-5">
+          {previewedTemplate && (
+            <div className="space-y-4">
+              <DialogHeader>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <DialogTitle className="text-base font-extrabold">
+                    {previewedTemplate.title}
+                  </DialogTitle>
+                  <Badge variant="secondary" className="text-xs">
+                    {previewedTemplate.badge}
+                  </Badge>
+                </div>
+                {previewedTemplate.description && (
+                  <DialogDescription className="text-xs text-muted-foreground">
+                    {previewedTemplate.description}
+                  </DialogDescription>
+                )}
+              </DialogHeader>
+
+              {previewStarterDoc ? (
+                <div className="rounded-2xl border border-border overflow-hidden max-h-96 overflow-y-auto bg-background">
+                  <AppDocumentRenderer
+                    document={previewStarterDoc}
+                    activeScreenId={previewScreenId || previewStarterDoc.screens[0]?.id}
+                    storeName={previewedTemplate.title}
+                    onSelectScreen={setPreviewScreenId}
+                    builderMode={false}
+                  />
+                </div>
+              ) : (
+                <TemplatePhoneMiniMockup
+                  primaryHex={previewedTemplate.theme?.primaryColor || TOKEN_HEX.accentDefault}
+                  bgHex={previewedTemplate.theme?.backgroundColor || TOKEN_HEX.white}
+                  textHex={previewedTemplate.theme?.textColor || TOKEN_HEX.neutral900}
+                  headerStyle={previewedTemplate.headerStyle}
+                  sectionTypes={previewedTemplate.sections.map((s) => s.section_type)}
+                />
+              )}
+
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                  <Layers className="size-4 text-primary" />
+                  <span>Estrutura incluída ({previewedTemplate.sections.length} seções)</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+                  {previewedTemplate.sections.map((sec, idx) => {
+                    const meta = getBrandedAppSectionMeta(sec.section_type);
+                    return (
+                      <div
+                        key={`${previewedTemplate.id}-p-${idx}`}
+                        className="rounded-xl border border-border bg-background p-3 space-y-2"
+                      >
+                        <SectionThumbnailPreview type={sec.section_type} className="h-12" />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-foreground truncate">
+                            {idx + 1}. {sec.title || meta.label}
+                          </p>
+                          <p className="text-2xs text-muted-foreground truncate">{meta.label}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setPreviewedTemplate(null)}
+                  className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Fechar
+                </Button>
+                <Button
+                  type="button"
+                  variant="default"
+                  onClick={() => {
+                    onApplyTemplate(previewedTemplate, applyMode);
+                    setPreviewedTemplate(null);
+                  }}
+                  className="h-11 min-h-11 px-5 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Check className="size-4" />
+                  <span>Aplicar este Modelo</span>
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

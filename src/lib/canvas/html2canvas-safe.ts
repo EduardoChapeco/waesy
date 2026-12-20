@@ -587,10 +587,19 @@ export function sanitizeCloneStylesForHtml2Canvas(
     clonedElement.style.transition = "none";
   }
 
+  const liveByH2cId = new Map<string, HTMLElement>();
+  if (liveNodes.length > 0) {
+    for (const ln of liveNodes) {
+      const h2cId = ln.getAttribute?.("data-h2c-id");
+      if (h2cId) liveByH2cId.set(h2cId, ln);
+    }
+  }
   for (let idx = 0; idx < cloneNodes.length; idx++) {
     const cloneNode = cloneNodes[idx];
+    const h2cId = cloneNode.getAttribute?.("data-h2c-id");
     const matchingLiveNode =
-      liveNodes.length === cloneNodes.length ? liveNodes[idx] : undefined;
+      (h2cId ? liveByH2cId.get(h2cId) : undefined) ??
+      (liveNodes.length === cloneNodes.length ? liveNodes[idx] : undefined);
     normalizeContainer(cloneNode, matchingLiveNode);
   }
 }
@@ -604,6 +613,8 @@ export function buildSafeHtml2CanvasConfig(
   options: SafeHtml2CanvasOptions & SanitizeCloneOptions = {}
 ): Partial<Html2CanvasOptions> {
   const userOnClone = options.onclone;
+  const computedWindowWidth =
+    options.windowWidth ?? Math.max(liveElement.scrollWidth || 0, liveElement.offsetWidth || 0, 1);
   return {
     scale:
       options.scale ??
@@ -613,8 +624,10 @@ export function buildSafeHtml2CanvasConfig(
       ),
     ...(options.width ? { width: options.width } : {}),
     ...(options.height ? { height: options.height } : {}),
-    ...(options.windowWidth ? { windowWidth: options.windowWidth } : {}),
+    windowWidth: computedWindowWidth,
     ...(options.windowHeight ? { windowHeight: options.windowHeight } : {}),
+    scrollX: 0,
+    scrollY: 0,
     useCORS: true,
     allowTaint: false,
     backgroundColor:
@@ -664,6 +677,16 @@ export async function renderElementToCanvasSafe(
     corsImageMap,
   });
 
+  const stampedNodes: HTMLElement[] = [];
+  const allLive = [element, ...Array.from(element.querySelectorAll<HTMLElement>("*"))];
+  for (let i = 0; i < allLive.length; i++) {
+    const node = allLive[i];
+    if (!node.hasAttribute("data-h2c-id")) {
+      node.setAttribute("data-h2c-id", String(i));
+      stampedNodes.push(node);
+    }
+  }
+
   try {
     const canvas = await html2canvas(element, config);
     if (!canvas || canvas.width <= 0 || canvas.height <= 0) {
@@ -682,6 +705,10 @@ export async function renderElementToCanvasSafe(
       throw firstErr;
     }
     return retryCanvas;
+  } finally {
+    for (const node of stampedNodes) {
+      node.removeAttribute("data-h2c-id");
+    }
   }
 }
 

@@ -109,13 +109,15 @@ export function PaxAnamnesisCard({
   };
 
   return (
-    <div className="p-5 rounded-lg border border-border bg-card space-y-4 ">
+    <div className="p-5 sm:p-6 rounded-2xl border border-border bg-card space-y-4">
       {/* Header do Card */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-        <div className="flex items-center gap-2">
-          <HeartHandshake className="size-5 text-foreground shrink-0" />
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
+        <div className="flex items-center gap-3">
+          <div className="size-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <HeartHandshake className="size-4 shrink-0" />
+          </div>
           <div>
-            <h2 className="text-sm font-bold text-foreground">Acessibilidade e Anamnese</h2>
+            <h2 className="text-base font-bold text-foreground">Acessibilidade e Anamnese</h2>
             <p className="text-xs text-muted-foreground">Assistência PNAE e registros IATA</p>
           </div>
         </div>
@@ -137,7 +139,7 @@ export function PaxAnamnesisCard({
       {/* Grid de Informações */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
         {/* Assistência IATA PCD */}
-        <div className="p-3 rounded-lg bg-muted border border-border space-y-2">
+        <div className="p-4 rounded-xl bg-muted/40 space-y-2">
           <span className="text-muted-foreground font-semibold flex items-center gap-2">
             <HeartHandshake className="size-3.5 text-foreground shrink-0" />
             Assistência PNAE
@@ -162,7 +164,7 @@ export function PaxAnamnesisCard({
         </div>
 
         {/* Restrições Alimentares */}
-        <div className="p-3 rounded-lg bg-muted border border-border space-y-2">
+        <div className="p-4 rounded-xl bg-muted/40 space-y-2">
           <span className="text-muted-foreground font-semibold flex items-center gap-2">
             <Utensils className="size-3.5 text-foreground shrink-0" />
             Alimentação e Alergias

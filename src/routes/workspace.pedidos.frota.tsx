@@ -11,7 +11,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetTr
 import { listDispatches, createDispatch, listPendingDeliveryOrders, type DispatchRecord } from "@/services/dispatch.functions";
 import { listCouriers, type CourierSummaryDTO } from "@/services/fleet.functions";
 import { listLogisticsPriceTables, saveLogisticsPriceTable, deleteLogisticsPriceTable, type MobilityServiceType } from "@/services/mobility.functions";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
@@ -125,7 +125,7 @@ function FrotaEntregasPage() {
 
  setIsSubmitting(true);
  try {
- const feeCents = Math.round(parseFloat(feeReal || "0") * 100);
+ const feeCents = parseReaisToCents(feeReal, true) ?? 0;
  const created = await createDispatch({
  data: {
  orderId: selectedOrderId && selectedOrderId !== "manual" ? selectedOrderId : `ord_${orderNumber}`,
@@ -164,11 +164,11 @@ function FrotaEntregasPage() {
  e.preventDefault();
  setIsSavingPrice(true);
  try {
- const baseFeeCents = Math.round(parseFloat(priceFormBaseFee || "0") * 100);
- const kmRateCents = Math.round(parseFloat(priceFormKmRate || "0") * 100);
- const minuteRateCents = Math.round(parseFloat(priceFormMinuteRate || "0") * 100);
- const helperFeeCents = Math.round(parseFloat(priceFormHelperFee || "0") * 100);
- const minFareCents = Math.round(parseFloat(priceFormMinFare || "0") * 100);
+ const baseFeeCents = parseReaisToCents(priceFormBaseFee, true) ?? 0;
+ const kmRateCents = parseReaisToCents(priceFormKmRate, true) ?? 0;
+ const minuteRateCents = parseReaisToCents(priceFormMinuteRate, true) ?? 0;
+ const helperFeeCents = parseReaisToCents(priceFormHelperFee, true) ?? 0;
+ const minFareCents = parseReaisToCents(priceFormMinFare, true) ?? 0;
 
  const saved = await saveLogisticsPriceTable({
  data: {

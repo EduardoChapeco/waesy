@@ -10,9 +10,9 @@ export const generateText = createServerFn({ method: "POST" })
   .validator(
     z.object({
       provider: z.enum(["gemini", "openrouter", "openai", "anthropic", "groq"]).optional(),
-      prompt: z.string().min(1, "O prompt não pode estar vazio"),
-      systemPrompt: z.string().optional(),
-      maxTokens: z.number().int().min(1).max(8192).optional().default(1024),
+      prompt: z.string().min(1, "O prompt não pode estar vazio").max(16000, "Prompt excede 16000 caracteres"),
+      systemPrompt: z.string().max(8000).optional(),
+      maxTokens: z.number().int().min(1).max(4096).optional().default(1024),
       temperature: z.number().min(0).max(2).optional().default(0.7),
       task: z.enum(["chat", "resumo", "classificacao", "extracao", "geracao_texto", "imagem", "video", "embedding", "ocr", "codigo"]).optional().default("geracao_texto"),
     })

@@ -21,7 +21,7 @@ A plataforma categoriza os acessos em:
 ## 3. Módulos Operacionais e Condições Específicas
 
 ### 3.1 Varejo, Delivery e PDV
-Os estabelecimentos comerciais são soberanos quanto à disponibilidade, qualidade, precificação e conformidade sanitária de seus produtos. A Waesy provê a infraestrutura de catálogo, conciliação e frente de caixa.
+Os estabelecimentos comerciais são responsáveis pela disponibilidade, qualidade, precificação e conformidade sanitária de seus produtos. A Waesy provê a infraestrutura de catálogo, conciliação e frente de caixa.
 
 ### 3.2 Logística Expressa e Serviços de Despacho
 O serviço de despacho urbano conecta remetentes a entregadores locais. As tarifas são cotadas com base em quilometragem e tempo, operando sem comissões abusivas sobre o valor dos produtos, mediante taxa fixa operacional por corrida finalizada. O condutor aguardará o cliente por até 3 (três) minutos no ponto de coleta; decorrido o prazo sem comparecimento, o cancelamento acarreta cobrança integral do deslocamento reservado.

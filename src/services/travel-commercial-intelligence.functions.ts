@@ -6,6 +6,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { requireStaff } from "@/lib/server-access";
@@ -152,7 +153,10 @@ export const listCommercialContactsFn = createServerFn({ method: "GET" })
     }
 
     if (data.search && data.search.trim()) {
-      query = query.or(`name.ilike.%${data.search.trim()}%,phone.ilike.%${data.search.trim()}%`);
+      const safeSearch = sanitizePostgrestFilterValue(data.search);
+      if (safeSearch) {
+        query = query.or(`name.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%`);
+      }
     }
 
     const { data: rows, error } = await query;
@@ -433,7 +437,7 @@ export async function internalEvaluateOfferMatches(
   const resolvedDestCity = attrs.destination || dyn.destination || classified.city_name || classified.title;
   const resolvedDepartureDate = attrs.departure_date || dyn.departure_date || "";
   const resolvedReturnDate = attrs.return_date || dyn.return_date || "";
-  const resolvedInstallments = Number(attrs.installments_count || dyn.max_installments || 10);
+  const resolvedInstallments = Math.max(1, Number(attrs.installments_count || dyn.max_installments || 1));
   const resolvedInstallmentCents =
     Number(attrs.installment_cents || dyn.installment_cents || 0) ||
     Math.round((classified.price_cents || 0) / Math.max(1, resolvedInstallments));

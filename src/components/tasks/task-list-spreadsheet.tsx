@@ -1,6 +1,7 @@
 import React from "react";
-import { Check, Star, CheckSquare, Paperclip, Link2, MessageSquare } from "lucide-react";
+import { Check, Star, CheckSquare, Paperclip, Link2, MessageSquare, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/state/states";
 import { cn } from "@/lib/utils";
 import type { KanbanStageDTO } from "@/services/kanban-config.functions";
@@ -16,6 +17,7 @@ interface TaskListSpreadsheetProps {
   onToggleStatus: (task: WorkspaceTask) => void;
   onToggleMyDay: (task: WorkspaceTask) => void;
   onMovePhase: (task: WorkspaceTask, targetStageKey: string) => void;
+  onRestoreTask?: (task: WorkspaceTask) => void;
   onSelectTask: (task: WorkspaceTask) => void;
   emptyTitle?: string;
   emptyDescription?: string;
@@ -37,6 +39,7 @@ export function TaskListSpreadsheet({
   onToggleStatus,
   onToggleMyDay,
   onMovePhase,
+  onRestoreTask,
   onSelectTask,
   emptyTitle = "Nenhuma tarefa encontrada",
   emptyDescription = "Ajuste os filtros ou crie uma nova tarefa para iniciar o fluxo.",
@@ -210,18 +213,31 @@ export function TaskListSpreadsheet({
                 </td>
 
                 <td className="py-2 px-3" onClick={(e) => e.stopPropagation()}>
-                  <select
-                    aria-label={`Fase de ${task.title}`}
-                    value={phaseKey}
-                    onChange={(e) => onMovePhase(task, e.target.value)}
-                    className="w-full h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg border border-input bg-background text-xs font-medium text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {activeStages.map((s) => (
-                      <option key={s.stage_key} value={s.stage_key}>
-                        {s.title}
-                      </option>
-                    ))}
-                  </select>
+                  {task.status === "archived" && onRestoreTask ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onRestoreTask(task)}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg text-xs font-medium gap-1 text-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <RotateCcw className="size-3.5" />
+                      <span>Restaurar</span>
+                    </Button>
+                  ) : (
+                    <select
+                      aria-label={`Fase de ${task.title}`}
+                      value={phaseKey}
+                      onChange={(e) => onMovePhase(task, e.target.value)}
+                      className="w-full h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg border border-input bg-background text-xs font-medium text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {activeStages.map((s) => (
+                        <option key={s.stage_key} value={s.stage_key}>
+                          {s.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </td>
 
                 <td className="py-3 px-3">

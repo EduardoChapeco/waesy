@@ -6,7 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -22,7 +22,7 @@ import { listOptionGroups, upsertOptionGroup, deleteOptionGroup, quickUpdateOpti
 import { getStoreSettings } from "@/services/store.functions";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
-import { ErrorState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { uploadStoreMedia } from "@/services/storage.functions";
 import { ImageCropperDialog } from "@/components/ui/image-cropper-dialog";
 import { cn } from "@/lib/utils";
@@ -236,85 +236,46 @@ function OptionGroupsPage() {
 
  return (
  <div className="space-y-6">
- <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
- eyebrow="Catálogo"
- title={semantics.modifiersLabel}
- actions={
- <Button
- size="sm"
- className="rounded-lg font-bold text-xs gap-2 bg-primary text-primary-foreground "
- onClick={() => {
- form.reset({
- internal_name: "",
- display_name: "",
- description: "",
- selection_type: "multiple",
- min_selections: 0,
- max_selections: 1,
- is_required: false,
- values: [
- {
- label: "",
- description: "",
- image_url: null,
- price_modifier_cents: 0,
- max_quantity_per_item: 1,
- is_default: false,
- is_active: true,
- },
- ],
- });
- setOpen(true);
- }}
- >
- <Plus className="size-4" />
- <span>{semantics.newModifierAction}</span>
- </Button>
- }
+ <WorkspaceCanonicalToolbar
+   title={semantics.modifiersLabel}
+   tabs={[
+     { id: "my_groups", label: "Meus Grupos", icon: Layers, count: groups.length },
+     { id: "recommended", label: "Modelos Recomendados", icon: Sliders, count: activePresets.length },
+     { id: "library", label: "Catálogo Global de Presets", icon: Gift },
+   ]}
+   activeTab={activeTab}
+   onTabChange={(id) => setActiveTab(id as "my_groups" | "recommended" | "library")}
+   searchPlaceholder={activeTab === "library" ? "Buscar presets..." : "Buscar grupos..."}
+   searchValue={activeTab === "my_groups" ? searchQuery : activeTab === "library" ? librarySearchQuery : undefined}
+   onSearchChange={activeTab === "my_groups" ? setSearchQuery : activeTab === "library" ? setLibrarySearchQuery : undefined}
+   primaryAction={{
+     label: semantics.newModifierAction,
+     icon: Plus,
+     onClick: () => {
+       form.reset({
+         internal_name: "",
+         display_name: "",
+         description: "",
+         selection_type: "multiple",
+         min_selections: 0,
+         max_selections: 1,
+         is_required: false,
+         values: [
+           {
+             label: "",
+             description: "",
+             image_url: null,
+             price_modifier_cents: 0,
+             max_quantity_per_item: 1,
+             is_default: false,
+             is_active: true,
+           },
+         ],
+       });
+       setOpen(true);
+     },
+   }}
  />
-
- {/* Navegação em Abas Segmentadas */}
- <div className="flex flex-wrap items-center gap-2 p-1 bg-muted/40 rounded-xl border border-border/70 w-fit">
- <button
- type="button"
- onClick={() => setActiveTab("my_groups")}
- className={cn(
- "flex items-center gap-2 h-11 min-h-11 px-4 py-2 rounded-lg text-xs font-semibold transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
- activeTab === "my_groups"
- ? "bg-background text-foreground shadow-xs font-bold"
- : "text-muted-foreground hover:text-foreground",
- )}
- >
- <Layers className="size-3.5 text-primary" />
- <span>Meus Grupos ({groups.length})</span>
- </button>
- <button
- type="button"
- onClick={() => setActiveTab("recommended")}
- className={cn(
- "flex items-center gap-2 h-11 min-h-11 px-4 py-2 rounded-lg text-xs font-semibold transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
- activeTab === "recommended"
- ? "bg-background text-foreground shadow-xs font-bold"
- : "text-muted-foreground hover:text-foreground",
- )}
- >
- <Sliders className="size-3.5 text-primary" />
- <span>Modelos Recomendados ({activePresets.length})</span>
- </button>
- <button
- type="button"
- onClick={() => setActiveTab("library")}
- className={cn(
- "flex items-center gap-2 h-11 min-h-11 px-4 py-2 rounded-lg text-xs font-semibold transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
- activeTab === "library"
- ? "bg-background text-foreground shadow-xs font-bold"
- : "text-muted-foreground hover:text-foreground",
- )}
- >
- <Gift className="size-3.5 text-primary" />
- <span>Catálogo Global de Presets</span>
- </button>
- </div>
 
  {loadError && (
  <ErrorState
@@ -326,58 +287,35 @@ function OptionGroupsPage() {
 
  {activeTab === "my_groups" && (
  <>
- {/* Barra de Busca */}
- <div className="flex items-center justify-between gap-4">
- <div className="relative flex-1 max-w-sm">
- <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
- <Input
- placeholder="Buscar grupos..."
- value={searchQuery}
- onChange={(e) => setSearchQuery(e.target.value)}
- className="pl-9 h-9 text-xs rounded-lg"
- />
- </div>
- </div>
-
  <div className="rounded-lg overflow-hidden bg-card border border-border/70">
  {filteredGroups.length === 0 ? (
- <div className="py-12 text-center space-y-4">
- <div className="size-12 rounded-lg bg-muted flex items-center justify-center mx-auto text-muted-foreground">
- <Plus className="size-6" />
- </div>
- <div className="space-y-1">
- <h3 className="text-base font-bold text-foreground">Nenhum grupo de opções criado</h3>
- <p className="text-xs text-muted-foreground max-w-sm mx-auto">
- {isTourism
- ? "Crie grupos como Regime de Alimentação, Seguro Viagem, Transfers ou Passeios Opcionais."
- : isServices
- ? "Crie grupos como Procedimentos Adicionais, Tratamentos Extras ou Produtos Homecare."
- : isRetail
- ? "Crie grupos como Grade de Tamanhos, Variação de Cores ou Embalagens de Presente."
- : "Crie grupos como Adicionais de Prato, Ponto da Carne, Bebidas ou Molhos com fotos e preços."}
- </p>
- </div>
- <Button
- size="sm"
- className="rounded-lg font-bold text-xs gap-2 bg-foreground text-background hover:bg-foreground/90 h-9 min-h-11 sm:min-h-0"
- onClick={() => {
- form.reset({
- internal_name: "",
- display_name: "",
- description: "",
- selection_type: "multiple",
- min_selections: 0,
- max_selections: 1,
- is_required: false,
- values: [],
- });
- setOpen(true);
- }}
- >
- <Plus className="size-4" />
- <span>Criar Primeiro Grupo</span>
- </Button>
- </div>
+ <EmptyState
+   icon={Plus}
+   title="Nenhum grupo de opções criado"
+   description={
+     isTourism
+       ? "Crie grupos como Regime de Alimentação, Seguro Viagem, Transfers ou Passeios Opcionais."
+       : isServices
+         ? "Crie grupos como Procedimentos Adicionais, Tratamentos Extras ou Produtos Homecare."
+         : isRetail
+           ? "Crie grupos como Grade de Tamanhos, Variação de Cores ou Embalagens de Presente."
+           : "Crie grupos como Adicionais de Prato, Ponto da Carne, Bebidas ou Molhos com fotos e preços."
+   }
+   actionLabel="Criar Primeiro Grupo"
+   onAction={() => {
+     form.reset({
+       internal_name: "",
+       display_name: "",
+       description: "",
+       selection_type: "multiple",
+       min_selections: 0,
+       max_selections: 1,
+       is_required: false,
+       values: [],
+     });
+     setOpen(true);
+   }}
+ />
  ) : (
  <Table>
  <TableHeader>

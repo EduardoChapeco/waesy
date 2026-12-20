@@ -1,18 +1,78 @@
-// Waesy Sync • Popup Controller v2.2.0
+// Waesy Sync • Popup Controller v2.5.0
 document.addEventListener("DOMContentLoaded", async () => {
+  const Core = window.WaesyCore;
+  const Exporters = window.WaesyExporters;
+
+  function sendRuntimeSafe(msg) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(msg, (resp) => {
+          const err = chrome.runtime.lastError;
+          if (err) {
+            resolve({ ok: false, error: err.message });
+            return;
+          }
+          resolve(resp || null);
+        });
+      } catch (e) {
+        resolve({ ok: false, error: e?.message || "Erro de comunicação" });
+      }
+    });
+  }
+
+  async function sendTabMessageWithAutoInject(tabId, payload) {
+    const trySend = () =>
+      new Promise((resolve) => {
+        try {
+          chrome.tabs.sendMessage(tabId, payload, (resp) => {
+            const err = chrome.runtime.lastError;
+            if (err) {
+              resolve({ ok: false, error: err.message, resp: null });
+              return;
+            }
+            resolve({ ok: true, error: null, resp: resp || null });
+          });
+        } catch (e) {
+          resolve({ ok: false, error: e?.message || "Falha ao comunicar com aba", resp: null });
+        }
+      });
+
+    let result = await trySend();
+    if (!result.ok && /Receiving end does not exist|Could not establish connection/i.test(result.error || "")) {
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId, allFrames: true },
+          files: ["core.js", "content.js"],
+        });
+        await new Promise((r) => setTimeout(r, 250));
+        result = await trySend();
+      } catch {
+        // Permissão de host ainda não concedida
+      }
+    }
+    return result;
+  }
+
   // Elementos de UI
   const statusBadge = document.getElementById("statusBadge");
   const inlineBanner = document.getElementById("inlineBanner");
   const operatorPill = document.getElementById("operatorPill");
   const activatePortalBtn = document.getElementById("activatePortalBtn");
   const statReservas = document.getElementById("statReservas");
+  const statReservasSub = document.getElementById("statReservasSub");
   const statPassageiros = document.getElementById("statPassageiros");
+  const statPassageirosSub = document.getElementById("statPassageirosSub");
   const statVendas = document.getElementById("statVendas");
   const statComissao = document.getElementById("statComissao");
+  const alertsCard = document.getElementById("alertsCard");
+  const alertsSummaryBadge = document.getElementById("alertsSummaryBadge");
+  const alertsList = document.getElementById("alertsList");
   const pacingSlider = document.getElementById("pacingSlider");
   const pacingLabel = document.getElementById("pacingLabel");
   const toggleSyncBtn = document.getElementById("toggleSyncBtn");
   const toggleSyncText = document.getElementById("toggleSyncText");
+  const dashExportXlsxBtn = document.getElementById("dashExportXlsxBtn");
+  const dashExportMdBtn = document.getElementById("dashExportMdBtn");
   const syncReservationsBtn = document.getElementById("syncReservationsBtn");
   const syncCrmBtn = document.getElementById("syncCrmBtn");
   const clearQuotesBtn = document.getElementById("clearQuotesBtn");
@@ -25,14 +85,22 @@ document.addEventListener("DOMContentLoaded", async () => {
   const saveConfigBtn = document.getElementById("saveConfigBtn");
   const testConnectionBtn = document.getElementById("testConnectionBtn");
   const testConnResult = document.getElementById("testConnResult");
+  const exportXlsxBtn = document.getElementById("exportXlsxBtn");
   const exportCsvBtn = document.getElementById("exportCsvBtn");
+  const exportMdBtn = document.getElementById("exportMdBtn");
   const exportJsonBtn = document.getElementById("exportJsonBtn");
+  const exportDiagBtn = document.getElementById("exportDiagBtn");
   const clearLogsBtn = document.getElementById("clearLogsBtn");
+  const clearHistoryBtn = document.getElementById("clearHistoryBtn");
   const logBox = document.getElementById("logBox");
 
   let isSyncing = false;
   let portalDetected = false;
   let clearConfirmArmed = false;
+  let clearHistoryArmed = false;
+
+  // Auto-saneamento do storage legado ao abrir o popup (dedup + remoção de canceladas/expiradas da soma)
+  await sendRuntimeSafe({ type: "MIGRATE_AND_HEAL_STORE" });
 
   // 1. Gerenciamento de Abas
   const tabButtons = document.querySelectorAll(".tab-btn");
@@ -87,14 +155,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     return "portal_web";
   }
 
-  // 2. Carrega estado inicial do Storage
-  async function refreshState() {
+  // 2. Carrega estado inicial do Storage (KPIs sempre derivados via WaesyCore.computeTotals!)
+  async function loadNormalizedStore() {
     const data = await chrome.storage.local.get([
       "isSyncing",
       "reservasColetadas",
-      "totalPassageiros",
-      "totalVendas",
-      "totalComissao",
+      "alertasReservas",
+      "alertasExpiradas",
       "pacingMin",
       "pacingMax",
       "cotacoesRecentes",
@@ -104,15 +171,64 @@ document.addEventListener("DOMContentLoaded", async () => {
       "autoSyncReservas",
       "syncLogs",
     ]);
+    const migrated = Core.migrateStore(data);
+    const totals = Core.computeTotals(migrated.reservas);
+    return { data, reservas: migrated.reservas, alertas: migrated.alertas, totals };
+  }
+
+  async function refreshState() {
+    const { data, alertas, totals } = await loadNormalizedStore();
 
     isSyncing = Boolean(data.isSyncing);
-    const reservas = data.reservasColetadas || [];
     const cotacoes = data.cotacoesRecentes || [];
 
-    if (statReservas) statReservas.textContent = String(reservas.length);
-    if (statPassageiros) statPassageiros.textContent = String(data.totalPassageiros || 0);
-    if (statVendas) statVendas.textContent = formatBrl(data.totalVendas || 0);
-    if (statComissao) statComissao.textContent = formatBrl(data.totalComissao || 0);
+    if (statReservas) statReservas.textContent = String(totals.reservas);
+    if (statReservasSub) {
+      statReservasSub.textContent =
+        totals.incompletas > 0
+          ? `${totals.incompletas} pendente(s) de detalhe`
+          : "Somente confirmadas";
+      statReservasSub.className = totals.incompletas > 0 ? "kpi-sub warn" : "kpi-sub";
+    }
+    if (statPassageiros) statPassageiros.textContent = String(totals.pax);
+    if (statPassageirosSub) {
+      statPassageirosSub.textContent =
+        totals.reservasSemPax > 0
+          ? `${totals.reservasSemPax} reserva(s) sem pax`
+          : "Identificados no detalhe";
+      statPassageirosSub.className = totals.reservasSemPax > 0 ? "kpi-sub warn" : "kpi-sub";
+    }
+    if (statVendas) statVendas.textContent = Core.formatBrl(totals.vendasCents);
+    if (statComissao) statComissao.textContent = Core.formatBrl(totals.comissaoCents);
+
+    if (alertsCard && alertsList && alertsSummaryBadge) {
+      const attention = alertas.filter((a) => a.nivel === "atencao" || a.nivel === "baixa");
+      const ignored = alertas.filter((a) => a.nivel === "ignorada");
+      if (attention.length > 0 || ignored.length > 0) {
+        alertsCard.classList.add("show");
+        alertsSummaryBadge.textContent = `${attention.length} atenção · ${ignored.length} cancel.`;
+        alertsList.innerHTML = "";
+        attention.slice(0, 8).forEach((a) => {
+          const row = document.createElement("div");
+          row.className = `alert-row${a.nivel === "baixa" ? " low" : ""}`;
+          const left = document.createElement("span");
+          left.textContent = `#${a.id} · ${a.status || a.bucket} (${a.tipoProduto || "Reserva"})`;
+          const right = document.createElement("span");
+          right.textContent = Core.formatBrl(a.totalCents || 0);
+          row.appendChild(left);
+          row.appendChild(right);
+          alertsList.appendChild(row);
+        });
+        if (attention.length === 0 && ignored.length > 0) {
+          const row = document.createElement("div");
+          row.className = "alert-row low";
+          row.textContent = `${ignored.length} reserva(s) cancelada(s)/vazia(s) ignorada(s) fora da soma.`;
+          alertsList.appendChild(row);
+        }
+      } else {
+        alertsCard.classList.remove("show");
+      }
+    }
 
     if (tabQuotesCount) tabQuotesCount.textContent = String(cotacoes.length);
     if (quotesBadgeCount) quotesBadgeCount.textContent = `${cotacoes.length} orçamento(s)`;
@@ -241,13 +357,17 @@ document.addEventListener("DOMContentLoaded", async () => {
       testConnResult.style.color = "#58a6ff";
 
       try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
         const res = await fetch(`${serverUrl}/api/v1/ingest/whoami`, {
           method: "GET",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`,
           },
+          signal: controller.signal,
         });
+        clearTimeout(timer);
 
         const payload = await res.json().catch(() => ({}));
         if (res.ok && payload.entitlement) {
@@ -279,14 +399,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!activeTab || !activeTab.id || !activeTab.url || activeTab.url.startsWith("chrome")) {
       return false;
     }
-    try {
-      const resp = await chrome.tabs.sendMessage(activeTab.id, { action: "PING_INFOTRAVEL" });
-      if (resp && resp.isInfotravel) {
-        if (operatorPill) operatorPill.textContent = (resp.operatorSlug || detectOperatorFromUrl(activeTab.url)).toUpperCase();
-        return true;
-      }
-    } catch {
-      // Content script pode nao estar injetado ainda em dominio customizado
+    const { ok, resp } = await sendTabMessageWithAutoInject(activeTab.id, { action: "PING_INFOTRAVEL" });
+    if (ok && resp && resp.isInfotravel) {
+      if (operatorPill) operatorPill.textContent = (resp.operatorSlug || detectOperatorFromUrl(activeTab.url)).toUpperCase();
+      return true;
     }
     return false;
   }
@@ -309,7 +425,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         statusBadge.innerHTML = '<span class="pulse-dot"></span><span>Aguardando Portal</span>';
       }
       if (operatorPill) operatorPill.textContent = detectOperatorFromUrl(url).toUpperCase();
-      if (activatePortalBtn && activeTab && activeTab.url && /^https?:\/\//i.test(activeTab.url)) {
+      if (activatePortalBtn && activeTab && activeTab.url && /^https:\/\//i.test(activeTab.url)) {
         activatePortalBtn.style.display = "inline-block";
       }
       appendLog("Abra um portal Infotravel (Orinter, FRT, Incomum, Schultz ou clique em Ativar neste Portal).", "warn");
@@ -332,7 +448,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         }
         await chrome.scripting.executeScript({
           target: { tabId: activeTab.id, allFrames: true },
-          files: ["content.js"],
+          files: ["core.js", "content.js"],
         });
         const ok = await probeActivePortal();
         updatePortalBadge(ok, activeTab.url);
@@ -364,23 +480,31 @@ document.addEventListener("DOMContentLoaded", async () => {
       const safeMin = Math.max(3, parseInt(pacingSlider?.value || "3", 10) || 3);
       const safeMax = safeMin + 5;
 
-      chrome.tabs.sendMessage(
-        activeTab.id,
-        {
-          action: isSyncing ? "START_SYNC" : "STOP_SYNC",
-          pacingMin: safeMin,
-          pacingMax: safeMax,
-        },
-        (response) => {
-          if (chrome.runtime.lastError) {
-            appendLog("Falha na comunicação com a página: " + chrome.runtime.lastError.message, "error");
-            showBanner("Recarregue a aba do portal e tente novamente.", "error");
-          } else if (response && response.status) {
-            appendLog(response.status, "success");
-            showBanner(response.status, "info");
-          }
-        }
-      );
+      const { ok, error, resp: response } = await sendTabMessageWithAutoInject(activeTab.id, {
+        action: isSyncing ? "START_SYNC" : "STOP_SYNC",
+        pacingMin: safeMin,
+        pacingMax: safeMax,
+      });
+
+      if (!ok) {
+        isSyncing = false;
+        await chrome.storage.local.set({ isSyncing: false });
+        const msg =
+          /Receiving end does not exist|Could not establish/i.test(error || "")
+            ? "Abra a tela 'Buscar reservas' e pesquise o período antes de sincronizar."
+            : "Falha na comunicação com a página: " + error;
+        appendLog(msg, "warn");
+        showBanner(msg, "warn");
+      } else if (response && response.status) {
+        appendLog(response.status, "success");
+        showBanner(response.status, "info");
+      } else if (isSyncing) {
+        isSyncing = false;
+        await chrome.storage.local.set({ isSyncing: false });
+        const msg = "Nenhuma tabela de reservas ativa encontrada. Clique em 'Pesquisar' no portal e tente novamente.";
+        appendLog(msg, "warn");
+        showBanner(msg, "warn");
+      }
 
       await refreshState();
     });
@@ -498,141 +622,100 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // 10. Exportar CSV (schema canonico alinhado ao coletor.mjs e parseOperatorCsvToSyncItems)
+  function triggerDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  async function runExportXlsx() {
+    const store = await loadNormalizedStore();
+    if (store.reservas.length === 0 && store.alertas.length === 0) {
+      showBanner("Nenhuma reserva coletada ainda para gerar planilha.", "warn");
+      return;
+    }
+    const sheets = Exporters.buildSheets(store);
+    const bytes = Exporters.buildXlsx(sheets);
+    const blob = new Blob([bytes], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const dateTag = new Date().toISOString().slice(0, 10);
+    triggerDownload(blob, `planilha_reservas_waesy_${dateTag}.xlsx`);
+    appendLog(
+      `Planilha Excel (.xlsx) gerada: ${store.totals.reservas} reservas (${Core.formatBrl(store.totals.vendasCents)}), ${store.totals.pax} pax, ${store.alertas.length} alertas.`,
+      "success",
+    );
+    showBanner("Planilha Excel (.xlsx) baixada com 4 abas (Resumo, Reservas, Passageiros, Atenção).", "success");
+  }
+
+  async function runExportMd() {
+    const store = await loadNormalizedStore();
+    if (store.reservas.length === 0 && store.alertas.length === 0) {
+      showBanner("Nenhuma reserva coletada ainda para exportar.", "warn");
+      return;
+    }
+    const mdText = Exporters.buildMarkdown(store);
+    const blob = new Blob([mdText], { type: "text/markdown;charset=utf-8;" });
+    triggerDownload(blob, `reservas_waesy_sync_${new Date().toISOString().slice(0, 10)}.md`);
+    appendLog(
+      `Markdown (.md) exportado (${store.totals.reservas} válidas / ${store.totals.pax} pax / ${store.alertas.length} alertas).`,
+      "success",
+    );
+    showBanner("Relatório Markdown (.md) baixado com sucesso.", "success");
+  }
+
+  if (exportXlsxBtn) exportXlsxBtn.addEventListener("click", runExportXlsx);
+  if (dashExportXlsxBtn) dashExportXlsxBtn.addEventListener("click", runExportXlsx);
+  if (exportMdBtn) exportMdBtn.addEventListener("click", runExportMd);
+  if (dashExportMdBtn) dashExportMdBtn.addEventListener("click", runExportMd);
+
+  // 10. Exportar CSV (schema canonico 36 colunas via WaesyExporters)
   if (exportCsvBtn) {
     exportCsvBtn.addEventListener("click", async () => {
-      const data = await chrome.storage.local.get(["reservasColetadas"]);
-      const reservas = data.reservasColetadas || [];
-
-      if (reservas.length === 0) {
-        showBanner("Nenhuma reserva coletada ainda para exportar.", "warn");
+      const store = await loadNormalizedStore();
+      if (store.reservas.length === 0) {
+        showBanner("Nenhuma reserva confirmada coletada para exportar em CSV.", "warn");
         return;
       }
-
-      const headers = [
-        "ID Reserva",
-        "Status Reserva",
-        "Data Criacao",
-        "Check-in",
-        "Check-out",
-        "Operadora",
-        "Contato Titular",
-        "Email Contato",
-        "Telefone Contato",
-        "Nome Passageiro",
-        "CPF Passageiro",
-        "RG Passageiro",
-        "Passaporte",
-        "Email Passageiro",
-        "Telefone Passageiro",
-        "Data Nascimento",
-        "Idade",
-        "Tipo (ADT/CHD/INF)",
-        "E Titular?",
-        "Destino / Hotel",
-        "Acomodacao",
-        "Regime Alimentar",
-        "Localizador",
-        "Vendedor",
-        "Unidade",
-        "Valor Total Venda (R$)",
-        "Taxas Inclusas (R$)",
-        "Impostos Inclusos (R$)",
-        "Forma de Pagamento",
-        "Status Pagamento",
-        "Score Confianca",
-        "Banco Emissor",
-        "Parcelamento",
-        "Comissao Agencia (R$)",
-        "Qtd Boletos",
-        "Qtd Documentos",
-      ];
-
-      function escapeCsv(val) {
-        if (val === null || val === undefined) return "";
-        const s = String(val).trim().replace(/\r?\n/g, " ").replace(/"/g, '""');
-        return `"${s}"`;
-      }
-
-      const rows = [];
-      reservas.forEach((r) => {
-        const paxList = r.passageiros && r.passageiros.length > 0
-          ? r.passageiros
-          : [{ nome: r.contato || "Titular", cpf: "", rg: "", passaporte: "", email: "", telefone: "", nasc: "", idade: "", tipo: "ADT", titular: true }];
-
-        paxList.forEach((p) => {
-          rows.push(
-            [
-              r.id,
-              r.status,
-              r.criacao,
-              r.checkIn || "",
-              r.checkOut || "",
-              r.operatorSlug || "orinter",
-              r.contato,
-              r.email,
-              r.telefone,
-              p.nome,
-              p.cpf,
-              p.rg || "",
-              p.passaporte || "",
-              p.email || "",
-              p.telefone || "",
-              p.nasc || p.birthDate || "",
-              p.idade || "",
-              p.tipo || "ADT",
-              p.titular ? "SIM" : "NAO",
-              r.hotel || r.destino,
-              r.acomodacao || "Standard",
-              r.regimeAlimentar || "",
-              r.localizador || "",
-              r.vendedor || "",
-              r.unidade || "",
-              r.valorTotal,
-              r.taxas,
-              r.impostos || "0,00",
-              r.formaPagto || "Faturado",
-              r.statusPagto || "Aprovado",
-              r.scoreConfianca || 80,
-              r.bancoEmissor || "Operadora Direto",
-              r.parcelamento || "1x",
-              r.comissao,
-              Array.isArray(r.boletos) ? r.boletos.length : 0,
-              Array.isArray(r.documentos) ? r.documentos.length : 0,
-            ]
-              .map(escapeCsv)
-              .join(";")
-          );
-        });
-      });
-
-      const csvContent = "\uFEFF" + headers.join(";") + "\n" + rows.join("\n");
+      const csvContent = Exporters.buildLegacyCsv(store.reservas);
       const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `reservas_waesy_sync_${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-      appendLog(`CSV exportado (${rows.length} linhas) para Downloads.`, "success");
-      showBanner("CSV exportado com sucesso.", "success");
+      triggerDownload(blob, `reservas_waesy_sync_${new Date().toISOString().slice(0, 10)}.csv`);
+      appendLog(`CSV exportado (${store.reservas.length} reservas confirmadas) para Downloads.`, "success");
+      showBanner("CSV (Excel BR) exportado com sucesso.", "success");
     });
   }
 
-  // 11. Exportar JSON
+  // 11. Exportar JSON completo
   if (exportJsonBtn) {
     exportJsonBtn.addEventListener("click", async () => {
-      const data = await chrome.storage.local.get(["reservasColetadas", "cotacoesRecentes"]);
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `dados_waesy_sync_${new Date().toISOString().slice(0, 10)}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
-      appendLog("JSON exportado com sucesso.", "success");
-      showBanner("JSON exportado com sucesso.", "success");
+      const store = await loadNormalizedStore();
+      const payload = {
+        schemaVersion: Core.SCHEMA_VERSION,
+        geradoEm: new Date().toISOString(),
+        totais: store.totals,
+        reservasColetadas: store.reservas,
+        alertasReservas: store.alertas,
+        cotacoesRecentes: store.data.cotacoesRecentes || [],
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      triggerDownload(blob, `dados_waesy_sync_${new Date().toISOString().slice(0, 10)}.json`);
+      appendLog("JSON completo exportado com sucesso.", "success");
+      showBanner("JSON completo exportado com sucesso.", "success");
+    });
+  }
+
+  // 11b. Exportar Diagnóstico Técnico (sem PII)
+  if (exportDiagBtn) {
+    exportDiagBtn.addEventListener("click", async () => {
+      const store = await loadNormalizedStore();
+      const diag = Exporters.buildDiagnostics(store);
+      const blob = new Blob([JSON.stringify(diag, null, 2)], { type: "application/json" });
+      triggerDownload(blob, `diagnostico_waesy_sync_${new Date().toISOString().slice(0, 10)}.json`);
+      appendLog("Diagnóstico técnico (sem PII) exportado.", "info");
+      showBanner("Diagnóstico técnico (sem PII) baixado.", "info");
     });
   }
 
@@ -641,6 +724,29 @@ document.addEventListener("DOMContentLoaded", async () => {
     clearLogsBtn.addEventListener("click", async () => {
       if (logBox) logBox.innerHTML = "";
       await chrome.storage.local.set({ syncLogs: [] });
+      showBanner("Terminal de logs limpo.", "info");
+    });
+  }
+
+  // 12b. Limpar Histórico de Reservas e Alertas (confirmação em 2 etapas)
+  if (clearHistoryBtn) {
+    clearHistoryBtn.addEventListener("click", async () => {
+      if (!clearHistoryArmed) {
+        clearHistoryArmed = true;
+        clearHistoryBtn.textContent = "Confirmar Limpeza?";
+        setTimeout(() => {
+          clearHistoryArmed = false;
+          if (clearHistoryBtn) clearHistoryBtn.textContent = "Limpar Histórico";
+        }, 4000);
+        return;
+      }
+      clearHistoryArmed = false;
+      clearHistoryBtn.textContent = "Limpar Histórico";
+      chrome.runtime.sendMessage({ type: "CLEAR_RESERVATIONS_HISTORY" }, async () => {
+        await refreshState();
+        appendLog("Histórico de reservas e alertas zerado.", "info");
+        showBanner("Histórico de reservas e alertas limpo com sucesso.", "success");
+      });
     });
   }
 
@@ -659,7 +765,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
-    if (changes.isSyncing || changes.reservasColetadas || changes.cotacoesRecentes) {
+    if (changes.isSyncing || changes.reservasColetadas || changes.alertasReservas || changes.cotacoesRecentes) {
       refreshState();
     }
   });

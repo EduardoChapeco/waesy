@@ -246,7 +246,7 @@ export function CopilotMemorySettingsSheet({
                     onClick={() => onOpenChange(false)}
                     className="font-semibold text-primary hover:underline inline-flex items-center gap-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                   >
-                    <span>Gerenciar Brand Kit & Base</span>
+                    <span>Gerenciar Identidade Visual e Base</span>
                     <ArrowUpRight className="size-3.5" />
                   </Link>
                 </div>
@@ -409,11 +409,11 @@ export function CopilotMemorySettingsSheet({
                     onChange={(e) => setNewFactCat(e.target.value as UserFactCategory)}
                     className="h-11 min-h-11 px-3 rounded-xl border border-border bg-background text-xs"
                   >
-                    <option value="preferencia">Preferência</option>
-                    <option value="negocio">Negócio</option>
-                    <option value="regiao">Região</option>
-                    <option value="objetivo">Objetivo</option>
-                    <option value="contexto">Contexto</option>
+                    <option value="preference">Preferência</option>
+                    <option value="business">Negócio</option>
+                    <option value="travel">Viagem</option>
+                    <option value="career">Carreira</option>
+                    <option value="personal">Pessoal</option>
                   </select>
                   <Input
                     value={newFactKey}

@@ -169,7 +169,7 @@ export function ProfileBiolinkAnalytics({
             {ctr}%
           </p>
           <p className="text-2xs font-bold text-muted-foreground uppercase tracking-wider">
-            Taxa de Conversão (CTR)
+            Taxa de Cliques
           </p>
         </div>
 

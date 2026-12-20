@@ -106,6 +106,26 @@ export const createFlightChangeCase = createServerFn({ method: 'POST' })
       .single();
 
     if (error) throw new Error(`Erro ao abrir caso de reacomodação: ${error.message}`);
+
+    // Onda 5 (SPEC-001): reacomodação invalida acompanhamentos de check-in obsoletos do trecho
+    if (data.trip_id) {
+      try {
+        await db
+          .from("travel_flight_checkin_monitors")
+          .update({
+            status: "invalidated_by_reaccommodation",
+            invalidated_reason: `Reacomodação aberta (${data.change_reason})`,
+            invalidated_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("store_id", effectiveStoreId)
+          .eq("trip_id", data.trip_id)
+          .neq("status", "invalidated_by_reaccommodation");
+      } catch (invErr) {
+        console.warn("[travel-reaccommodation] Falha ao invalidar monitores de check-in:", invErr);
+      }
+    }
+
     return row as any;
   });
 
@@ -125,14 +145,11 @@ export const updateChangeCaseWorkflow = createServerFn({ method: 'POST' })
       selected_alternative_id: z.string().uuid().optional().nullable(),
       refund_mode: z.enum(['anac_compulsory_full', 'voluntary_with_penalties']).optional().nullable(),
       internal_notes: z.string().optional().nullable(),
+      portalToken: z.string().optional().nullable(),
     })
   )
   .handler(async ({ data }): Promise<{ success: boolean }> => {
-    const identity = await getServerIdentity();
-    if (!identity?.id) {
-      throw new Error("Autenticação obrigatória.");
-    }
-
+    const identity = await getServerIdentity().catch(() => null);
     const db = getServerClient();
 
     // Valida se o caso pertence à loja gerenciada ou ao viajante titular em caso de aceite/recusa/reembolso
@@ -146,34 +163,57 @@ export const updateChangeCaseWorkflow = createServerFn({ method: 'POST' })
       throw new Error("Caso de reacomodação não encontrado.");
     }
 
-    const isStaff =
-      identity.role === "platform_admin" ||
-      (identity.role !== "customer" &&
-        ['owner', 'admin', 'manager', 'seller'].includes(String(identity.role || '')) &&
-        flightCase.store_id === identity.store_id);
+    const isClientDecision =
+      data.workflow_status === 'client_accepted' ||
+      data.workflow_status === 'client_rejected' ||
+      data.workflow_status === 'refund_requested';
+
+    const isStaff = Boolean(
+      identity?.id &&
+        (identity.role === "platform_admin" ||
+          (identity.role !== "customer" &&
+            ['owner', 'admin', 'manager', 'seller'].includes(String(identity.role || '')) &&
+            flightCase.store_id === identity.store_id)),
+    );
 
     if (!isStaff) {
-      const isClientDecision =
-        data.workflow_status === 'client_accepted' ||
-        data.workflow_status === 'client_rejected' ||
-        data.workflow_status === 'refund_requested';
       if (!isClientDecision || !flightCase.trip_id) {
+        if (!identity?.id) throw new Error("Autenticação obrigatória.");
         throw new Error("Acesso não autorizado para atualizar caso de reacomodação.");
       }
       const { data: tripRow } = await db
         .from('tourism_trips')
-        .select('id, customer_id, client_email')
+        .select('id, customer_id, client_email, portal_content')
         .eq('id', flightCase.trip_id)
         .maybeSingle();
       if (!tripRow) {
         throw new Error("Acesso não autorizado para esta loja.");
       }
-      const userEmail = String(identity.email || '').trim().toLowerCase();
-      const ownsTrip =
-        tripRow.customer_id === identity.id ||
-        (Boolean(userEmail) && String(tripRow.client_email || '').trim().toLowerCase() === userEmail);
-      if (!ownsTrip) {
-        throw new Error("Acesso não autorizado para esta loja.");
+      const portalContent =
+        (tripRow as any).portal_content && typeof (tripRow as any).portal_content === 'object'
+          ? (tripRow as any).portal_content
+          : {};
+      const savedToken = String(portalContent.public_token || '').trim();
+      const tokenExpiresAt = portalContent.public_token_expires_at
+        ? new Date(portalContent.public_token_expires_at).getTime()
+        : null;
+      const isTokenExpired = Boolean(tokenExpiresAt && !Number.isNaN(tokenExpiresAt) && tokenExpiresAt < Date.now());
+      const providedToken = String(data.portalToken || '').trim();
+      const hasValidMagicToken = Boolean(
+        !isTokenExpired && savedToken.length >= 16 && providedToken && savedToken === providedToken,
+      );
+
+      if (!hasValidMagicToken) {
+        if (!identity?.id) {
+          throw new Error("Autenticação obrigatória.");
+        }
+        const userEmail = String(identity.email || '').trim().toLowerCase();
+        const ownsTrip =
+          tripRow.customer_id === identity.id ||
+          (Boolean(userEmail) && String(tripRow.client_email || '').trim().toLowerCase() === userEmail);
+        if (!ownsTrip) {
+          throw new Error("Acesso não autorizado para esta loja.");
+        }
       }
     }
 
@@ -237,7 +277,7 @@ export const updateChangeCaseWorkflow = createServerFn({ method: 'POST' })
           data.workflow_status === 'refund_requested'
             ? 'reaccommodation.refund_requested'
             : 'reaccommodation.workflow_updated',
-        actor_profile_id: identity.id,
+        actor_profile_id: identity?.id || null,
         correlation_id: data.id,
         payload: {
           case_id: data.id,

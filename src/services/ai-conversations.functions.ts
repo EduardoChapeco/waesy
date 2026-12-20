@@ -39,6 +39,8 @@ import type {
   ChatArtifactType,
   ChatSourceItem,
   CopilotQuickToolMode,
+  ExecutionPlanStep,
+  WorkspaceVfsFileEntry,
 } from "@/types/chat";
 import {
   assembleLongTermContext,
@@ -88,7 +90,7 @@ export const sendAiMessageSchema = z.object({
   message: z
     .string()
     .min(1, "Mensagem não pode ser vazia")
-    .max(2000, "Limite de 2.000 caracteres por mensagem atingido"),
+    .max(16000, "Limite de 16.000 caracteres por mensagem atingido"),
   replyToId: z.string().uuid().optional(),
   attachments: z.array(z.string().url()).default([]),
   quickToolMode: z
@@ -411,9 +413,9 @@ export function resolveSpecialistPersona(
     return {
       tag: "@ads_performance",
       name: "Especialista em Performance & Ads",
-      role: "Gestor Sênior de Tráfego Pago e ROAS",
+      role: "Gestor Sênior de Tráfego Pago e Retorno",
       systemDirective: `Você é o Especialista em Performance e Tráfego Pago do Waesy (@ads_performance).
-Sua missão é desenhar campanhas de alta conversão para Meta Ads e Google Ads, definir públicos-alvo hiperlocais em ${city}, criar ganchos de copy com alto CTR e estimar métricas de conversão e ROAS realistas.`,
+Sua missão é desenhar campanhas de alta conversão para Meta Ads e Google Ads, definir públicos-alvo hiperlocais em ${city}, criar ganchos de texto com alta taxa de clique e estimar métricas de conversão e retorno realistas.`,
       recommendedIntents: ["create_ad", "creative_post", "general_chat"],
     };
   }
@@ -706,9 +708,9 @@ export async function executeAiCopilotPipeline(
         status: "failed",
         fsmPhase: "FAILED_FINAL",
         startedAt: new Date(startTime).toISOString(),
-        completedAt: new Date(startTime + 40).toISOString(),
-        durationMs: 40,
-        tokensUsed: 12,
+        completedAt: new Date().toISOString(),
+        durationMs: Math.max(1, Date.now() - startTime),
+        tokensUsed: 0,
       });
 
       return {
@@ -741,9 +743,9 @@ export async function executeAiCopilotPipeline(
         status: "completed",
         fsmPhase: "COMPLETED",
         startedAt: new Date(startTime).toISOString(),
-        completedAt: new Date(startTime + 30).toISOString(),
-        durationMs: 30,
-        tokensUsed: 14,
+        completedAt: new Date().toISOString(),
+        durationMs: Math.max(1, Date.now() - startTime),
+        tokensUsed: 0,
       });
 
       return {
@@ -766,9 +768,9 @@ export async function executeAiCopilotPipeline(
       status: "completed",
       fsmPhase: "UNDERSTANDING",
       startedAt: new Date(startTime).toISOString(),
-      completedAt: new Date(startTime + 120).toISOString(),
-      durationMs: 120,
-      tokensUsed: 45,
+      completedAt: new Date().toISOString(),
+      durationMs: Math.max(1, Date.now() - startTime),
+      tokensUsed: 0,
     });
 
     const db = getServerClient();
@@ -998,9 +1000,6 @@ Responda SEMPRE em formato JSON com os campos:
               idempotencyKey: `copilot_${context.threadId}_${startTime}`,
               metadata: { threadId: context.threadId, task: "chat", estimatedTokens },
               executeAction: runGateway,
-            }).catch(async (walletErr) => {
-              console.warn("[AI-COPILOT] Carteira da loja indisponível ou sem saldo; utilizando pool soberano da plataforma:", walletErr instanceof Error ? walletErr.message : walletErr);
-              return { result: await runGateway() };
             })
           ).result
         : await runGateway();
@@ -1043,7 +1042,11 @@ Responda SEMPRE em formato JSON com os campos:
           ? "interactive_map"
           : context.quickToolMode === "creative_post"
             ? "creative_post"
-            : undefined;
+            : context.quickToolMode === "document"
+              ? "commercial_proposal"
+              : context.quickToolMode === "hot_offer"
+                ? "hot_offer"
+                : undefined;
     const deterministicIntent = detectIntent(promptLower, workingMemory);
     const creationOverride = isExplicitCreationOrBuilderPrompt(userPrompt, workingMemory);
     const gatewayIntent = gatewayResponse?.intent;
@@ -1440,6 +1443,7 @@ Responda SEMPRE em formato JSON com os campos:
               context.userId!,
               mcpCandidateTool,
               (toolArgs || {}) as Record<string, unknown>,
+              { storeId: context.storeId || null },
             )
           : await executeMcpToolCall({
               tool: mcpCandidateTool,
@@ -1669,8 +1673,17 @@ Responda SEMPRE em formato JSON com os campos:
 // 1. Listar Threads de Conversas e Projetos
 // ============================================================
 
-export const listAiConversationThreads = createServerFn({ method: "GET" }).handler(
-  async (): Promise<AiConversationThreadDTO[]> => {
+export const listAiConversationThreadsSchema = z
+  .object({
+    domainType: z.enum(["workspace", "personal", "all"]).optional(),
+    storeId: z.string().uuid().optional().nullable(),
+  })
+  .optional();
+
+export const listAiConversationThreads = createServerFn({ method: "GET" })
+  .validator(listAiConversationThreadsSchema)
+  .handler(
+    async ({ data: filterInput }): Promise<AiConversationThreadDTO[]> => {
     try {
       const db = getServerClient();
       const identity = await getServerIdentity().catch(() => null);
@@ -1678,6 +1691,11 @@ export const listAiConversationThreads = createServerFn({ method: "GET" }).handl
       if (!identity?.id) {
         return [];
       }
+
+      const domainFilter =
+        filterInput?.domainType && filterInput.domainType !== "all"
+          ? filterInput.domainType
+          : null;
 
       // 1. Tentar ler prioritariamente do domínio canônico isolado ai_threads (com fallback caso migration de pastas/projetos ainda não tenha sido aplicada)
       const selectWithHierarchy = `
@@ -1692,20 +1710,18 @@ export const listAiConversationThreads = createServerFn({ method: "GET" }).handl
           last_message_snippet, last_message_at
         `;
 
-      let aiThreadsRes: { data: any[] | null; error: any } = await db
-        .from("ai_threads")
-        .select(selectWithHierarchy)
-        .eq("user_id", identity.id)
-        .order("pinned", { ascending: false })
-        .order("updated_at", { ascending: false });
+      const buildAiQuery = (cols: string) => {
+        let q = db.from("ai_threads").select(cols).eq("user_id", identity.id);
+        if (domainFilter) {
+          q = q.eq("domain_type", domainFilter);
+        }
+        return q.order("pinned", { ascending: false }).order("updated_at", { ascending: false });
+      };
+
+      let aiThreadsRes: { data: any[] | null; error: any } = await buildAiQuery(selectWithHierarchy);
 
       if (aiThreadsRes.error && /folder_id|project_id|archived|42703/i.test(aiThreadsRes.error.message || "")) {
-        aiThreadsRes = await db
-          .from("ai_threads")
-          .select(selectBase)
-          .eq("user_id", identity.id)
-          .order("pinned", { ascending: false })
-          .order("updated_at", { ascending: false });
+        aiThreadsRes = await buildAiQuery(selectBase);
       }
 
       const aiThreads = aiThreadsRes.data;
@@ -1948,6 +1964,7 @@ export const getAiConversationThread = createServerFn({ method: "GET" })
           clientMessageId: m.client_message_id || undefined,
           executionId: m.run_id || m.structured_payload?.executionId,
           senderId: m.sender_id,
+          senderName: m.role === "assistant" ? "Waesy Copilot" : "Você",
           isStaffOrAI: m.role === "assistant",
           text: m.content,
           createdAt: m.created_at,
@@ -1959,6 +1976,12 @@ export const getAiConversationThread = createServerFn({ method: "GET" })
           sources: m.structured_payload?.sources || [],
           fsmPhase: m.fsm_phase || m.structured_payload?.fsmPhase,
           fsmState: m.fsm_state || m.structured_payload?.fsmState,
+          plan: m.structured_payload?.plan || [],
+          vfsFiles: m.structured_payload?.vfsFiles || [],
+          liveBrowserFrame: m.structured_payload?.liveBrowserFrame || null,
+          executionMetadata: m.structured_payload?.executionMetadata || undefined,
+          replyToId: m.structured_payload?.replyToId || undefined,
+          userMessageId: m.structured_payload?.userMessageId || undefined,
           attachments: m.attachments || [],
         })),
         artifacts: artifacts || [],
@@ -2009,6 +2032,7 @@ export const getAiConversationThread = createServerFn({ method: "GET" })
         clientMessageId: m.client_message_id || undefined,
         executionId: m.payload?.executionId,
         senderId: m.sender_id,
+        senderName: Boolean(m.is_staff_reply) ? "Waesy Copilot" : "Você",
         isStaffOrAI: Boolean(m.is_staff_reply),
         text: m.message,
         createdAt: m.created_at,
@@ -2020,6 +2044,12 @@ export const getAiConversationThread = createServerFn({ method: "GET" })
         sources: m.payload?.sources || [],
         fsmPhase: m.payload?.fsmPhase,
         fsmState: m.payload?.fsmState,
+        plan: m.payload?.plan || [],
+        vfsFiles: m.payload?.vfsFiles || [],
+        liveBrowserFrame: m.payload?.liveBrowserFrame || null,
+        executionMetadata: m.payload?.executionMetadata || undefined,
+        replyToId: m.payload?.replyToId || undefined,
+        userMessageId: m.payload?.userMessageId || undefined,
         attachments: m.attachments || [],
       })),
       artifacts: artifacts || [],
@@ -2046,6 +2076,14 @@ export interface CopilotExchangeExecutionResult {
     fsmPhase?: CopilotFsmPhase;
     fsmState?: CopilotFsmExecutionState;
     toolCalls?: AiToolExecutionRecord[];
+    plan?: ExecutionPlanStep[];
+    vfsFiles?: WorkspaceVfsFileEntry[];
+    executionMetadata?: {
+      provider?: string;
+      model?: string;
+      totalTokens?: number;
+      durationMs?: number;
+    };
   };
   updatedWorkingMemory: Record<string, any>;
 }
@@ -2461,6 +2499,7 @@ export async function finalizeCopilotExchange(params: {
     replyToId: data.replyToId || null,
     fsmPhase: execution.fsmPhase,
     fsmState: execution.fsmState,
+    executionMetadata: execution.executionMetadata || null,
   };
   const { data: persistedExchange, error: exchangeError } = await db.rpc(
     "persist_ai_conversation_exchange_atomic",
@@ -2537,6 +2576,9 @@ export async function finalizeCopilotExchange(params: {
       fsmPhase: execution.fsmPhase,
       fsmState: execution.fsmState,
       toolCalls: execution.toolCalls || [],
+      plan: execution.plan || [],
+      vfsFiles: execution.vfsFiles || [],
+      executionMetadata: execution.executionMetadata,
     },
     updatedWorkingMemory: execution.updatedMemory,
   };

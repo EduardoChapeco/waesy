@@ -1,8 +1,17 @@
-import React from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { BedDouble, Bus, Calendar, CheckCircle2, Clock, Layers, MapPin } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
 import type { BoardingPointSpec, SanitizedPublicSeat } from "@/lib/tourism/travel-blueprint";
+import { BusSeatMap2D } from "@/components/tourism/groups/bus-seat-map-2d";
+import {
+  buildFallbackSnapshotFromLegacySeats,
+  type SeatPricingPolicy,
+  type SeatReservationRecord,
+  type VehicleLayoutSnapshot,
+} from "@/lib/tourism/bus-seat-engine";
+import { listGroupTourSeatReservationsFn } from "@/services/group-tour-seats-and-closing.functions";
 import { cn } from "@/lib/utils";
 
 interface DepartureOptionLike {
@@ -20,7 +29,10 @@ interface DepartureOptionLike {
 }
 
 interface ExcursionAndPackageBlocksProps {
+  tourId?: string;
   seats?: SanitizedPublicSeat[] | null;
+  layoutSnapshot?: VehicleLayoutSnapshot | null;
+  pricingPolicy?: Partial<SeatPricingPolicy> | null;
   totalSeats?: number | null;
   availableSeats?: number | null;
   busCompanyName?: string | null;
@@ -30,6 +42,7 @@ interface ExcursionAndPackageBlocksProps {
   departureOptions?: DepartureOptionLike[] | null;
   selectedDepartureId?: string | null;
   onSelectDeparture?: (id: string) => void;
+  onOpenBooking?: () => void;
 }
 
 function resolveOptionCents(item: { price_cents?: number; price?: number }): number {
@@ -43,7 +56,10 @@ function resolveOptionCents(item: { price_cents?: number; price?: number }): num
 }
 
 export function ExcursionAndPackageBlocks({
+  tourId,
   seats,
+  layoutSnapshot,
+  pricingPolicy,
   totalSeats,
   availableSeats,
   busCompanyName,
@@ -53,10 +69,58 @@ export function ExcursionAndPackageBlocks({
   departureOptions,
   selectedDepartureId,
   onSelectDeparture,
+  onOpenBooking,
 }: ExcursionAndPackageBlocksProps) {
+  const [liveReservations, setLiveReservations] = useState<SeatReservationRecord[]>([]);
   const safeSeats = Array.isArray(seats) ? seats : [];
-  const freeSeatsCount = safeSeats.filter((s) => s.status === "free").length;
-  const effectiveAvailable = safeSeats.length > 0 ? freeSeatsCount : (availableSeats ?? null);
+  const hasSnapshot = Boolean(layoutSnapshot?.seat_map?.length);
+
+  useEffect(() => {
+    if (!tourId || (!hasSnapshot && safeSeats.length === 0)) return;
+    let active = true;
+    listGroupTourSeatReservationsFn({ data: { tourId, scope: "public" } })
+      .then((res) => {
+        if (active) setLiveReservations(res.reservations || []);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tourId, hasSnapshot, safeSeats.length]);
+
+  const mergedPublicReservations = useMemo(() => {
+    const bySeat = new Map<number, SeatReservationRecord>();
+    for (const r of liveReservations) {
+      bySeat.set(r.seat_number, r);
+    }
+    for (const s of safeSeats) {
+      if (s.status === "reserved" && !bySeat.has(s.seat_number)) {
+        bySeat.set(s.seat_number, {
+          id: `pub-${s.seat_number}`,
+          seat_number: s.seat_number,
+          seat_label: `P-${String(s.seat_number).padStart(2, "0")}`,
+          deck: s.floor || 1,
+          seat_fee_cents: 0,
+          package_price_cents: 0,
+          total_amount_cents: 0,
+          amount_paid_cents: 0,
+          status: "confirmed",
+          payment_status: "paid",
+          booking_source: "online_checkout",
+        });
+      }
+    }
+    return Array.from(bySeat.values());
+  }, [liveReservations, safeSeats]);
+
+  const resolvedTotalSeats = hasSnapshot
+    ? layoutSnapshot!.seat_map.filter((c) => c.type === "seat").length
+    : totalSeats || safeSeats.length;
+  const occupiedCount = mergedPublicReservations.filter(
+    (r) => r.status === "confirmed" || r.status === "boarded" || r.status === "held",
+  ).length;
+  const effectiveAvailable =
+    resolvedTotalSeats > 0 ? Math.max(0, resolvedTotalSeats - occupiedCount) : (availableSeats ?? null);
   const safeBoarding = Array.isArray(boardingPoints) ? boardingPoints : [];
   const safeTiers = Array.isArray(pricingTiers) ? pricingTiers : [];
   const safeExtras = Array.isArray(extraOptions) ? extraOptions : [];
@@ -64,6 +128,7 @@ export function ExcursionAndPackageBlocks({
 
   if (
     safeSeats.length === 0 &&
+    !hasSnapshot &&
     safeBoarding.length === 0 &&
     safeTiers.length === 0 &&
     safeExtras.length === 0 &&
@@ -171,13 +236,13 @@ export function ExcursionAndPackageBlocks({
         </section>
       )}
 
-      {/* ── Mapa Visual de Poltronas (Sem PII) ── */}
-      {safeSeats.length > 0 && (
+      {/* ── Mapa Visual 2D de Poltronas (Sem PII) ── */}
+      {(safeSeats.length > 0 || Boolean(layoutSnapshot?.seat_map?.length)) && (
         <section className="p-5 rounded-xl border border-border bg-card space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
               <Bus className="size-5 text-primary" />
-              <span>Disponibilidade de Poltronas</span>
+              <span>Mapa 2D do Ônibus & Disponibilidade</span>
             </h2>
             <div className="flex flex-wrap items-center gap-2">
               {busCompanyName && (
@@ -187,42 +252,32 @@ export function ExcursionAndPackageBlocks({
               )}
               {effectiveAvailable !== null && (
                 <Badge variant="outline" className="text-xs font-mono">
-                  {effectiveAvailable} / {totalSeats || safeSeats.length} livres
+                  {effectiveAvailable} / {resolvedTotalSeats} livres
                 </Badge>
+              )}
+              {onOpenBooking && (
+                <Button
+                  type="button"
+                  onClick={onOpenBooking}
+                  className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold focus-visible:ring-2"
+                >
+                  Escolher Poltrona & Reservar
+                </Button>
               )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-2">
-              <span className="size-3 rounded-sm bg-success/20 border border-success/50" />
-              <span>Livre ({freeSeatsCount})</span>
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <span className="size-3 rounded-sm bg-muted border border-border" />
-              <span>Reservada ({safeSeats.filter((s) => s.status === "reserved").length})</span>
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-6 lg:grid-cols-12 gap-2">
-            {safeSeats.map((seat) => {
-              const isFree = seat.status === "free";
-              return (
-                <div
-                  key={`${seat.floor}-${seat.seat_number}`}
-                  aria-label={`Poltrona ${seat.seat_number}: ${isFree ? "livre" : "indisponível"}`}
-                  className={cn(
-                    "h-11 rounded-lg border flex items-center justify-center text-xs font-mono font-bold",
-                    isFree
-                      ? "bg-success/10 border-success/40 text-foreground"
-                      : "bg-muted border-border text-muted-foreground line-through",
-                  )}
-                >
-                  {String(seat.seat_number).padStart(2, "0")}
-                </div>
-              );
-            })}
-          </div>
+          <BusSeatMap2D
+            layout={
+              hasSnapshot
+                ? layoutSnapshot!
+                : buildFallbackSnapshotFromLegacySeats(safeSeats)
+            }
+            reservations={mergedPublicReservations}
+            mode="readonly"
+            viewerRole="public"
+            pricingPolicy={pricingPolicy}
+          />
         </section>
       )}
 

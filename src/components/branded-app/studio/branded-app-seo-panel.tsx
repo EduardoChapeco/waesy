@@ -84,11 +84,11 @@ export function BrandedAppSeoPanel({
     );
   }
 
-  const previewTitle = seoTitle.trim() || appName || "App Oficial";
+  const previewTitle = seoTitle.trim() || appName || "Aplicativo";
   const previewDesc =
     seoDescription.trim() ||
     fallbackDescription.trim() ||
-    `Acesse o aplicativo oficial e catálogo digital de ${previewTitle}.`;
+    `Acesse o catálogo digital e atendimento de ${previewTitle}.`;
   const keywordTags = seoKeywords
     .split(",")
     .map((k) => k.trim())

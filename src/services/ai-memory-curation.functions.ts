@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
@@ -239,7 +240,10 @@ export const queryMemory = createServerFn({ method: "POST" })
     }
 
     if (input.searchTerm && input.searchTerm.trim().length > 0) {
-      query = query.or(`memory_key.ilike.%${input.searchTerm}%,memory_value.ilike.%${input.searchTerm}%`);
+      const safeTerm = sanitizePostgrestFilterValue(input.searchTerm);
+      if (safeTerm) {
+        query = query.or(`memory_key.ilike.%${safeTerm}%,memory_value.ilike.%${safeTerm}%`);
+      }
     }
 
     const { data: rows, error } = await query;

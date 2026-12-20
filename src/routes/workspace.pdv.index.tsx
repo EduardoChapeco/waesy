@@ -1,7 +1,8 @@
 import { createFileRoute, useNavigate, Link, isRedirect, useRouter } from "@tanstack/react-router";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { ShoppingCart, Search, CreditCard, Banknote, QrCode, MonitorPause, X, Plus, Minus, Receipt, Percent, Utensils, Printer, Barcode, CheckCircle2, Maximize2, Minimize2, ExternalLink, Keyboard, User, Coffee, ShoppingBag, Clock, ArrowUpRight, ArrowDownLeft, Trash2, Layers, Image as ImageIcon, Share2, Loader2, ChefHat, Armchair, Users, FileText, Smartphone } from "lucide-react";
+import { ShoppingCart, Search, CreditCard, Banknote, QrCode, MonitorPause, X, Plus, Minus, Receipt, Percent, Utensils, Printer, Barcode, CheckCircle2, Maximize2, Minimize2, ExternalLink, Keyboard, User, Coffee, ShoppingBag, Clock, ArrowUpRight, ArrowDownLeft, Trash2, Layers, Image as ImageIcon, Share2, Loader2, ChefHat, Armchair, Users, FileText, Smartphone, BarChart3 } from "lucide-react";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { ModuleTourModal, type TourSlide } from "@/components/ui/module-tour-modal";
 import { DigitalCompanionCard, type CompanionCardSectionItem, type CompanionRuleItem, type CompanionContactItem } from "@/components/documents/digital-companion-card";
 
@@ -39,6 +40,8 @@ import { generateContractFromOrder } from "@/services/contracts.functions";
 import { printThermalReceipt, buildEscPosReceipt, sendBytesToSerialPrinter, type ThermalReceiptData } from "@/lib/thermal-printer";
 import { getActiveRegister, openRegister, processPOSSale, addRegisterEntry } from "@/services/cash.functions";
 import { listAdminProducts } from "@/services/admin-catalog.functions";
+import { listWorkspacePackages, sellPackageOrServiceAtPos } from "@/services/service-packages.functions";
+import { listBookingServices } from "@/services/booking.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
@@ -58,7 +61,7 @@ import { processPosMultiPayment } from "@/services/pdv.functions";
 import { listPriceTables, type PriceTableDTO } from "@/services/price-tables.functions";
 import { getStoreFloorPlan } from "@/services/reservations.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
-import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { getNicheSemantics, isFoodDeliveryNiche } from "@/lib/niches/niche-semantics";
 import { resolveStorePaymentPolicy } from "@/lib/pricing/payment-policy";
 import { BarcodeScannerModal, useUSBScanner } from "@/components/scanner/barcode-scanner-modal";
 import { calcWeightedItemPriceCents, parseWeighableEan13 } from "@/lib/pos/weighable-barcode";
@@ -175,22 +178,26 @@ export const Route = createFileRoute("/workspace/pdv/")({
      const session = (context as any)?.session;
      const activeRegister = await getActiveRegister().catch(() => null);
 
-     const [catalog, priceTables, store] = await Promise.all([
+     const [catalog, priceTables, store, packages, servicesRes] = await Promise.all([
        listAdminProducts().catch(() => []),
        listPriceTables().catch(() => []),
        ensureWorkspaceStoreSettings((context as any)?.queryClient),
+       listWorkspacePackages().catch(() => []),
+       listBookingServices().catch(() => ({ data: [] })),
      ]);
 
      return {
        activeRegister: activeRegister || null,
        catalog: catalog || [],
+       packages: packages || [],
+       services: (servicesRes as any)?.data || [],
        priceTables: priceTables || [],
        store: store || null,
        userRole: session?.role || "seller",
      };
    } catch (err) {
      console.error("[loader:workspace.pdv.index] Unhandled loader error:", err);
-     return { activeRegister: null, catalog: [], priceTables: [], store: null, userRole: "seller" };
+     return { activeRegister: null, catalog: [], packages: [], services: [], priceTables: [], store: null, userRole: "seller" };
    }
  },
  errorComponent: ({ error }) => {
@@ -253,7 +260,7 @@ interface SplitPayment {
 }
 
 function PdvTerminal() {
-  const { activeRegister, catalog = [], priceTables = [], store, userRole = "seller" } = ((Route.useLoaderData?.() as any) || {});
+  const { activeRegister, catalog = [], packages = [], services = [], priceTables = [], store, userRole = "seller" } = ((Route.useLoaderData?.() as any) || {});
   const isManager = Boolean(
     userRole === "owner" ||
     userRole === "admin" ||
@@ -274,6 +281,7 @@ function PdvTerminal() {
     [semantics],
   );
 
+  const [activeView, setActiveView] = useState<"terminal" | "dashboard">("terminal");
   const [cart, setCart] = useState<CartItem[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [posSettingsOpen, setPosSettingsOpen] = useState(false);
@@ -425,17 +433,19 @@ function PdvTerminal() {
  const [discountInput, setDiscountInput] = useState("");
  const [splitCount, setSplitCount] = useState<number>(1);
 
- // Categorias extraídas dos produtos
+ // Categorias extraídas dos produtos, combos e serviços
  const categories = useMemo(() => {
  const set = new Set<string>();
+ if ((packages || []).length > 0) set.add("Combos & Pacotes");
+ if ((services || []).length > 0) set.add("Serviços");
  (catalog || []).forEach((p: any) => {
  if (p.category?.name) set.add(p.category.name);
  else if (p.category_name) set.add(p.category_name);
  });
  return Array.from(set);
- }, [catalog]);
+ }, [catalog, packages, services]);
 
- // Lista achatada de produtos
+ // Lista achatada de produtos + combos/pacotes + serviços
  const flatProducts = useMemo(() => {
  const flat: any[] = [];
  (catalog || []).forEach((p: any) => {
@@ -451,8 +461,49 @@ function PdvTerminal() {
  });
  }
  });
+ (packages || [])
+   .filter((pkg: any) => pkg.is_active !== false)
+   .forEach((pkg: any) => {
+     flat.push({
+       product: {
+         id: pkg.id,
+         title: pkg.title,
+         slug: pkg.slug || pkg.id,
+         price_cents: pkg.price_cents,
+         image_url: pkg.cover_image_url || null,
+         category_name: "Combos & Pacotes",
+         __posKind: "package",
+         __rawPackage: pkg,
+       },
+       variant: {
+         id: pkg.id,
+         sku: `PKG-${String(pkg.id).slice(0, 6).toUpperCase()}`,
+         price_override_cents: pkg.price_cents,
+       },
+     });
+   });
+ (services || [])
+   .filter((svc: any) => svc.status !== "archived")
+   .forEach((svc: any) => {
+     flat.push({
+       product: {
+         id: svc.id,
+         title: svc.title,
+         slug: svc.id,
+         price_cents: svc.price_cents,
+         image_url: svc.image_url || null,
+         category_name: "Serviços",
+         __posKind: "service",
+       },
+       variant: {
+         id: svc.id,
+         sku: `SRV-${String(svc.id).slice(0, 6).toUpperCase()}`,
+         price_override_cents: svc.price_cents,
+       },
+     });
+   });
  return flat;
- }, [catalog]);
+ }, [catalog, packages, services]);
 
  // Contagem O(1) de produtos por categoria
  const categoryCounts = useMemo(() => {
@@ -866,7 +917,12 @@ function PdvTerminal() {
 
  setIsProcessing(true);
  try {
- const itemsPayload = cart.map((i) => ({
+ const physicalItems = cart.filter((i) => !i.product.__posKind);
+ const serviceOrPackageItems = cart.filter((i) => Boolean(i.product.__posKind));
+
+ let res: any = null;
+ if (physicalItems.length > 0) {
+ const itemsPayload = physicalItems.map((i) => ({
  variantId: i.variant.id,
  qty: i.qty,
  priceCents: i.unitPriceCents,
@@ -874,7 +930,7 @@ function PdvTerminal() {
  sku: i.variant.sku || i.product.slug,
  }));
 
- const res = await processPOSSale({
+ res = await processPOSSale({
  data: {
  registerId: activeRegister?.id,
  items: itemsPayload,
@@ -888,6 +944,24 @@ function PdvTerminal() {
  : "Cliente Avulso Balcão",
  },
  });
+ }
+
+ for (const spItem of serviceOrPackageItems) {
+ const spRes = await sellPackageOrServiceAtPos({
+ data: {
+ kind: spItem.product.__posKind,
+ item_id: spItem.product.id,
+ qty: spItem.qty,
+ payment_method: primaryPaymentMethod,
+ register_id: activeRegister?.id,
+ customer_name: customerDoc.trim() ? `CPF: ${customerDoc}` : "Cliente Balcão PDV",
+ discount_cents: physicalItems.length === 0 ? discountCents : 0,
+ },
+ });
+ if (!res?.orderId && spRes?.order_id) {
+ res = { orderId: spRes.order_id };
+ }
+ }
 
   if (res?.orderId && effectivePayments.length > 1) {
     const mapPosMethod = (
@@ -1246,240 +1320,273 @@ function PdvTerminal() {
 
  return (
  <div className="flex flex-col h-full max-h-screen overflow-hidden bg-background rounded-lg border border-border/80 shadow-xs">
- {/* ── BARRA SUPERIOR OPERACIONAL (POS Header) ── */}
- <header className="p-3 px-4 border-b border-border/70 bg-card flex flex-wrap items-center justify-between gap-3 shrink-0">
- <div className="flex items-center gap-2 flex-1 min-w-72 max-w-xl">
- <div className="relative flex-1">
- <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
- <Input
- ref={searchInputRef}
- value={searchQuery}
- onChange={(e) => setSearchQuery(e.target.value)}
- placeholder={semantics.searchItemPlaceholder || "Buscar por nome ou código de barras... [F2]"}
- className="pl-9 h-11 min-h-11 text-xs rounded-lg bg-background border-border/80 focus-visible:ring-1"
- autoFocus
- />
- </div>
- <Button
- type="button"
- variant="outline"
- onClick={() => setScannerOpen(true)}
- title="Scanner de Código de Barras / Balança EAN-13"
- aria-label="Abrir leitor de código de barras"
- className="h-11 min-h-11 shrink-0 rounded-lg px-3 gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- >
- <Barcode className="size-4 text-primary" aria-hidden="true" />
- <span className="hidden 2xl:inline text-xs font-semibold">Leitor</span>
- </Button>
- </div>
+ {/* ── BARRA CANÔNICA OPERACIONAL (POS Header) ── */}
+ <WorkspaceCanonicalToolbar
+   title="Frente de Caixa"
+   className="px-4 pt-3 pb-2 border-b border-border/70 bg-card shrink-0"
+   tabs={[
+     { id: "terminal", label: "Terminal PDV", icon: ShoppingCart },
+     { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+   ]}
+   activeTab={activeView}
+   onTabChange={(val) => setActiveView(val as "terminal" | "dashboard")}
+   searchValue={searchQuery}
+   onSearchChange={setSearchQuery}
+   searchPlaceholder={semantics.searchItemPlaceholder || "Buscar por nome ou código de barras... [F2]"}
+   filterSlot={
+     <div className="flex flex-wrap items-center gap-2">
+       <Button
+         type="button"
+         variant="outline"
+         onClick={() => setScannerOpen(true)}
+         title="Scanner de Código de Barras / Balança EAN-13"
+         aria-label="Abrir leitor de código de barras"
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 shrink-0 rounded-lg px-3 gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+       >
+         <Barcode className="size-4 text-primary" aria-hidden="true" />
+         <span className="hidden 2xl:inline text-xs font-semibold">Leitor</span>
+       </Button>
 
- {/* Seletor de Modo de Atendimento Dinâmico por Nicho */}
- <div className="flex items-center gap-2 p-1 bg-muted/40 rounded-lg border border-border/60">
- {availableModes.map((mode: any) => {
- const isSelected = serviceMode === mode.id;
- return (
- <button
- key={mode.id}
- type="button"
- onClick={() => setServiceMode(mode.id)}
- className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors duration-200 cursor-pointer ${
- isSelected
- ? "bg-primary text-primary-foreground shadow-xs"
- : "text-muted-foreground hover:text-foreground"
- } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
- >
- <span>{mode.label}</span>
- </button>
- );
- })}
- </div>
+       {/* Seletor de Modo de Atendimento Dinâmico por Nicho */}
+       <div className="flex items-center gap-2 p-1 bg-muted/40 rounded-lg border border-border/60">
+         {availableModes.map((mode: any) => {
+           const isSelected = serviceMode === mode.id;
+           return (
+             <button
+               key={mode.id}
+               type="button"
+               onClick={() => setServiceMode(mode.id)}
+               className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors duration-200 cursor-pointer ${
+                 isSelected
+                   ? "bg-primary text-primary-foreground shadow-xs"
+                   : "text-muted-foreground hover:text-foreground"
+               } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+             >
+               <span>{mode.label}</span>
+             </button>
+           );
+         })}
+       </div>
 
- {/* Identificador Dinâmico (ex: Mesa, Comanda, Nome do Viajante, Reserva) */}
- {(() => {
- const currentModeObj = availableModes.find((m: any) => m.id === serviceMode);
- if (currentModeObj && currentModeObj.placeholder) {
- return (
- <div className="w-40">
- <Input
- placeholder={currentModeObj.placeholder}
- value={tableOrComandaNumber}
- onChange={(e) => setTableOrComandaNumber(e.target.value)}
- className="h-11 min-h-11 sm:h-9 text-xs rounded-lg font-mono text-center bg-background"
- />
- </div>
- );
- }
- return null;
- })()}
+       {/* Identificador Dinâmico (ex: Mesa, Comanda, Nome do Viajante, Reserva) */}
+       {(() => {
+         const currentModeObj = availableModes.find((m: any) => m.id === serviceMode);
+         if (currentModeObj && currentModeObj.placeholder) {
+           return (
+             <div className="w-40">
+               <Input
+                 placeholder={currentModeObj.placeholder}
+                 value={tableOrComandaNumber}
+                 onChange={(e) => setTableOrComandaNumber(e.target.value)}
+                 className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs rounded-lg font-mono text-center bg-background"
+               />
+             </div>
+           );
+         }
+         return null;
+       })()}
 
- {/* Ações Rápidas de Operação */}
- <div className="flex items-center gap-2">
- <Button
- type="button"
- variant="outline"
- size="sm"
- onClick={handleSuspendCurrentCart}
- disabled={cart.length === 0}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-2 px-3 focus-visible:ring-2"
- title="Suspender atendimento atual"
- >
- <MonitorPause className="size-3.5 text-warning" aria-hidden="true" />
- <span className="hidden xl:inline">Suspender</span>
- </Button>
+       <Button
+         type="button"
+         variant="outline"
+         size="sm"
+         onClick={handleSuspendCurrentCart}
+         disabled={cart.length === 0}
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-2 px-3 focus-visible:ring-2"
+         title="Suspender atendimento atual"
+       >
+         <MonitorPause className="size-3.5 text-warning" aria-hidden="true" />
+         <span className="hidden xl:inline">Suspender</span>
+       </Button>
 
- {suspendedSales.length > 0 ? (
- <Button
- type="button"
- variant="outline"
- size="sm"
- onClick={() => setSuspendedModalOpen(true)}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-2 px-3 border-primary/40 text-primary focus-visible:ring-2"
- >
- <Clock className="size-3.5" aria-hidden="true" />
- <span>Suspensas ({suspendedSales.length})</span>
- </Button>
- ) : null}
+       {suspendedSales.length > 0 ? (
+         <Button
+           type="button"
+           variant="outline"
+           size="sm"
+           onClick={() => setSuspendedModalOpen(true)}
+           className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-2 px-3 border-primary/40 text-primary focus-visible:ring-2"
+         >
+           <Clock className="size-3.5" aria-hidden="true" />
+           <span>Suspensas ({suspendedSales.length})</span>
+         </Button>
+       ) : null}
 
- <Button
- variant="outline"
- size="sm"
- onClick={() => openQuickMovement("sangria")}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1 px-3"
- title="Sangria Rápida [F7]"
- >
- <ArrowUpRight className="size-3.5 text-rose-500" />
- <span className="hidden xl:inline">Sangria (F7)</span>
- </Button>
+       <Button
+         variant="outline"
+         size="sm"
+         onClick={() => openQuickMovement("sangria")}
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3"
+         title="Sangria Rápida [F7]"
+       >
+         <ArrowUpRight className="size-3.5 text-rose-500" />
+         <span className="hidden xl:inline">Sangria (F7)</span>
+       </Button>
 
- <Button
- variant="outline"
- size="sm"
- onClick={() => openQuickMovement("suprimento")}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1 px-3"
- title="Suprimento Rápido [F8]"
- >
- <ArrowDownLeft className="size-3.5 text-emerald-500" />
- <span className="hidden xl:inline">Suprimento (F8)</span>
- </Button>
+       <Button
+         variant="outline"
+         size="sm"
+         onClick={() => openQuickMovement("suprimento")}
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3"
+         title="Suprimento Rápido [F8]"
+       >
+         <ArrowDownLeft className="size-3.5 text-emerald-500" />
+         <span className="hidden xl:inline">Suprimento (F8)</span>
+       </Button>
 
- <Button
- variant="outline"
- size="sm"
- onClick={() => setPosSettingsOpen(true)}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1 px-3 border-border/80 text-foreground hover:bg-muted"
- title="Regras & Governança do PDV"
- >
- <Percent className="size-3.5 text-primary" />
- <span className="hidden xl:inline">Regras PDV</span>
- </Button>
+       <Button
+         variant="outline"
+         size="sm"
+         onClick={() => setPosSettingsOpen(true)}
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3 border-border/80 text-foreground hover:bg-muted"
+         title="Regras & Governança do PDV"
+       >
+         <Percent className="size-3.5 text-primary" />
+         <span className="hidden xl:inline">Regras PDV</span>
+       </Button>
 
- <Button
- variant="outline"
- size="sm"
- onClick={handlePrintBlindClosing}
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1 px-3 border-border/80 text-foreground hover:bg-muted"
- title="Fechamento de Turno"
- >
- <Printer className="size-3.5 text-primary" />
- <span className="hidden xl:inline">Conferência Cega</span>
- </Button>
+       <Button
+         variant="outline"
+         size="sm"
+         onClick={handlePrintBlindClosing}
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3 border-border/80 text-foreground hover:bg-muted"
+         title="Fechamento de Turno"
+       >
+         <Printer className="size-3.5 text-primary" />
+         <span className="hidden xl:inline">Conferência Cega</span>
+       </Button>
 
- <Button
- variant="ghost"
- size="icon"
- onClick={() => setShortcutsModalOpen(true)}
- className="size-11 min-h-11 sm:size-9 rounded-lg text-muted-foreground hover:text-foreground"
- title="Atalhos de Teclado"
- >
- <Keyboard className="size-4" />
- </Button>
+       <Button
+         variant="ghost"
+         size="icon"
+         onClick={() => setShortcutsModalOpen(true)}
+         className="size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg text-muted-foreground hover:text-foreground"
+         title="Atalhos de Teclado"
+       >
+         <Keyboard className="size-4" />
+       </Button>
 
- <Button
- variant="ghost"
- size="icon"
- onClick={toggleFullscreen}
- className="size-11 min-h-11 sm:size-9 rounded-lg text-muted-foreground hover:text-foreground"
- title="Alternar Tela Cheia"
- >
- {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
- </Button>
+       <Button
+         variant="ghost"
+         size="icon"
+         onClick={toggleFullscreen}
+         className="size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg text-muted-foreground hover:text-foreground"
+         title="Alternar Tela Cheia"
+       >
+         {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+       </Button>
 
- <Button
- variant="ghost"
- size="icon"
- onClick={() => {
-   if (typeof window !== "undefined") {
-     const isStandalone = new URLSearchParams(window.location.search).get("view") === "standalone";
-     const url = new URL(window.location.href);
-     if (isStandalone) {
-       url.searchParams.delete("view");
-       window.location.href = url.toString();
-     } else {
-       url.searchParams.set("view", "standalone");
-       window.open(url.toString(), "_blank");
-     }
+       <Button
+         variant="ghost"
+         size="icon"
+         onClick={() => {
+           if (typeof window !== "undefined") {
+             const isStandalone = new URLSearchParams(window.location.search).get("view") === "standalone";
+             const url = new URL(window.location.href);
+             if (isStandalone) {
+               url.searchParams.delete("view");
+               window.location.href = url.toString();
+             } else {
+               url.searchParams.set("view", "standalone");
+               window.open(url.toString(), "_blank");
+             }
+           }
+         }}
+         className="size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg text-muted-foreground hover:text-foreground"
+         title="Abrir PDV em Janela Própria Dedicada (Modo PDV Puro)"
+       >
+         <ExternalLink className="size-4" />
+       </Button>
+
+       {isFoodDeliveryNiche(semantics) && (
+         <>
+       <Button
+         asChild
+         variant="outline"
+         size="sm"
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
+         title="Cozinha (KDS)"
+       >
+         <Link to="/workspace/pdv/cozinha">
+           <ChefHat className="size-3.5 text-orange-500" />
+           <span className="hidden xl:inline">Cozinha</span>
+         </Link>
+       </Button>
+
+       <Button
+         asChild
+         variant="outline"
+         size="sm"
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
+         title="Comandas"
+       >
+         <Link to="/workspace/pdv/comandas">
+           <Utensils className="size-3.5 text-warning-strong" />
+           <span className="hidden xl:inline">Comandas</span>
+         </Link>
+       </Button>
+
+       <Button
+         asChild
+         variant="outline"
+         size="sm"
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
+         title="Mapa de Reservas do Salão"
+       >
+         <Link to="/workspace/reservas">
+           <Armchair className="size-3.5 text-primary" />
+           <span className="hidden xl:inline">Reservas</span>
+         </Link>
+       </Button>
+         </>
+       )}
+
+       <Button
+         asChild
+         variant="outline"
+         size="sm"
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
+       >
+         <Link to="/workspace/financeiro/caixa">
+           <Clock className="size-3.5 text-emerald-500" />
+           <span>Turno</span>
+         </Link>
+       </Button>
+     </div>
    }
- }}
- className="size-11 min-h-11 sm:size-9 rounded-lg text-muted-foreground hover:text-foreground"
- title="Abrir PDV em Janela Própria Dedicada (Modo PDV Puro)"
- >
- <ExternalLink className="size-4" />
- </Button>
+ />
 
- <Button
- asChild
- variant="outline"
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1"
- title="Cozinha (KDS)"
- >
- <Link to="/workspace/pdv/cozinha">
- <ChefHat className="size-3.5 text-orange-500" />
- <span className="hidden xl:inline">Cozinha</span>
- </Link>
- </Button>
-
- <Button
- asChild
- variant="outline"
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1"
- title="Comandas"
- >
- <Link to="/workspace/pdv/comandas">
- <Utensils className="size-3.5 text-warning-strong" />
- <span className="hidden xl:inline">Comandas</span>
- </Link>
- </Button>
-
- <Button
- asChild
- variant="outline"
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1"
- title="Mapa de Reservas do Salão"
- >
- <Link to="/workspace/reservas">
- <Armchair className="size-3.5 text-primary" />
- <span className="hidden xl:inline">Reservas</span>
- </Link>
- </Button>
-
- <Button
- asChild
- variant="outline"
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-bold gap-1"
- >
- <Link to="/workspace/financeiro/caixa">
- <Clock className="size-3.5 text-emerald-500" />
- <span>Turno</span>
- </Link>
- </Button>
- </div>
- </header>
-
- {/* ── ÁREA PRINCIPAL DO PDV ── */}
+ {activeView === "dashboard" ? (
+   <div className="flex-1 p-4 sm:p-6 overflow-y-auto space-y-6">
+     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+       <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+         <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Fundo de Troco Inicial</span>
+         <p className="text-2xl font-mono font-bold text-foreground">
+           {formatMoney(activeRegister?.initial_balance_cents || 0)}
+         </p>
+         <p className="text-xs text-muted-foreground">Turno ativo no terminal</p>
+       </div>
+       <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+         <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Itens no Catálogo</span>
+         <p className="text-2xl font-mono font-bold text-primary">{flatProducts.length}</p>
+         <p className="text-xs text-muted-foreground">{categories.length} categorias disponíveis</p>
+       </div>
+       <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+         <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Itens no Carrinho</span>
+         <p className="text-2xl font-mono font-bold text-foreground">
+           {cart.reduce((acc, item) => acc + item.qty, 0)}
+         </p>
+         <p className="text-xs text-muted-foreground">Subtotal: {formatMoney(cart.reduce((acc, item) => acc + item.unitPriceCents * item.qty, 0))}</p>
+       </div>
+       <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
+         <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Vendas Suspensas</span>
+         <p className="text-2xl font-mono font-bold text-warning-strong">{suspendedSales.length}</p>
+         <p className="text-xs text-muted-foreground">Aguardando retomada no caixa</p>
+       </div>
+     </div>
+   </div>
+ ) : (
+ /* ── ÁREA PRINCIPAL DO PDV ── */
  <div className="flex-1 flex flex-row min-h-0 overflow-hidden">
  {/* Coluna Esquerda: Catálogo Tátil de Produtos */}
  <div className="flex-1 flex flex-col min-w-0 border-r border-border/70 overflow-hidden">
@@ -1599,6 +1706,7 @@ function PdvTerminal() {
  {renderTicketBody()}
  </div>
  </div>
+ )}
 
  
       {/* ── DIALOG DE AUTORIZAÇÃO GERENCIAL (CANCELAMENTOS, DESCONTOS, ESTORNOS) ── */}
@@ -1630,7 +1738,7 @@ function PdvTerminal() {
       <Dialog open={isFloorPlanModalOpen} onOpenChange={setIsFloorPlanModalOpen}>
         <DialogContent className="sm:max-w-2xl w-full p-0 gap-0 overflow-hidden rounded-lg bg-card border border-border">
           <DialogHeader className="p-5 pb-3 border-b border-border/80 bg-muted/20">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="size-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                   <Armchair className="size-5" />

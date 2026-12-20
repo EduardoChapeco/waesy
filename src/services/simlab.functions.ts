@@ -149,7 +149,7 @@ export async function fetchSyntheticArchetypes(data?: {
       tableName: "synthetic_population_archetypes",
       contractName: "listSyntheticArchetypes",
     });
-    throw new Error(`Falha ao carregar arquétipos do SimLab: ${err.message}`);
+    throw new Error(`Falha ao carregar perfis do Simulador: ${err.message}`);
   }
 }
 
@@ -518,13 +518,13 @@ function buildScientificReviewerSquad(
 
   return [
     {
-      reviewer_name: "Dr. Henrique Moura — Econometrista Chefe (McFadden & POF/IBGE)",
-      role: "Auditoria de Solvência Familiar, Utilidade Logit e Elasticidade-Preço",
+      reviewer_name: "Dr. Henrique Moura — Economista e Pesquisa de Consumo",
+      role: "Análise de Poder de Compra e Sensibilidade a Preço",
       credibility_score: Math.min(98, Math.max(60, Math.round(78 + summary.overall_approval_rate * 0.18))),
       critique:
         offerPrice > 0
-          ? `A média ponderada de intenção foi de ${summary.mean_intent_percent}% (Mediana: ${summary.median_intent_percent}%, Moda: ${summary.mode_intent_percent}%, Desvio-Padrão: ±${summary.std_dev_intent}%). O preço modal de reserva (WTP) da coorte é R$ ${summary.mode_reservation_price_brl.toFixed(2)} e o ponto ótimo de maximização de receita é R$ ${summary.optimal_price_point_brl.toFixed(2)} (${priceDeltaPercent >= 0 ? "+" : ""}${priceDeltaPercent}% sobre o preço testado), com elasticidade E_d = ${summary.price_elasticity_score}.`
-          : `Sem preço nominal fixado, a utilidade média ponderada atingiu ${summary.mean_intent_percent}% com preço modal de reserva estimado em R$ ${summary.mode_reservation_price_brl.toFixed(2)}.`,
+          ? `A intenção média de compra foi de ${summary.mean_intent_percent}% (mediana de ${summary.median_intent_percent}%). O preço mais aceito pelo público é R$ ${summary.mode_reservation_price_brl.toFixed(2)} e o ponto ideal para maximizar receita é R$ ${summary.optimal_price_point_brl.toFixed(2)} (${priceDeltaPercent >= 0 ? "+" : ""}${priceDeltaPercent}% sobre o preço testado).`
+          : `Sem preço fixo informado, a intenção média de compra atingiu ${summary.mean_intent_percent}% com preço sugerido de R$ ${summary.mode_reservation_price_brl.toFixed(2)}.`,
       detected_biases:
         summary.std_dev_intent > 22
           ? ["Alta dispersão entre classes sociais (polarização de renda POF)"]
@@ -537,10 +537,10 @@ function buildScientificReviewerSquad(
             : "rejected",
     },
     {
-      reviewer_name: "Dra. Sofia Alencar — Cientista Comportamental (Kahneman Sistema 1/2)",
-      role: "Análise de Fricção Cognitiva, Prova Social & Viralidade no Feed",
+      reviewer_name: "Dra. Sofia Alencar — Especialista em Comportamento do Consumidor",
+      role: "Análise de Clareza da Oferta, Prova Social e Compartilhamento",
       credibility_score: Math.min(96, Math.max(58, Math.round(74 + summary.social_virality_index * 2.2))),
-      critique: `O Índice de Viralidade Social atingiu ${summary.social_virality_index}/10 com NPS sintético de ${summary.synthetic_nps}. Principais gatilhos ativados: ${topTriggers.join(", ") || "valor prático direto"}. Principais barreiras cognitivas: ${topBarriers.join(", ") || "cautela financeira"}.`,
+      critique: `O potencial de compartilhamento atingiu ${summary.social_virality_index}/10 com satisfação estimada de ${summary.synthetic_nps}. Principais atrativos: ${topTriggers.join(", ") || "valor prático direto"}. Principais objeções: ${topBarriers.join(", ") || "cautela financeira"}.`,
       detected_biases:
         summary.rejection_rate > 35
           ? ["Aversão à perda ativada por percepção de comprometimento mensal elevado"]
@@ -548,10 +548,10 @@ function buildScientificReviewerSquad(
       status: summary.rejection_rate <= 35 ? "passed" : "warning",
     },
     {
-      reviewer_name: "Dr. Marcos Viana — Estrategista de Teoria dos Jogos (Concordia P2P)",
-      role: "Simulação de Barganha no PIX, Descontos e Cascata Temporal 30 Dias",
+      reviewer_name: "Dr. Marcos Viana — Especialista em Precificação e Mercado",
+      role: "Simulação de Descontos à Vista no PIX e Demanda em 30 Dias",
       credibility_score: 91,
-      critique: `Na arena de negociação P2P, o preço de equilíbrio (clearing price) converge para R$ ${summary.p2p_clearing_price_brl.toFixed(2)}. Na projeção Chronos de 30 dias, a adoção acumulada estimada chega a ${summary.chronos_temporal_cascade[3]?.cumulative_buyers_per_100 ?? summary.mean_intent_percent} compradores a cada 100 impactos qualificados.`,
+      critique: `Na simulação de negociação, o preço de equilíbrio converge para R$ ${summary.p2p_clearing_price_brl.toFixed(2)}. Na projeção de 30 dias, a adesão acumulada estimada chega a ${summary.chronos_temporal_cascade[3]?.cumulative_buyers_per_100 ?? summary.mean_intent_percent} compradores a cada 100 pessoas impactadas.`,
       detected_biases: ["Desconto à vista no PIX destrava compradores das classes B2 e C1"],
       status: summary.overall_approval_rate >= 35 ? "passed" : "warning",
     },
@@ -567,16 +567,16 @@ function buildRecommendedActions(
 
   if (offerPrice > 0 && Math.abs(summary.optimal_price_point_brl - offerPrice) >= offerPrice * 0.05) {
     actions.push({
-      title: `Calibrar preço para o Ponto Ótimo Econométrico (R$ ${summary.optimal_price_point_brl.toFixed(2)})`,
-      description: `A curva de demanda McFadden mostra maximização de receita bruta em R$ ${summary.optimal_price_point_brl.toFixed(2)}, com preço psicológico modal (WTP) em R$ ${summary.mode_reservation_price_brl.toFixed(2)} e preço de fechamento P2P no PIX em R$ ${summary.p2p_clearing_price_brl.toFixed(2)}.`,
+      title: `Ajustar preço para a faixa ideal estimada (R$ ${summary.optimal_price_point_brl.toFixed(2)})`,
+      description: `A simulação de demanda aponta maior potencial de faturamento em R$ ${summary.optimal_price_point_brl.toFixed(2)}, com valor mais aceito em R$ ${summary.mode_reservation_price_brl.toFixed(2)} e estimativa de fechamento no PIX em R$ ${summary.p2p_clearing_price_brl.toFixed(2)}.`,
       priority: "alta",
     });
   }
 
   if (topBarriers.length > 0) {
     actions.push({
-      title: "Neutralizar a Objeção Dominante já no Headline/Criativo",
-      description: `A barreira mais citada pelo enxame foi "${topBarriers[0]}". Adicione prova social local, garantia explícita e simulação de parcela logo no primeiro bloco visual.`,
+      title: "Responder à principal objeção já no início da oferta",
+      description: `A objeção mais citada na simulação foi "${topBarriers[0]}". Adicione prova social local, garantia clara e opção de parcelamento logo no início.`,
       priority: "alta",
     });
   }
@@ -744,7 +744,7 @@ export async function executeSimLabBatchSimulation(data: {
       reviewer_reports: reviewerReports,
       recommended_actions: recommendedActions,
       evidence_level: "econometric_hybrid_swarm",
-      methodology: `Motor Híbrido SimLabs 4.0: Cognição Multiagente (${generated.provider}/${generated.model}) + Utilidade Aleatória de McFadden (Logit), Solvência Orçamentária POF/IBGE (${preset.municipality}), Intervalo de Wilson 95% e Grafo Temporal Chronos.`,
+      methodology: `Simulação de mercado regional (${preset.municipality}) considerando perfil de renda, faixas de preço e projeção de vendas em 30 dias.`,
       calibration_status: "fit_requires_holdout",
       provenance: {
         record_kind: "simlab_v4_econometric_hybrid_synthesis",
@@ -774,9 +774,9 @@ export async function executeSimLabBatchSimulation(data: {
         } as any ),
       },
       limitations: [
-        `Coorte sintética estratificada para ${preset.municipality} (${selectedProfiles.length} perfis com restrição orçamentária POF/IBGE).`,
-        "As probabilidades individuais são calculadas mecanicamente via função Logit de McFadden sobre os escores cognitivos e a solvência real da persona.",
-        "Para calibração bayesiana de 100% de precisão local, vincule a simulação a uma campanha ou produto ativo e execute o Loop de Calibração Real após as primeiras impressões/vendas.",
+        `Amostra de perfis para ${preset.municipality} (${selectedProfiles.length} perfis simulados com base em renda regional).`,
+        "As probabilidades individuais são estimadas com base no perfil, renda e sensibilidade a preço de cada participante.",
+        "Para ajustar ainda mais a precisão local, vincule a simulação a uma campanha ou produto ativo após as primeiras vendas.",
       ],
       synthesized_at: new Date().toISOString(),
     };
@@ -899,7 +899,7 @@ export async function executeCreateFocusGroupSession(data: {
       tableName: 'simlab_focus_group_sessions',
       contractName: 'createFocusGroupSession',
     });
-    throw new Error(`Erro ao criar sessão de focus group no SimLab: ${err.message}`);
+    throw new Error(`Erro ao criar sessão do Grupo Focal IA: ${err.message}`);
   }
 }
 
@@ -1169,7 +1169,7 @@ export const runSimLabClosedLoopCalibration = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
     const storeId = data.storeId || identity.store_id || identity.memberships?.[0]?.store_id;
-    if (!storeId) throw new Error("Selecione um workspace antes de calibrar o SimLab.");
+    if (!storeId) throw new Error("Selecione um workspace antes de calibrar o Simulador de Mercado.");
     assertStoreAccess(identity, ["owner", "admin", "manager", "content"], storeId);
 
     const db = getServerClient();
@@ -1282,7 +1282,7 @@ export const RunPersonaSimulationSchema = z.object({
 export const runPersonaSimulation = createServerFn({ method: "POST" })
   .validator(RunPersonaSimulationSchema)
   .handler(async () => {
-    throw new Error("O simulador determinístico legado foi aposentado. Use a exploração qualitativa SimLab ou registre resultados observados de um experimento.");
+    throw new Error("O simulador legado foi aposentado. Use o Simulador de Mercado ou registre resultados observados.");
   });
 
 export const listSimLabPersonas = createServerFn({ method: "GET" })
@@ -1316,7 +1316,7 @@ export const listResearchSessions = createServerFn({ method: "GET" })
       .eq("store_id", identity.store_id)
       .order("created_at", { ascending: false })
       .limit(20);
-    if (error) throw new Error(`Falha ao consultar o histórico SimLab: ${error.message}`);
+    if (error) throw new Error(`Falha ao consultar o histórico do Simulador: ${error.message}`);
     if (!experiments?.length) return [];
 
     const ids = experiments.map((experiment: any) => experiment.id);
@@ -1328,8 +1328,8 @@ export const listResearchSessions = createServerFn({ method: "GET" })
         .select("*")
         .in("experiment_id", ids),
     ]);
-    if (synthesisError) throw new Error(`Falha ao consultar proveniência do SimLab: ${synthesisError.message}`);
-    if (responseError) throw new Error(`Falha ao consultar respostas do SimLab: ${responseError.message}`);
+    if (synthesisError) throw new Error(`Falha ao consultar síntese do Simulador: ${synthesisError.message}`);
+    if (responseError) throw new Error(`Falha ao consultar respostas do Simulador: ${responseError.message}`);
     const synthById = new Map((synthesisRows || []).map((row: any) => [row.experiment_id, row]));
     const responsesById = new Map<string, any[]>();
     for (const response of responseRows || []) {
@@ -1502,7 +1502,7 @@ export const runSimLabResearch = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
     const storeId = data.storeId || identity.store_id || identity.memberships?.[0]?.store_id;
-    if (!storeId) throw new Error("Selecione um workspace antes de executar o SimLab.");
+    if (!storeId) throw new Error("Selecione um workspace antes de executar o Simulador de Mercado.");
     assertStoreAccess(identity, ["owner", "admin", "manager", "content"], storeId);
     const { experiment } = await executeCreateSimLabExperiment({
       storeId,

@@ -276,7 +276,7 @@ export const createWorkflow = createServerFn({ method: "POST" })
       {
         id: "node-whatsapp-action",
         type: "action",
-        title: "Disparo WhatsApp Outbox",
+        title: "Envio Automático no WhatsApp",
         config: {
           action: "send_text",
           channel: "whatsapp_outbox",
@@ -531,7 +531,7 @@ export const seedCanonicalAutomationWorkflows = createServerFn({ method: "POST" 
           {
             id: "node-whatsapp-action",
             type: "action",
-            title: "Disparo WhatsApp Outbox",
+            title: "Envio Automático no WhatsApp",
             config: {
               channel: "whatsapp_outbox",
               sendTime: seed.sendTime,

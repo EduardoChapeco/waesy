@@ -1,6 +1,7 @@
 import { useState, useRef } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { ImageSquare, X, CircleNotch, FilmStrip, SignIn, ChatCircleText, AirplaneTilt, Newspaper, SquaresFour, Slideshow, IdentificationBadge, Star, Storefront, MapPin, Tag, UserPlus, SlidersHorizontal } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -531,9 +532,13 @@ export function InlinePostComposer({ session, profile, onSuccess }: InlinePostCo
           <button
             type="button"
             onClick={() => {
-              if (!content.trim() || confirm("Descartar rascunho da publicação?")) {
+              if (!content.trim()) {
                 setIsExpanded(false);
+                return;
               }
+              confirmActionToast("Descartar rascunho da publicação?", () => {
+                setIsExpanded(false);
+              }, { confirmLabel: "Descartar" });
             }}
             className="size-11 min-h-11 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             title="Fechar editor"

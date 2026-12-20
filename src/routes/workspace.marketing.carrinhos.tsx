@@ -39,7 +39,7 @@ function AbandonedCartsPage() {
  if (res.scanned === 0) {
  toast.info("Nenhum carrinho ativo sem atualização há pelo menos 2 horas foi encontrado.");
  } else {
- toast.success(`Varredura concluída: ${res.newAbandons} novo(s) registro(s) pela heurística de inatividade.`);
+ toast.success(`Verificação concluída: ${res.newAbandons} novo(s) carrinho(s) abandonado(s) encontrado(s).`);
  }
  router.invalidate();
  } catch (e: unknown) {

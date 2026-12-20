@@ -627,26 +627,26 @@ export const analyzeReceiptWithAI = createServerFn({ method: "POST" })
       filename: data.fileName,
     });
 
-    let mechanicalText = "";
-    let effectiveImages: Array<{ mimeType: string; base64: string }> = [
-      { mimeType: normMedia.mimeType, base64: normMedia.base64 },
-    ];
-    try {
-      const { extractDocumentMechanically } = await import("./mechanical-document-extractor.server");
-      const mech = await extractDocumentMechanically({
+    const { prepareHybridDocument, LARGE_FAST_TEXT_THRESHOLD_CHARS } = await import(
+      "./hybrid-document-ocr.server"
+    );
+    const { mergeHybridOcrPayloads, sanitizeOcrPayloadDeep } = await import(
+      "@/lib/ai/ocr-payload-sanitizer"
+    );
+
+    const prepared = await prepareHybridDocument(
+      {
         base64: normMedia.base64,
         mimeType: normMedia.mimeType,
-        name: normMedia.filename,
-      });
-      if (mech?.text && !mech.needsVisionModel && mech.text.trim().length >= 30) {
-        mechanicalText = mech.text.trim();
-        effectiveImages = [];
-      } else if (mech?.imagePages && mech.imagePages.length > 0) {
-        effectiveImages = mech.imagePages;
-      }
-    } catch {
-      // prossegue diretamente com OCR multimodal
-    }
+        fileName: normMedia.filename,
+      },
+      { minCharsSinglePage: 30 },
+    );
+    const mechanicalText = prepared.mechanicalText;
+    const originalReceiptImages = prepared.primaryVisionPayloads;
+    const useFastText =
+      prepared.hasReliableMechanicalText &&
+      mechanicalText.length <= LARGE_FAST_TEXT_THRESHOLD_CHARS;
 
     const systemPrompt = `Você é um especialista em OCR e análise de comprovantes fiscais brasileiros (PIX, boletos, DANFE, cupom fiscal, PDF ou foto).
 Analise o comprovante e extraia as informações em formato JSON estrito.
@@ -655,11 +655,7 @@ Para o valor, converta para centavos inteiros (ex: R$ 34,90 = 3490).
 Para a data, use o formato YYYY-MM-DD.
 Seja preciso e não invente dados que não estejam claramente visíveis no comprovante.`;
 
-    const userPrompt = `${
-      mechanicalText
-        ? `Analise o texto extraído deste comprovante (${data.fileName || "comprovante"}):\n\n${mechanicalText.slice(0, 15000)}\n\n`
-        : "Analise este comprovante e "
-    }Retorne um JSON com exatamente estes campos:
+    const receiptFieldsSchema = `Retorne um JSON com exatamente estes campos:
 {
   "amountCents": <número inteiro em centavos ou null>,
   "description": "<descrição curta do que é o comprovante>",
@@ -672,24 +668,72 @@ Seja preciso e não invente dados que não estejam claramente visíveis no compr
 }`;
 
     try {
-      const aiRes = await executeUnifiedAiCall({
-        systemPrompt,
-        userPrompt,
-        images: effectiveImages,
-        taskType: effectiveImages.length === 0 ? "fast_json" : "ocr",
-        temperature: 0.1,
-        expectJson: true,
-        responseFormat: "json_object",
-        preferProvider: effectiveImages.length === 0 ? "groq" : "gemini",
-        ownerId: identity.id,
-        storeId: identity.store_id || undefined,
-      });
+      let parsed: OcrReceiptResult = {} as OcrReceiptResult;
+      if (useFastText) {
+        try {
+          const textRes = await executeUnifiedAiCall({
+            systemPrompt,
+            userPrompt: `Analise o texto extraído deste comprovante (${data.fileName || "comprovante"}):\n\n${mechanicalText.slice(0, 15000)}\n\n${receiptFieldsSchema}`,
+            images: [],
+            taskType: "fast_json",
+            temperature: 0.1,
+            expectJson: true,
+            responseFormat: "json_object",
+            preferredProvider: "groq",
+            ownerId: identity.id || undefined,
+            storeId: identity.store_id || undefined,
+          });
+          const rawText =
+            textRes.parsedJson ?? extractJsonFromAiText(textRes.text || textRes.content || "");
+          if (rawText && typeof rawText === "object") {
+            parsed = sanitizeOcrPayloadDeep(rawText) as OcrReceiptResult;
+          }
+        } catch (textErr) {
+          console.warn("[personal-finance] Camada texto falhou, escalando para Visão IA:", textErr);
+        }
+      }
 
-      const rawParsed =
-        aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
-      const parsed = (rawParsed && typeof rawParsed === "object"
-        ? rawParsed
-        : {}) as OcrReceiptResult;
+      if ((!parsed || (!parsed.description && !parsed.amountCents)) && originalReceiptImages.length > 0) {
+        const runVision = async (payloads: Array<{ mimeType: string; base64: string }>) => {
+          const aiRes = await executeUnifiedAiCall({
+            systemPrompt,
+            userPrompt: `Analise visualmente este comprovante (${data.fileName || "comprovante"})${
+              mechanicalText ? ` (texto auxiliar: ${mechanicalText.slice(0, 8000)})` : ""
+            } e ${receiptFieldsSchema}`,
+            images: payloads,
+            taskType: "ocr",
+            temperature: 0.1,
+            expectJson: true,
+            responseFormat: "json_object",
+            preferredProvider: "gemini",
+            ownerId: identity.id || undefined,
+            storeId: identity.store_id || undefined,
+          });
+
+          const rawParsed =
+            aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+          return rawParsed && typeof rawParsed === "object"
+            ? (sanitizeOcrPayloadDeep(rawParsed) as Record<string, any>)
+            : null;
+        };
+
+        let visionParsed: Record<string, any> | null = null;
+        try {
+          visionParsed = await runVision(originalReceiptImages);
+        } catch (primaryErr) {
+          if (prepared.fallbackImagePages.length > 0) {
+            visionParsed = await runVision(prepared.fallbackImagePages.slice(0, 8));
+          } else {
+            throw primaryErr;
+          }
+        }
+        if (visionParsed) {
+          parsed = mergeHybridOcrPayloads(
+            parsed as Record<string, any>,
+            visionParsed,
+          ) as OcrReceiptResult;
+        }
+      }
 
       if (!parsed || (!parsed.description && !parsed.amountCents)) {
         throw new Error("A IA não retornou dados legíveis do comprovante.");
@@ -797,13 +841,10 @@ export const listMySignedContracts = createServerFn({ method: "GET" }).handler(
 
     const supabase = getServerClient();
 
-    const { data, error } = await supabase
-      .from("contract_envelopes")
-      .select(
-        `id, envelope_code, status, sealed_at, crypto_hash, created_at,
-        contracts!inner(title, customer_id, stores(name, slug))`
-      )
-      .eq("contracts.customer_id", identity.id)
+    const { data: userContracts, error } = await supabase
+      .from("contracts")
+      .select("id, title, status, verification_code, metadata, created_at, stores(name, slug)")
+      .eq("customer_id", identity.id)
       .order("created_at", { ascending: false })
       .limit(50);
 
@@ -812,16 +853,31 @@ export const listMySignedContracts = createServerFn({ method: "GET" }).handler(
       return [];
     }
 
-    return (data || []).map((env: any) => ({
-      id: env.id,
-      title: env.contracts?.title || "Contrato",
-      status: env.status,
-      signedAt: env.sealed_at || null,
-      certificateHash: env.crypto_hash || env.envelope_code || null,
-      storeName: env.contracts?.stores?.name || null,
-      storeSlug: env.contracts?.stores?.slug || null,
-      createdAt: env.created_at,
-    }));
+    const contractList = userContracts || [];
+    const contractIds = contractList.map((c: any) => c.id).filter(Boolean);
+    const { data: envelopes } = contractIds.length > 0
+      ? await supabase
+          .from("contract_envelopes")
+          .select("id, contract_id, envelope_code, status, sealed_at, crypto_hash, created_at")
+          .in("contract_id", contractIds)
+      : { data: [] as any[] };
+    const envByContract = new Map<string, any>((envelopes || []).map((e: any) => [String(e.contract_id), e]));
+
+    return contractList.map((c: any) => {
+      const env = envByContract.get(String(c.id));
+      const meta = (c.metadata && typeof c.metadata === "object" ? c.metadata : {}) as Record<string, any>;
+      const storeObj = Array.isArray(c.stores) ? c.stores[0] : c.stores;
+      return {
+        id: env?.id || c.id,
+        title: c.title || "Contrato",
+        status: env?.status || c.status,
+        signedAt: env?.sealed_at || meta.signed_at || null,
+        certificateHash: env?.crypto_hash || env?.envelope_code || c.verification_code || null,
+        storeName: storeObj?.name || null,
+        storeSlug: storeObj?.slug || null,
+        createdAt: env?.created_at || c.created_at,
+      };
+    });
   }
 );
 

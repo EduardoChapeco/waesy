@@ -11,17 +11,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authorizeBuilderStoreContext } from "@/lib/server-access";
 import { getServerClient, SupabaseUnconfiguredError } from "@/lib/supabase";
+import type { CmsFieldType } from "@/features/branded-app/model/cms-dataset.schema";
 
-export type CmsFieldType =
-  | "text"
-  | "richtext"
-  | "number"
-  | "currency"
-  | "image"
-  | "url"
-  | "boolean"
-  | "select"
-  | "date";
+export type { CmsFieldType };
 
 export interface CmsCollectionFieldDTO {
   id: string;
@@ -406,6 +398,15 @@ export const upsertCmsCollectionField = createServerFn({ method: "POST" })
       allowPlatformRootForGlobalAdmin: true,
     });
     const db = getServerClient();
+    const { data: ownedCollection, error: ownedColErr } = await db
+      .from("cms_collections")
+      .select("id")
+      .eq("id", input.collection_id)
+      .eq("store_id", authCtx.storeId)
+      .maybeSingle();
+    if (ownedColErr || !ownedCollection) {
+      throw new Error("Acesso negado: coleção CMS não pertence à loja autorizada.");
+    }
     const fieldKey = normalizeFieldKey(input.key || input.label);
 
     const payload = {
@@ -480,6 +481,15 @@ export const upsertCmsCollectionItem = createServerFn({ method: "POST" })
       allowPlatformRootForGlobalAdmin: true,
     });
     const db = getServerClient();
+    const { data: ownedCollection, error: ownedColErr } = await db
+      .from("cms_collections")
+      .select("id")
+      .eq("id", input.collection_id)
+      .eq("store_id", authCtx.storeId)
+      .maybeSingle();
+    if (ownedColErr || !ownedCollection) {
+      throw new Error("Acesso negado: coleção CMS não pertence à loja autorizada.");
+    }
     const resolvedSlug = input.slug ? normalizeSlugToken(input.slug) : normalizeSlugToken(input.title);
 
     const payload = {
@@ -537,6 +547,61 @@ export const deleteCmsCollectionItem = createServerFn({ method: "POST" })
     return { status: "ok" as const, id: input.id };
   });
 
+export async function loadPublicCmsCollectionsInternal(
+  db: any,
+  targetStoreId: string | null | undefined,
+): Promise<CmsCollectionDTO[]> {
+  if (!targetStoreId) return [];
+  try {
+    const { data: cols, error: colsErr } = await db
+      .from("cms_collections")
+      .select("*")
+      .eq("store_id", targetStoreId)
+      .eq("is_public", true)
+      .order("created_at", { ascending: true });
+
+    if (colsErr || !cols || cols.length === 0) return [];
+
+    const colIds = cols.map((c: any) => c.id);
+    const [fieldsRes, itemsRes] = await Promise.all([
+      db
+        .from("cms_collection_fields")
+        .select("*")
+        .eq("store_id", targetStoreId)
+        .in("collection_id", colIds)
+        .order("sort_order", { ascending: true }),
+      db
+        .from("cms_collection_items")
+        .select("*")
+        .eq("store_id", targetStoreId)
+        .in("collection_id", colIds)
+        .eq("status", "published")
+        .order("sort_order", { ascending: true }),
+    ]);
+
+    const nowMs = Date.now();
+    const rawFields = fieldsRes.error ? [] : fieldsRes.data || [];
+    const rawItems = (itemsRes.error ? [] : itemsRes.data || []).filter((item: any) => {
+      if (item.starts_at && Date.parse(item.starts_at) > nowMs) return false;
+      if (item.ends_at && Date.parse(item.ends_at) < nowMs) return false;
+      return true;
+    });
+
+    return cols.map((col: any) => {
+      const fields = rawFields.filter((f: any) => f.collection_id === col.id);
+      const items = rawItems.filter((i: any) => i.collection_id === col.id);
+      return {
+        ...col,
+        fields,
+        items,
+        item_count: items.length,
+      };
+    }) as CmsCollectionDTO[];
+  } catch {
+    return [];
+  }
+}
+
 export const getPublicCmsCollectionsForStore = createServerFn({ method: "GET" })
   .validator(
     z
@@ -558,50 +623,7 @@ export const getPublicCmsCollectionsForStore = createServerFn({ method: "GET" })
         const root = await resolvePlatformRootStore(db);
         targetStoreId = root?.id || null;
       }
-      if (!targetStoreId) return [] as CmsCollectionDTO[];
-
-      const { data: cols, error: colsErr } = await db
-        .from("cms_collections")
-        .select("*")
-        .eq("store_id", targetStoreId)
-        .eq("is_public", true)
-        .order("created_at", { ascending: true });
-
-      if (colsErr || !cols || cols.length === 0) return [] as CmsCollectionDTO[];
-
-      const colIds = cols.map((c: any) => c.id);
-      const [fieldsRes, itemsRes] = await Promise.all([
-        db
-          .from("cms_collection_fields")
-          .select("*")
-          .in("collection_id", colIds)
-          .order("sort_order", { ascending: true }),
-        db
-          .from("cms_collection_items")
-          .select("*")
-          .in("collection_id", colIds)
-          .eq("status", "published")
-          .order("sort_order", { ascending: true }),
-      ]);
-
-      const nowMs = Date.now();
-      const rawFields = fieldsRes.error ? [] : fieldsRes.data || [];
-      const rawItems = (itemsRes.error ? [] : itemsRes.data || []).filter((item: any) => {
-        if (item.starts_at && Date.parse(item.starts_at) > nowMs) return false;
-        if (item.ends_at && Date.parse(item.ends_at) < nowMs) return false;
-        return true;
-      });
-
-      return cols.map((col: any) => {
-        const fields = rawFields.filter((f: any) => f.collection_id === col.id);
-        const items = rawItems.filter((i: any) => i.collection_id === col.id);
-        return {
-          ...col,
-          fields,
-          items,
-          item_count: items.length,
-        };
-      }) as CmsCollectionDTO[];
+      return loadPublicCmsCollectionsInternal(db, targetStoreId);
     } catch {
       return [] as CmsCollectionDTO[];
     }

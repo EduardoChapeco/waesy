@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Plane, Check, ChevronsUpDown, Search, X, ExternalLink, Loader2, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { AirportRecord } from "@/types/airports";
@@ -401,6 +402,7 @@ export function AirportCombobox({
   id,
   showAirportLink = false,
 }: AirportComboboxProps) {
+  const { isCompact } = useWindowSizeClass();
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -492,7 +494,7 @@ export function AirportCombobox({
           onClick={() => {
             if (disabled) return;
             setSearchQuery("");
-            if (window.innerWidth < 768) {
+            if (isCompact) {
               setMobileOpen(true);
             } else {
               setDesktopOpen((prev) => !prev);
@@ -521,9 +523,9 @@ export function AirportCombobox({
           <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground ml-2 opacity-60" />
         </button>
 
-        {/* Popover Desktop (>= 768px) */}
-        {desktopOpen && (
-          <div className="hidden md:block absolute left-0 right-0 top-full mt-2 z-50 rounded-lg border border-border/80 bg-background p-2 animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none">
+        {/* Popover Desktop / Medium (>= 600px) */}
+        {!isCompact && desktopOpen && (
+          <div className="absolute left-0 right-0 top-full mt-2 z-50 rounded-lg border border-border/80 bg-background p-2 animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none">
             <AirportPickerPanel
               searchQuery={searchQuery}
               setSearchQuery={setSearchQuery}
@@ -536,8 +538,8 @@ export function AirportCombobox({
         )}
       </div>
 
-      {/* Drawer Mobile (< 768px) */}
-      <div className="md:hidden">
+      {/* Drawer Mobile (< 600px) */}
+      {isCompact && (
         <DrawerRoot open={mobileOpen} onOpenChange={setMobileOpen}>
           <DrawerContent>
             <div className="px-4 py-2 border-b border-border/40">
@@ -561,7 +563,7 @@ export function AirportCombobox({
             </div>
           </DrawerContent>
         </DrawerRoot>
-      </div>
+      )}
 
       {showAirportLink && selectedAirport && (
         <div className="flex items-center justify-between text-xs pt-1 px-1">

@@ -35,7 +35,7 @@ export const Route = createFileRoute("/workspace/copilot")({
       let threadLoadError = false;
       const [session, threads, initialTasks] = await Promise.all([
         getUserSession().catch(() => null),
-        listAiConversationThreads().catch(() => {
+        listAiConversationThreads({ data: { domainType: "workspace" } }).catch(() => {
           threadLoadError = true;
           return [];
         }),
@@ -151,6 +151,7 @@ function WorkspaceCopilotAuthorizedView({ loaderData }: { loaderData: any }) {
     initialFolders,
     initialProjects,
     initialTasks,
+    initialLoadError,
   } = loaderData;
   const effectiveUserId = session?.id || session?.user?.id || null;
   const navigate = useNavigate();
@@ -209,6 +210,14 @@ function WorkspaceCopilotAuthorizedView({ loaderData }: { loaderData: any }) {
 
   return (
     <div className="size-full flex-1 flex flex-col min-h-0 overflow-hidden bg-background">
+      {initialLoadError && (
+        <div
+          role="alert"
+          className="px-4 py-2 text-xs font-medium bg-destructive/10 text-destructive border-b border-destructive/20 shrink-0"
+        >
+          Não foi possível sincronizar o histórico de conversas do workspace. Recarregue a página ou tente novamente.
+        </div>
+      )}
       <AIChatShell
         mode="workspace"
         threads={copilot.threads}
@@ -253,6 +262,7 @@ function WorkspaceCopilotAuthorizedView({ loaderData }: { loaderData: any }) {
         onQuickToolModeChange={copilot.setQuickToolMode}
         onOpenComputer={() => setComputerDrawerOpen(true)}
         computerStepsCount={copilot.computerSteps.length}
+        vfsFiles={copilot.vfsFiles}
         executionPlan={copilot.executionPlan}
         isExecutionPaused={copilot.isExecutionPaused}
         onPauseExecution={copilot.handlePauseExecution}
@@ -260,6 +270,7 @@ function WorkspaceCopilotAuthorizedView({ loaderData }: { loaderData: any }) {
         onOpenTelemetry={() => setTelemetrySheetOpen(true)}
         contextAccessLabel={activeStoreId ? "Workspace conectado" : "Acesso completo"}
         storeId={activeStoreId || undefined}
+        storeName={session?.store?.name || session?.store_name || undefined}
         isSending={copilot.isSending}
         isStreaming={copilot.isSending}
         currentUserProfileId={effectiveUserId || undefined}

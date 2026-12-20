@@ -4,7 +4,7 @@
  */
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getServerIdentity } from "@/lib/server-access";
+import { assertStoreAccess, getServerIdentity, STAFF_ROLES } from "@/lib/server-access";
 import { getActiveSecretForProvider } from "./secret-vault.functions";
 import {
   buildFallbackChain,
@@ -15,16 +15,20 @@ import {
 
 export const AiMessageSchema = z.object({
   role: z.enum(["system", "user", "assistant"]),
-  content: z.string().min(1),
+  content: z.string().min(1).max(8000),
 });
 export type AiChatMessage = z.infer<typeof AiMessageSchema>;
 
 export const AiChatRequestSchema = z.object({
   provider: TextProviderSchema.default("openrouter"),
-  model: z.string().optional(),
-  messages: z.array(AiMessageSchema).min(1),
+  model: z
+    .string()
+    .regex(/^[a-zA-Z0-9._:/-]{1,120}$/, "Modelo inválido")
+    .refine((m) => !m.includes(".."), "Modelo inválido")
+    .optional(),
+  messages: z.array(AiMessageSchema).min(1).max(40),
   temperature: z.number().min(0).max(2).optional().default(0.7),
-  maxTokens: z.number().int().positive().optional().default(1024),
+  maxTokens: z.number().int().positive().max(4096).optional().default(1024),
   storeId: z.string().uuid().optional(),
 });
 export type AiChatRequest = z.infer<typeof AiChatRequestSchema>;
@@ -145,12 +149,18 @@ export const executeAiChat = createServerFn({ method: "POST" })
   .validator(AiChatRequestSchema)
   .handler(async ({ data }): Promise<AiChatResponse> => {
     const identity = await getServerIdentity().catch(() => null);
-    const storeId = identity?.store_id || data.storeId || undefined;
+    if (!identity?.id) {
+      throw new Error("Autenticação necessária para executar IA.");
+    }
+    if (data.storeId) {
+      assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    }
+    const storeId = data.storeId || identity.store_id || undefined;
     const attempts: string[] = [];
     let lastError: unknown;
 
     for (const provider of buildFallbackChain(data.provider)) {
-      const apiKey = await getActiveSecretForProvider(provider, storeId);
+      const apiKey = await getActiveSecretForProvider(provider, identity.id, storeId);
       if (!apiKey) {
         attempts.push(`${provider}:missing_key`);
         continue;
@@ -174,7 +184,27 @@ export const executeAiCrawl = createServerFn({ method: "POST" })
   .validator(AiCrawlRequestSchema)
   .handler(async ({ data }): Promise<AiCrawlResponse> => {
     const identity = await getServerIdentity().catch(() => null);
-    const apiKey = await getActiveSecretForProvider("firecrawl", identity?.store_id || data.storeId || undefined);
+    if (!identity?.id) {
+      throw new Error("Autenticação necessária para extração web.");
+    }
+    if (data.storeId) {
+      assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    }
+    if (data.url) {
+      const parsedBrowseUrl = new URL(data.url);
+      const browseHost = parsedBrowseUrl.hostname.toLowerCase();
+      const isPrivateOrLocal =
+        parsedBrowseUrl.protocol !== "https:" ||
+        browseHost === "localhost" ||
+        browseHost.endsWith(".local") ||
+        browseHost.endsWith(".internal") ||
+        /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(browseHost);
+      if (isPrivateOrLocal) {
+        return { url: data.url, content: "", provider: data.provider, status: "error", errorMessage: "URL bloqueada por política anti-SSRF (exige HTTPS público)." };
+      }
+    }
+    const resolvedStoreId = data.storeId || identity.store_id || undefined;
+    const apiKey = await getActiveSecretForProvider("firecrawl", identity.id, resolvedStoreId);
     if (!apiKey) return { url: data.url, content: "", provider: "firecrawl", status: "error", errorMessage: "Chave Firecrawl ausente no cofre." };
     try {
       const response = await fetch("https://api.firecrawl.dev/v1/scrape", {
@@ -195,7 +225,26 @@ export const executeAiBrowse = createServerFn({ method: "POST" })
   .validator(AiBrowseRequestSchema)
   .handler(async ({ data }): Promise<AiBrowseResponse> => {
     const identity = await getServerIdentity().catch(() => null);
-    const resolvedStoreId = identity?.store_id || data.storeId || undefined;
+    if (!identity?.id) {
+      throw new Error("Autenticação necessária para navegação autônoma.");
+    }
+    if (data.storeId) {
+      assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    }
+    if (data.url) {
+      const parsedBrowseUrl = new URL(data.url);
+      const browseHost = parsedBrowseUrl.hostname.toLowerCase();
+      const isPrivateOrLocal =
+        parsedBrowseUrl.protocol !== "https:" ||
+        browseHost === "localhost" ||
+        browseHost.endsWith(".local") ||
+        browseHost.endsWith(".internal") ||
+        /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$)/.test(browseHost);
+      if (isPrivateOrLocal) {
+        return { task: data.task, result: "URL bloqueada por política anti-SSRF (exige HTTPS público).", provider: data.provider, status: "failed" };
+      }
+    }
+    const resolvedStoreId = data.storeId || identity.store_id || undefined;
     if (!data.url) {
       return {
         task: data.task,

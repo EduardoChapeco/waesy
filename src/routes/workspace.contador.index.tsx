@@ -4,6 +4,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { FileText, Download, Share2, Calendar, CheckCircle, Building2, FileSpreadsheet, Copy, ExternalLink, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/commerce/page-header";
+import { ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { listStoreNFeInvoices, exportFiscalBatch, generateAccountantShareLink, getStoreNFeConfig } from "@/services/fiscal-nfe.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/contador/")({
   head: () => ({
@@ -28,7 +30,15 @@ export const Route = createFileRoute("/workspace/contador/")({
       return { config: null, invoices: [], batch: null };
     }
   },
-  component: AccountantPortalPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["accounting", "legal", "law_firm", "retail", "gastronomy", "wholesale", "supermarket", "pharmacy"]}
+      toolTitle="Portal Contábil & XML"
+      toolDescription="O portal contábil e exportação fiscal XML é destinado a escritórios de contabilidade e operações com emissão fiscal."
+    >
+      <AccountantPortalPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function AccountantPortalPage() {
@@ -37,7 +47,7 @@ function AccountantPortalPage() {
   const [generatedLink, setGeneratedLink] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  const { data: invoices = loaderData?.invoices || [] } = useQuery({
+  const { data: invoices = loaderData?.invoices || [], isError: isInvoicesError, error: invoicesError, refetch: refetchInvoices } = useQuery({
     queryKey: ["accountantInvoices"],
     queryFn: () => listStoreNFeInvoices(),
     initialData: loaderData?.invoices || [],
@@ -86,6 +96,14 @@ function AccountantPortalPage() {
         title="Contabilidade"
         subtitle="Exportação Fiscal"
       />
+
+      {isInvoicesError && (
+        <ErrorState
+          title="Falha ao carregar notas fiscais"
+          description={invoicesError instanceof Error ? invoicesError.message : "Não foi possível consultar o lote fiscal."}
+          onRetry={() => void refetchInvoices()}
+        />
+      )}
 
       {/* Corporate Summary & Share Box */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

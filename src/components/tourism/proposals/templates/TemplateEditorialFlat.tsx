@@ -299,7 +299,7 @@ export default function TemplateEditorialFlat({ proposal: p, agency }: TemplateP
                       <h3 className="text-xl sm:text-2xl font-bold p-text-ink">{h.name}</h3>
                       {h.city && <div className="text-sm p-text-muted mt-1">{h.city}</div>}
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-surface-subtle p-4 rounded-lg border p-border-subtle">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t p-border-subtle">
                       <div>
                         <div className="text-xs uppercase p-text-faint font-bold mb-1">
                           {nc.startDateLabel}
@@ -530,39 +530,41 @@ export default function TemplateEditorialFlat({ proposal: p, agency }: TemplateP
 
         {/* CONDIÇÕES GERAIS E REQUISITOS */}
         {theme.isSectionVisible("conditions") && hasConditions && (
-          <section className="p-6 rounded-xl border p-border-main p-surface-subtle space-y-4 break-inside-avoid">
+          <section className="pt-6 border-t p-border-main space-y-4 break-inside-avoid">
             <div className="flex items-center gap-2">
               <FileText className="size-4 p-text-brand" />
-              <h3 className="text-base font-bold p-text-ink">
-                Condições Comerciais & Informações Importantes
+              <h3 className="text-base font-bold p-text-ink p-heading-font">
+                Condições Comerciais &amp; Informações Importantes
               </h3>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs p-text-muted">
-              {raw.boarding_requirements && (
-                <div className="p-surface-card p-4 rounded-lg border p-border-subtle space-y-1">
-                  <div className="font-bold uppercase tracking-wider p-text-ink">
-                    Requisitos de Embarque
+            {(raw.boarding_requirements || raw.cancellation_policy) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-xs p-text-muted">
+                {raw.boarding_requirements && (
+                  <div className="pt-3 border-t p-border-subtle space-y-1">
+                    <div className="font-bold uppercase tracking-wider p-text-ink">
+                      Requisitos de Embarque
+                    </div>
+                    <p className="whitespace-pre-line leading-relaxed">{raw.boarding_requirements}</p>
                   </div>
-                  <p className="whitespace-pre-line">{raw.boarding_requirements}</p>
-                </div>
-              )}
-              {raw.cancellation_policy && (
-                <div className="p-surface-card p-4 rounded-lg border p-border-subtle space-y-1">
-                  <div className="font-bold uppercase tracking-wider p-text-ink">
-                    Política de Cancelamento e Reembolso
+                )}
+                {raw.cancellation_policy && (
+                  <div className="pt-3 border-t p-border-subtle space-y-1">
+                    <div className="font-bold uppercase tracking-wider p-text-ink">
+                      Política de Cancelamento e Reembolso
+                    </div>
+                    <p className="whitespace-pre-line leading-relaxed">{raw.cancellation_policy}</p>
                   </div>
-                  <p className="whitespace-pre-line">{raw.cancellation_policy}</p>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
             {customEntries.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-3">
                 {customEntries.map((entry) => (
                   <div
                     key={entry.key}
-                    className="p-surface-card p-3 rounded-lg border p-border-subtle"
+                    className="pt-3 border-t p-border-subtle"
                   >
-                    <div className="text-xs uppercase font-bold p-text-faint">{entry.label}</div>
+                    <div className="text-2xs uppercase font-bold tracking-wider p-text-faint">{entry.label}</div>
                     <div className="text-xs font-semibold p-text-ink mt-1">{entry.value}</div>
                   </div>
                 ))}
@@ -578,33 +580,33 @@ export default function TemplateEditorialFlat({ proposal: p, agency }: TemplateP
 
         {/* FINANCEIRO */}
         {theme.isSectionVisible("financial") && (
-          <section className="pt-6 border-t p-border-main break-inside-avoid">
-            <h2 className="text-2xl sm:text-3xl font-bold p-text-ink mb-6 text-center p-heading-font">
+          <section className="pt-6 border-t-2 p-border-main break-inside-avoid">
+            <h2 className="text-2xl sm:text-3xl font-bold p-text-ink mb-6 p-heading-font">
               {nc.financialTitle}
             </h2>
-            <div className="flex flex-col sm:flex-row gap-8 items-center justify-between p-8 sm:p-10 p-surface-subtle rounded-2xl border p-border-main">
-              <div className="space-y-2 text-center sm:text-left">
+            <div className="flex flex-wrap flex-col sm:flex-row gap-6 items-start sm:items-end justify-between pb-5">
+              <div className="space-y-1 min-w-0">
                 <div className="text-xs uppercase tracking-widest font-bold p-text-faint">
                   Total à Vista (PIX)
                 </div>
-                <div className="text-4xl sm:text-5xl font-bold p-text-ink tracking-tight">
+                <div className="text-3xl sm:text-4xl font-bold p-text-ink tracking-tight tabular-nums whitespace-nowrap">
                   {formatCurrency(vm.totals.totalPix, p.currency)}
                 </div>
                 {vm.totals.descontoPixPercentual > 0 && (
-                  <div className="inline-block p-badge-success px-3 py-1 rounded-full text-xs font-bold">
+                  <div className="inline-block p-badge-success px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap">
                     Com desconto de {vm.totals.descontoPixPercentual}%
                   </div>
                 )}
               </div>
-              <div className="text-center sm:text-right space-y-2">
+              <div className="text-left sm:text-right space-y-1 min-w-0">
                 <div className="text-xs uppercase tracking-widest font-bold p-text-faint">
                   Cartão de Crédito
                 </div>
-                <div className="text-xl sm:text-2xl font-bold p-text-ink">
+                <div className="text-xl sm:text-2xl font-bold p-text-ink tabular-nums whitespace-nowrap">
                   {vm.totals.parcelasCartao}x de{" "}
                   {formatCurrency(vm.totals.valorParcelaCartao, p.currency)}
                 </div>
-                <div className="text-xs p-text-muted">
+                <div className="text-xs p-text-muted tabular-nums whitespace-nowrap">
                   Total parcelado: {formatCurrency(vm.totals.total, p.currency)}
                 </div>
               </div>
@@ -616,12 +618,13 @@ export default function TemplateEditorialFlat({ proposal: p, agency }: TemplateP
               currency={p.currency}
               raw={raw}
             />
-            <ProposalExtraServicesCanvasBlock raw={raw} />
-            <ProposalPoliciesCanvasBlock
-              policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
-            />
           </section>
         )}
+
+        <ProposalExtraServicesCanvasBlock raw={raw} />
+        <ProposalPoliciesCanvasBlock
+          policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
+        />
       </div>
 
       {/* FOOTER */}

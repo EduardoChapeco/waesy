@@ -397,7 +397,7 @@ export async function resolveMarketingCredentials(
       const parsed = JSON.parse(storePixelCfg.google_ads_id);
       legacyParsedGoogleId = String(parsed.conversion_id || "");
       legacyParsedGaSecret = String(parsed.api_secret || "");
-    } catch {}
+    } catch (err) { console.warn("[marketing-credentials.server] non-blocking operation failed:", err); }
   }
 
   const storeGoogleClientId = firstNonEmpty(googleAdsCred.pub.client_id, googleAdsCred.pub.google_client_id);
@@ -872,7 +872,7 @@ export async function syncB2bOnboardingFunnelEvent(params: {
       const { data } = await db.from("launch_leads").select("*").eq("whatsapp", cleanPhone).order("created_at", { ascending: false }).limit(1).maybeSingle();
       matchedLead = data;
     }
-  } catch {}
+  } catch (err) { console.warn("[marketing-credentials.server] non-blocking operation failed:", err); }
 
   const stageRank: Record<B2bOnboardingStageKey, number> = {
     lead_captured: 1,
@@ -1022,7 +1022,7 @@ export async function syncB2bOnboardingFunnelEvent(params: {
         resolvedLaunchLeadId = ins?.id || null;
       }
     }
-  } catch {}
+  } catch (err) { console.warn("[marketing-credentials.server] non-blocking operation failed:", err); }
 
   if (rootStoreId && params.stage !== "lost") {
     try {
@@ -1064,7 +1064,7 @@ export async function syncB2bOnboardingFunnelEvent(params: {
           },
         });
       }
-    } catch {}
+    } catch (err) { console.warn("[marketing-credentials.server] non-blocking operation failed:", err); }
   }
 
   return { launchLeadId: resolvedLaunchLeadId, rootStoreId };

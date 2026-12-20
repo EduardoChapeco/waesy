@@ -209,7 +209,6 @@ export const toggleEventRsvpAction = createServerFn({ method: "POST" })
     const { data: rpcRes, error } = await supabase.rpc("toggle_event_rsvp", {
       p_event_id: data.event_id,
       p_status: data.status,
-      p_session_fingerprint: data.session_fingerprint || null,
     });
 
     if (error) throw new Error(`Falha ao registrar RSVP: ${error.message}`);

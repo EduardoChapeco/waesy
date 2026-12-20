@@ -1387,7 +1387,10 @@ function MobilityPage() {
                           {corridor.driverName}
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          {corridor.vehicleModel} •  {corridor.driverRating.toFixed(1)}
+                          {corridor.vehicleModel}
+                          {typeof corridor.driverRating === "number"
+                            ? ` • ${corridor.driverRating.toFixed(1)}`
+                            : ""}
                         </span>
                       </div>
 

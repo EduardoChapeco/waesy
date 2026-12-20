@@ -81,19 +81,11 @@ export function ProfessionSearchDialog({
       >
         {/* CABEÇALHO */}
         <SheetHeader className="p-4 sm:p-6 border-b border-border/40 bg-muted/20">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-primary">
-              <Star className="w-5 h-5 text-warning-strong" />
-              <span className="text-xs font-semibold tracking-wider uppercase text-muted-foreground">
-                Catálogo de Profissões
-              </span>
-            </div>
-            <button
-              onClick={() => onOpenChange(false)}
-              className="p-1 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <X className="w-5 h-5" />
-            </button>
+          <div className="flex items-center gap-2 text-primary">
+            <Star className="w-5 h-5 text-warning-strong" />
+            <span className="text-xs font-semibold tracking-wider uppercase text-muted-foreground">
+              Catálogo de Profissões
+            </span>
           </div>
           <SheetTitle className="text-xl font-bold tracking-tight text-foreground mt-1">
             Catálogo de Cargos

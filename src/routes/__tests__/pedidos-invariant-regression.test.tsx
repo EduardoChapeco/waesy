@@ -29,6 +29,7 @@ vi.mock("@tanstack/react-router", () => ({
   }),
   Link: ({ children, to, ...rest }: any) => React.createElement("a", { href: typeof to === "string" ? to : "#", ...rest }, children),
   useRouter: () => ({ invalidate: vi.fn(), navigate: vi.fn() }),
+  useLoaderData: () => ({}),
   useNavigate: () => vi.fn(),
   redirect: (opts: any) => Object.assign(new Error("ROUTER_REDIRECT"), { isRedirect: true, ...opts }),
 }));

@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import type { FacetedSearchFacets } from "@/services/faceted-search.functions";
 
 interface FacetedSearchSheetProps {
@@ -82,8 +82,8 @@ export function FacetedSearchSheet({
   };
 
   const handleApply = () => {
-    const minCents = minPrice ? Math.round(parseFloat(minPrice.replace(",", ".")) * 100) : undefined;
-    const maxCents = maxPrice ? Math.round(parseFloat(maxPrice.replace(",", ".")) * 100) : undefined;
+    const minCents = minPrice ? (parseReaisToCents(minPrice) ?? undefined) : undefined;
+    const maxCents = maxPrice ? (parseReaisToCents(maxPrice) ?? undefined) : undefined;
 
     onApplyFilters({
       categories,

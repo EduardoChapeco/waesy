@@ -332,7 +332,7 @@ function AdminTokensPage() {
                     <strong className="font-mono text-base text-foreground">{reconciliationReport.total_circulating.toLocaleString("pt-BR")}</strong>
                   </div>
                   <div>
-                    <span className="text-muted-foreground block text-2xs uppercase tracking-wider font-medium">Somatório no Ledger</span>
+                    <span className="text-muted-foreground block text-2xs uppercase tracking-wider font-medium">Total Auditado</span>
                     <strong className="font-mono text-base text-foreground">{reconciliationReport.total_ledger_sum.toLocaleString("pt-BR")}</strong>
                   </div>
                   <div>
@@ -350,7 +350,7 @@ function AdminTokensPage() {
                         <TableRow>
                           <TableHead className="text-xs">Estabelecimento</TableHead>
                           <TableHead className="text-xs">Saldo Carteira</TableHead>
-                          <TableHead className="text-xs">Auditado no Ledger</TableHead>
+                          <TableHead className="text-xs">Registro Auditado</TableHead>
                           <TableHead className="text-xs">Divergência</TableHead>
                           <TableHead className="text-xs text-right">Integridade</TableHead>
                         </TableRow>

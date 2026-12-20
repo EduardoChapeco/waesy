@@ -16,14 +16,16 @@ import {
   listWorkspaceWhatsAppInstances,
 } from "@/services/whatsapp-channel-instances.functions";
 import { listMyStoreJobs, createStoreJob } from "@/services/jobs.functions";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { Button } from "@/components/ui/button";
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { SheetPage } from "@/components/ui/sheet-page";
 import { WorkspaceCondoMagicLinksPanel } from "@/components/workspace/workspace-condo-magic-links-panel";
 import {
@@ -40,6 +42,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getNicheSemantics, isPartnerLawEligibleStore } from "@/lib/niches/niche-semantics";
 import { RolePermissionsMatrix } from "@/components/workspace/RolePermissionsMatrix";
@@ -50,7 +53,7 @@ import { SeoGeoOptimizationPanel, type SeoGeoMetadata } from "@/components/seo";
 import { Switch } from "@/components/ui/switch";
 import { SavedSignatureSettingsCard } from "@/components/contracts/saved-signature-settings";
 import { listTeamSignatureStatuses } from "@/services/contracts-vault.functions";
-import { ErrorState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { ConcurrencyLimitField } from "@/components/atendimento/ConcurrencyLimitField";
 import {
   formatConcurrencyBadgeSummary,
@@ -190,11 +193,11 @@ export default function WorkspaceTeamPage() {
   const semantics = getNicheSemantics(store);
   const showPartnerLaw = isPartnerLawEligibleStore(store);
   const defaultContractType: "clt" | "pj" | "partner_law" = showPartnerLaw ? "partner_law" : "clt";
-  const isTourismStore = (store?.niche_id || store?.niche || "") === "tourism";
-  const defaultTeamCommissionPercent = isTourismStore ? 0 : 60;
+  const defaultTeamCommissionPercent = 0;
   const [selectedMemberCommercial, setSelectedMemberCommercial] = useState<any | null>(null);
 
   const [activeTab, setActiveTab] = useState<"members" | "contractors" | "jobs" | "permissions" | "partner_agreement">("members");
+  const [search, setSearch] = useState("");
 
   // Estados dos Prestadores Terceirizados (Persona Nexus Port)
   const [contractorsList, setContractorsList] = useState<any[]>(contractors || []);
@@ -260,6 +263,8 @@ export default function WorkspaceTeamPage() {
     onlyAssignedOrSector: false,
     contractType: defaultContractType as "clt" | "pj" | "partner_law",
     commissionPercent: defaultTeamCommissionPercent,
+    commissionEnabled: true,
+    includeInGoals: true,
     feeBearer: "proportional" as "store_100" | "pro_100" | "split_50" | "proportional",
     canViewUnmaskedContacts: false,
     autoDeductSupplies: true,
@@ -340,7 +345,9 @@ export default function WorkspaceTeamPage() {
    canManageWhatsappQr: Boolean(member.can_manage_whatsapp_qr),
    onlyAssignedOrSector: Boolean(member.only_assigned_or_sector),
    contractType: safeMemberContract as any,
-   commissionPercent: Number(member.commission_percent ?? 60),
+   commissionPercent: Number(member.commission_percent ?? defaultTeamCommissionPercent),
+   commissionEnabled: member.commission_enabled !== false,
+   includeInGoals: member.include_in_goals !== false,
    feeBearer: (member.fee_bearer || "proportional") as any,
    canViewUnmaskedContacts: Boolean(member.can_view_unmasked_contacts),
    autoDeductSupplies: member.auto_deduct_supplies ?? true,
@@ -383,7 +390,11 @@ export default function WorkspaceTeamPage() {
      canManageWhatsappQr: editMemberForm.canManageWhatsappQr,
      onlyAssignedOrSector: editMemberForm.onlyAssignedOrSector,
      contractType: editMemberForm.contractType,
-     commissionPercent: Math.max(0, Math.min(100, Number(editMemberForm.commissionPercent) || 0)),
+     commissionPercent: editMemberForm.commissionEnabled
+      ? Math.max(0, Math.min(100, Number(editMemberForm.commissionPercent) || 0))
+      : 0,
+     commissionEnabled: editMemberForm.commissionEnabled,
+     includeInGoals: editMemberForm.includeInGoals,
      feeBearer: editMemberForm.feeBearer,
      canViewUnmaskedContacts: editMemberForm.canViewUnmaskedContacts,
      autoDeductSupplies: editMemberForm.autoDeductSupplies,
@@ -465,7 +476,7 @@ export default function WorkspaceTeamPage() {
  setInviteCanManageWhatsappQr(false);
  setInviteOnlyAssignedOrSector(false);
  setInviteContractType(defaultContractType);
- setInviteCommissionPercent(60);
+ setInviteCommissionPercent(defaultTeamCommissionPercent);
  setInviteFeeBearer("proportional");
  setInviteCanViewContacts(false);
  setInviteAutoDeductSupplies(true);
@@ -560,87 +571,110 @@ export default function WorkspaceTeamPage() {
  }
  };
 
+  const q = search.trim().toLowerCase();
+  const filteredMembers = q
+    ? (members || []).filter((m: any) =>
+        [m.full_name, m.email, m.phone, m.role].some((v) => String(v || "").toLowerCase().includes(q)),
+      )
+    : members || [];
+  const filteredContractors = q
+    ? (contractorsList || []).filter((c: any) =>
+        [c.name, c.service_category, c.contact_phone, c.contact_email].some((v) =>
+          String(v || "").toLowerCase().includes(q),
+        ),
+      )
+    : contractorsList || [];
+  const filteredJobs = q
+    ? (jobs || []).filter((j: any) =>
+        [j.title, j.location, j.category].some((v) => String(v || "").toLowerCase().includes(q)),
+      )
+    : jobs || [];
+
  return (
  <div className="space-y-6 w-full pb-20">
  {loadError && (
    <ErrorState
      title="Não foi possível carregar os membros da equipe"
      description={loadError}
+     onRetry={() => router.invalidate()}
    />
  )}
- {/* ── PageHeader Canônico Clean ── */}
- <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
- eyebrow="RH & Gestão"
- title="Equipe"
- actions={
- <div className="flex items-center gap-2">
- <Button
- asChild
- variant="outline"
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg font-semibold text-xs gap-2"
- >
- <Link to="/workspace/financeiro/funcionarios">
- <Wallet className="size-3.5 text-emerald-600 dark:text-emerald-400" />
- <span>Folha</span>
- </Link>
- </Button>
- <Button
- asChild
- variant="outline"
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg font-semibold text-xs gap-2"
- >
- <Link to="/workspace/empregos/candidatos">
- <Briefcase className="size-3.5 text-primary" />
- <span>Candidatos</span>
- </Link>
- </Button>
- {activeTab === "members" ? (
- <Button
- onClick={() => setIsInviteOpen(true)}
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 shadow-xs cursor-pointer bg-primary text-primary-foreground"
- >
- <UserPlus className="size-3.5" />
- <span>Convidar</span>
- </Button>
- ) : activeTab === "contractors" ? (
- <Button
- onClick={() => {
- setContractorForm({
- id: undefined,
- name: "",
- serviceCategory: "outro",
- documentNumber: "",
- contactPhone: "",
- contactEmail: "",
- hourlyRateCents: 0,
- fixedFeeCents: 0,
- pixKey: "",
- status: "active",
- notes: "",
- });
- setIsContractorOpen(true);
- }}
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 shadow-xs cursor-pointer bg-primary text-primary-foreground"
- >
- <Plus className="size-3.5" />
- <span>Novo Prestador</span>
- </Button>
- ) : (
- <Button
- onClick={() => setIsJobOpen(true)}
- size="sm"
- className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 shadow-xs cursor-pointer bg-primary text-primary-foreground"
- >
- <Plus className="size-3.5" />
- <span>Publicar Vaga</span>
- </Button>
- )}
- </div>
- }
+ <WorkspaceCanonicalToolbar
+   title="Equipe"
+   tabs={[
+     { id: "members", label: "Colaboradores", icon: Users, count: members.length },
+     { id: "contractors", label: "Terceirizados", icon: Briefcase, count: contractorsList.length },
+     ...(showPartnerLaw
+       ? [{ id: "partner_agreement", label: "Salão Parceiro", icon: Building2 }]
+       : []),
+     { id: "permissions", label: "Permissões", icon: ShieldCheck },
+     { id: "jobs", label: "Vagas", icon: Layers, count: jobs.length },
+   ]}
+   activeTab={!showPartnerLaw && activeTab === "partner_agreement" ? "members" : activeTab}
+   onTabChange={(tabId) => setActiveTab(tabId as any)}
+   searchValue={search}
+   onSearchChange={setSearch}
+   searchPlaceholder="Buscar colaborador, prestador ou vaga..."
+   filterSlot={
+     <div className="flex items-center gap-2">
+       <Button
+         asChild
+         variant="outline"
+         size="sm"
+         className="h-11 min-h-11 sm:h-9 rounded-lg font-semibold text-xs gap-2"
+       >
+         <Link to="/workspace/financeiro/funcionarios">
+           <Wallet className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+           <span>Folha</span>
+         </Link>
+       </Button>
+       <Button
+         asChild
+         variant="outline"
+         size="sm"
+         className="h-11 min-h-11 sm:h-9 rounded-lg font-semibold text-xs gap-2"
+       >
+         <Link to="/workspace/empregos/candidatos">
+           <Briefcase className="size-3.5 text-primary" />
+           <span>Candidatos</span>
+         </Link>
+       </Button>
+     </div>
+   }
+   primaryAction={
+     activeTab === "members"
+       ? {
+           label: "Convidar",
+           icon: UserPlus,
+           onClick: () => setIsInviteOpen(true),
+         }
+       : activeTab === "contractors"
+         ? {
+             label: "Novo Prestador",
+             icon: Plus,
+             onClick: () => {
+               setContractorForm({
+                 id: undefined,
+                 name: "",
+                 serviceCategory: "outro",
+                 documentNumber: "",
+                 contactPhone: "",
+                 contactEmail: "",
+                 hourlyRateCents: 0,
+                 fixedFeeCents: 0,
+                 pixKey: "",
+                 status: "active",
+                 notes: "",
+               });
+               setIsContractorOpen(true);
+             },
+           }
+         : {
+             label: "Publicar Vaga",
+             icon: Plus,
+             onClick: () => setIsJobOpen(true),
+           }
+   }
  />
 
  {/* ── Tabs de Navegação ── */}
@@ -649,32 +683,6 @@ export default function WorkspaceTeamPage() {
    onValueChange={(v: any) => setActiveTab(v)}
    className="w-full"
  >
- <TabsList
-   className={`grid grid-cols-2 ${showPartnerLaw ? "sm:grid-cols-5 max-w-3xl" : "sm:grid-cols-4 max-w-2xl"} h-auto p-1 bg-muted/60 rounded-lg gap-1`}
- >
- <TabsTrigger value="members" className="rounded-lg font-bold text-xs gap-2 py-2 min-h-11 sm:min-h-0">
- <Users className="size-3.5" />
- <span>Colaboradores ({members.length})</span>
- </TabsTrigger>
- <TabsTrigger value="contractors" className="rounded-lg font-bold text-xs gap-2 py-2 min-h-11 sm:min-h-0">
- <Briefcase className="size-3.5" />
- <span>Terceirizados ({contractorsList.length})</span>
- </TabsTrigger>
- {showPartnerLaw && (
-   <TabsTrigger value="partner_agreement" className="rounded-lg font-bold text-xs gap-2 py-2 min-h-11 sm:min-h-0">
-     <Building2 className="size-3.5 text-primary" />
-     <span>Salão Parceiro</span>
-   </TabsTrigger>
- )}
- <TabsTrigger value="permissions" className="rounded-lg font-bold text-xs gap-2 py-2 min-h-11 sm:min-h-0">
- <ShieldCheck className="size-3.5" />
- <span>Permissões</span>
- </TabsTrigger>
- <TabsTrigger value="jobs" className="rounded-lg font-bold text-xs gap-2 py-2 min-h-11 sm:min-h-0">
- <Layers className="size-3.5" />
- <span>Vagas ({jobs.length})</span>
- </TabsTrigger>
- </TabsList>
 
  <TabsContent value="members" className="space-y-6 pt-4">
 
@@ -707,19 +715,17 @@ export default function WorkspaceTeamPage() {
  </Button>
  </div>
 
- {members.length === 0 ? (
- <div className="p-12 text-center space-y-3">
- <div className="size-12 rounded-lg bg-muted text-muted-foreground mx-auto flex items-center justify-center">
- <Users className="size-6" />
- </div>
- <p className="text-sm font-semibold text-foreground">Nenhum colaborador encontrado</p>
- <p className="text-xs text-muted-foreground max-w-sm mx-auto">
- Convide os membros da sua equipe para delegar funções como frente de caixa, estoque e financeiro.
- </p>
- </div>
+ {filteredMembers.length === 0 ? (
+ <EmptyState
+   icon={Users}
+   title="Nenhum colaborador encontrado"
+   description="Convide os membros da sua equipe para delegar funções como frente de caixa, estoque e financeiro."
+   actionLabel={!q ? "Convidar Colaborador" : undefined}
+   onAction={!q ? () => setIsInviteOpen(true) : undefined}
+ />
  ) : (
  <div className="divide-y divide-border/40">
- {members.map((m: any) => {
+ {filteredMembers.map((m: any) => {
  const roleInfo = ROLE_DEFINITIONS[m.role] || {
  label: m.role,
  description: "Cargo operacional",
@@ -770,6 +776,16 @@ export default function WorkspaceTeamPage() {
  {m.is_attendance_agent === true && (
   <Badge variant="secondary" className="text-xs px-2 py-1 font-medium rounded-lg">
    {presenceText} · {formatConcurrencyBadgeSummary(m.max_concurrent_chats)}
+  </Badge>
+ )}
+ {m.commission_enabled === false && (
+  <Badge variant="outline" className="text-xs px-2 py-1 font-medium rounded-lg text-muted-foreground">
+   Comissão Desativada
+  </Badge>
+ )}
+ {m.include_in_goals === false && (
+  <Badge variant="outline" className="text-xs px-2 py-1 font-medium rounded-lg text-muted-foreground">
+   Fora de Metas
   </Badge>
  )}
  {memberDept && (
@@ -934,41 +950,36 @@ export default function WorkspaceTeamPage() {
         </Button>
       </div>
 
-      {contractorsList.length === 0 ? (
-        <div className="p-12 text-center space-y-3">
-          <div className="size-12 rounded-lg bg-muted text-muted-foreground mx-auto flex items-center justify-center">
-            <Briefcase className="size-6" />
-          </div>
-          <p className="text-sm font-semibold text-foreground">Nenhum prestador terceirizado cadastrado</p>
-          <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-            Cadastre parceiros externos para escala de eventos, seguranças, técnicos de som, fotógrafos ou prestadores por hora/diária.
-          </p>
-          <Button
-            onClick={() => {
-              setContractorForm({
-                id: undefined,
-                name: "",
-                serviceCategory: "outro",
-                documentNumber: "",
-                contactPhone: "",
-                contactEmail: "",
-                hourlyRateCents: 0,
-                fixedFeeCents: 0,
-                pixKey: "",
-                status: "active",
-                notes: "",
-              });
-              setIsContractorOpen(true);
-            }}
-            className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 bg-primary text-primary-foreground gap-2"
-          >
-            <Plus className="size-3.5" />
-            <span>Cadastrar Primeiro Terceirizado</span>
-          </Button>
-        </div>
+      {filteredContractors.length === 0 ? (
+        <EmptyState
+          icon={Briefcase}
+          title="Nenhum prestador terceirizado encontrado"
+          description="Cadastre parceiros externos para escala de eventos, seguranças, técnicos de som, fotógrafos ou prestadores por hora/diária."
+          actionLabel={!q ? "Cadastrar Primeiro Terceirizado" : undefined}
+          onAction={
+            !q
+              ? () => {
+                  setContractorForm({
+                    id: undefined,
+                    name: "",
+                    serviceCategory: "outro",
+                    documentNumber: "",
+                    contactPhone: "",
+                    contactEmail: "",
+                    hourlyRateCents: 0,
+                    fixedFeeCents: 0,
+                    pixKey: "",
+                    status: "active",
+                    notes: "",
+                  });
+                  setIsContractorOpen(true);
+                }
+              : undefined
+          }
+        />
       ) : (
         <div className="divide-y divide-border/40">
-          {contractorsList.map((c: any) => (
+          {filteredContractors.map((c: any) => (
             <div
               key={c.id}
               className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-muted/20 transition-colors"
@@ -1039,15 +1050,16 @@ export default function WorkspaceTeamPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={async () => {
-                    if (!confirm(`Remover prestador ${c.name}?`)) return;
-                    try {
-                      await deleteContractor({ data: { contractorId: c.id } });
-                      toast.success("Prestador removido.");
-                      setContractorsList((prev) => prev.filter((item) => item.id !== c.id));
-                    } catch (err: any) {
-                      toast.error(err?.message || "Erro ao excluir prestador.");
-                    }
+                  onClick={() => {
+                    confirmActionToast(`Remover prestador ${c.name}?`, async () => {
+                      try {
+                        await deleteContractor({ data: { contractorId: c.id } });
+                        toast.success("Prestador removido.");
+                        setContractorsList((prev) => prev.filter((item) => item.id !== c.id));
+                      } catch (err: any) {
+                        toast.error(err?.message || "Erro ao excluir prestador.");
+                      }
+                    });
                   }}
                   className="size-8 p-0 rounded-lg text-destructive hover:bg-destructive/10 min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
                 >
@@ -1082,26 +1094,17 @@ export default function WorkspaceTeamPage() {
  </Button>
  </div>
 
- {jobs.length === 0 ? (
- <div className="p-12 text-center space-y-3">
- <div className="size-12 rounded-lg bg-muted text-muted-foreground mx-auto flex items-center justify-center">
- <Briefcase className="size-6" />
- </div>
- <p className="text-sm font-semibold text-foreground">Nenhuma vaga aberta no momento</p>
- <p className="text-xs text-muted-foreground max-w-sm mx-auto">
- Publique vagas de trabalho para receber currículos de profissionais e candidatos qualificados da cidade.
- </p>
- <Button
- onClick={() => setIsJobOpen(true)}
- className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 bg-primary text-primary-foreground gap-2"
- >
- <Plus className="size-3.5" />
- <span>Publicar Primeira Vaga</span>
- </Button>
- </div>
+ {filteredJobs.length === 0 ? (
+ <EmptyState
+   icon={Briefcase}
+   title="Nenhuma vaga aberta no momento"
+   description="Publique vagas de trabalho para receber currículos de profissionais e candidatos qualificados da cidade."
+   actionLabel={!q ? "Publicar Primeira Vaga" : undefined}
+   onAction={!q ? () => setIsJobOpen(true) : undefined}
+ />
  ) : (
  <div className="divide-y divide-border/40">
- {jobs.map((job: any) => (
+ {filteredJobs.map((job: any) => (
  <div
  key={job.id}
  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-muted/20 transition-colors"
@@ -1728,24 +1731,22 @@ export default function WorkspaceTeamPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
                 <Label className="text-xs font-bold">Valor Hora (R$)</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={contractorForm.hourlyRateCents ? contractorForm.hourlyRateCents / 100 : ""}
-                  onChange={(e) => setContractorForm({ ...contractorForm, hourlyRateCents: Math.round(parseFloat(e.target.value || "0") * 100) })}
-                  placeholder="Ex: 50.00"
+                <CurrencyField
+                  entryMode="free"
+                  value={contractorForm.hourlyRateCents || undefined}
+                  onChange={(val) => setContractorForm({ ...contractorForm, hourlyRateCents: val ?? 0 })}
+                  placeholder="50,00"
                   className="h-11 min-h-11 sm:h-9 rounded-lg text-xs"
                 />
               </div>
 
               <div className="space-y-2">
                 <Label className="text-xs font-bold">Valor Diária / Fixo (R$)</Label>
-                <Input
-                  type="number"
-                  step="0.01"
-                  value={contractorForm.fixedFeeCents ? contractorForm.fixedFeeCents / 100 : ""}
-                  onChange={(e) => setContractorForm({ ...contractorForm, fixedFeeCents: Math.round(parseFloat(e.target.value || "0") * 100) })}
-                  placeholder="Ex: 350.00"
+                <CurrencyField
+                  entryMode="free"
+                  value={contractorForm.fixedFeeCents || undefined}
+                  onChange={(val) => setContractorForm({ ...contractorForm, fixedFeeCents: val ?? 0 })}
+                  placeholder="350,00"
                   className="h-11 min-h-11 sm:h-9 rounded-lg text-xs"
                 />
               </div>
@@ -2043,18 +2044,55 @@ export default function WorkspaceTeamPage() {
                   </SelectContent>
                 </Select>
               </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <Label htmlFor="edit-member-comm-enabled" className="text-xs font-semibold">
+                    Comissão Ativa
+                  </Label>
+                  <Switch
+                    id="edit-member-comm-enabled"
+                    checked={editMemberForm.commissionEnabled}
+                    onCheckedChange={(checked) =>
+                      setEditMemberForm({
+                        ...editMemberForm,
+                        commissionEnabled: checked,
+                      })
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30 border border-border/50">
+                  <Label htmlFor="edit-member-goals-enabled" className="text-xs font-semibold">
+                    Participa de Metas
+                  </Label>
+                  <Switch
+                    id="edit-member-goals-enabled"
+                    checked={editMemberForm.includeInGoals}
+                    onCheckedChange={(checked) =>
+                      setEditMemberForm({
+                        ...editMemberForm,
+                        includeInGoals: checked,
+                      })
+                    }
+                  />
+                </div>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold">Comissão (%)</Label>
-                  <Input
-                    type="number"
+                  <NumericField
                     min={0}
                     max={100}
+                    step={0.5}
+                    allowDecimal
+                    precision={2}
+                    fallbackValue={0}
+                    suffix="%"
+                    disabled={!editMemberForm.commissionEnabled}
                     value={editMemberForm.commissionPercent}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setEditMemberForm({
                         ...editMemberForm,
-                        commissionPercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                        commissionPercent: val,
                       })
                     }
                     className="h-11 min-h-11 rounded-lg text-xs font-mono font-bold"

@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileText, ShieldCheck, Download, FileCode, Building, CheckCircle2, AlertCircle, Clock, Plus, ArrowUpRight, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/commerce/page-header";
+import { ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { getStoreNFeConfig, saveStoreNFeConfig, emitNFeInvoice, listStoreNFeInvoices, type StoreNFeConfigDTO, type StoreNFeInvoiceDTO, type NFeProvider, type TaxRegime } from "@/services/fiscal-nfe.functions";
+import { parseReaisToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/fiscal/nfe")({
@@ -68,7 +70,7 @@ function FiscalNFePage() {
     initialData: initialConfig,
   });
 
-  const { data: invoices = initialInvoices, refetch: refetchInvoices } = useQuery({
+  const { data: invoices = initialInvoices, isError: isInvoicesError, error: invoicesError, refetch: refetchInvoices } = useQuery({
     queryKey: ["store-nfe-invoices"],
     queryFn: () => listStoreNFeInvoices(),
     initialData: initialInvoices,
@@ -115,7 +117,7 @@ function FiscalNFePage() {
   };
 
   const handleEmit = () => {
-    const cents = Math.round(parseFloat(valorTotalReais || "0") * 100);
+    const cents = parseReaisToCents(valorTotalReais, true) ?? 0;
     if (cents <= 0) {
       toast.error("Informe um valor válido.");
       return;
@@ -185,6 +187,13 @@ function FiscalNFePage() {
 
       {activeTab === "invoices" ? (
         <div className="space-y-4">
+          {isInvoicesError && (
+            <ErrorState
+              title="Falha ao carregar notas fiscais"
+              description={invoicesError instanceof Error ? invoicesError.message : "Não foi possível consultar as notas emitidas."}
+              onRetry={() => void refetchInvoices()}
+            />
+          )}
           {/* Métricas e Filtros de Tipo */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="bg-card border border-border/60 rounded-lg p-4 space-y-1">

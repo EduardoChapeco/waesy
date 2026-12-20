@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { FileText, FileSignature, Plus, Save, ExternalLink, Trash2, BookOpen, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Badge } from "@/components/ui/badge";
 import { WaesyDocumentEditor } from "@/components/studio/WaesyDocumentEditor";
 import { toast } from "sonner";
@@ -154,24 +155,24 @@ export function TaskDocumentsPanel({
         </Button>
       </div>
 
-      {/* Vincular documento existente (SignFlow, Briefings, Propostas) */}
+      {/* Vincular documento existente (SignFlow, Briefings, Propostas) com busca inteligente */}
       {linkableOptions.length > 0 && (
         <div className="flex flex-col sm:flex-row gap-2">
-          <select
-            aria-label="Selecionar documento da loja para vincular"
-            value={selectedExistingId}
-            onChange={(e) => setSelectedExistingId(e.target.value)}
-            disabled={disabled}
-            className="flex-1 h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="">Vincular contrato, proposta ou briefing existente...</option>
-            {linkableOptions.map((doc) => (
-              <option key={doc.id} value={doc.id}>
-                [{DOC_KIND_LABEL[doc.kind]}] {doc.title}
-                {doc.code ? ` (${doc.code})` : ""}
-              </option>
-            ))}
-          </select>
+          <div className="flex-1 min-w-0">
+            <SearchableSelect
+              value={selectedExistingId}
+              onChange={setSelectedExistingId}
+              disabled={disabled}
+              placeholder="Vincular contrato, proposta ou briefing existente..."
+              searchPlaceholder="Buscar documento por título ou código..."
+              options={linkableOptions.map((doc) => ({
+                value: doc.id,
+                label: doc.title,
+                sublabel: [DOC_KIND_LABEL[doc.kind], doc.code].filter(Boolean).join(" · "),
+              }))}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
+            />
+          </div>
           <Button
             type="button"
             variant="outline"

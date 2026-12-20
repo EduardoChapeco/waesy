@@ -10,7 +10,7 @@ import { getStoreSettings } from "@/services/store.functions";
 import { listSimLabPersonas, listResearchSessions, createSimLabPersona, runSimLabResearch } from "@/services/simlab.functions";
 
 export const Route = createFileRoute("/admin-master/simlabs")({
-  head: () => ({ meta: [{ title: "SimLab — Personas Sintéticas e Experimentos | Waesy" }] }),
+  head: () => ({ meta: [{ title: "Simulador de Mercado | Waesy" }] }),
   loader: async () => {
     try {
       let loadError: string | null = null;
@@ -35,7 +35,7 @@ export const Route = createFileRoute("/admin-master/simlabs")({
         personas: [],
         sessions: [],
         storeId: "",
-        loadError: err instanceof Error ? err.message : "Erro inesperado ao carregar SimLab.",
+        loadError: err instanceof Error ? err.message : "Erro ao carregar simulador.",
       };
     }
   },
@@ -44,7 +44,7 @@ export const Route = createFileRoute("/admin-master/simlabs")({
       error={error}
       reset={reset}
       icon={Brain}
-      title="Falha ao carregar SimLab"
+      title="Falha ao carregar simulador"
       description="Não foi possível carregar os dados experimentais no momento."
     />
   ),
@@ -92,7 +92,7 @@ function AdminSimLabsPage() {
         setActiveTab("sessions");
         window.location.reload();
       } catch (error) {
-        toast.error("Não foi possível executar o SimLab", { description: error instanceof Error ? error.message : "Erro inesperado." });
+        toast.error("Não foi possível executar a simulação", { description: error instanceof Error ? error.message : "Erro inesperado." });
       }
     });
   };
@@ -116,7 +116,7 @@ function AdminSimLabsPage() {
             habits: [],
           },
         });
-        toast.success("Perfil sintético salvo no workspace", { description: "Calibração: não validada. Nenhum dado de pessoa real foi criado." });
+        toast.success("Perfil simulado salvo com sucesso", { description: "Perfil salvo para uso em simulações qualitativas." });
         setName("");
         setSocialClass("");
         setAge("");
@@ -139,8 +139,8 @@ function AdminSimLabsPage() {
           <div className="flex items-center gap-3">
             <div className="flex size-11 items-center justify-center rounded-lg bg-primary/10 text-primary"><Brain className="size-6" /></div>
             <div>
-              <h1 className="text-xl font-bold tracking-tight">SimLab</h1>
-              <p className="text-xs text-muted-foreground">Exploração qualitativa sintética + análise de resultados observados</p>
+              <h1 className="text-xl font-bold tracking-tight">Simulador de Mercado</h1>
+              <p className="text-xs text-muted-foreground">Simulação qualitativa e análise de resultados</p>
             </div>
           </div>
           <p className="text-2xs text-muted-foreground">Workspace: {storeId ? "ativo" : "não identificado"}</p>
@@ -148,7 +148,7 @@ function AdminSimLabsPage() {
 
         {loadError && (
           <ErrorState
-            title="Falha parcial ao carregar SimLab"
+            title="Falha parcial ao carregar simulador"
             description={loadError}
             onRetry={() => void router.invalidate()}
           />
@@ -184,7 +184,7 @@ function AdminSimLabsPage() {
         {activeTab === "personas" && (
           <section className="space-y-5">
             <form onSubmit={handleCreatePersona} className="rounded-lg border border-border/80 bg-card p-5 space-y-4">
-              <div><h2 className="text-sm font-bold">Criar perfil sintético privado</h2><p className="mt-1 text-xs text-muted-foreground">A descrição e os atributos são premissas fornecidas por você; o perfil não representa uma pessoa real e não é calibrado automaticamente.</p></div>
+              <div><h2 className="text-sm font-bold">Criar perfil simulado</h2><p className="mt-1 text-xs text-muted-foreground">Os atributos abaixo são usados apenas para simular reações e não representam pessoas reais.</p></div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <Field label="Nome fictício"><input value={name} onChange={(event) => setName(event.target.value)} required maxLength={120} /></Field>
                 <Field label="Classe ABEP informada"><select value={socialClass} onChange={(event) => setSocialClass(event.target.value)} required><option value="">Selecione…</option>{["A1", "A2", "B1", "B2", "C1", "C2", "D_E"].map((item) => <option key={item} value={item}>{item}</option>)}</select></Field>
@@ -205,11 +205,11 @@ function AdminSimLabsPage() {
 
         {activeTab === "new_sim" && (
           <section className="rounded-lg border border-border/80 bg-card p-5 space-y-4">
-            <div><h2 className="text-sm font-bold">Nova exploração qualitativa</h2><p className="mt-1 text-xs text-muted-foreground">Gera comentários hipotéticos de perfis sintéticos. Não produz intenção percentual, conversão, NPS, elasticidade ou recomendação automática de investimento.</p></div>
+            <div><h2 className="text-sm font-bold">Nova simulação qualitativa</h2><p className="mt-1 text-xs text-muted-foreground">Gera comentários simulados por IA para apoiar decisões de texto e oferta.</p></div>
             <form onSubmit={handleRunSimulation} className="space-y-4">
               <Field label="Título do experimento"><input value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={160} placeholder="Ex.: mensagem de lançamento da nova oferta" /></Field>
               <div className="space-y-2"><label className="text-xs font-semibold">Hipótese, descrição e contexto</label><textarea value={objective} onChange={(event) => setObjective(event.target.value)} rows={4} required maxLength={4000} className="w-full rounded-lg border border-input bg-background p-3 text-xs" placeholder="Descreva o produto, a mensagem, a região pretendida e o que deseja explorar qualitativamente." /></div>
-              <Field label="Perfis curados a consultar (não é amostra probabilística)"><select value={personasCount} onChange={(event) => setPersonasCount(event.target.value)}>{[3, 5, 10, 12, 20, 50].map((count) => <option key={count} value={count}>{count} perfis sintéticos</option>)}</select></Field>
+              <Field label="Quantidade de perfis a consultar"><select value={personasCount} onChange={(event) => setPersonasCount(event.target.value)}>{[3, 5, 10, 12, 20, 50].map((count) => <option key={count} value={count}>{count} perfis simulados</option>)}</select></Field>
               <Button type="submit" disabled={isPending || !storeId} className="gap-2"><Play className="size-4" />{isPending ? "Gerando reações…" : "Executar exploração"}</Button>
               {!storeId && <p className="flex items-center gap-2 text-xs text-warning-strong"><AlertTriangle className="size-4" />Sem workspace ativo; execução desabilitada.</p>}
             </form>

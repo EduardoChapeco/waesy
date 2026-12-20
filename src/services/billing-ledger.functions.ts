@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, requirePlatformAdmin } from "@/lib/server-access";
 import {
   BillingFeeTypeEnum,
   type BillingFeeType,
@@ -774,6 +774,7 @@ export const RecordMobilityBilateralFeeSchema = z.object({
 export const recordMobilityBilateralPlatformFee = createServerFn({ method: "POST" })
   .validator(RecordMobilityBilateralFeeSchema)
   .handler(async ({ data }): Promise<MobilityBilateralSplitResult> => {
+    await requirePlatformAdmin();
     const supabase = getServerClient();
     const now = new Date();
 

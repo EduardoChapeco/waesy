@@ -445,6 +445,7 @@ export const signContractAsPayer = createServerFn({ method: "POST" })
           audit_metadata: {
             signed_via: "web_mobile_flow",
             has_signature_image: Boolean(data.signatureImage),
+            ...(data.signatureImage ? { signature_image_data_uri: data.signatureImage } : {}),
           },
           updated_at: now,
         })

@@ -21,6 +21,8 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { CurrencyField } from "@/components/ui/currency-field";
+import { DateField } from "@/components/ui/date-time-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -113,50 +115,49 @@ export function CancellationPenaltyCalculatorDialog({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-muted/30 p-4 rounded-lg border border-border/60">
           <div className="space-y-1">
             <Label className="text-xs">Valor Total do Pacote (R$)</Label>
-            <Input
-              type="number"
-              value={totalTripCents / 100}
-              onChange={(e) => setTotalTripCents(Math.round(parseFloat(e.target.value || "0") * 100))}
+            <CurrencyField
+              entryMode="free"
+              value={totalTripCents}
+              onChange={(val) => setTotalTripCents(val ?? 0)}
               className="h-11 min-h-11 text-xs rounded-lg"
             />
           </div>
 
           <div className="space-y-1">
             <Label className="text-xs">Parcela Aéreo (R$)</Label>
-            <Input
-              type="number"
-              value={airfareCents / 100}
-              onChange={(e) => setAirfareCents(Math.round(parseFloat(e.target.value || "0") * 100))}
+            <CurrencyField
+              entryMode="free"
+              value={airfareCents}
+              onChange={(val) => setAirfareCents(val ?? 0)}
               className="h-11 min-h-11 text-xs rounded-lg"
             />
           </div>
 
           <div className="space-y-1">
             <Label className="text-xs">Parcela Hospedagem (R$)</Label>
-            <Input
-              type="number"
-              value={hotelCents / 100}
-              onChange={(e) => setHotelCents(Math.round(parseFloat(e.target.value || "0") * 100))}
+            <CurrencyField
+              entryMode="free"
+              value={hotelCents}
+              onChange={(val) => setHotelCents(val ?? 0)}
               className="h-11 min-h-11 text-xs rounded-lg"
             />
           </div>
 
           <div className="space-y-1">
             <Label className="text-xs">Parcela Transfer / Terrestre (R$)</Label>
-            <Input
-              type="number"
-              value={transferCents / 100}
-              onChange={(e) => setTransferCents(Math.round(parseFloat(e.target.value || "0") * 100))}
+            <CurrencyField
+              entryMode="free"
+              value={transferCents}
+              onChange={(val) => setTransferCents(val ?? 0)}
               className="h-11 min-h-11 text-xs rounded-lg"
             />
           </div>
 
           <div className="space-y-1">
             <Label className="text-xs">Data da Emissão / Compra</Label>
-            <Input
-              type="date"
+            <DateField
               value={bookingDate}
-              onChange={(e) => setBookingDate(e.target.value)}
+              onChange={setBookingDate}
               className="h-11 min-h-11 text-xs rounded-lg"
             />
           </div>

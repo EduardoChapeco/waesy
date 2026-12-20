@@ -166,7 +166,7 @@ function HotelPickerPanel({
         <div>
           <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <HotelIcon className="size-4 text-primary" />
-            Catálogo Canônico de Hotéis & Resorts
+            Catálogo de Hotéis e Resorts
           </h2>
           <p className="text-xs text-muted-foreground">
             Busque por nome, cidade ou selecione um resort do banco central.

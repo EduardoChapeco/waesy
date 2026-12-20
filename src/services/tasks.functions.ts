@@ -2144,9 +2144,70 @@ export const listTaskWorkspaceResources = createServerFn({ method: "GET" })
      full_name: c.full_name || c.name || "Cliente",
      phone: c.phone || null,
    })),
-   documents,
- };
+    documents,
+  };
  });
+
+export const SearchTaskLinkableEntitiesSchema = z.object({
+  store_id: z.string().uuid(),
+  kind: z.enum(["lead", "customer"]),
+  query: z.string().max(120).optional().default(""),
+  limit: z.number().int().min(1).max(30).optional().default(20),
+});
+
+export const searchTaskLinkableEntities = createServerFn({ method: "GET" })
+  .validator(SearchTaskLinkableEntitiesSchema)
+  .handler(async ({ data }) => {
+    await requireTaskStoreAccess(data.store_id);
+    const db = getServerClient();
+    const rawQuery = (data.query || "").trim();
+    const safeQuery = rawQuery.replace(/[,()\\*%]/g, " ").replace(/\s+/g, " ").trim();
+    const maxItems = data.limit ?? 20;
+
+    if (data.kind === "lead") {
+      let req = db
+        .from("leads_crm")
+        .select("id, full_name, status, destination")
+        .eq("store_id", data.store_id);
+
+      if (safeQuery.length > 0) {
+        req = req.or(`full_name.ilike.%${safeQuery}%,destination.ilike.%${safeQuery}%`);
+      }
+
+      const { data: rows, error } = await req
+        .order("updated_at", { ascending: false })
+        .limit(maxItems);
+
+      if (error) throw error;
+      return ((rows || []) as any[]).map((l) => ({
+        value: String(l.id),
+        label: String(l.full_name || "Lead sem nome"),
+        sublabel: l.destination ? String(l.destination) : undefined,
+      }));
+    }
+
+    let req = db
+      .from("customers_crm")
+      .select("id, full_name, name, phone")
+      .eq("store_id", data.store_id);
+
+    if (safeQuery.length > 0) {
+      req = req.or(
+        `full_name.ilike.%${safeQuery}%,name.ilike.%${safeQuery}%,phone.ilike.%${safeQuery}%`,
+      );
+    }
+
+    const { data: rows, error } = await req
+      .order("updated_at", { ascending: false })
+      .limit(maxItems);
+
+    if (error) throw error;
+    return ((rows || []) as any[]).map((c) => ({
+      value: String(c.id),
+      label: String(c.full_name || c.name || "Cliente"),
+      sublabel: c.phone ? String(c.phone) : undefined,
+    }));
+  });
 
 export const getDailyTaskDigest = createServerFn({ method: "GET" })
  .validator(z.object({ store_id: z.string().uuid() }))

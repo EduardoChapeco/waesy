@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plane, FileText, Plus, Calendar, Users, Compass, ArrowUpRight, CheckCircle2, Clock, Luggage, Building2, Check, AlertTriangle, Table2, LayoutGrid } from "lucide-react";
+import { Plane, FileText, Plus, Calendar, Users, Compass, ArrowUpRight, CheckCircle2, Clock, Luggage, Building2, Check, AlertTriangle, Table2, LayoutGrid, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ErrorState } from "@/components/state/states";
@@ -9,11 +9,13 @@ import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-cano
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
 import { NewTripSheet } from "@/components/tourism/trips/new-trip-sheet";
 import { OperatorVoucherImportSheet } from "@/components/tourism/vouchers/operator-voucher-import-sheet";
-import { listStoreTrips, type TourismTripDTO } from "@/services/travel-lifecycle.functions";
+import { listStoreTrips, getOrGenerateTripPortalLinkFn, type TourismTripDTO } from "@/services/travel-lifecycle.functions";
+import { toast } from "sonner";
 import { listCustomerSuccessOnboardingSheet, type CustomerSuccessSheetRowDTO } from "@/services/support-tickets.functions";
 import { CustomerSuccessOnboardingSheet } from "@/components/support/CustomerSuccessOnboardingSheet";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { formatMoney } from "@/lib/money";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/turismo/viagens/")({
   head: () => ({
@@ -35,7 +37,15 @@ export const Route = createFileRoute("/workspace/turismo/viagens/")({
       };
     }
   },
-  component: WorkspaceTripsListPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Viagens Confirmadas"
+      toolDescription="A carteira de viagens confirmadas e pós-venda é exclusiva para agências de turismo."
+    >
+      <WorkspaceTripsListPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 type TripStatus = "all" | "confirmed" | "in_progress" | "completed" | "cancelled";
@@ -216,8 +226,8 @@ export default function WorkspaceTripsListPage() {
         activeTab={activeStatus}
         onTabChange={(id) => setActiveStatus(id as TripStatus)}
         viewModes={[
+          { id: "cs_sheet", label: "Lista", icon: Table2 },
           { id: "cards", label: "Cards", icon: LayoutGrid },
-          { id: "cs_sheet", label: "Modo Planilha", icon: Table2 },
         ]}
         activeViewMode={viewLayout}
         onViewModeChange={(mode) => {
@@ -330,6 +340,16 @@ export default function WorkspaceTripsListPage() {
                 key={trip.id}
                 className="group relative rounded-2xl border border-border bg-card hover:border-foreground transition-colors duration-200 flex flex-col justify-between overflow-hidden"
               >
+                {trip.cover_image_url && (
+                  <div className="w-full h-28 bg-muted overflow-hidden">
+                    <img
+                      src={trip.cover_image_url}
+                      alt={trip.destination_city || trip.title}
+                      className="size-full object-cover"
+                      loading="lazy"
+                    />
+                  </div>
+                )}
                 <div className="p-4 space-y-3">
                   {/* Topo do Card */}
                   <div className="flex items-start justify-between gap-2">
@@ -402,12 +422,30 @@ export default function WorkspaceTripsListPage() {
                     </span>
                   </div>
 
-                  <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer">
-                    <Link to="/workspace/turismo/viagens/$id" params={{ id: trip.id }}>
-                      <span>Gerenciar</span>
-                      <ArrowUpRight className="size-3.5" />
-                    </Link>
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={async () => {
+                        try {
+                          const res = await getOrGenerateTripPortalLinkFn({ data: { tripId: trip.id } });
+                          window.open(res.portalPath, "_blank", "noopener,noreferrer");
+                        } catch {
+                          toast.error("Não foi possível abrir o Portal Minha Viagem.");
+                        }
+                      }}
+                      className="rounded-lg text-xs font-semibold gap-1 h-11 min-h-11 px-3 cursor-pointer"
+                    >
+                      <ExternalLink className="size-3.5" />
+                      <span>Portal</span>
+                    </Button>
+                    <Button asChild variant="outline" className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer">
+                      <Link to="/workspace/turismo/viagens/$id" params={{ id: trip.id }}>
+                        <span>Gerenciar</span>
+                        <ArrowUpRight className="size-3.5" />
+                      </Link>
+                    </Button>
+                  </div>
                 </div>
               </div>
             );

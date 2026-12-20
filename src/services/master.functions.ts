@@ -500,7 +500,7 @@ export const resolveModerationReport = createServerFn({ method: "POST" })
 
  if (repErr || !report) throw new Error("Denúncia não encontrada.");
 
- // 2. Executa a ação sobre o conteúdo alvo
+ // 2. Executa a ação sobre o conteúdo alvo ou autor
  if (data.actionTaken === "content_removed" || data.actionTaken === "content_hidden") {
  if (report.entity_type === "post") {
  await db.from("posts").update({ status: "archived" }).eq("id", report.entity_id);
@@ -508,7 +508,25 @@ export const resolveModerationReport = createServerFn({ method: "POST" })
  await db.from("classifieds").update({ status: "closed" }).eq("id", report.entity_id);
  } else if (report.entity_type === "product") {
  await db.from("products").update({ status: "archived" }).eq("id", report.entity_id);
+ } else if (report.entity_type === "event") {
+ await db.from("events").update({ status: "cancelled" }).eq("id", report.entity_id);
+ } else if (report.entity_type === "store") {
+ await db.from("stores").update({ is_active: false }).eq("id", report.entity_id);
  }
+ } else if (data.actionTaken === "author_banned" && (report.reported_user_id || report.author_id)) {
+ const targetUserId = report.reported_user_id || report.author_id;
+ await db.from("profiles").update({ is_suspended: true }).eq("id", targetUserId).then(() => null, () => null);
+ }
+
+ if ((data.actionTaken === "author_warned" || data.actionTaken === "author_banned") && (report.reported_user_id || report.author_id)) {
+ const targetUserId = report.reported_user_id || report.author_id;
+ await db.from("notifications").insert({
+ user_id: targetUserId,
+ title: data.actionTaken === "author_banned" ? "Conta suspensa pela moderação" : "Aviso da moderação Waesy",
+ message: data.moderatorNotes || "Sua publicação recebeu uma ação de moderação.",
+ type: "moderation_sanction",
+ is_read: false,
+ }).then(() => null, () => null);
  }
 
  // 3. Atualiza o status da denúncia
@@ -718,7 +736,9 @@ export const adminUpdateUserRole = createServerFn({ method: "POST" })
         action: `update_user_role_to_${newRole}`,
         payload_snapshot: { newRole },
       });
-    } catch {}
+    } catch (err) {
+      console.warn("[master.functions] non-blocking operation failed:", err);
+    }
 
     return { success: true, message: `Nível do usuário atualizado para ${newRole}.` };
   });

@@ -494,6 +494,214 @@ export function formatFlightStopsSummary(
   return baseLabel;
 }
 
+export interface FlightLegScaffoldItem {
+  from_iata?: string;
+  from_city?: string;
+  from_airport_name?: string;
+  departure_date?: string;
+  departure_time?: string;
+  to_iata?: string;
+  to_city?: string;
+  to_airport_name?: string;
+  arrival_date?: string;
+  arrival_time?: string;
+  duration_text?: string;
+  airline?: string;
+  operating_airline?: string;
+  flight_number?: string;
+  cabin_class?: string;
+  aircraft?: string;
+  terminal_from?: string;
+  terminal_to?: string;
+  baggage_rules?: string;
+  layover_duration_after?: string;
+  layover_notes?: string;
+}
+
+/**
+ * Gera opções reais de quantidade de paradas (0 a 6, ou superior se o trecho tiver mais conexões).
+ * Nunca limita ou mascara 3, 4, 5+ paradas como "2+ Paradas".
+ */
+export function getFlightStopsOptions(currentStops = 0): Array<{ value: number; label: string }> {
+  const maxOption = Math.max(6, Math.round(Number(currentStops) || 0));
+  const opts: Array<{ value: number; label: string }> = [
+    { value: 0, label: "Voo Direto (0 paradas)" },
+    { value: 1, label: "1 Parada / Conexão" },
+  ];
+  for (let i = 2; i <= maxOption; i++) {
+    opts.push({ value: i, label: `${i} Paradas / Conexões` });
+  }
+  return opts;
+}
+
+/**
+ * Gera ou redimensiona `legs[]` para exatamente `targetStops + 1` pernas,
+ * preservando dados já preenchidos e encadeando aeroportos intermediários.
+ */
+export function buildFlightLegsScaffold(
+  segment: {
+    origin_iata?: string;
+    origin?: string;
+    origin_city?: string;
+    destination_iata?: string;
+    destination?: string;
+    destination_city?: string;
+    departure_date?: string;
+    date?: string;
+    arrival_date?: string;
+    departure_time?: string;
+    arrival_time?: string;
+    airline?: string;
+    airline_name?: string;
+    flight_number?: string;
+    cabin_class?: string;
+    connection_airports?: string[];
+    connection_details?: FlightConnectionDetail[];
+    connection_wait?: string;
+    layover_duration?: string;
+    legs?: FlightLegScaffoldItem[];
+  },
+  targetStops: number,
+): FlightLegScaffoldItem[] {
+  const safeStops = Math.max(0, Math.round(Number(targetStops) || 0));
+  if (safeStops === 0) return [];
+  const targetLegsCount = safeStops + 1;
+  const existing = Array.isArray(segment.legs) ? segment.legs : [];
+  const origIata = String(segment.origin_iata || segment.origin || "").trim().toUpperCase().slice(0, 3);
+  const destIata = String(segment.destination_iata || segment.destination || "").trim().toUpperCase().slice(0, 3);
+  const conns = Array.isArray(segment.connection_airports)
+    ? segment.connection_airports.map((c) => String(c || "").trim().toUpperCase().slice(0, 3)).filter(Boolean)
+    : [];
+  const airlineDefault = segment.airline || segment.airline_name || "";
+  const depDateDefault = (segment.departure_date || segment.date || "").slice(0, 10);
+
+  const result: FlightLegScaffoldItem[] = [];
+  for (let i = 0; i < targetLegsCount; i++) {
+    const prev = existing[i];
+    const isFirst = i === 0;
+    const isLast = i === targetLegsCount - 1;
+    const inferredFrom = isFirst
+      ? origIata
+      : (prev?.from_iata || result[i - 1]?.to_iata || conns[i - 1] || "");
+    const inferredTo = isLast
+      ? destIata
+      : (prev?.to_iata || conns[i] || "");
+    const detailAfter = !isLast ? segment.connection_details?.[i] : undefined;
+
+    result.push({
+      from_iata: prev?.from_iata || inferredFrom,
+      from_city: prev?.from_city || (isFirst ? segment.origin_city : segment.connection_details?.[i - 1]?.city),
+      departure_date: prev?.departure_date || (isFirst ? depDateDefault : result[i - 1]?.arrival_date || depDateDefault),
+      departure_time: prev?.departure_time || (isFirst ? segment.departure_time || "" : ""),
+      to_iata: prev?.to_iata || inferredTo,
+      to_city: prev?.to_city || (isLast ? segment.destination_city : detailAfter?.city),
+      arrival_date: prev?.arrival_date || (isLast ? (segment.arrival_date || depDateDefault).slice(0, 10) : prev?.departure_date || depDateDefault),
+      arrival_time: prev?.arrival_time || (isLast ? segment.arrival_time || "" : ""),
+      duration_text: prev?.duration_text || "",
+      airline: prev?.airline || airlineDefault,
+      operating_airline: prev?.operating_airline,
+      flight_number: prev?.flight_number || (isFirst ? segment.flight_number || "" : ""),
+      cabin_class: prev?.cabin_class || segment.cabin_class || "",
+      aircraft: prev?.aircraft,
+      terminal_from: prev?.terminal_from,
+      terminal_to: prev?.terminal_to,
+      baggage_rules: prev?.baggage_rules,
+      layover_duration_after: !isLast
+        ? (prev?.layover_duration_after || detailAfter?.layover_duration || (i === 0 ? segment.connection_wait || segment.layover_duration || "" : ""))
+        : undefined,
+      layover_notes: !isLast ? (prev?.layover_notes || detailAfter?.notes) : undefined,
+    });
+  }
+  return result;
+}
+
+/**
+ * Recalcula `stops_count`, `connection_airports`, `connection_details` e extremos do trecho
+ * a partir da lista autoritativa de pernas (`legs[]`).
+ */
+export function deriveFlightPatchFromLegs(
+  legs: FlightLegScaffoldItem[],
+  existingDetails?: FlightConnectionDetail[] | null,
+): {
+  legs: FlightLegScaffoldItem[];
+  stops_count: number;
+  stops: number;
+  connection_airports: string[];
+  connection_details: FlightConnectionDetail[];
+  connection_wait?: string;
+  layover_duration?: string;
+  origin_iata?: string;
+  destination_iata?: string;
+  departure_time?: string;
+  arrival_time?: string;
+  departure_date?: string;
+  arrival_date?: string;
+} {
+  const cleanLegs = Array.isArray(legs) ? legs : [];
+  const stopsCount = cleanLegs.length > 1 ? cleanLegs.length - 1 : 0;
+
+  const enrichedLegs = cleanLegs.map((lg, idx) => {
+    const next = cleanLegs[idx + 1];
+    const isLast = idx === cleanLegs.length - 1;
+    const autoWait =
+      !isLast && !lg.layover_duration_after && next
+        ? computeLayoverDurationText(lg.arrival_time, next.departure_time)
+        : undefined;
+    return {
+      ...lg,
+      ...(autoWait ? { layover_duration_after: autoWait } : {}),
+    };
+  });
+
+  const connectionAirports =
+    enrichedLegs.length > 1
+      ? enrichedLegs
+          .slice(0, -1)
+          .map((lg) => String(lg.to_iata || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, ""))
+          .filter((code) => code.length === 3)
+      : [];
+
+  const detailsFromLegs: FlightConnectionDetail[] =
+    enrichedLegs.length > 1
+      ? enrichedLegs
+          .slice(0, -1)
+          .map((lg) => ({
+            iata: String(lg.to_iata || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, ""),
+            city: lg.to_city?.trim() || undefined,
+            layover_duration: lg.layover_duration_after?.trim() || undefined,
+            notes: lg.layover_notes?.trim() || undefined,
+          }))
+          .filter((d) => d.iata.length === 3)
+      : [];
+
+  const mergedDetails =
+    connectionAirports.length > 0
+      ? syncFlightConnectionDetails(
+          connectionAirports,
+          detailsFromLegs.length > 0 ? detailsFromLegs : existingDetails,
+        )
+      : [];
+
+  const firstLeg = enrichedLegs[0];
+  const lastLeg = enrichedLegs[enrichedLegs.length - 1];
+  const firstWait = mergedDetails[0]?.layover_duration || enrichedLegs[0]?.layover_duration_after || "";
+
+  return {
+    legs: enrichedLegs,
+    stops_count: stopsCount,
+    stops: stopsCount,
+    connection_airports: connectionAirports,
+    connection_details: mergedDetails,
+    ...(firstWait ? { connection_wait: firstWait, layover_duration: firstWait } : {}),
+    ...(firstLeg?.from_iata ? { origin_iata: firstLeg.from_iata.toUpperCase() } : {}),
+    ...(lastLeg?.to_iata ? { destination_iata: lastLeg.to_iata.toUpperCase() } : {}),
+    ...(firstLeg?.departure_time ? { departure_time: firstLeg.departure_time } : {}),
+    ...(lastLeg?.arrival_time ? { arrival_time: lastLeg.arrival_time } : {}),
+    ...(firstLeg?.departure_date ? { departure_date: firstLeg.departure_date } : {}),
+    ...(lastLeg?.arrival_date ? { arrival_date: lastLeg.arrival_date } : {}),
+  };
+}
+
 /**
  * Converte texto ou boolean de bagagem em configuração estruturada de franquia.
  */

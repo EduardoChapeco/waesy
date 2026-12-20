@@ -30,6 +30,10 @@ export const CreateTravelSupplierSchema = z.object({
   kind: supplierKindEnum.default('operator'),
   document: z.string().nullable().optional(),
   commission_rate: z.number().min(0).max(100).default(0),
+  commission_enabled: z.boolean().optional().default(true),
+  over_enabled: z.boolean().optional().default(true),
+  auto_sync_financials_enabled: z.boolean().optional().default(true),
+  auto_sync_commissions_enabled: z.boolean().optional().default(true),
   app_markup_percent: z.number().min(0).max(100).nullable().optional(),
   agency_markup_percent: z.number().min(0).max(100).nullable().optional(),
   corporate_markup_percent: z.number().min(0).max(100).nullable().optional(),
@@ -65,6 +69,10 @@ export const UpdateTravelSupplierSchema = z.object({
     kind: supplierKindEnum.optional(),
     document: z.string().nullable().optional(),
     commission_rate: z.number().min(0).max(100).optional(),
+    commission_enabled: z.boolean().optional(),
+    over_enabled: z.boolean().optional(),
+    auto_sync_financials_enabled: z.boolean().optional(),
+    auto_sync_commissions_enabled: z.boolean().optional(),
     app_markup_percent: z.number().min(0).max(100).nullable().optional(),
     agency_markup_percent: z.number().min(0).max(100).nullable().optional(),
     corporate_markup_percent: z.number().min(0).max(100).nullable().optional(),
@@ -99,7 +107,7 @@ export const listTravelSuppliers = createServerFn({ method: 'GET' })
     const identity = await getServerIdentity();
     const storeId = data?.store_id || identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     let q = db
@@ -142,8 +150,8 @@ export const createTravelSupplier = createServerFn({ method: 'POST' })
       default_settlement_method: data.default_settlement_method || 'fatura_abatida',
       financial_email: data.financial_email || null,
       nfse_required: data.nfse_required ?? true,
-      max_card_installments: data.max_card_installments ?? 12,
-      max_boleto_installments: data.max_boleto_installments ?? 12,
+      max_card_installments: data.max_card_installments ?? 1,
+      max_boleto_installments: data.max_boleto_installments ?? 1,
       card_interest_free: data.card_interest_free ?? true,
       boleto_requires_downpayment: data.boleto_requires_downpayment ?? false,
       boleto_downpayment_pct: data.boleto_downpayment_pct ?? 0,
@@ -160,6 +168,10 @@ export const createTravelSupplier = createServerFn({ method: 'POST' })
 
     const fullInsert = {
       ...baseInsert,
+      commission_enabled: data.commission_enabled ?? true,
+      over_enabled: data.over_enabled ?? true,
+      auto_sync_financials_enabled: data.auto_sync_financials_enabled ?? true,
+      auto_sync_commissions_enabled: data.auto_sync_commissions_enabled ?? true,
       app_markup_percent: data.app_markup_percent ?? null,
       agency_markup_percent: data.agency_markup_percent ?? null,
       corporate_markup_percent: data.corporate_markup_percent ?? null,
@@ -173,7 +185,12 @@ export const createTravelSupplier = createServerFn({ method: 'POST' })
       .select('*')
       .single();
 
-    if (error && /app_markup_percent|agency_markup_percent|corporate_markup_percent|fare_pricing_mode|over_markup_percent/i.test(error.message)) {
+    if (
+      error &&
+      /app_markup_percent|agency_markup_percent|corporate_markup_percent|fare_pricing_mode|over_markup_percent|commission_enabled|over_enabled|auto_sync_/i.test(
+        error.message,
+      )
+    ) {
       const retry = await db
         .from('travel_suppliers')
         .insert(baseInsert as any)
@@ -211,13 +228,22 @@ export const updateTravelSupplier = createServerFn({ method: 'POST' })
       .select('*')
       .single();
 
-    if (error && /app_markup_percent|agency_markup_percent|corporate_markup_percent|fare_pricing_mode|over_markup_percent/i.test(error.message)) {
+    if (
+      error &&
+      /app_markup_percent|agency_markup_percent|corporate_markup_percent|fare_pricing_mode|over_markup_percent|commission_enabled|over_enabled|auto_sync_/i.test(
+        error.message,
+      )
+    ) {
       const {
         app_markup_percent: _a,
         agency_markup_percent: _b,
         corporate_markup_percent: _c,
         fare_pricing_mode: _d,
         over_markup_percent: _e,
+        commission_enabled: _ce,
+        over_enabled: _oe,
+        auto_sync_financials_enabled: _asf,
+        auto_sync_commissions_enabled: _asc,
         ...legacyPatch
       } = patchPayload;
       const retry = await db
@@ -286,7 +312,7 @@ export const getAgencyDefaultChannelMarkupsFn = createServerFn({ method: 'GET' }
     const identity = await getServerIdentity();
     const storeId = data?.store_id || identity.store_id;
     if (!storeId) return { ...DEFAULT_AGENCY_CHANNEL_MARKUPS };
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: storeRow } = await db
@@ -398,7 +424,7 @@ export const getTravelCommercialPolicyFn = createServerFn({ method: 'GET' })
     const identity = await getServerIdentity();
     const storeId = data?.store_id || identity.store_id;
     if (!storeId) return { ...DEFAULT_COMMERCIAL_POLICY };
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: storeRow } = await db
@@ -495,7 +521,7 @@ export const getTravelDiscountAuditFn = createServerFn({ method: 'GET' })
         recent_exceptions: [],
       };
     }
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: rows } = await db
@@ -680,7 +706,7 @@ export const searchTravelSuppliers = createServerFn({ method: 'GET' })
       const identity = await getServerIdentity();
       const storeId = identity.store_id;
       if (!storeId) return [];
-      assertStoreAccess(identity);
+      assertStoreAccess(identity, undefined, storeId);
       const db = getServerClient();
 
       let q = db

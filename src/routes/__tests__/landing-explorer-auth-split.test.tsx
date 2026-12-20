@@ -89,6 +89,7 @@ describe("Landing Comercial, Preservação /explorer & Auth Split Desktop / Mobi
   it("4. Propaga AuthSplitExperienceShell em todas as rotas de Auth sem exceção", () => {
     const authRoutes = [
       "src/routes/_store.entrar.tsx",
+      "src/components/auth/step-by-step-auth-page.tsx",
       "src/routes/_store.cadastro.tsx",
       "src/routes/painel.tsx",
       "src/routes/_store.recuperar-senha.tsx",
@@ -96,7 +97,10 @@ describe("Landing Comercial, Preservação /explorer & Auth Split Desktop / Mobi
     ];
     for (const relPath of authRoutes) {
       const content = fs.readFileSync(path.resolve(process.cwd(), relPath), "utf-8");
-      expect(content, `${relPath} deve adotar AuthSplitExperienceShell`).toContain("AuthSplitExperienceShell");
+      const usesShell =
+        content.includes("AuthSplitExperienceShell") ||
+        (relPath === "src/routes/_store.entrar.tsx" && content.includes("StepByStepAuthPage"));
+      expect(usesShell, `${relPath} deve adotar AuthSplitExperienceShell`).toBe(true);
     }
 
     // Barra linear sem classes arbitrarias nem width-[...]

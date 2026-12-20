@@ -3,6 +3,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getCurrentIdentity } from "@/services/cart-helpers";
@@ -246,21 +247,24 @@ export const applyToJob = createServerFn({ method: "POST" })
  // Conexão Sistêmica: Sincroniza candidatura como Oportunidade no Funil Comercial da Loja
  if (job.store_id) {
    try {
-     await supabase
-       .from("leads_crm")
-       .insert({
-         store_id: job.store_id,
-         full_name: data.candidateName.trim(),
-         email: data.candidateEmail.trim().toLowerCase(),
-         phone: data.candidatePhone.trim(),
-         title: `Candidatura: ${job.title}`,
-         destination: `Vaga: ${job.title}`,
-         source: "site",
-         lead_source_detail: "Portal de Vagas / Recrutamento",
-         status: "new",
+     const { ingestOmnichannelLead } = await import("@/services/omnichannel-lead-ingestion");
+     await ingestOmnichannelLead(supabase, {
+       storeId: job.store_id,
+       fullName: data.candidateName.trim(),
+       email: data.candidateEmail.trim().toLowerCase(),
+       phone: data.candidatePhone.trim(),
+       title: `Candidatura: ${job.title}`,
+       destination: `Vaga: ${job.title}`,
+       source: "site",
+       sourceDetail: "Portal de Vagas / Recrutamento",
+       status: "new",
+       notes: `Candidatura recebida via portal. Pretensão: ${data.salaryExpectationCents ? `R$ ${(data.salaryExpectationCents / 100).toFixed(2)}` : "Não informada"}. Experiência prévia: ${data.previousCompanyName || "Não informada"}. Motivo de saída: ${data.reasonForLeaving || "Não informado"}. Currículo: ${data.resumeUrl || "Não informado"}.`,
+       customFields: {
          tags: ["Candidato", "RH", job.title],
-         notes: `Candidatura recebida via portal. Pretensão: ${data.salaryExpectationCents ? `R$ ${(data.salaryExpectationCents / 100).toFixed(2)}` : "Não informada"}. Experiência prévia: ${data.previousCompanyName || "Não informada"}. Motivo de saída: ${data.reasonForLeaving || "Não informado"}. Currículo: ${data.resumeUrl || "Não informado"}.`,
-       });
+         job_id: job.id,
+         application_id: created.id,
+       },
+     });
    } catch (syncErr: any) {
      console.warn("[jobs] Falha não impeditiva ao sincronizar candidato com leads_crm:", syncErr);
    }
@@ -802,7 +806,8 @@ export const getEmployerProfileInsights = createServerFn({ method: "GET" })
  .eq("status", "published");
 
  if (data.storeId) {
-   empQuery = empQuery.or(`store_id.eq.${data.storeId},company_name.ilike.%${cleanCompany}%`);
+   const safeCompany = sanitizePostgrestFilterValue(cleanCompany);
+   empQuery = empQuery.or(`store_id.eq.${data.storeId},company_name.ilike.%${safeCompany}%`);
  } else {
    empQuery = empQuery.ilike("company_name", `%${cleanCompany}%`);
  }

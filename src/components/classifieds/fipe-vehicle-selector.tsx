@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { Search, Car, Check, RefreshCw, BadgePercent, CheckCircle2, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
@@ -287,16 +288,13 @@ export function FipeVehicleSelector({
           <div className="space-y-2">
             <Label className="text-xs text-foreground font-medium">Valor de Referência FIPE (R$)</Label>
             <div className="relative">
-              <Input
-                type="number"
-                step="100"
-                value={manualFipePriceCents > 0 ? (manualFipePriceCents / 100).toFixed(0) : ""}
-                onChange={(e) => {
-                  const val = parseFloat(e.target.value) || 0;
-                  setManualFipePriceCents(Math.round(val * 100));
-                }}
+              <CurrencyField
+                entryMode="free"
+                allowZero={false}
+                value={manualFipePriceCents > 0 ? manualFipePriceCents : undefined}
+                onChange={(val) => setManualFipePriceCents(val ?? 0)}
                 onBlur={handleApplyManualFipe}
-                placeholder="Ex: 85000"
+                placeholder="85.000,00"
                 className="h-11 min-h-11 rounded-lg text-xs bg-background font-mono border-border/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               />
             </div>

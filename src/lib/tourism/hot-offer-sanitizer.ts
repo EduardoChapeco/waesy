@@ -208,7 +208,7 @@ export function buildHotOfferWhatsAppGroupCopy(params: {
   const periodLine = periodParts.length > 0 ? periodParts.join(" · ") : "Datas especiais selecionadas";
 
   const totalText = formatBrlFromCents(params.priceCents);
-  const instMax = Math.max(1, params.installmentsMax || 10);
+  const instMax = Math.max(1, params.installmentsMax || 1);
   const instCents =
     params.installmentValueCents && params.installmentValueCents > 0
       ? params.installmentValueCents
@@ -293,7 +293,7 @@ export function sanitizeProposalToHotOfferPayload(params: {
     : 0;
   const installmentsMax = Math.max(
     1,
-    Number(proposal.pricing?.installments_max || optionMaxInstallments || 10)
+    Number(proposal.pricing?.installments_max || optionMaxInstallments || 1)
   );
   const installmentValueCents =
     proposal.pricing?.installment_value_cents && proposal.pricing.installment_value_cents > 0
@@ -395,7 +395,7 @@ export function sanitizeProposalToHotOfferPayload(params: {
     historical_median_cents: historicalMedian,
     installments_max: installmentsMax,
     installment_value_cents: installmentValueCents,
-    pix_discount_pct: Number(proposal.pricing?.pix_discount_percent ?? 5),
+    pix_discount_pct: Number(proposal.pricing?.pix_discount_percent ?? 0),
     seats_left: 6,
     flights: proposal.flights || [],
     hotels: proposal.hotels || [],
@@ -541,9 +541,9 @@ export function buildClientProposalFromMasterOffer(
       ? Math.round(input.overridePriceCents)
       : targetAdults * perAdultCents + childrenAddCents;
 
-  const installmentsMax = Math.max(1, input.overrideInstallmentsMax ?? masterOffer.installments_max ?? 10);
+  const installmentsMax = Math.max(1, input.overrideInstallmentsMax ?? masterOffer.installments_max ?? 1);
   const installmentValueCents = Math.round(computedTotalCents / installmentsMax);
-  const pixDiscountPct = Number(masterOffer.pix_discount_pct ?? 5);
+  const pixDiscountPct = Number(masterOffer.pix_discount_pct ?? 0);
   const pixTotalCents = Math.round(computedTotalCents * (1 - pixDiscountPct / 100));
 
   const clonedHotels: HotelDTO[] = JSON.parse(
@@ -689,8 +689,8 @@ export function applyClientOverrideToInheritedProposal(
     newTotalCents = next.adults_count * perAdultBase + chdSum;
   }
 
-  const installmentsMax = Math.max(1, override.installmentsMax ?? next.pricing.installments_max ?? 10);
-  const pixPct = Number(next.pricing.pix_discount_percent ?? 5);
+  const installmentsMax = Math.max(1, override.installmentsMax ?? next.pricing.installments_max ?? 1);
+  const pixPct = Number(next.pricing.pix_discount_percent ?? 0);
 
   next.pricing = {
     ...next.pricing,

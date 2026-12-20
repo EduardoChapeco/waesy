@@ -1,22 +1,23 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
-import { ShieldCheck, FileText, History, Search, CheckCircle2, Edit, Eye, Loader2, Lock, Globe, User, Hash, Clock, Layers } from 'lucide-react';
+import { ShieldCheck, FileText, History, Search, CheckCircle2, Edit, Eye, Loader2, Lock, Globe, User, Hash, Clock, Layers, HelpCircle, Plus, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { listLegalDocuments, updateLegalDocument, listConsentLogs, getConsentStats } from "@/services/legal.functions";
+import { listLegalDocuments, updateLegalDocument, listConsentLogs, getConsentStats, listPlatformGlobalFaqs, savePlatformGlobalFaqs, type PlatformFaqItem } from "@/services/legal.functions";
 
 export const Route = createFileRoute("/admin-master/termos")({
  head: () => ({ meta: [{ title: "Termos e Políticas da Plataforma | Waesy Master" }] }),
  loader: async () => {
    try {
- const [documents, logsRes, stats] = await Promise.all([
+ const [documents, logsRes, stats, globalFaqs] = await Promise.all([
  listLegalDocuments().catch(() => []),
  listConsentLogs({ data: { limit: 50, offset: 0 } }).catch(() => ({ logs: [], total: 0 })),
  getConsentStats().catch(() => ({
@@ -26,21 +27,24 @@ export const Route = createFileRoute("/admin-master/termos")({
  termsAcceptances: 0,
  authenticatedAcceptances: 0,
  })),
+ listPlatformGlobalFaqs().catch(() => []),
  ]);
- return { documents, logs: logsRes.logs, totalLogs: logsRes.total, stats };
+ return { documents, logs: logsRes.logs, totalLogs: logsRes.total, stats, globalFaqs };
    } catch (err) {
      console.error("[loader:admin-master.termos] Unhandled loader error:", err);
-     return { documents: [], logs: [], totalLogs: 0, stats: null };
+     return { documents: [], logs: [], totalLogs: 0, stats: null, globalFaqs: [] };
    }
  },
  component: AdminMasterTermosPage,
 });
 
 function AdminMasterTermosPage() {
- const { documents: initialDocs, logs: initialLogs, totalLogs, stats } = ((Route.useLoaderData?.() as any) || {});
+ const { documents: initialDocs, logs: initialLogs, totalLogs, stats, globalFaqs: initialFaqs = [] } = ((Route.useLoaderData?.() as any) || {});
 
- const [documents, setDocuments] = useState(initialDocs);
- const [logs, setLogs] = useState(initialLogs);
+ const [documents, setDocuments] = useState(initialDocs || []);
+ const [logs, setLogs] = useState(initialLogs || []);
+ const [faqItems, setFaqItems] = useState<PlatformFaqItem[]>(initialFaqs || []);
+ const [isSavingFaqs, setIsSavingFaqs] = useState(false);
  const [selectedDoc, setSelectedDoc] = useState<any | null>(null);
  const [isEditingDoc, setIsEditingDoc] = useState(false);
  const [isSubmitting, setIsSubmitting] = useState(false);
@@ -114,6 +118,23 @@ function AdminMasterTermosPage() {
  } finally {
  setIsLoadingLogs(false);
  }
+ };
+
+ const handleSaveGlobalFaqs = async () => {
+  if (faqItems.length === 0) {
+   toast.error("Adicione ao menos 1 pergunta na FAQ Global.");
+   return;
+  }
+  setIsSavingFaqs(true);
+  try {
+   const saved = await savePlatformGlobalFaqs({ data: { items: faqItems } });
+   setFaqItems(saved);
+   toast.success("FAQ Global da Plataforma publicada em /faq.");
+  } catch (err: any) {
+   toast.error(err?.message || "Erro ao salvar FAQ Global.");
+  } finally {
+   setIsSavingFaqs(false);
+  }
  };
 
  return (
@@ -191,13 +212,17 @@ function AdminMasterTermosPage() {
 
  {/* Tabs */}
  <Tabs defaultValue="documents" className="space-y-6">
- <TabsList className="grid w-full sm:w-120 grid-cols-2">
+ <TabsList className="w-full sm:w-auto">
  <TabsTrigger value="documents" className="font-bold text-xs">
- <FileText className="size-3.5 mr-2" />
- Políticas da Plataforma ({documents.length})
+ <FileText className="size-4 mr-2" />
+ Políticas ({documents.length})
+ </TabsTrigger>
+ <TabsTrigger value="faq" className="font-bold text-xs">
+ <HelpCircle className="size-4 mr-2" />
+ FAQ Global ({faqItems.length})
  </TabsTrigger>
  <TabsTrigger value="logs" className="font-bold text-xs">
- <History className="size-3.5 mr-2" />
+ <History className="size-4 mr-2" />
  Histórico de Aceites
  </TabsTrigger>
  </TabsList>
@@ -259,6 +284,152 @@ function AdminMasterTermosPage() {
  </div>
  ))}
  </div>
+ </TabsContent>
+
+ {/* ── ABA FAQ GLOBAL DA PLATAFORMA (/faq) ── */}
+ <TabsContent value="faq" className="space-y-4">
+  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-4">
+   <div>
+    <h2 className="text-sm font-bold text-foreground">FAQ Global (/faq)</h2>
+    <p className="text-xs text-muted-foreground">
+     Perguntas exibidas na plataforma raiz e como base padrão para vitrines sem FAQ própria.
+    </p>
+   </div>
+   <div className="flex items-center gap-2">
+    <Button
+     type="button"
+     variant="outline"
+     size="sm"
+     className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+     onClick={() =>
+      setFaqItems((prev) => [
+       ...prev,
+       {
+        id: `faq-${Date.now()}`,
+        question: "Nova pergunta frequente",
+        answer: "Escreva a orientação objetiva para o usuário...",
+        category: "geral",
+        is_active: true,
+        sort_order: prev.length + 1,
+       },
+      ])
+     }
+    >
+     <Plus className="size-4" />
+     <span>Adicionar Pergunta</span>
+    </Button>
+    <Button
+     type="button"
+     size="sm"
+     disabled={isSavingFaqs}
+     className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+     onClick={handleSaveGlobalFaqs}
+    >
+     {isSavingFaqs ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
+     <span>Publicar FAQ</span>
+    </Button>
+   </div>
+  </div>
+
+  <div className="space-y-3">
+   {faqItems.map((item, idx) => (
+    <div key={item.id} className="p-4 rounded-xl border border-border/60 bg-card space-y-3">
+     <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+       <Badge variant="secondary" className="text-xs font-mono">#{idx + 1}</Badge>
+       <Input
+        value={item.category || "geral"}
+        onChange={(e) =>
+         setFaqItems((prev) => prev.map((f, i) => (i === idx ? { ...f, category: e.target.value } : f)))
+        }
+        placeholder="Categoria"
+        className="h-9 w-36 text-xs rounded-lg"
+       />
+      </div>
+      <div className="flex items-center gap-2">
+       <div className="flex items-center gap-2 pr-2">
+        <span className="text-xs text-muted-foreground">Ativa</span>
+        <Switch
+         checked={item.is_active !== false}
+         onCheckedChange={(checked) =>
+          setFaqItems((prev) => prev.map((f, i) => (i === idx ? { ...f, is_active: checked } : f)))
+         }
+        />
+       </div>
+       <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={idx === 0}
+        aria-label="Mover para cima"
+        className="size-9 min-h-11 sm:min-h-0 rounded-lg p-0 focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() =>
+         setFaqItems((prev) => {
+          const copy = [...prev];
+          const tmp = copy[idx - 1];
+          copy[idx - 1] = copy[idx];
+          copy[idx] = tmp;
+          return copy;
+         })
+        }
+       >
+        <ArrowUp className="size-4" />
+       </Button>
+       <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={idx === faqItems.length - 1}
+        aria-label="Mover para baixo"
+        className="size-9 min-h-11 sm:min-h-0 rounded-lg p-0 focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() =>
+         setFaqItems((prev) => {
+          const copy = [...prev];
+          const tmp = copy[idx + 1];
+          copy[idx + 1] = copy[idx];
+          copy[idx] = tmp;
+          return copy;
+         })
+        }
+       >
+        <ArrowDown className="size-4" />
+       </Button>
+       <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={faqItems.length <= 1}
+        aria-label="Remover pergunta"
+        className="size-9 min-h-11 sm:min-h-0 rounded-lg p-0 text-destructive focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={() => setFaqItems((prev) => prev.filter((_, i) => i !== idx))}
+       >
+        <Trash2 className="size-4" />
+       </Button>
+      </div>
+     </div>
+
+     <div className="space-y-2">
+      <Input
+       value={item.question}
+       onChange={(e) =>
+        setFaqItems((prev) => prev.map((f, i) => (i === idx ? { ...f, question: e.target.value } : f)))
+       }
+       placeholder="Pergunta frequente..."
+       className="h-11 sm:h-9 text-xs font-semibold rounded-lg"
+      />
+      <textarea
+       rows={3}
+       value={item.answer}
+       onChange={(e) =>
+        setFaqItems((prev) => prev.map((f, i) => (i === idx ? { ...f, answer: e.target.value } : f)))
+       }
+       placeholder="Resposta clara e direta..."
+       className="w-full p-3 rounded-lg border border-border bg-background text-xs leading-relaxed resize-y focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+     </div>
+    </div>
+   ))}
+  </div>
  </TabsContent>
 
  {/* ── ABA 2: HISTÓRICO DE ACEITES ── */}

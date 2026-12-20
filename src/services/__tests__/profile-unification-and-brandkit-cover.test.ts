@@ -135,7 +135,7 @@ describe("SPEC-20261028: Unificação de Perfis e Centralização da Capa no Bra
 
     expect(file).not.toContain("Identidade do Perfil (1:1 Squircle + Capa 21:9)");
     expect(file).not.toContain("Capa Panorâmica (21:9)");
-    expect(file).toContain("Identidade do Perfil (1:1 Squircle)");
+    expect(file).toContain("Identidade Visual");
   });
 
   it("não deve conter upload de capa nos fluxos de onboarding e criação de negócio", () => {

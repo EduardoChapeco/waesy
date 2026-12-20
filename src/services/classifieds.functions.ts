@@ -373,13 +373,21 @@ export const getPublicClassifieds = createServerFn({ method: "GET" })
         data.city !== "all" &&
         data.city !== "Todas as Cidades"
       ) {
-        const cCity = `%${data.city.trim()}%`;
-        query = query.or(`city.ilike.${cCity},location_text.ilike.${cCity}`);
+        const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+        const safeCity = sanitizePostgrestFilterValue(data.city.trim(), 100);
+        if (safeCity) {
+          const cCity = `%${safeCity}%`;
+          query = query.or(`city.ilike.${cCity},location_text.ilike.${cCity}`);
+        }
       }
 
       if (data?.search && data.search.trim()) {
-        const q = `%${data.search.trim()}%`;
-        query = query.or(`title.ilike.${q},content.ilike.${q},location_name.ilike.${q}`);
+        const { sanitizePostgrestFilterValue } = await import("@/lib/security/operator-url-guard");
+        const safeSearch = sanitizePostgrestFilterValue(data.search.trim(), 120);
+        if (safeSearch) {
+          const q = `%${safeSearch}%`;
+          query = query.or(`title.ilike.${q},content.ilike.${q},location_name.ilike.${q}`);
+        }
       }
 
       const { data: classifieds, error } = await query;
@@ -2175,11 +2183,26 @@ export const updateSubscriptionStatus = createServerFn({ method: "POST" })
     const identity = await getIdentity();
     if (!identity || !identity.id) throw new Error("Unauthorized");
 
+    const { data: existingSub, error: existingErr } = await supabase
+      .from("classified_subscriptions")
+      .select("id, seller_profile_id, subscriber_profile_id")
+      .eq("id", input.subscriptionId)
+      .or(`seller_profile_id.eq.${identity.id},subscriber_profile_id.eq.${identity.id}`)
+      .maybeSingle();
+
+    if (existingErr || !existingSub) {
+      throw new Error("Assinatura não encontrada ou acesso negado.");
+    }
+
+    const isSeller = existingSub.seller_profile_id === identity.id;
+    if (!isSeller && !["canceled", "paused"].includes(input.status)) {
+      throw new Error("Apenas o vendedor pode ativar ou marcar cobrança em atraso na assinatura.");
+    }
+
     const { data, error } = await supabase
       .from("classified_subscriptions")
       .update({ status: input.status, updated_at: new Date().toISOString() })
       .eq("id", input.subscriptionId)
-      .or(`seller_profile_id.eq.${identity.id},subscriber_profile_id.eq.${identity.id}`)
       .select()
       .single();
 
@@ -2790,7 +2813,7 @@ export const listBoostPayments = createServerFn({ method: "GET" })
         expires_at,
         failure_reason,
         created_at,
-        profiles!profile_id(id, name, username, avatar_url),
+        profiles!profile_id(id, name:full_name, username, avatar_url),
         classifieds!classified_id(id, title, category)
       `,
       )
@@ -2850,6 +2873,8 @@ export const expireAbandonedPromotionCheckouts = createServerFn({ method: "POST"
       .optional(),
   )
   .handler(async ({ data }) => {
+    const { requirePlatformAdmin } = await import("@/lib/server-access");
+    await requirePlatformAdmin();
     const supabase = getServerClient();
     const maxAgeHours = data?.maxAgeHours ?? 24;
     const thresholdDate = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000).toISOString();
@@ -4004,9 +4029,7 @@ export const linkClassifiedToStore = createServerFn({ method: "POST" })
       throw new Error("Anúncio não encontrado.");
     }
 
-    const isPlatformAdmin = ["admin", "master", "superadmin", "platform_admin"].includes(
-      identity.role || "",
-    );
+    const isPlatformAdmin = isPlatformAdminIdentity(identity);
     const isAdAuthor = ad.author_profile_id === identity.id;
 
     if (!isAdAuthor && !isPlatformAdmin) {
@@ -4056,6 +4079,8 @@ export const linkClassifiedToStore = createServerFn({ method: "POST" })
 // FASE 1: Cron / Server Action de Expiração Automática de Anúncios
 // ---------------------------------------------------------------------------
 export const checkAndExpireClassifieds = createServerFn({ method: "POST" }).handler(async () => {
+  const { requirePlatformAdmin } = await import("@/lib/server-access");
+  await requirePlatformAdmin();
   const supabase = getServerClient();
   const { data, error } = await supabase.rpc("expire_classifieds_cron");
   if (error) {
@@ -4092,9 +4117,7 @@ export const duplicateClassified = createServerFn({ method: "POST" })
       throw new Error("Anúncio original não encontrado.");
     }
 
-    const isPlatformAdmin = ["admin", "master", "superadmin", "platform_admin"].includes(
-      identity.role || "",
-    );
+    const isPlatformAdmin = isPlatformAdminIdentity(identity);
     const isAuthor = original.author_profile_id === identity.id;
     let isStoreManager = false;
 
@@ -4174,9 +4197,7 @@ export const updateClassifiedVisibility = createServerFn({ method: "POST" })
       throw new Error("Anúncio não encontrado.");
     }
 
-    const isPlatformAdmin = ["admin", "master", "superadmin", "platform_admin"].includes(
-      identity.role || "",
-    );
+    const isPlatformAdmin = isPlatformAdminIdentity(identity);
     const isAuthor = existing.author_profile_id === identity.id;
 
     if (!isAuthor && !isPlatformAdmin) {

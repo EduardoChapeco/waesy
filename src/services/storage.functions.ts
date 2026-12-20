@@ -224,15 +224,7 @@ export const getSignedUploadUrl = createServerFn({ method: "POST" })
       const folder = isStaffUser && store_id ? store_id : userId;
       const uniqueName = `${folder}/${Date.now()}-${Math.random().toString(36).substring(2, 15)}.${ext}`;
 
-      // Tenta criar a URL assinada; se o bucket ainda não existir no Storage, provisiona e tenta novamente
-      let result = await supabase.storage.from(bucket).createSignedUploadUrl(uniqueName);
-
-      if (result.error && /not found|bucket/i.test(result.error.message || "")) {
-        await supabase.storage
-          .createBucket(bucket, { public: !PRIVATE_SIGNED_BUCKETS.has(bucket) })
-          .catch(() => null);
-        result = await supabase.storage.from(bucket).createSignedUploadUrl(uniqueName);
-      }
+      const result = await supabase.storage.from(bucket).createSignedUploadUrl(uniqueName);
 
       if (result.error || !result.data) {
         throw new Error(`Erro ao gerar URL de upload: ${result.error?.message}`);
@@ -343,21 +335,10 @@ export const uploadStoreMedia = createServerFn({ method: "POST" })
       // Extrai os bytes a partir da string base64
       const buffer = decodeInlineUpload(base64Data);
 
-      let { error: uploadError } = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
+      const { error: uploadError } = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
         contentType: fileType,
         upsert: true,
       });
-
-      if (uploadError && /not found|bucket/i.test(uploadError.message || "")) {
-        await supabase.storage
-          .createBucket(bucket, { public: !PRIVATE_SIGNED_BUCKETS.has(bucket) })
-          .catch(() => null);
-        const retry = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
-          contentType: fileType,
-          upsert: true,
-        });
-        uploadError = retry.error;
-      }
 
       if (uploadError) {
         throw new Error(`Erro ao fazer upload da mídia: ${uploadError.message}`);
@@ -442,28 +423,24 @@ export const uploadTravelerTripAttachment = createServerFn({ method: "POST" })
   .validator(
     z.object({
       tripId: z.string().uuid("ID de viagem inválido"),
-      kind: z.enum(["receipt", "group_memory"]),
+      kind: z.enum(["receipt", "group_memory", "document"]),
       fileName: z.string().min(1).max(256),
       fileType: z.string().min(1).max(120),
       base64Data: z.string().min(1),
+      portalToken: z.string().optional().nullable(),
     }),
   )
   .handler(async ({ data }) => {
-    const { tripId, kind, fileName, fileType, base64Data } = data;
+    const { tripId, kind, fileName, fileType, base64Data, portalToken } = data;
     validateMimeType(fileType);
 
     const { getServerIdentity } = await import("@/lib/server-access");
-    const identity = await getServerIdentity();
-    if (!identity?.id) {
-      throw new Error("Faça login para enviar anexos nesta viagem.");
-    }
-
-    enforceRateLimit(identity.id, "media_upload");
+    const identity = await getServerIdentity().catch(() => null);
     const supabase = getServerClient();
 
     const { data: trip, error: tripErr } = await supabase
       .from("tourism_trips")
-      .select("id, store_id, customer_id, client_email, client_document")
+      .select("id, store_id, customer_id, client_email, client_document, portal_content")
       .eq("id", tripId)
       .maybeSingle();
 
@@ -471,50 +448,70 @@ export const uploadTravelerTripAttachment = createServerFn({ method: "POST" })
       throw new Error("Viagem não encontrada.");
     }
 
-    const isStaff =
-      identity.role === "platform_admin" ||
-      (identity.role !== "customer" && Boolean(identity.store_id) && identity.store_id === trip.store_id);
+    const portalContent = ((trip as any).portal_content && typeof (trip as any).portal_content === "object")
+      ? (trip as any).portal_content
+      : {};
+    const savedToken = String(portalContent.public_token || "").trim();
+    const tokenExpiresAt = portalContent.public_token_expires_at ? new Date(portalContent.public_token_expires_at).getTime() : null;
+    const isTokenExpired = Boolean(tokenExpiresAt && !Number.isNaN(tokenExpiresAt) && tokenExpiresAt < Date.now());
+    const providedToken = String(portalToken || "").trim();
+    const hasValidMagicToken = Boolean(!isTokenExpired && savedToken.length >= 16 && providedToken && savedToken === providedToken);
 
-    if (!isStaff) {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("cpf")
-        .eq("id", identity.id)
-        .maybeSingle();
-      const userEmail = String(identity.email || "").trim().toLowerCase();
-      const rawUserCpf = String(profile?.cpf || "").replace(/\D/g, "");
-      const userCpf = rawUserCpf.length === 11 && !/^(\d)\1{10}$/.test(rawUserCpf) ? rawUserCpf : "";
-      const rawTripCpf = String(trip.client_document || "").replace(/\D/g, "");
-      const tripCpf = rawTripCpf.length === 11 && !/^(\d)\1{10}$/.test(rawTripCpf) ? rawTripCpf : "";
-
-      let isPassenger = false;
-      if (userEmail || userCpf) {
-        const { data: paxRows } = await supabase
-          .from("trip_passengers")
-          .select("email, document")
-          .eq("trip_id", tripId);
-        isPassenger = (paxRows || []).some((p: any) => {
-          const pCpf = String(p.document || "").replace(/\D/g, "");
-          return (
-            (Boolean(userEmail) && String(p.email || "").trim().toLowerCase() === userEmail) ||
-            (Boolean(userCpf) && pCpf === userCpf)
-          );
-        });
+    if (!hasValidMagicToken) {
+      if (!identity?.id) {
+        throw new Error("Faça login para enviar anexos nesta viagem.");
       }
+      enforceRateLimit(identity.id, "media_upload");
 
-      const isOwner =
-        trip.customer_id === identity.id ||
-        (Boolean(userEmail) && String(trip.client_email || "").trim().toLowerCase() === userEmail) ||
-        (Boolean(userCpf) && tripCpf === userCpf);
+      const isStaff =
+        identity.role === "platform_admin" ||
+        (identity.role !== "customer" && Boolean(identity.store_id) && identity.store_id === trip.store_id);
 
-      if (!isOwner && !isPassenger) {
-        throw new Error("Acesso negado para enviar anexos nesta viagem.");
+      if (!isStaff) {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("cpf")
+          .eq("id", identity.id)
+          .maybeSingle();
+        const userEmail = String(identity.email || "").trim().toLowerCase();
+        const rawUserCpf = String(profile?.cpf || "").replace(/\D/g, "");
+        const userCpf = rawUserCpf.length === 11 && !/^(\d)\1{10}$/.test(rawUserCpf) ? rawUserCpf : "";
+        const rawTripCpf = String(trip.client_document || "").replace(/\D/g, "");
+        const tripCpf = rawTripCpf.length === 11 && !/^(\d)\1{10}$/.test(rawTripCpf) ? rawTripCpf : "";
+
+        let isPassenger = false;
+        if (userEmail || userCpf) {
+          const { data: paxRows } = await supabase
+            .from("trip_passengers")
+            .select("email, document")
+            .eq("trip_id", tripId);
+          isPassenger = (paxRows || []).some((p: any) => {
+            const pCpf = String(p.document || "").replace(/\D/g, "");
+            return (
+              (Boolean(userEmail) && String(p.email || "").trim().toLowerCase() === userEmail) ||
+              (Boolean(userCpf) && pCpf === userCpf)
+            );
+          });
+        }
+
+        const isOwner =
+          trip.customer_id === identity.id ||
+          (Boolean(userEmail) && String(trip.client_email || "").trim().toLowerCase() === userEmail) ||
+          (Boolean(userCpf) && tripCpf === userCpf);
+
+        if (!isOwner && !isPassenger) {
+          throw new Error("Acesso negado para enviar anexos nesta viagem.");
+        }
       }
+    } else {
+      enforceRateLimit(`trip-token:${tripId}`, "media_upload");
     }
 
-    const bucket = kind === "receipt" ? "payment-proofs" : "post-media";
+    const actorSegment = identity?.id || "portal-token";
+    const bucket =
+      kind === "receipt" ? "payment-proofs" : kind === "document" ? "identity-vault" : "post-media";
     const ext = (fileName.split(".").pop() || "bin").replace(/[^a-zA-Z0-9]/g, "").slice(0, 10) || "bin";
-    const objectPath = `${trip.store_id}/${tripId}/${identity.id}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
+    const objectPath = `${trip.store_id}/${tripId}/${actorSegment}/${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
     const buffer = decodeInlineUpload(base64Data);
 
     const { error: uploadError } = await supabase.storage.from(bucket).upload(objectPath, buffer, {
@@ -978,7 +975,12 @@ export const getSignedMediaDownloadUrl = createServerFn({ method: "POST" })
     const identity = await (await import("@/lib/server-access")).getServerIdentity();
     if (!identity.id) throw new Error("Faça login para acessar a mídia.");
     const namespaces = [identity.store_id, identity.id].filter(Boolean) as string[];
-    if (!namespaces.some((namespace) => data.path === namespace || data.path.startsWith(`${namespace}/`))) {
+    const allowedPrefixes = namespaces.flatMap((namespace) => [
+      namespace,
+      `stores/${namespace}`,
+      `profiles/${namespace}`,
+    ]);
+    if (!allowedPrefixes.some((prefix) => data.path === prefix || data.path.startsWith(`${prefix}/`))) {
       throw new Error("Acesso negado ao objeto de mídia.");
     }
     const { data: signed, error } = await getServerClient().storage.from(data.bucket).createSignedUrl(data.path, data.expiresInSeconds);

@@ -726,13 +726,20 @@ export async function persistInboundMessage(
     if (!isGroupJid && !isLidJid && message.phone && !suppressionForNewThread.suppressed) {
       try {
         const phoneVariants = buildCanonicalPhoneVariants(message.phone);
-        if (phoneVariants.length > 0) {
+        const canonicalLookupKey = canonicalizeWhatsAppPhoneDigits(message.phone);
+        const orClauses = [
+          ...(canonicalLookupKey
+            ? [`canonical_phone_key.eq.${canonicalLookupKey}`, `phone_normalized_digits.eq.${canonicalLookupKey}`]
+            : []),
+          ...phoneVariants.map((v) => `phone.eq.${v}`),
+        ];
+        if (orClauses.length > 0) {
           const { data: matchedLead } = await db
             .from("leads_crm")
             .select("id, customer_id, status, custom_fields")
             .eq("store_id", storeId)
             .not("status", "in", "(archived,ignored,disqualified)")
-            .or(phoneVariants.map((v) => `phone.eq.${v}`).join(","))
+            .or(orClauses.join(","))
             .order("created_at", { ascending: false })
             .limit(1)
             .maybeSingle();
@@ -741,10 +748,34 @@ export async function persistInboundMessage(
             autoMatchedCustomerId = matchedLead.customer_id || autoMatchedCustomerId;
           }
         }
-      } catch {
-        // Opcional em bases ou mocks legados
+      } catch (leadMatchErr: any) {
+        console.warn("[whatsapp-webhook] Aviso ao buscar lead por telefone:", leadMatchErr?.message || leadMatchErr);
       }
     }
+
+    if (!autoMatchedLeadId && !message.fromMe && !isGroupJid && !suppressionForNewThread.suppressed && (message.phone || rawLidJid)) {
+      try {
+        const { ingestOmnichannelLead } = await import("@/services/omnichannel-lead-ingestion");
+        const ingested = await ingestOmnichannelLead(db, {
+          storeId,
+          source: "whatsapp",
+          sourceDetail: rawLidJid && !message.phone ? "WhatsApp (@lid sem telefone)" : "WhatsApp Atendimento",
+          fullName: safeGuestName,
+          phone: message.phone || null,
+          message: message.text?.slice(0, 600) || null,
+          customFields: {
+            thread_id: thread.id,
+            ...(rawLidJid ? { lid_jid: rawLidJid } : {}),
+          },
+        });
+          if (ingested.success && ingested.leadId) {
+            autoMatchedLeadId = ingested.leadId;
+            autoMatchedCustomerId = ingested.customerId || autoMatchedCustomerId;
+          }
+        } catch (ingestErr: any) {
+          console.warn("[whatsapp-webhook] Aviso ao ingerir lead omnichannel:", ingestErr?.message || ingestErr);
+        }
+      }
     let routedDepartment = "geral";
     let routedAgentProfileId: string | null = null;
     let routingMetadata: Record<string, any> = {};
@@ -1384,13 +1415,53 @@ export async function persistInboundMessage(
         .eq("id", event.id);
     }
 
-    if (!isGroupJid && (thread as any).lead_id) {
-      await db
-        .from("leads_crm")
-        .update({ last_contacted_at: message.occurredAt, updated_at: new Date().toISOString() })
-        .eq("id", (thread as any).lead_id)
-        .eq("store_id", storeId)
-        .then(() => null, () => null);
+    if (!isGroupJid && !message.fromMe) {
+      if ((thread as any).lead_id) {
+        await db
+          .from("leads_crm")
+          .update({ last_contacted_at: message.occurredAt, updated_at: new Date().toISOString() })
+          .eq("id", (thread as any).lead_id)
+          .eq("store_id", storeId)
+          .then(() => null, () => null);
+      } else {
+        try {
+          const suppression = await resolveContactCaptureSuppression(db, {
+            storeId,
+            identityId: identity?.id || null,
+            identityRow: identity || null,
+            phone: isLidJid ? null : message.phone,
+          }).catch(() => ({ suppressed: false }));
+          if (!suppression.suppressed) {
+            const { ingestOmnichannelLead } = await import("@/services/omnichannel-lead-ingestion");
+            const ingested = await ingestOmnichannelLead(db, {
+              storeId,
+              source: "whatsapp",
+              sourceDetail: isLidJid ? "WhatsApp @lid" : "WhatsApp Atendimento",
+              fullName: safeGuestName,
+              phone: isLidJid ? null : message.phone,
+              message: message.text?.slice(0, 600) || null,
+              customFields: {
+                thread_id: thread.id,
+                ...(rawLidJid ? { lid_jid: rawLidJid } : {}),
+              },
+            });
+            if (ingested.success && ingested.leadId) {
+              (thread as any).lead_id = ingested.leadId;
+              await db
+                .from("chat_threads")
+                .update({
+                  lead_id: ingested.leadId,
+                  ...(ingested.customerId ? { crm_customer_id: ingested.customerId } : {}),
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", thread.id)
+                .eq("store_id", storeId);
+            }
+          }
+        } catch {
+          // Não bloqueia processamento da mensagem
+        }
+      }
     }
 
     if (!isGroupJid && message.phone && cleanDigits.length >= 8) {
@@ -1992,12 +2063,7 @@ export async function handleUnofficialWhatsAppWebhook(request: Request, provider
   const masterApiKey = getEnvVar("EVOLUTION_API_KEY")?.trim() || null;
   const allowUnsigned = Boolean((instance.public_config as Record<string, unknown> | null)?.allow_unsigned_webhook);
 
-  const reqUrl = new URL(request.url, "https://waesy.com.br");
-  const queryApiKey = firstString(reqUrl.searchParams.get("apikey"), reqUrl.searchParams.get("token"));
   const effectiveHeaders = new Headers(request.headers);
-  if (queryApiKey && !effectiveHeaders.has("apikey")) {
-    effectiveHeaders.set("apikey", queryApiKey);
-  }
 
   const isVerified = verifyUnofficialWebhookAuth({
     provider,

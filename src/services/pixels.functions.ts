@@ -190,10 +190,9 @@ export const getStorePixelConfig = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<StorePixelConfigDTO | null> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Identificador da loja não fornecido.");
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     let { data: config, error } = await (supabase.from("store_pixel_configs") as any)
       .select("id, store_id, meta_pixel_id, meta_capi_token, meta_test_event_code, google_ads_id, google_ads_conversion_label, google_ads_conversion_action_id, google_login_customer_id, ga4_measurement_id, gtm_id, tiktok_pixel_id, google_site_verification, meta_domain_verification, track_page_views, track_whatsapp_leads, track_catalog_views, track_quotes, track_purchases, updated_at")
@@ -335,7 +334,7 @@ export const saveStorePixelConfig = createServerFn({ method: "POST" })
     ]);
     const legacyGoogle = typeof existing.data?.google_ads_id === "string" ? existing.data.google_ads_id : "";
     let legacyGoogleSecret = "";
-    try { legacyGoogleSecret = JSON.parse(legacyGoogle || "{}").api_secret || ""; } catch {}
+    try { legacyGoogleSecret = JSON.parse(legacyGoogle || "{}").api_secret || ""; } catch (err) { console.warn("[pixels.functions] non-blocking operation failed:", err); }
     const googlePayload = typeof data.google_ads_id === "string" ? data.google_ads_id : "";
     let conversionId = googlePayload;
     let apiSecret = typeof data.ga4_api_secret === "string" ? data.ga4_api_secret.trim() : "";
@@ -343,7 +342,7 @@ export const saveStorePixelConfig = createServerFn({ method: "POST" })
       const parsed = JSON.parse(googlePayload || "{}");
       conversionId = parsed.conversion_id || "";
       if (!apiSecret) apiSecret = parsed.api_secret || "";
-    } catch {}
+    } catch (err) { console.warn("[pixels.functions] non-blocking operation failed:", err); }
 
     const resolvedMetaAccessToken =
       data.meta_capi_token?.trim() ||
@@ -508,7 +507,7 @@ export const getPublicStorePixels = createServerFn({ method: "GET" })
         .eq("id", storeId)
         .maybeSingle();
       storeSettings = (storeRow?.settings as Record<string, any>) || {};
-    } catch {}
+    } catch (err) { console.warn("[pixels.functions] non-blocking operation failed:", err); }
 
     if (error && !storeSettings) return null;
     const row = data || {};
@@ -517,7 +516,7 @@ export const getPublicStorePixels = createServerFn({ method: "GET" })
       if (cleanGoogleAdsId && cleanGoogleAdsId.startsWith("{")) {
         cleanGoogleAdsId = JSON.parse(cleanGoogleAdsId).conversion_id || null;
       }
-    } catch {}
+    } catch (err) { console.warn("[pixels.functions] non-blocking operation failed:", err); }
 
     let sourcePixels: PublicSourcePixelDTO[] = [];
     try {
@@ -706,7 +705,7 @@ export const dispatchMetaCapiEvent = createServerFn({ method: "POST" })
               if (typeof dec?.test_event_code === "string" && dec.test_event_code.trim()) {
                 pixelTestCode = dec.test_event_code.trim();
               }
-            } catch {}
+            } catch (err) { console.warn("[pixels.functions] non-blocking operation failed:", err); }
           }
           const resolvedTok = pixelToken || storeFallbackToken;
           if (mp.external_pixel_id && resolvedTok) {
@@ -779,7 +778,7 @@ export const dispatchMetaCapiEvent = createServerFn({ method: "POST" })
       try {
         const { getRequest } = await import("@tanstack/start-server-core");
         req = getRequest();
-      } catch {}
+      } catch (err) { console.warn("[pixels.functions] non-blocking operation failed:", err); }
     }
 
     if (effectiveActionSource === "website") {
@@ -909,7 +908,7 @@ export const dispatchMetaCapiEvent = createServerFn({ method: "POST" })
             errorText: typeof perPixelResults[0]?.error === "string" ? perPixelResults[0].error : JSON.stringify(perPixelResults[0]?.error || "CAPI error"),
             responseData: perPixelResults[0] || null,
           });
-        } catch {}
+        } catch (err) { console.warn("[pixels.functions] non-blocking operation failed:", err); }
       }
       return {
         sent: false,
@@ -963,7 +962,7 @@ async function dispatchGoogleAdsConversion(params: {
     try {
       const parsed = JSON.parse(config.google_ads_id);
       apiSecret = parsed.api_secret || null;
-    } catch {}
+    } catch (err) { console.warn("[pixels.functions] non-blocking operation failed:", err); }
   }
 
   if (!apiSecret) {

@@ -38,6 +38,7 @@ describe("Statistical Goal Forecast Engine (EWMA + Seasonality + P10/P50/P90)", 
     expect(result.goalHitProbabilityPct).toBeLessThanOrEqual(100);
     expect(result.confidenceScore).toBeGreaterThan(0);
     expect(result.ewmaDailyVelocityGrossCents).toBeGreaterThan(0);
+    expect(result.modelMethodLabel).not.toMatch(/EWMA|P10|P50|P90|S_m|Pipeline Ponderado/i);
   });
 
   it("increases hit probability to 100% when target is already exceeded", () => {

@@ -125,20 +125,41 @@ export async function exportElementAsImage(
     typeof filenameOrOptions === "object" ? filenameOrOptions.backgroundColor ?? null : null;
   const resolvedBg = resolveCanvasExportBg(element, customBg);
 
+  // Oculta botões e controles interativos marcados como no-print também na captura PNG
+  const noPrintElements = element.querySelectorAll(".no-print");
+  const originalDisplays: Array<{ el: HTMLElement; display: string }> = [];
+  noPrintElements.forEach((el) => {
+    const htmlEl = el as HTMLElement;
+    originalDisplays.push({ el: htmlEl, display: htmlEl.style.display });
+    htmlEl.style.display = "none";
+  });
+
   // Neutraliza transformações e transições de zoom de tela para renderização na resolução nativa 1:1
   const restoreTransforms = neutralizeTransforms(element);
 
   try {
+    const baseScale =
+      customScale ||
+      Math.max(2, Math.min(3, typeof window !== "undefined" ? window.devicePixelRatio || 2 : 2));
+    const elW = Math.max(1, element.scrollWidth || element.offsetWidth || 794);
+    const elH = Math.max(1, element.scrollHeight || element.offsetHeight || 1123);
+    const maxCanvasArea = 16_000_000;
+    const areaSafeScale =
+      elW * elH * baseScale * baseScale > maxCanvasArea
+        ? Math.max(1, Math.floor((Math.sqrt(maxCanvasArea / (elW * elH)) * 100)) / 100)
+        : baseScale;
+
     const canvas = await renderElementToCanvasSafe(element, {
-      scale:
-        customScale ||
-        Math.max(2, Math.min(3, typeof window !== "undefined" ? window.devicePixelRatio || 2 : 2)),
+      scale: areaSafeScale,
       backgroundColor: resolvedBg,
     });
 
     downloadCanvasAsPng(canvas, filename);
   } finally {
     restoreTransforms();
+    originalDisplays.forEach(({ el, display }) => {
+      el.style.display = display;
+    });
   }
 }
 
@@ -201,6 +222,7 @@ export function computeSmartPdfPageSlices(
 export interface ExportPdfOptions {
   defaultOrientation?: "p" | "l";
   backgroundColor?: string | null;
+  pageFormat?: "a4" | "letter";
 }
 
 /**
@@ -220,6 +242,10 @@ export async function exportElementAsPdf(
   const explicitPdfBg =
     typeof orientationOrOptions === "object" && orientationOrOptions !== null
       ? orientationOrOptions.backgroundColor
+      : undefined;
+  const requestedFormat =
+    typeof orientationOrOptions === "object" && orientationOrOptions !== null
+      ? orientationOrOptions.pageFormat
       : undefined;
   const element = document.getElementById(elementId);
   if (!element) {
@@ -252,7 +278,8 @@ export async function exportElementAsPdf(
 
       for (let i = 0; i < explicitPages.length; i++) {
         const pageEl = explicitPages[i];
-        const pageBg = resolveCanvasExportBg(pageEl, resolveCanvasExportBg(element));
+        const ownPageBg = pageEl.getAttribute("data-canvas-bg")?.trim() || null;
+        const pageBg = ownPageBg || resolveCanvasExportBg(pageEl, resolveCanvasExportBg(element, explicitPdfBg));
         const pageCanvas = await renderElementToCanvasSafe(pageEl, {
           scale: 2,
           backgroundColor: pageBg,
@@ -290,11 +317,22 @@ export async function exportElementAsPdf(
 
     // ── MODO DOCUMENTO CONTÍNUO / LÂMINA ÚNICA COM PAGINAÇÃO INTELIGENTE ──
     const resolvedPdfBg = resolveCanvasExportBg(element, explicitPdfBg);
+    const renderScale = 2;
+
+    const { forceLoadElementImages } = await import("@/lib/canvas/cors-safe-image");
+    await forceLoadElementImages(element);
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      await Promise.race([
+        document.fonts.ready,
+        new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+      ]);
+    }
+    void element.offsetHeight;
+
     const elemRect = element.getBoundingClientRect();
     const blockElements = Array.from(
-      element.querySelectorAll<HTMLElement>(".break-inside-avoid, section, article"),
+      element.querySelectorAll<HTMLElement>("[data-pdf-block], .break-inside-avoid, section, article"),
     );
-    const renderScale = 2;
     const rawDomBlocks = blockElements
       .map((el) => {
         const rect = el.getBoundingClientRect();
@@ -334,14 +372,30 @@ export async function exportElementAsPdf(
       return pdf.output("blob");
     }
 
-    const pdf = new jsPDF(orientation, "mm", "a4");
+    const pdfFormat =
+      requestedFormat === "letter" ||
+      (!isCanvasLandscape && Math.abs(aspectRatio - 1.2941) <= 0.04)
+        ? "letter"
+        : "a4";
+    const pdf = new jsPDF(orientation, "mm", pdfFormat);
 
     const pageWidth = pdf.internal.pageSize.getWidth();
     const pageHeight = pdf.internal.pageSize.getHeight();
+    const paintPdfPageBg = () => {
+      if (resolvedPdfBg && resolvedPdfBg.toLowerCase() !== DEFAULT_EXPORT_BG) {
+        try {
+          pdf.setFillColor(resolvedPdfBg);
+          pdf.rect(0, 0, pageWidth, pageHeight, "F");
+        } catch {
+          // Fallback silencioso caso o formato de cor não seja aceito pelo jsPDF
+        }
+      }
+    };
     const canvasPageHeightPx = Math.max(120, Math.round((pageHeight * canvas.width) / pageWidth));
     const slices = computeSmartPdfPageSlices(canvas.height, canvasPageHeightPx, rawDomBlocks);
 
     if (slices.length <= 1) {
+      paintPdfPageBg();
       const imgData = canvas.toDataURL("image/jpeg", 0.95);
       const imgWidth = pageWidth;
       const imgHeight = (canvas.height * imgWidth) / canvas.width;
@@ -371,6 +425,7 @@ export async function exportElementAsPdf(
         const sliceImg = pageCanvas.toDataURL("image/jpeg", 0.95);
         const sliceMmHeight = (slice.height * pageWidth) / canvas.width;
         if (i > 0) pdf.addPage();
+        paintPdfPageBg();
         pdf.addImage(sliceImg, "JPEG", 0, 0, pageWidth, sliceMmHeight);
       }
     }

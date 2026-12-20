@@ -431,7 +431,7 @@ export const getDispatchByOrderId = createServerFn({ method: "GET" })
         *,
         store:stores(id, name, logo_url, phone)
       `)
-      .eq("order_id", orderId)
+      .eq("deal_id", orderId)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();

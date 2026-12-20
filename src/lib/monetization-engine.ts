@@ -140,7 +140,7 @@ export const CANONICAL_PLANS: Record<CanonicalPlanTier, PlanSpecification> = {
     conversationalAiAllowed: true,
     canCreateBasicPosts: true,
     maxVisitsMonthly: 50_000,
-    description: "Empresas em expansão com catálogo avançado, CRM, PDV e operação omnichannel.",
+    description: "Empresas em expansão com catálogo avançado, CRM, PDV e vendas em múltiplos canais.",
     highlightBadge: "Mais Popular",
   },
   BUSINESS_MAX: {
@@ -208,7 +208,7 @@ export const MODULAR_ADDONS: Record<ModularAddonKey, ModularAddonSpecification> 
   BUSINESS_IS: {
     key: "BUSINESS_IS",
     name: "Business IS (Super Inteligência)",
-    description: "Copilots agênticos autônomos, agentes SDR de vendas, squads de automação e análise preditiva.",
+    description: "Assistentes de IA para atendimento e vendas, automações inteligentes e previsão de resultados.",
     monthlyFeeCents: 9900, // R$ 99,00
     monthlyWz: 9900,
   },
@@ -222,7 +222,7 @@ export const MODULAR_ADDONS: Record<ModularAddonKey, ModularAddonSpecification> 
   BUSINESS_HUB: {
     key: "BUSINESS_HUB",
     name: "Business Hub (Central de Canais & ERP)",
-    description: "Hub de integrações de múltiplos canais (iFood, Mercado Livre, Google Meu Negócio), estoque canônico e logística unificada.",
+    description: "Integração com múltiplos canais (iFood, Mercado Livre, Google Meu Negócio), estoque centralizado e logística unificada.",
     monthlyFeeCents: 7900, // R$ 79,00
     monthlyWz: 7900,
   },
@@ -322,7 +322,7 @@ export const AI_OPERATION_RATES: Record<string, AiOperationRate> = {
   COPILOT_QUICK_PROMPT: {
     operationKey: "COPILOT_QUICK_PROMPT",
     category: "copilot",
-    description: "Prompt rápido no Copilot (dúvida, resumo ou orientação)",
+    description: "Pergunta rápida ao Assistente IA (dúvida, resumo ou orientação)",
     wzCost: 1,
     centsCost: 1,
     avgLlmTokens: 1200,
@@ -346,7 +346,7 @@ export interface EditorialSquadPlan {
 export const EDITORIAL_SQUADS: Record<string, EditorialSquadPlan> = {
   SQUAD_COMPACT: {
     squadKey: "SQUAD_COMPACT",
-    name: "Squad Compacto (Jornal Local / Blog)",
+    name: "Equipe IA Essencial (Jornal Local / Blog)",
     monthlyWz: 2500,
     monthlyFeeCents: 2500, // R$ 25,00
     monthlyArticlesQuota: 150,
@@ -356,7 +356,7 @@ export const EDITORIAL_SQUADS: Record<string, EditorialSquadPlan> = {
   },
   SQUAD_PRO: {
     squadKey: "SQUAD_PRO",
-    name: "Squad Pro (Portal Regional)",
+    name: "Equipe IA Profissional (Portal Regional)",
     monthlyWz: 8500,
     monthlyFeeCents: 8500, // R$ 85,00
     monthlyArticlesQuota: 600,
@@ -366,7 +366,7 @@ export const EDITORIAL_SQUADS: Record<string, EditorialSquadPlan> = {
   },
   SQUAD_ENTERPRISE: {
     squadKey: "SQUAD_ENTERPRISE",
-    name: "Squad Enterprise (Rede Multi-Portal)",
+    name: "Equipe IA Corporativa (Rede Multi-Portal)",
     monthlyWz: 30000,
     monthlyFeeCents: 30000, // R$ 300,00
     monthlyArticlesQuota: 2500,

@@ -19,6 +19,8 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CurrencyField } from "@/components/ui/currency-field";
+import { DateField } from "@/components/ui/date-time-field";
+import { NumericField } from "@/components/ui/numeric-field";
 import { PageHeader } from "@/components/commerce/page-header";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { useQuery } from "@tanstack/react-query";
@@ -43,6 +45,7 @@ import {
 } from "@/lib/tourism/proposal-normalization";
 import {
   formatFlightStopsSummary,
+  getFlightStopsOptions,
   resolveFlightStopsCount,
   syncFlightConnectionDetails,
 } from "@/lib/tourism/flight-connections";
@@ -936,32 +939,31 @@ function NovoOrcamentoTravelosPage({
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <div className="space-y-2">
  <Label className="text-xs font-bold">Data de Ida</Label>
- <Input
- type="date"
+ <DateField
  value={proposalData.travelStartDate}
- onChange={(e) => setProposalData({ ...proposalData, travelStartDate: e.target.value })}
- className="h-10 rounded-lg text-xs font-mono"
+ onChange={(val) => setProposalData({ ...proposalData, travelStartDate: val })}
+ className="h-11 rounded-lg text-xs font-mono"
  />
  </div>
  <div className="space-y-2">
  <Label className="text-xs font-bold">Data de Retorno</Label>
- <Input
- type="date"
+ <DateField
  value={proposalData.travelEndDate}
- onChange={(e) => setProposalData({ ...proposalData, travelEndDate: e.target.value })}
- className="h-10 rounded-lg text-xs font-mono"
+ onChange={(val) => setProposalData({ ...proposalData, travelEndDate: val })}
+ min={proposalData.travelStartDate || undefined}
+ className="h-11 rounded-lg text-xs font-mono"
  />
  </div>
  </div>
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
  <div className="space-y-2">
  <Label className="text-xs font-bold">Adultos (Pagantes)</Label>
- <Input
- type="number"
+ <NumericField
  min={1}
+ fallbackValue={1}
  value={proposalData.adultsCount}
- onChange={(e) => setProposalData({ ...proposalData, adultsCount: Number(e.target.value) || 1 })}
- className="h-10 rounded-lg text-xs font-mono"
+ onChange={(val) => setProposalData({ ...proposalData, adultsCount: val })}
+ className="h-11 rounded-lg text-xs font-mono"
  />
  </div>
  <div className="space-y-2">
@@ -1209,7 +1211,7 @@ function NovoOrcamentoTravelosPage({
  <div className="space-y-1">
  <Label className="text-xs text-muted-foreground/75 font-bold">Paradas / Conexões</Label>
  <Select
-   value={String(Math.min(2, resolveFlightStopsCount(flight)))}
+   value={String(resolveFlightStopsCount(flight))}
    onValueChange={(val) => {
      const nextStops = Math.max(0, Number(val) || 0);
      setFlights((prev) =>
@@ -1220,7 +1222,7 @@ function NovoOrcamentoTravelosPage({
                stops_count: nextStops,
                stops: nextStops,
                ...(nextStops === 0
-                 ? { connection_airports: [], connection_details: [], connection_wait: "", layover_duration: "" }
+                 ? { connection_airports: [], connection_details: [], connection_wait: "", layover_duration: "", legs: undefined }
                  : {}),
              }
            : f,
@@ -1232,9 +1234,11 @@ function NovoOrcamentoTravelosPage({
      <SelectValue />
    </SelectTrigger>
    <SelectContent>
-     <SelectItem value="0">Voo Direto</SelectItem>
-     <SelectItem value="1">1 Parada / Conexão</SelectItem>
-     <SelectItem value="2">2+ Paradas</SelectItem>
+     {getFlightStopsOptions(resolveFlightStopsCount(flight)).map((opt) => (
+       <SelectItem key={opt.value} value={String(opt.value)}>
+         {opt.label}
+       </SelectItem>
+     ))}
    </SelectContent>
  </Select>
  </div>
@@ -1404,15 +1408,14 @@ function NovoOrcamentoTravelosPage({
  </div>
  <div className="space-y-1">
  <Label className="text-xs text-muted-foreground/75 font-bold">Número de Noites</Label>
- <Input
- type="number"
+ <NumericField
  min={1}
+ fallbackValue={1}
  value={hotel.nights_count}
- onChange={(e) => {
- const val = Number(e.target.value) || 1;
+ onChange={(val) => {
  setHotels((prev) => prev.map((h) => (h.id === hotel.id ? { ...h, nights_count: val } : h)));
  }}
- className="h-9 rounded-lg text-xs font-mono"
+ className="h-11 rounded-lg text-xs font-mono"
  />
  </div>
  </div>
@@ -1559,12 +1562,15 @@ function NovoOrcamentoTravelosPage({
  {currency !== "BRL" && (
  <div className="space-y-2">
  <Label className="text-xs font-bold">Câmbio Travado</Label>
- <Input
- type="number"
- step="0.01"
+ <NumericField
+ min={0.01}
+ step={0.01}
+ allowDecimal
+ precision={4}
+ fallbackValue={1}
  value={exchangeRate}
- onChange={(e) => setExchangeRate(Number(e.target.value) || 1)}
- className="h-10 rounded-lg text-xs font-mono"
+ onChange={setExchangeRate}
+ className="h-11 rounded-lg text-xs font-mono"
  />
  </div>
  )}
@@ -1573,20 +1579,25 @@ function NovoOrcamentoTravelosPage({
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <div className="space-y-2">
  <Label className="text-xs font-bold">Custo / Pessoa (R$)</Label>
- <Input
- type="number"
- value={costPerPersonCents / 100}
- onChange={(e) => setCostPerPersonCents(Math.round(Number(e.target.value) * 100) || 0)}
- className="h-10 rounded-lg text-xs font-mono font-bold"
+ <CurrencyField
+ entryMode="free"
+ value={costPerPersonCents}
+ onChange={(val) => setCostPerPersonCents(val ?? 0)}
+ className="h-11 rounded-lg text-xs font-mono font-bold"
  />
  </div>
  <div className="space-y-2">
  <Label className="text-xs font-bold">Margem / Markup (%)</Label>
- <Input
- type="number"
+ <NumericField
+ min={0}
+ step={0.5}
+ allowDecimal
+ precision={2}
+ fallbackValue={0}
+ suffix="%"
  value={markupPercent}
- onChange={(e) => setMarkupPercent(Number(e.target.value) || 0)}
- className="h-10 rounded-lg text-xs font-mono font-bold text-emerald-600"
+ onChange={setMarkupPercent}
+ className="h-11 rounded-lg text-xs font-mono font-bold text-emerald-600"
  />
  </div>
  </div>
@@ -1594,20 +1605,20 @@ function NovoOrcamentoTravelosPage({
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
  <div className="space-y-2">
  <Label className="text-xs font-bold">Taxas de Embarque / Pessoa</Label>
- <Input
- type="number"
- value={boardingTaxCents / 100}
- onChange={(e) => setBoardingTaxCents(Math.round(Number(e.target.value) * 100) || 0)}
- className="h-10 rounded-lg text-xs font-mono"
+ <CurrencyField
+ entryMode="free"
+ value={boardingTaxCents}
+ onChange={(val) => setBoardingTaxCents(val ?? 0)}
+ className="h-11 rounded-lg text-xs font-mono"
  />
  </div>
  <div className="space-y-2">
  <Label className="text-xs font-bold">Desconto Geral (R$)</Label>
- <Input
- type="number"
- value={discountCents / 100}
- onChange={(e) => setDiscountCents(Math.round(Number(e.target.value) * 100) || 0)}
- className="h-10 rounded-lg text-xs font-mono text-destructive"
+ <CurrencyField
+ entryMode="free"
+ value={discountCents}
+ onChange={(val) => setDiscountCents(val ?? 0)}
+ className="h-11 rounded-lg text-xs font-mono text-destructive"
  />
  </div>
  </div>
@@ -1659,13 +1670,13 @@ function NovoOrcamentoTravelosPage({
  </div>
  <div className="space-y-2">
  <Label className="text-xs font-bold">Validade da Cotação (Dias)</Label>
- <Input
- type="number"
+ <NumericField
  min={1}
- max={30}
+ max={90}
+ fallbackValue={3}
  value={validUntilDays}
- onChange={(e) => setValidUntilDays(Number(e.target.value) || 3)}
- className="h-10 rounded-lg text-xs font-mono"
+ onChange={setValidUntilDays}
+ className="h-11 rounded-lg text-xs font-mono"
  />
  </div>
  <div className="space-y-2">
@@ -2650,14 +2661,12 @@ function NovoOrcamentoComercialUniversalPage({
 
  <div className="sm:col-span-2 space-y-1">
  <Label className="text-xs font-medium text-muted-foreground">Qtd</Label>
- <Input
- type="number"
+ <NumericField
  min={1}
+ fallbackValue={1}
  value={item.quantity}
- onChange={(e) =>
- handleUpdateItem(item.id, { quantity: Math.max(1, Number(e.target.value) || 1) })
- }
- className="h-10 text-xs rounded-lg font-mono text-center bg-background"
+ onChange={(val) => handleUpdateItem(item.id, { quantity: val })}
+ className="h-11 text-xs rounded-lg font-mono text-center bg-background"
  />
  </div>
 
@@ -2878,13 +2887,13 @@ function NovoOrcamentoComercialUniversalPage({
  Até {new Date(Date.now() + Math.max(1, validUntilDays) * 86_400_000).toLocaleDateString("pt-BR")}
  </span>
  </div>
- <Input
- type="number"
+ <NumericField
  min={1}
  max={90}
+ fallbackValue={7}
  value={validUntilDays}
- onChange={(e) => setValidUntilDays(Math.max(1, Number(e.target.value) || 7))}
- className="h-10 rounded-lg text-xs font-mono"
+ onChange={setValidUntilDays}
+ className="h-11 rounded-lg text-xs font-mono"
  />
  </div>
 

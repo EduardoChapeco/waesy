@@ -4,7 +4,7 @@
 import type React from "react";
 import { type Proposal } from "@/services/proposals";
 import { formatCurrency, formatDate } from "@/lib/formatters";
-import { buildBaseViewModel } from "@/lib/adapters";
+import { buildBaseViewModel } from "@/lib/tourism/adapters";
 import { resolveProposalCanvasTheme } from "@/lib/tourism/proposal-theme-palettes";
 import {
   ProposalAdaptiveImage,
@@ -41,9 +41,9 @@ export default function TemplateResortLuxury({ proposal: p, agency }: TemplatePr
     <div style={theme.cssVars as React.CSSProperties} className="flex flex-col w-full p-canvas-root p-body-font pb-12">
       {/* HERO FULL-BLEED RESORT */}
       <div className="relative p-surface-brand px-6 sm:px-10 py-10 space-y-6 break-inside-avoid">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <ProposalAgencyLogo agency={vm.agency} theme={theme} variant="hero" />
-          <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest border border-current/25">
+          <span className="px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest border border-current/25 shrink-0 whitespace-nowrap">
             Coleção Resort · #{p.number}
           </span>
         </div>
@@ -56,7 +56,7 @@ export default function TemplateResortLuxury({ proposal: p, agency }: TemplatePr
           )}
         </div>
         {p.cover_image_url && (
-          <div className="rounded-2xl overflow-hidden aspect-video">
+          <div className="rounded-2xl overflow-hidden aspect-video max-h-96">
             <ProposalAdaptiveImage
               src={p.cover_image_url}
               alt={p.title || "Resort"}
@@ -79,15 +79,15 @@ export default function TemplateResortLuxury({ proposal: p, agency }: TemplatePr
               <h2 className="text-2xl font-bold p-heading-font">{nc.hotelsTitle}</h2>
             </div>
             {p.hotels.map((h: any, idx: number) => (
-              <div key={idx} className="p-surface-card rounded-2xl p-6 space-y-4 break-inside-avoid">
+              <div key={idx} className="p-surface-card border p-border-main rounded-2xl p-6 space-y-4 break-inside-avoid">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xl font-bold p-heading-font">{h.name || h.hotel_name}</h3>
+                  <div className="min-w-0">
+                    <h3 className="text-xl font-bold p-heading-font break-words">{h.name || h.hotel_name}</h3>
                     <p className="text-xs p-text-muted">
                       {formatDate(h.checkIn || h.checkin_date || h.checkin) || "A definir"} → {formatDate(h.checkOut || h.checkout_date || h.checkout) || "A definir"}
                     </p>
                   </div>
-                  <span className="px-3 py-1 rounded-full text-xs font-bold p-surface-brand">{h.board || h.board_basis || h.meal_plan || "All Inclusive"}</span>
+                  <span className="px-3 py-1 rounded-full text-xs font-bold p-surface-brand shrink-0 whitespace-nowrap">{h.board || h.board_basis || h.meal_plan || "All Inclusive"}</span>
                 </div>
                 {Array.isArray(h.images) && h.images.length > 0 && (
                   <ProposalHotelMediaGallery images={h.images} title={h.name || h.hotel_name || "Resort"} />
@@ -155,24 +155,25 @@ export default function TemplateResortLuxury({ proposal: p, agency }: TemplatePr
         <ProposalPoliciesCanvasBlock policies={raw.policies_config} />
 
         {theme.isSectionVisible("financial") && (
-          <div className="p-surface-brand rounded-2xl p-6 space-y-4 break-inside-avoid">
-            <div>
+          <section className="space-y-4 break-inside-avoid min-w-0">
+            <div className="p-surface-brand rounded-2xl p-6 min-w-0">
               <span className="text-xs uppercase font-bold opacity-80 block">{nc.financialTitle}</span>
-              <span className="text-3xl font-extrabold font-mono">{formatCurrency(vm.totals.total, p.currency)}</span>
+              <span className="text-3xl font-extrabold font-mono tabular-nums whitespace-nowrap">{formatCurrency(vm.totals.total, p.currency)}</span>
             </div>
             <ProposalPricingBreakdownBlock
               totals={vm.totals}
               theme={theme}
               formatCurrency={formatCurrency}
               currency={p.currency}
+              raw={raw}
             />
-          </div>
+          </section>
         )}
 
         {theme.isSectionVisible("footer") && (
-          <div className="flex items-center justify-between pt-4 border-t border-black/10 text-xs p-text-muted">
-            <span>{vm.agency.name}</span>
-            {vm.agency.phone && <span className="flex items-center gap-1"><PhoneCall className="size-3.5" />{vm.agency.phone}</span>}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t p-border-subtle text-xs p-text-muted">
+            <span className="min-w-0 break-words">{vm.agency.name}</span>
+            {vm.agency.phone && <span className="flex items-center gap-1 shrink-0 whitespace-nowrap"><PhoneCall className="size-3.5 shrink-0" />{vm.agency.phone}</span>}
           </div>
         )}
       </div>

@@ -131,9 +131,9 @@ export default function TemplateGroupCatalog({ proposal: p, agency }: TemplatePr
         </div>
       </div>
 
-      <div className="px-8 sm:px-12 py-10 grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* COLUNA ESQUERDA - DESCRIÇÃO, LOGÍSTICA E ROTEIRO (Ocupa 2 colunas) */}
-        <div className="lg:col-span-2 space-y-8">
+      <div className="px-6 sm:px-10 py-8 space-y-6">
+        {/* COLUNA PRINCIPAL FULL-WIDTH (COMPATÍVEL COM A4 RETRATO E PAISAGEM) */}
+        <div className="space-y-6 min-w-0">
           <ProposalMultiNicheSpecsBlock theme={theme} />
           <ProposalDestinationGallerySection images={destinationGallery} theme={theme} />
 
@@ -243,7 +243,7 @@ export default function TemplateGroupCatalog({ proposal: p, agency }: TemplatePr
                           Check-out: <strong className="p-text-ink">{formatDate(h.checkout)}</strong>
                         </div>
                       </div>
-                      <div className="self-start p-surface-brand-soft border p-border-brand px-3 py-1 rounded-full text-xs font-bold p-text-brand">
+                      <div className="self-start p-surface-brand-soft border p-border-brand px-3 py-1 rounded-full text-xs font-bold p-text-brand shrink-0 whitespace-nowrap">
                         {h.meal_plan || "Café da Manhã"}
                       </div>
                     </div>
@@ -321,114 +321,59 @@ export default function TemplateGroupCatalog({ proposal: p, agency }: TemplatePr
 
           {/* CONDIÇÕES GERAIS */}
           {theme.isSectionVisible("conditions") && hasConditions && (
-            <div className="p-surface-card rounded-xl p-6 border p-border-main space-y-3 break-inside-avoid">
+            <section className="pt-6 border-t p-border-main space-y-4 break-inside-avoid">
               <div className="flex items-center gap-2">
                 <FileText className="size-4 p-text-brand" />
-                <h3 className="text-base font-bold p-text-ink">
-                  Condições & Informações de Embarque
+                <h3 className="text-base font-bold p-text-ink p-heading-font">
+                  Condições &amp; Informações de Embarque
                 </h3>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs p-text-muted">
-                {raw.boarding_requirements && (
-                  <div>
-                    <strong className="p-text-ink block mb-1">Requisitos de Embarque:</strong>
-                    <span className="whitespace-pre-line">{raw.boarding_requirements}</span>
-                  </div>
-                )}
-                {raw.cancellation_policy && (
-                  <div>
-                    <strong className="p-text-ink block mb-1">Política de Cancelamento:</strong>
-                    <span className="whitespace-pre-line">{raw.cancellation_policy}</span>
-                  </div>
-                )}
-              </div>
+              {(raw.boarding_requirements || raw.cancellation_policy) && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-xs p-text-muted">
+                  {raw.boarding_requirements && (
+                    <div className="pt-3 border-t p-border-subtle">
+                      <strong className="p-text-ink block mb-1">Requisitos de Embarque:</strong>
+                      <span className="whitespace-pre-line leading-relaxed">{raw.boarding_requirements}</span>
+                    </div>
+                  )}
+                  {raw.cancellation_policy && (
+                    <div className="pt-3 border-t p-border-subtle">
+                      <strong className="p-text-ink block mb-1">Política de Cancelamento:</strong>
+                      <span className="whitespace-pre-line leading-relaxed">{raw.cancellation_policy}</span>
+                    </div>
+                  )}
+                </div>
+              )}
               {customEntries.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
                   {customEntries.map((entry) => (
                     <div
                       key={entry.key}
-                      className="p-surface-subtle p-3 rounded-lg border p-border-subtle"
+                      className="pt-3 border-t p-border-subtle"
                     >
-                      <div className="text-xs uppercase font-bold p-text-faint">{entry.label}</div>
+                      <div className="text-2xs uppercase font-bold tracking-wider p-text-faint">{entry.label}</div>
                       <div className="text-xs font-semibold p-text-ink mt-1 whitespace-pre-line">{entry.value}</div>
                     </div>
                   ))}
                 </div>
               )}
-              {p.terms && <p className="text-xs p-text-muted whitespace-pre-line leading-relaxed">{p.terms}</p>}
-            </div>
+              {p.terms && <p className="text-xs p-text-muted whitespace-pre-line leading-relaxed pt-3 border-t p-border-subtle">{p.terms}</p>}
+            </section>
           )}
         </div>
 
-        {/* COLUNA DIREITA - PAINEL DE INVESTIMENTO E INCLUSÕES */}
-        <div className="space-y-6">
-          {theme.isSectionVisible("financial") && (
-            <div className="p-surface-card border-2 p-border-brand rounded-2xl p-6 break-inside-avoid">
-              <div className="text-center mb-6 border-b p-border-subtle pb-6">
-                <div className="text-xs uppercase font-bold tracking-widest p-text-faint mb-1">
-                  Investimento em até {vm.totals.parcelasCartao}x
-                </div>
-                <div className="text-4xl font-bold tracking-tight p-text-ink">
-                  {formatCurrency(vm.totals.valorParcelaCartao, p.currency)}
-                </div>
-                <div className="text-xs font-semibold p-text-muted mt-1">
-                  Valor por parcela no cartão
-                </div>
-              </div>
-
-              <div className="space-y-3 mb-6">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="p-text-muted font-semibold">À vista no PIX</span>
-                  <span className="font-bold p-text-brand">
-                    {formatCurrency(vm.totals.totalPix, p.currency)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="p-text-muted font-semibold">Valor Total do Pacote</span>
-                  <span className="font-bold p-text-ink">
-                    {formatCurrency(vm.totals.total, p.currency)}
-                  </span>
-                </div>
-                {p.valid_until && (
-                  <div className="flex items-center justify-between text-xs pt-2 border-t p-border-subtle">
-                    <span className="p-text-faint">Validade</span>
-                    <span className="font-semibold p-text-ink">{formatDate(p.valid_until)}</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="w-full py-4 rounded-xl text-center p-surface-brand font-bold uppercase tracking-widest text-sm">
-                {raw.package_type === "group" ? "Garantir Vaga" : "Proposta Oficial"}
-              </div>
-              {Boolean(raw.package_type === "group" && raw.remaining_spots) && (
-                <div className="text-center text-xs p-text-muted font-bold mt-3">
-                  {raw.remaining_spots} vagas disponíveis
-                </div>
-              )}
-
-              <ProposalPricingBreakdownBlock
-                totals={vm.totals}
-                theme={theme}
-                formatCurrency={formatCurrency}
-                currency={p.currency}
-              />
-              <ProposalExtraServicesCanvasBlock raw={raw} />
-              <ProposalPoliciesCanvasBlock
-                policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
-              />
-            </div>
-          )}
-
+        {/* PAINEL DE INVESTIMENTO, INCLUSÕES & POLÍTICAS EM LARGURA TOTAL */}
+        <div className="space-y-6 min-w-0">
           {theme.isSectionVisible("includes") && (
-            <div className="p-surface-card rounded-2xl p-6 border p-border-main break-inside-avoid space-y-4">
+            <section className="pt-6 border-t p-border-main break-inside-avoid space-y-4">
               <h3 className="font-bold p-text-ink uppercase tracking-tight text-base p-heading-font">
                 O Pacote Inclui
               </h3>
-              <ul className="space-y-3">
+              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {vm.hasTransfers && (
-                  <li className="flex items-start gap-3 text-xs sm:text-sm font-medium p-text-muted">
+                  <li className="flex items-start gap-3 text-xs sm:text-sm font-medium p-text-muted min-w-0">
                     <Bus className="size-4 p-text-brand shrink-0 mt-1" />
-                    <span>
+                    <span className="break-words">
                       {p.transfers?.[0]?.description ||
                         p.transfers?.[0]?.vehicle ||
                         "Transporte / Receptivo"}
@@ -436,15 +381,15 @@ export default function TemplateGroupCatalog({ proposal: p, agency }: TemplatePr
                   </li>
                 )}
                 {vm.hasFlights && (
-                  <li className="flex items-start gap-3 text-xs sm:text-sm font-medium p-text-muted">
+                  <li className="flex items-start gap-3 text-xs sm:text-sm font-medium p-text-muted min-w-0">
                     <Plane className="size-4 p-text-brand shrink-0 mt-1" />
-                    <span>Passagens Aéreas Conforme Malha</span>
+                    <span className="break-words">Passagens Aéreas Conforme Malha</span>
                   </li>
                 )}
                 {vm.hasHotels && (
-                  <li className="flex items-start gap-3 text-xs sm:text-sm font-medium p-text-muted">
+                  <li className="flex items-start gap-3 text-xs sm:text-sm font-medium p-text-muted min-w-0">
                     <Building2 className="size-4 p-text-brand shrink-0 mt-1" />
-                    <span>
+                    <span className="break-words">
                       Hospedagem ({p.hotels?.[0]?.meal_plan || "Conforme selecionado"})
                     </span>
                   </li>
@@ -452,20 +397,20 @@ export default function TemplateGroupCatalog({ proposal: p, agency }: TemplatePr
                 {p.includes?.map((inc, i) => (
                   <li
                     key={i}
-                    className="flex items-start gap-3 text-xs sm:text-sm font-medium p-text-muted"
+                    className="flex items-start gap-3 text-xs sm:text-sm font-medium p-text-muted min-w-0"
                   >
                     <CheckCircle2 className="size-4 p-text-brand shrink-0 mt-1" />
-                    <span>{inc}</span>
+                    <span className="break-words">{inc}</span>
                   </li>
                 ))}
                 {theme.isSectionVisible("tours") &&
                   p.tours?.map((tour: any, tIdx: number) => (
                     <li
                       key={`tour-${tIdx}`}
-                      className="flex items-start gap-3 text-xs sm:text-sm font-medium p-text-muted"
+                      className="flex items-start gap-3 text-xs sm:text-sm font-medium p-text-muted min-w-0"
                     >
                       <Compass className="size-4 p-text-brand shrink-0 mt-1" />
-                      <span>
+                      <span className="break-words">
                         {tour.description || tour.name || tour.title}
                         {getTourMetaLine(tour) ? ` (${getTourMetaLine(tour)})` : ""}
                       </span>
@@ -478,35 +423,103 @@ export default function TemplateGroupCatalog({ proposal: p, agency }: TemplatePr
                   <h4 className="font-bold p-text-faint uppercase tracking-wider text-xs">
                     Não Inclui
                   </h4>
-                  <ul className="space-y-2">
+                  <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {p.excludes?.map((exc, eIdx) => (
-                      <li key={eIdx} className="text-xs p-text-muted flex items-start gap-2">
+                      <li key={eIdx} className="text-xs p-text-muted flex items-start gap-2 min-w-0">
                         <X className="size-3.5 p-text-faint shrink-0 mt-1" />
-                        <span>{exc}</span>
+                        <span className="break-words">{exc}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
               )}
-            </div>
+            </section>
           )}
 
-          {/* ASSINATURA DO CONSULTOR NA COLUNA LATERAL */}
-          {theme.isSectionVisible("footer") && (
-            <div className="p-surface-subtle rounded-2xl p-5 border p-border-main flex items-center gap-4 break-inside-avoid">
-              <div className="w-10 h-10 rounded-full p-surface-brand flex items-center justify-center font-bold text-sm shrink-0">
-                {(p.agent_name || vm.agency.name || "A").charAt(0)}
-              </div>
-              <div className="min-w-0">
-                <div className="font-bold p-text-ink text-sm break-words">
-                  {p.agent_name || vm.agency.name}
-                </div>
-                <div className="text-xs p-text-faint">Atendimento & Reservas</div>
-                {(p.agent_whatsapp || vm.agency.whatsapp) && (
-                  <div className="text-xs font-semibold p-text-brand flex items-center gap-1 mt-1">
-                    <PhoneCall className="size-3" /> {p.agent_whatsapp || vm.agency.whatsapp}
+          {theme.isSectionVisible("financial") && (
+            <section className="pt-6 border-t-2 p-border-brand break-inside-avoid space-y-5 min-w-0">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center pb-5 border-b p-border-subtle">
+                <div className="sm:col-span-5 min-w-0">
+                  <div className="text-xs uppercase font-bold tracking-widest p-text-faint mb-1">
+                    Investimento em até {vm.totals.parcelasCartao}x
                   </div>
-                )}
+                  <div className="text-3xl sm:text-4xl font-bold tracking-tight p-text-ink tabular-nums whitespace-nowrap">
+                    {formatCurrency(vm.totals.valorParcelaCartao, p.currency)}
+                  </div>
+                  <div className="text-xs font-semibold p-text-muted mt-1">
+                    Valor por parcela no cartão
+                  </div>
+                </div>
+
+                <div className="sm:col-span-4 space-y-2 min-w-0">
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <span className="p-text-muted font-semibold">À vista no PIX</span>
+                    <span className="font-bold p-text-brand tabular-nums whitespace-nowrap">
+                      {formatCurrency(vm.totals.totalPix, p.currency)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-sm">
+                    <span className="p-text-muted font-semibold">Total do Pacote</span>
+                    <span className="font-bold p-text-ink tabular-nums whitespace-nowrap">
+                      {formatCurrency(vm.totals.total, p.currency)}
+                    </span>
+                  </div>
+                  {p.valid_until && (
+                    <div className="flex items-center justify-between gap-2 text-xs pt-2 border-t p-border-subtle">
+                      <span className="p-text-faint">Validade</span>
+                      <span className="font-semibold p-text-ink whitespace-nowrap">{formatDate(p.valid_until)}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="sm:col-span-3 flex flex-col justify-center min-w-0">
+                  <div className="w-full py-3 px-4 rounded-xl text-center p-surface-brand font-bold uppercase tracking-widest text-xs whitespace-nowrap">
+                    {raw.package_type === "group" ? "Garantir Vaga" : "Proposta Oficial"}
+                  </div>
+                  {Boolean(raw.package_type === "group" && raw.remaining_spots) && (
+                    <div className="text-center text-xs p-text-muted font-bold mt-2">
+                      {raw.remaining_spots} vagas disponíveis
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <ProposalPricingBreakdownBlock
+                totals={vm.totals}
+                theme={theme}
+                formatCurrency={formatCurrency}
+                currency={p.currency}
+                raw={raw}
+              />
+            </section>
+          )}
+
+          <ProposalExtraServicesCanvasBlock raw={raw} />
+          <ProposalPoliciesCanvasBlock
+            policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
+          />
+
+          {/* ASSINATURA DO CONSULTOR EM LARGURA TOTAL */}
+          {theme.isSectionVisible("footer") && (
+            <div className="p-surface-subtle rounded-2xl p-5 border p-border-main flex flex-wrap items-center justify-between gap-4 break-inside-avoid">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="w-10 h-10 rounded-full p-surface-brand flex items-center justify-center font-bold text-sm shrink-0">
+                  {(p.agent_name || vm.agency.name || "A").charAt(0)}
+                </div>
+                <div className="min-w-0">
+                  <div className="font-bold p-text-ink text-sm break-words">
+                    {p.agent_name || vm.agency.name}
+                  </div>
+                  <div className="text-xs p-text-faint">Atendimento & Reservas</div>
+                  {(p.agent_whatsapp || vm.agency.whatsapp) && (
+                    <div className="text-xs font-semibold p-text-brand flex items-center gap-1 mt-1">
+                      <PhoneCall className="size-3 shrink-0" /> {p.agent_whatsapp || vm.agency.whatsapp}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="font-mono text-xs p-text-muted whitespace-nowrap">
+                #{p.number} {p.public_token ? `· ${p.public_token.slice(0, 12)}` : ""}
               </div>
             </div>
           )}

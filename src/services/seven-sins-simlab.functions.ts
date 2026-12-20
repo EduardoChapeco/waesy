@@ -253,7 +253,7 @@ export async function saveSevenSinHookToStoreLogic(data: {
     .select("seven_sins_triggers")
     .eq("store_id", storeId)
     .maybeSingle();
-  if (readError) throw new Error(`Falha ao carregar Brand DNA: ${readError.message}`);
+  if (readError) throw new Error(`Falha ao carregar Perfil da Marca: ${readError.message}`);
 
   const currentTriggers = (existing?.seven_sins_triggers as Record<string, string>) || {};
   currentTriggers[data.sin] = `${data.hook.copy_headline} — ${data.hook.copy_body}`;
@@ -270,12 +270,12 @@ export async function saveSevenSinHookToStoreLogic(data: {
     );
 
   if (dnaErr) {
-    throw new Error(`Falha ao atualizar Brand DNA: ${dnaErr.message}`);
+    throw new Error(`Falha ao atualizar Perfil da Marca: ${dnaErr.message}`);
   }
 
   return {
     success: true,
-    message: `Gatilho do pecado "${data.sin}" salvo com sucesso no Brand DNA oficial da loja!`,
+    message: `Argumento "${data.sin}" salvo com sucesso no Perfil da Marca!`,
   };
 }
 

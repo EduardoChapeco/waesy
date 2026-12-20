@@ -145,9 +145,11 @@ export function CaronaBookModal({
                     {corridor.vehicleModel} • {corridor.vehicleColor || "Cor confirmada"}
                   </span>
                 </div>
-                <Badge variant="outline" className="font-mono text-xs">
-                  Nota {corridor.driverRating.toFixed(1)}
-                </Badge>
+                {typeof corridor.driverRating === "number" && (
+                  <Badge variant="outline" className="font-mono text-xs">
+                    Nota {corridor.driverRating.toFixed(1)}
+                  </Badge>
+                )}
               </div>
 
               <div className="flex items-center justify-between text-muted-foreground text-xs">

@@ -12,8 +12,10 @@ import {
   ensureWorkspaceSession,
   ensureWorkspaceOnboarding,
   ensureWorkspaceEcosystem,
+  ensureWorkspaceStoreSettings,
   WORKSPACE_SESSION_QUERY_KEY,
 } from "@/lib/workspace-route-cache";
+import { WorkspaceStoreProvider } from "@/components/workspace/workspace-store-context";
 import { logSystemError } from "@/services/telemetry.functions";
 import { WorkspaceShell } from "@/components/workspace/workspace-shell";
 import { WorkspaceAccessDenied } from "@/components/workspace/workspace-access-denied";
@@ -259,9 +261,12 @@ export const Route = createFileRoute("/workspace")({
         throw redirect({ to: "/onboarding/empresa" });
       }
 
-      const [onboardingData, ecosystemConfig] = await Promise.all([
+      const activeStoreIdFromSession =
+        session?.store_id || session?.memberships?.[0]?.store_id || undefined;
+      const [onboardingData, ecosystemConfig, workspaceStore] = await Promise.all([
         ensureWorkspaceOnboarding((context as any)?.queryClient),
         ensureWorkspaceEcosystem((context as any)?.queryClient),
+        ensureWorkspaceStoreSettings((context as any)?.queryClient, activeStoreIdFromSession),
       ]);
 
       // Sincroniza auto-ocultação do supermódulo Ativação quando todas as etapas já atingiram 100%
@@ -287,11 +292,11 @@ export const Route = createFileRoute("/workspace")({
         };
       }
 
-      return { session, onboardingData, ecosystemConfig };
+      return { session, onboardingData, ecosystemConfig, store: workspaceStore };
     } catch (err) {
       if (isRedirect(err)) throw err;
       console.error("[loader:workspace] Unhandled loader error:", err);
-      return { session: null, onboardingData: { show: false, steps: [] }, ecosystemConfig: null };
+      return { session: null, onboardingData: { show: false, steps: [] }, ecosystemConfig: null, store: null };
     }
   },
   component: WorkspaceLayout,
@@ -672,6 +677,15 @@ function WorkspaceLayout() {
     );
   }
 
+  const resolvedWorkspaceStore =
+    (loaderData?.store && (!activeStoreId || loaderData.store.id === activeStoreId)
+      ? loaderData.store
+      : null) ||
+    activeMembership?.store ||
+    activeMembership ||
+    loaderData?.store ||
+    null;
+
   // Fullscreen Immersion Mode para o Construtor Visual (Wix/Framer), Estúdio, App Studio e Studio de Propostas
   if (isImmersiveEditor) {
     const IMMERSION_ALLOWED_ROLES = [
@@ -800,16 +814,22 @@ function WorkspaceLayout() {
 
     if (isStandaloneVerticalApp) {
       return (
-        <div className="h-dvh w-full overflow-hidden flex flex-col bg-background text-foreground">
-          <Outlet />
-        </div>
+        <WorkspaceStoreProvider store={resolvedWorkspaceStore}>
+          <div className="h-dvh w-full overflow-hidden flex flex-col bg-background text-foreground">
+            <Outlet />
+          </div>
+        </WorkspaceStoreProvider>
       );
     }
-    return <Outlet />;
+    return (
+      <WorkspaceStoreProvider store={resolvedWorkspaceStore}>
+        <Outlet />
+      </WorkspaceStoreProvider>
+    );
   }
 
   return (
-    <>
+    <WorkspaceStoreProvider store={resolvedWorkspaceStore}>
       <WorkspaceShell
         session={session}
         disabledModuleKeys={loaderData?.ecosystemConfig?.disabledModuleKeys || []}
@@ -820,6 +840,6 @@ function WorkspaceLayout() {
       {onboardingData?.show && onboardingData.steps && onboardingData.steps.length > 0 && (
         <WelcomeOnboardingModal initialSteps={onboardingData.steps} />
       )}
-    </>
+    </WorkspaceStoreProvider>
   );
 }

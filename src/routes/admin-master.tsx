@@ -125,7 +125,7 @@ const NAV_SECTIONS = [
       { to: "/admin-master/subsistemas", label: "Subsistemas & DNS", icon: Globe },
       { to: "/admin-master/crescimento", label: "Metas", icon: Target },
       { to: "/admin-master/modulos", label: "Módulos", icon: Layers },
-      { to: "/admin-master/algoritmo", label: "Algoritmo", icon: Sliders },
+      { to: "/admin-master/algoritmo", label: "Ranqueamento", icon: Sliders },
       { to: "/admin-master/curadoria", label: "Curadoria", icon: Eye },
       { to: "/admin-master/onboarding", label: "Ativação", icon: Compass },
       { to: "/admin-master/imprensa", label: "Imprensa", icon: Newspaper },
@@ -170,10 +170,10 @@ const NAV_SECTIONS = [
   {
     title: "Governança",
     items: [
-      { to: "/admin-master/auditoria-forense", label: "Ledger", icon: Lock },
+      { to: "/admin-master/auditoria-forense", label: "Auditoria", icon: Lock },
       { to: "/admin-master/seguranca", label: "Segurança", icon: ShieldAlert },
       { to: "/admin-master/seguranca/certificados", label: "Certificados", icon: Fingerprint },
-      { to: "/admin-master/seguranca/telemetria", label: "Telemetria", icon: Radio },
+      { to: "/admin-master/seguranca/telemetria", label: "Monitor de Ataques", icon: Radio },
       { to: "/admin-master/kyc", label: "Identidade", icon: UserCheck },
       { to: "/admin-master/denuncias", label: "Denúncias", icon: AlertTriangle },
       { to: "/admin-master/faturas", label: "Faturas", icon: DollarSign },

@@ -423,7 +423,7 @@ function VehicleLayoutsListPage() {
   </Sheet>
 
     <WorkspaceDashboardSheet
-      title="Telemetria da Frota"
+      title="Resumo da Frota"
       open={isMetricsOpen}
       onOpenChange={setIsMetricsOpen}
       items={metricsItems}

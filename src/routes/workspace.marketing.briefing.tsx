@@ -28,7 +28,7 @@ import { CompanyAiContextBar } from "@/components/marketing/company-ai-context-b
 // ── Rota ─────────────────────────────────────────────────────────────────────
 export const Route = createFileRoute("/workspace/marketing/briefing")({
   head: () => ({
-    meta: [{ title: "Brand Briefing | Workspace Waesy" }],
+    meta: [{ title: "Perfil da Marca | Workspace Waesy" }],
   }),
   loader: async () => {
     try {
@@ -277,11 +277,11 @@ export function BrandBriefingPage() {
       const payload = formToDb(f, score);
       await saveBrandBriefing({ data: payload });
       setForm((prev) => ({ ...prev, completeness_score: score }));
-      toast.success("DNA Estratégico salvo com sucesso!", {
-        description: "Briefing sincronizado e pronto para alimentar os módulos de IA.",
+      toast.success("Perfil da marca salvo com sucesso!", {
+        description: "Dados sincronizados com os assistentes da empresa.",
       });
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao salvar o briefing.");
+      toast.error(err?.message || "Erro ao salvar o perfil da marca.");
     } finally {
       setIsSaving(false);
     }
@@ -291,7 +291,7 @@ export function BrandBriefingPage() {
   const handleAIMagic = async () => {
     setIsGenerating(true);
     toast.info("IA Estrategista em ação...", {
-      description: "Redigindo DNA estratégico com base nos dados da marca.",
+      description: "Gerando perfil da marca com base nos dados da empresa.",
     });
     try {
       const result = await generateBrandBriefingWithAI({
@@ -321,10 +321,10 @@ export function BrandBriefingPage() {
         };
         updateForm(nextForm);
         await handleSave(nextForm);
-        toast.success("Briefing gerado com sucesso!");
+        toast.success("Perfil da marca gerado com sucesso!");
       }
     } catch (err: any) {
-      toast.error("Falha ao conectar com a IA. Verifique as chaves de API no Vault.");
+      toast.error("Falha ao conectar com a IA. Verifique suas chaves de IA em Configurações.");
     } finally {
       setIsGenerating(false);
     }
@@ -378,14 +378,14 @@ export function BrandBriefingPage() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-primary/10 text-primary border border-primary/20">
-                  Estratégia Engine
+                  Estratégia Comercial
                 </span>
                 <span className="text-xs font-mono text-muted-foreground">
-                  DNA {score}% completo
+                  Perfil {score}% completo
                 </span>
               </div>
               <h1 className="text-xl font-semibold tracking-tight mt-1 text-foreground">
-                Brand Briefing
+                Perfil da Marca
               </h1>
             </div>
             <div className="flex items-center gap-2">
@@ -686,7 +686,7 @@ export function BrandBriefingPage() {
             </div>
             <div className="flex gap-2 flex-wrap">
               {[
-                "Brand Kit",
+                "Identidade Visual",
                 "Canvas dos 7 Pecados",
                 "Radar de Concorrentes",
                 "Anúncios",

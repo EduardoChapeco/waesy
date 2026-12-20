@@ -34,6 +34,12 @@ export interface AiExecutionResult {
   fsmState?: CopilotFsmExecutionState;
   plan?: ExecutionPlanStep[];
   vfsFiles?: WorkspaceVfsFileEntry[];
+  executionMetadata?: {
+    provider?: string;
+    model?: string;
+    totalTokens?: number;
+    durationMs?: number;
+  };
   checkpoint?: {
     hasMore: boolean;
     progressPercent: number;

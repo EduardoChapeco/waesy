@@ -310,8 +310,8 @@ describe("DEC-582 — Copilot Independent Navigation, Admin Master Preservation 
       const intelPillar = pillars.find((p) => p.id === "inteligencia");
 
       expect(intelPillar, `Supermódulo inteligencia ausente no nicho "${niche}"`).toBeDefined();
-      expect(intelPillar?.label).toBe("IA & Copilot");
-      expect(intelPillar?.shortLabel).toBe("Copilot");
+      expect(intelPillar?.label).toBe("Assistente IA");
+      expect(intelPillar?.shortLabel).toBe("IA");
       expect(intelPillar?.label.toLowerCase()).not.toBe("radar");
       expect(intelPillar?.shortLabel.toLowerCase()).not.toBe("radar");
 
@@ -331,8 +331,8 @@ describe("DEC-582 — Copilot Independent Navigation, Admin Master Preservation 
       { primary_niche_id: "tourism", settings: { onboarding_completed: true } },
     );
     const tourismIntel = tourismPillars.find((p) => p.id === "inteligencia");
-    expect(tourismIntel?.label).toBe("IA & Copilot");
-    expect(tourismIntel?.shortLabel).toBe("Copilot");
+    expect(tourismIntel?.label).toBe("Assistente IA");
+    expect(tourismIntel?.shortLabel).toBe("IA");
     expect(tourismIntel?.items.some((i) => i.path === "/workspace/turismo/radar")).toBe(true);
 
     // Independência estrutural Full-Page e nova aba em todos os pontos de entrada e na rail interna do Copilot

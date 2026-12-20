@@ -20,6 +20,7 @@ import {
   ArrowUpDown,
   RefreshCw,
   SlidersHorizontal,
+  BarChart3,
 } from "lucide-react";
 
 import {
@@ -33,7 +34,7 @@ import { getStoreSettings } from "@/services/store.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { cn } from "@/lib/utils";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
@@ -64,7 +65,7 @@ const STATIONS_CONFIG: Array<{ id: KitchenStation | "all"; label: string; icon: 
 function KitchenPrepTimePage() {
   const { store } = ((Route.useLoaderData?.() as any) || {});
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"spreadsheet" | "telemetry">("spreadsheet");
+  const [activeTab, setActiveTab] = useState<"spreadsheet" | "dashboard">("spreadsheet");
   const [stationFilter, setStationFilter] = useState<KitchenStation | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -175,74 +176,42 @@ function KitchenPrepTimePage() {
       toolTitle="Tempo de Preparo & Praças da Cozinha"
       store={store}
     >
-      <div className="flex flex-col min-h-screen bg-background text-foreground pb-24">
-        <header className="sticky top-0 z-20 border-b border-border bg-background px-4 sm:px-6 py-4">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 max-w-7xl mx-auto">
-            <h1 className="text-lg sm:text-xl font-semibold tracking-tight text-foreground">
-              Tempo de Preparo
-            </h1>
+      <div className="flex flex-col min-h-screen bg-background text-foreground pb-24 w-full px-0 sm:px-4 space-y-6">
+        <WorkspaceCanonicalToolbar
+          title="Tempo de Preparo"
+          tabs={[
+            { id: "spreadsheet", label: "Planilha de Tempos", icon: SlidersHorizontal, count: items.length },
+            { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+          ]}
+          activeTab={activeTab}
+          onTabChange={(val) => setActiveTab(val as "spreadsheet" | "dashboard")}
+          searchValue={activeTab === "spreadsheet" ? searchQuery : undefined}
+          onSearchChange={activeTab === "spreadsheet" ? setSearchQuery : undefined}
+          searchPlaceholder="Filtrar por prato ou lanche..."
+          secondaryAction={{
+            label: "Atualizar",
+            icon: RefreshCw,
+            onClick: () => refetch(),
+            disabled: isFetching,
+            loading: isFetching,
+          }}
+          primaryAction={
+            pendingCount > 0
+              ? {
+                  label: `Salvar ${pendingCount} Alterações`,
+                  icon: Save,
+                  onClick: handleSaveAll,
+                  disabled: batchMutation.isPending,
+                  loading: batchMutation.isPending,
+                }
+              : undefined
+          }
+        />
 
-            <div className="flex items-center gap-2">
-              {pendingCount > 0 && (
-                <Button
-                  variant="default"
-                  size="sm"
-                  onClick={handleSaveAll}
-                  disabled={batchMutation.isPending}
-                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 gap-2 font-bold text-xs shadow-2xs"
-                >
-                  <Save className="size-4" />
-                  <span>Salvar {pendingCount} Alterações</span>
-                </Button>
-              )}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => refetch()}
-                disabled={isFetching}
-                className="h-11 min-h-11 sm:h-9 sm:min-h-0 gap-2 text-xs font-semibold"
-              >
-                <RefreshCw className={cn("size-3.5", isFetching && "animate-spin motion-reduce:animate-none")} />
-                <span className="hidden sm:inline">Atualizar</span>
-              </Button>
-            </div>
-          </div>
-        </header>
-
-        {/* ── Abas Soberanas: Planilha vs Telemetria ── */}
-        <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 mt-4">
-          <Tabs value={activeTab} onValueChange={(val: any) => setActiveTab(val)} className="w-full space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-3 min-w-0">
-              <TabsList className="waesy-tab-strip items-center justify-start gap-1 bg-muted/40 p-1 rounded-lg border border-border/70 h-11 min-h-11 w-full sm:w-auto max-w-full min-w-0">
-                <TabsTrigger value="spreadsheet" className="gap-2 text-xs font-bold px-4 h-9 shrink-0 whitespace-nowrap">
-                  <SlidersHorizontal className="size-3.5 shrink-0" />
-                  <span>Planilha de Tempos (Inline)</span>
-                </TabsTrigger>
-                <TabsTrigger value="telemetry" className="gap-2 text-xs font-bold px-4 h-9 shrink-0 whitespace-nowrap">
-                  <TrendingUp className="size-3.5 shrink-0" />
-                  <span>Monitor de Gargalos & SLA</span>
-                </TabsTrigger>
-              </TabsList>
-
-              {activeTab === "spreadsheet" && (
-                <div className="flex items-center gap-2">
-                  <div className="relative w-full sm:w-64">
-                    <Search className="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      placeholder="Filtrar por prato ou lanche..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="pl-9 h-11 sm:h-9 text-xs bg-card"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* ════════════════════════════════════════════════════════════════
-                ABA 1: PLANILHA INLINE DE TEMPOS & PRAÇAS DA COZINHA
-            ════════════════════════════════════════════════════════════════ */}
-            <TabsContent value="spreadsheet" className="space-y-4 m-0">
+        {/* ── Conteúdo Principal ── */}
+        <div className="w-full">
+          {activeTab === "spreadsheet" ? (
+            <div className="space-y-4">
               {/* Filtro de Praça da Cozinha */}
               {/* design-lint-ignore DL-30 reason:"Rolagem horizontal de filtros de pracas da cozinha no mobile" expiry:"2027-12-31" */}
               <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
@@ -278,7 +247,7 @@ function KitchenPrepTimePage() {
                         <th className="p-3 font-bold">Prato / Item do Cardápio</th>
                         <th className="p-3 font-bold">Praça da Cozinha</th>
                         <th className="p-3 font-bold text-center">Tempo de Cozinha (Min)</th>
-                        <th className="p-3 font-bold text-center">Margem SLA (Min)</th>
+                        <th className="p-3 font-bold text-center">Margem de Prazo (Min)</th>
                         <th className="p-3 font-bold text-center">Ações</th>
                       </tr>
                     </thead>
@@ -415,12 +384,12 @@ function KitchenPrepTimePage() {
                   </table>
                 </div>
               </div>
-            </TabsContent>
-
-            {/* ════════════════════════════════════════════════════════════════
-                ABA 2: MONITOR DE GARGALOS & TELEMETRIA REAL DA COZINHA
-            ════════════════════════════════════════════════════════════════ */}
-            <TabsContent value="telemetry" className="space-y-6 m-0">
+            </div>
+          ) : (
+            /* ════════════════════════════════════════════════════════════════
+                ABA 2: DASHBOARD & TELEMETRIA REAL DA COZINHA
+            ════════════════════════════════════════════════════════════════ */
+            <div className="space-y-6">
               {/* KPIs de Performance de Cozinha */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-5 rounded-lg border border-border/80 bg-card space-y-2 shadow-2xs">
@@ -436,7 +405,7 @@ function KitchenPrepTimePage() {
 
                 <div className="p-5 rounded-lg border border-border/80 bg-card space-y-2 shadow-2xs">
                   <div className="flex items-center justify-between text-muted-foreground">
-                    <span className="text-xs font-bold uppercase tracking-wider">Cumprimento de SLA</span>
+                    <span className="text-xs font-bold uppercase tracking-wider">Cumprimento no Prazo</span>
                     <TrendingUp className="size-4 text-primary" />
                   </div>
                   <p className="text-3xl font-black font-mono text-foreground">
@@ -538,8 +507,8 @@ function KitchenPrepTimePage() {
                   </div>
                 </div>
               </div>
-            </TabsContent>
-          </Tabs>
+            </div>
+          )}
         </div>
       </div>
     </NicheOperationalGuard>

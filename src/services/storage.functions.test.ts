@@ -62,10 +62,12 @@ describe("Storage de mídia — W9.2", () => {
     expect(studioMigration).not.toMatch(/SELECT\s+id\s+FROM\s+public\.stores\s+LIMIT\s+1/i);
   });
 
-  it("re-emite download curto somente para namespace da loja ou usuário", () => {
+  it("re-emite download curto somente para namespace da loja ou usuário (incluindo prefixos legados stores/ e profiles/)", () => {
     expect(source).toContain("getSignedMediaDownloadUrl");
     expect(source).toContain("createSignedUrl(data.path, data.expiresInSeconds)");
-    expect(source).toContain("data.path.startsWith(`${namespace}/`)");
+    expect(source).toContain("`stores/${namespace}`");
+    expect(source).toContain("`profiles/${namespace}`");
+    expect(source).toContain("data.path.startsWith(`${prefix}/`)");
     expect(source).toContain("Acesso negado ao objeto de mídia.");
     expect(source).toContain("expiresInSeconds: z.number().int().min(60).max(3600)");
   });

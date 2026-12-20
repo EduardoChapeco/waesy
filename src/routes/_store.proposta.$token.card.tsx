@@ -28,6 +28,16 @@ function ProposalCardRenderRoute() {
     );
   }
 
+  if ((proposal as any).access_locked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-6">
+        <p className="text-sm text-muted-foreground">
+          Esta proposta está protegida e não pode ser exibida como cartão público.
+        </p>
+      </div>
+    );
+  }
+
   const totalCents = Number(
     proposal.pricing?.total_price_cents ??
       proposal.pricing?.total_cents ??

@@ -335,7 +335,7 @@ function AccountClassifiedsPerformanceRoute() {
                         <div className="flex items-center gap-2 text-2xs text-muted-foreground font-mono">
                           <span>{ad.viewsCount.toLocaleString("pt-BR")} visitas</span>
                           <span>•</span>
-                          <span>CTR {ad.ctrPercent}%</span>
+                          <span>Cliques {ad.ctrPercent}%</span>
                         </div>
                       </div>
 

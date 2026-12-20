@@ -23,6 +23,12 @@ export function computeCopilotSessionTelemetry(params: {
     createdAt?: string
     activitySteps?: Array<{ durationMs?: number; tokensUsed?: number }>
     structuredPayload?: Record<string, any>
+    executionMetadata?: {
+      provider?: string
+      model?: string
+      totalTokens?: number
+      durationMs?: number
+    }
   }>
   backgroundTasks?: Array<{ cost_wz?: number }>
   threadCreatedAt?: string
@@ -32,7 +38,21 @@ export function computeCopilotSessionTelemetry(params: {
 
   let totalTokens = 0
   let totalDurationMs = 0
+  let lastProvider: string | undefined
+  let lastModel: string | undefined
+
   for (const msg of msgs) {
+    if (msg.executionMetadata) {
+      if (msg.executionMetadata.provider) lastProvider = msg.executionMetadata.provider
+      if (msg.executionMetadata.model) lastModel = msg.executionMetadata.model
+      if (typeof msg.executionMetadata.totalTokens === 'number' && Number.isFinite(msg.executionMetadata.totalTokens)) {
+        totalTokens += msg.executionMetadata.totalTokens
+      }
+      if (typeof msg.executionMetadata.durationMs === 'number' && Number.isFinite(msg.executionMetadata.durationMs)) {
+        totalDurationMs += msg.executionMetadata.durationMs
+      }
+      continue
+    }
     for (const step of msg.activitySteps || []) {
       if (typeof step.tokensUsed === 'number' && Number.isFinite(step.tokensUsed)) {
         totalTokens += step.tokensUsed
@@ -50,11 +70,13 @@ export function computeCopilotSessionTelemetry(params: {
 
   const durationSec = Math.round(totalDurationMs / 1000)
   const durationLabel =
-    durationSec <= 0
+    totalDurationMs <= 0
       ? '—'
-      : durationSec < 60
-        ? `${durationSec}s`
-        : `${Math.floor(durationSec / 60)}m ${durationSec % 60}s`
+      : durationSec < 1
+        ? `${totalDurationMs}ms`
+        : durationSec < 60
+          ? `${durationSec}s`
+          : `${Math.floor(durationSec / 60)}m ${durationSec % 60}s`
 
   const firstTs = msgs[0]?.createdAt || params.threadCreatedAt
   const createdAtLabel = firstTs
@@ -66,13 +88,19 @@ export function computeCopilotSessionTelemetry(params: {
       })
     : 'Sessão atual'
 
+  const modelLabel = lastModel
+    ? lastProvider
+      ? `${lastProvider} · ${lastModel}`
+      : lastModel
+    : lastProvider || 'Aguardando execução'
+
   return {
     durationLabel,
-    modelLabel: 'Waesy Multi-Agent Router',
+    modelLabel,
     tokensUsedLabel: `${totalTokens.toLocaleString('pt-BR')} tokens`,
     creditsUsedLabel: totalCostWz > 0 ? `${totalCostWz} $WZ` : '0 créditos',
     createdAtLabel,
-    clusterNodeLabel: 'Infraestrutura Edge Waesy',
+    clusterNodeLabel: lastProvider ? `Gateway (${lastProvider})` : 'Cloudflare Workers Edge',
   }
 }
 
@@ -94,7 +122,7 @@ export function ManusTaskTelemetrySheet({
             Informações da tarefa
           </SheetTitle>
           <SheetDescription className="text-xs">
-            Telemetria de execução, consumo de modelo e infraestrutura ativa.
+            Detalhes de execução, uso de modelo e recursos ativos.
           </SheetDescription>
         </SheetHeader>
 

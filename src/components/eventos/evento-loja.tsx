@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { formatMoney } from "@/lib/money";
 import { listEventStoreProducts, upsertEventStoreProduct, deleteEventStoreProduct } from "@/services/events.functions";
 
@@ -118,15 +119,16 @@ export function EventoLoja({ eventId }: EventoLojaProps) {
     }
   };
 
-  const handleDeleteProduct = async (id: string) => {
-    if (!confirm("Tem certeza que deseja remover este item da loja do evento?")) return;
-    try {
-      await deleteEventStoreProduct({ data: { productId: id } });
-      toast.success("Produto removido com sucesso.");
-      setProdutos((prev) => prev.filter((p) => p.id !== id));
-    } catch (err: any) {
-      toast.error(err?.message || "Erro ao remover produto.");
-    }
+  const handleDeleteProduct = (id: string) => {
+    confirmActionToast("Tem certeza que deseja remover este item da loja do evento?", async () => {
+      try {
+        await deleteEventStoreProduct({ data: { productId: id } });
+        toast.success("Produto removido com sucesso.");
+        setProdutos((prev) => prev.filter((p) => p.id !== id));
+      } catch (err: any) {
+        toast.error(err?.message || "Erro ao remover produto.");
+      }
+    });
   };
 
   return (

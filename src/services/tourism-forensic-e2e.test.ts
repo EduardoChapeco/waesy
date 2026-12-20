@@ -443,9 +443,13 @@ describe("Forensic E2E Remediation — Tourism Chain & Studio V2", () => {
     expect(bundleRoute).toContain("ProposalWebShowcase");
 
     const travelerRoute = fs.readFileSync(path.join(root, "src/routes/viajante.viagem.$id.tsx"), "utf8");
+    const travelerOverviewTab = fs.readFileSync(
+      path.join(root, "src/components/tourism/traveler/portal/TravelerOverviewTab.tsx"),
+      "utf8",
+    );
     expect(travelerRoute).not.toContain("5549999991372");
     expect(travelerRoute).not.toContain("hotelName: hotel.name");
-    expect(travelerRoute).toContain("portal_media");
+    expect(travelerOverviewTab).toContain("portal_media");
 
     const tripWsRoute = fs.readFileSync(
       path.join(root, "src/routes/workspace.turismo.viagens.$id.tsx"),

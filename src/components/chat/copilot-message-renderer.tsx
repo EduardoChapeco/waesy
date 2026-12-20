@@ -33,6 +33,8 @@ const ALLOWED_VISUAL_FENCE_TYPES = new Set([
   "inline_chart",
   "comparison_matrix",
   "media_gallery",
+  "table",
+  "summary_card",
 ]);
 
 export function parseSafeVisualFenceBlock(
@@ -45,6 +47,12 @@ export function parseSafeVisualFenceBlock(
     if (!ALLOWED_VISUAL_FENCE_TYPES.has(type)) return null;
     const data = (parsed as any).data;
     if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+    // Validação estrutural mínima por tipo de bloco visual (anti-bloco quebrado)
+    if (type === "kpi_dashboard" && !Array.isArray((data as any).kpis) && !(data as any).title) return null;
+    if (type === "interactive_map" && !Array.isArray((data as any).places) && !Array.isArray((data as any).markers)) return null;
+    if (type === "table" && !Array.isArray((data as any).columns) && !Array.isArray((data as any).headers)) return null;
+    if (type === "comparison_matrix" && !Array.isArray((data as any).rows) && !Array.isArray((data as any).items)) return null;
+    if (type === "media_gallery" && !Array.isArray((data as any).items) && !Array.isArray((data as any).images)) return null;
     return { type, data };
   } catch {
     return null;

@@ -19,6 +19,7 @@ import { formatPhone } from "@/lib/document-validator";
 import { MediaUploader } from "@/components/ui/media-uploader";
 import { listStoreLeadForms, upsertLeadForm, deleteLeadForm, listLeadSubmissions, updateLeadSubmissionStatus, getLeadFormsKpis, LeadFormDTO, LeadFormFieldDTO, LeadFormSubmissionDTO } from "@/services/lead-forms.functions";
 import { getStoreSettings } from "@/services/store.functions";
+import { WorkspaceEntityFormBindingsPanel } from "@/components/leads/workspace-entity-form-bindings-panel";
 
 export const Route = createFileRoute("/workspace/marketing/formularios")({
   head: () => ({ meta: [{ title: "Formulários de Captura e CRM de Leads | Workspace" }] }),
@@ -78,7 +79,7 @@ function WorkspaceLeadFormsPage() {
   const { forms: initialForms, kpis: initialKpis, store, submissions: initialSubmissions } =
     Route.useLoaderData();
 
-  const [activeTab, setActiveTab] = useState<"formularios" | "builder" | "crm">("formularios");
+  const [activeTab, setActiveTab] = useState<"formularios" | "builder" | "vinculos" | "crm">("formularios");
   const [forms, setForms] = useState<LeadFormDTO[]>(initialForms);
   const [submissions, setSubmissions] = useState<LeadFormSubmissionDTO[]>(initialSubmissions);
   const [kpis, setKpis] = useState(initialKpis);
@@ -457,7 +458,13 @@ function WorkspaceLeadFormsPage() {
         description="Landing Pages mágicas para tráfego pago, formulários nos anúncios e gestão de conversão."
       >
         <div className="flex items-center gap-2">
-          {activeTab === "crm" && (
+          {activeTab === "vinculos" && (
+        <WorkspaceEntityFormBindingsPanel
+          forms={forms}
+          storeId={store?.id || null}
+        />
+      )}
+      {activeTab === "crm" && (
             <Button
               variant="outline"
               size="sm"
@@ -530,6 +537,17 @@ function WorkspaceLeadFormsPage() {
           }`}
         >
           {editingFormId ? "Editar Formulário" : "Novo Formulário"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("vinculos")}
+          className={`px-4 py-2 min-h-11 text-xs font-medium rounded-lg transition-colors duration-200 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+            activeTab === "vinculos"
+              ? "bg-background text-foreground border border-border"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          Vínculos em Páginas
         </button>
         <button
           type="button"
@@ -814,7 +832,7 @@ function WorkspaceLeadFormsPage() {
                   >
                     <div className="flex items-center gap-2 font-semibold text-foreground">
                       <Bot className="w-3.5 h-3.5 text-primary" />
-                      <span>SDR IA</span>
+                      <span>Assistente IA</span>
                     </div>
                     <span className="text-xs leading-tight text-muted-foreground">Qualificação & Chat Direto</span>
                   </button>
@@ -852,8 +870,8 @@ function WorkspaceLeadFormsPage() {
 
                 {builderAfterSubmitAction === "start_sdr_chat" && (
                   <div className="p-3 rounded-lg bg-primary/5 border border-primary/20 text-xs text-muted-foreground">
-                    <p className="font-medium text-foreground text-xs mb-1">Assistente SDR Autônomo Ativado</p>
-                    Após preencher as perguntas do formulário, o lead será convidado com 1 clique a interagir diretamente com o SDR IA treinado no catálogo e nos dados da empresa para fechar negócio.
+                    <p className="font-medium text-foreground text-xs mb-1">Assistente de Vendas IA Ativado</p>
+                    Após preencher as perguntas do formulário, o cliente será convidado com 1 clique a conversar com o Assistente IA treinado no catálogo e nos dados da empresa para fechar negócio.
                   </div>
                 )}
 
@@ -1125,6 +1143,12 @@ function WorkspaceLeadFormsPage() {
       )}
 
       {/* ─── ABA 3: CAIXA DE ENTRADA & CRM DE LEADS ───────────────────────────── */}
+      {activeTab === "vinculos" && (
+        <WorkspaceEntityFormBindingsPanel
+          forms={forms}
+          storeId={store?.id || null}
+        />
+      )}
       {activeTab === "crm" && (
         <div className="space-y-4">
           {/* Barra de Filtros e Busca */}

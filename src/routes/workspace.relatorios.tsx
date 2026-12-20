@@ -140,7 +140,7 @@ function RelatoriosPage() {
         <div className="bg-card rounded-lg border border-border/60 p-5 space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-              Carrinhos Abandon.
+              Carrinhos Abandonados
             </span>
             <ShoppingCart className="size-4 text-warning-strong" />
           </div>
@@ -155,7 +155,7 @@ function RelatoriosPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
         {/* Pipeline de Status de Pedidos */}
         <div className="bg-card rounded-lg border border-border/60 p-5 space-y-4">
-          <h3 className="font-bold text-sm text-foreground">Pipeline de Pedidos</h3>
+          <h3 className="font-bold text-sm text-foreground">Andamento dos Pedidos</h3>
           <div className="space-y-3">
             {[
               {

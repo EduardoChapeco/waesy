@@ -115,7 +115,7 @@ export class NicheCalculationEngine {
  const totalPriceCents = baseSum + markupAmountCents + taxes;
  const pricePerPassengerCents = Math.round(totalPriceCents / passengers);
 
- const installmentsCount = Math.max(1, input.maxInstallmentsWithoutInterest || 10);
+ const installmentsCount = Math.max(1, input.maxInstallmentsWithoutInterest || 1);
  const installmentAmountCents = Math.ceil(totalPriceCents / installmentsCount);
 
  return {

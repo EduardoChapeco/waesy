@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { FileText, Plus, Trash2, Save, RotateCcw, ChevronDown, ChevronUp, FileUp, Loader2 } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -198,10 +199,10 @@ export function AgencyClausesEditorModal({
  };
 
  // Restaurar Cláusulas Canônicas
- const handleResetToCanonical = async () => {
- if (!confirm("Deseja realmente restaurar as cláusulas para o modelo base Embratur/CDC? Suas cláusulas personalizadas serão removidas.")) {
- return;
- }
+ const handleResetToCanonical = () => {
+ confirmActionToast(
+ "Deseja realmente restaurar as cláusulas para o modelo base Embratur/CDC? Suas cláusulas personalizadas serão removidas.",
+ async () => {
  setIsSaving(true);
  try {
  await resetAgencyContractTemplate();
@@ -214,6 +215,8 @@ export function AgencyClausesEditorModal({
  } finally {
  setIsSaving(false);
  }
+ },
+ );
  };
 
  return (

@@ -483,7 +483,7 @@ export default function WorkspaceMatchTimeStudioPage() {
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs font-semibold">Eixo Neural de Preferência</Label>
+                <Label className="text-xs font-semibold">Critério Principal de Preferência</Label>
                 <Select value={cardTradeOffAxis} onValueChange={setCardTradeOffAxis}>
                   <SelectTrigger className="h-11 min-h-11 text-xs">
                     <SelectValue />

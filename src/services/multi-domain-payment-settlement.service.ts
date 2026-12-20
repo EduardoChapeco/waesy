@@ -282,13 +282,14 @@ export async function processMultiDomainPaymentWebhook(
   if (tripId) {
     const { data: trip } = await db
       .from("tourism_trips")
-      .select("id, store_id, customer_id, title, trip_number, total_cents, payment_status, portal_content")
+      .select("id, store_id, customer_id, title, trip_number, total_cents, portal_content")
       .eq("id", tripId)
       .maybeSingle();
 
     if (trip) {
       if (isPaid) {
-        if ((trip as any).payment_status === "paid") {
+        const portal = trip.portal_content && typeof trip.portal_content === "object" ? trip.portal_content : {};
+        if ((portal as any).payment_status === "paid") {
           return {
             status: "already_processed",
             domain: "tourism_trips",
@@ -296,7 +297,6 @@ export async function processMultiDomainPaymentWebhook(
             message: `Viagem ${trip.id} já liquidada anteriormente (${provider}/${eventId}).`,
           };
         }
-        const portal = trip.portal_content && typeof trip.portal_content === "object" ? trip.portal_content : {};
         const expectedDepositCents = Number((portal as any).deposit_cents || 0);
         const expectedTotalCents = Number((trip as any).total_cents || 0);
         const isPartialDeposit = expectedDepositCents > 0 && amountCents >= expectedDepositCents && amountCents < expectedTotalCents;
@@ -313,7 +313,6 @@ export async function processMultiDomainPaymentWebhook(
           .from("tourism_trips")
           .update({
             status: "confirmed",
-            payment_status: nextPaymentStatus,
             portal_content: {
               ...portal,
               payment_status: nextPaymentStatus,
@@ -364,14 +363,44 @@ export async function processMultiDomainPaymentWebhook(
 
     if (receivable) {
       if (isPaid) {
-        await db
+        if (receivable.status === "paid") {
+          return {
+            status: "already_processed",
+            domain: "receivables",
+            referenceId: receivable.id,
+            message: "Recebível já liquidado anteriormente.",
+          };
+        }
+        const expectedCents = Number(receivable.total_cents || 0);
+        if (expectedCents > 0 && amountCents < expectedCents) {
+          return {
+            status: "not_handled",
+            domain: "receivables",
+            referenceId: receivable.id,
+            message: `Valor pago (${amountCents}) inferior ao total do recebível (${expectedCents}).`,
+          };
+        }
+
+        const { data: settledRow } = await db
           .from("receivables")
           .update({
             status: "paid",
             settled_at: new Date().toISOString(),
             updated_at: new Date().toISOString(),
           })
-          .eq("id", receivable.id);
+          .eq("id", receivable.id)
+          .neq("status", "paid")
+          .select("id")
+          .maybeSingle();
+
+        if (!settledRow) {
+          return {
+            status: "already_processed",
+            domain: "receivables",
+            referenceId: receivable.id,
+            message: "Recebível já liquidado concorrentemente.",
+          };
+        }
 
         if (receivable.debtor_id) {
           await emitFinancialEvent({

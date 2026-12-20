@@ -316,7 +316,7 @@ export function PhotoStudioModal({
             {activeTab === "crop" && (
               <div className="space-y-4">
                 <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Proporções Canônicas
+                  Proporções Padrão
                 </span>
                 <div className="grid grid-cols-2 gap-2">
                   {[

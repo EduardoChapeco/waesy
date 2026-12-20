@@ -121,7 +121,7 @@ function getFlowTriggerOptionsForNiche(nicheId: UnifiedNicheId) {
     { value: "whatsapp_inbound", label: "Mensagem / Palavra-chave" },
     { value: "lead_created", label: "Novo Lead (Meta Lead Ads / Form / WhatsApp)" },
     { value: "funnel_stage_changed", label: "Mudança de Etapa no Kanban CRM" },
-    { value: "quote_followup_24h", label: "Orçamento / Proposta Enviada (Follow-up 24h)" },
+    { value: "quote_followup_24h", label: "Orçamento / Proposta Enviada (Retorno em 24h)" },
     { value: "cart_abandoned", label: "Carrinho Abandonado (30+ min)" },
     { value: "lead_won", label: "Lead Convertido / Negócio Ganho" },
     { value: "lead_lost", label: "Lead Perdido / Reativação" },
@@ -140,7 +140,7 @@ function getFlowActionOptionsForNiche(nicheId: UnifiedNicheId) {
     { value: "send_text", label: "Enviar Template / Texto" },
     { value: "send_buttons", label: "Enviar Botões Interativos" },
     { value: "send_list", label: "Menu Lista" },
-    { value: "ai_sdr_reply", label: "Acionar Squad IA" },
+    { value: "ai_sdr_reply", label: "Acionar Assistente IA" },
     ...(nicheId === "tourism" ? [{ value: "send_proposal_png", label: "Gerar e Enviar Proposta PNG" }] : []),
     { value: "assign_agent", label: "Atribuir Setor (Round-Robin)" },
     { value: "create_support_ticket", label: "Criar Ticket no Suporte" },
@@ -1034,7 +1034,7 @@ function WhatsAppAutomationPage() {
                   <SelectContent>
                     <SelectItem value="all" className="text-xs">Todas origens</SelectItem>
                     <SelectItem value="omnipage" className="text-xs">OmniPage</SelectItem>
-                    <SelectItem value="meta" className="text-xs">Anúncio Meta CTWA</SelectItem>
+                    <SelectItem value="meta" className="text-xs">Anúncio Meta (WhatsApp)</SelectItem>
                     <SelectItem value="whatsapp" className="text-xs">WhatsApp Direto</SelectItem>
                     <SelectItem value="indicacao" className="text-xs">Indicação</SelectItem>
                     <SelectItem value="csv" className="text-xs">Importação CSV</SelectItem>

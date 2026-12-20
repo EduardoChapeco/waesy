@@ -86,7 +86,7 @@ describe("Compilador Multi-Nicho de Contratos Tabulares (Markdown GFM)", () => {
 
     expect(compiled.nicheId).toBe("tourism");
     expect(compiled.templateIdUsed).toBe("template-turismo-pacote-viagem");
-    expect(compiled.contentMarkdown).toContain("| Parte |");
+    expect(compiled.contentMarkdown).toContain("| Parte / Identificacao |");
     expect(compiled.contentMarkdown).toContain("Pacote Porto de Galinhas 5 Noites");
     expect(compiled.contentMarkdown).toContain("| Dia 1 |");
     expect(compiled.contentMarkdown).toContain("Maria Clara Oliveira");

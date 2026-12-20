@@ -161,6 +161,30 @@ export const checkCourierWaitingPenalty = createServerFn({ method: "POST" })
     if (!identity.id) throw new Error("Acesso não autorizado.");
 
     const supabase = getServerClient();
+    const [{ data: orderRow }, { data: courierProfile }] = await Promise.all([
+      supabase
+        .from("orders")
+        .select("id, customer_id, driver_id, store_id")
+        .eq("id", orderId)
+        .maybeSingle(),
+      supabase
+        .from("courier_profiles")
+        .select("id")
+        .eq("user_id", identity.id)
+        .maybeSingle(),
+    ]);
+
+    if (!orderRow) throw new Error("Pedido não encontrado.");
+    const isOwnerOrStaff =
+      identity.isPlatformAdmin ||
+      orderRow.customer_id === identity.id ||
+      (courierProfile?.id && orderRow.driver_id === courierProfile.id) ||
+      (identity.store_id && orderRow.store_id === identity.store_id);
+
+    if (!isOwnerOrStaff) {
+      throw new Error("Acesso negado: você não possui vínculo com esta corrida.");
+    }
+
     const { data, error } = await supabase.rpc("calculate_courier_waiting_penalty", {
       p_order_id: orderId,
     });

@@ -104,6 +104,9 @@ import {
 } from "@/lib/tourism/proposal-normalization";
 import { buildDeterministicProposalItinerary } from "@/lib/tourism/quote-ocr-normalizer";
 import {
+  buildFlightLegsScaffold,
+  deriveFlightPatchFromLegs,
+  getFlightStopsOptions,
   resolveFlightStopsCount,
   syncFlightConnectionDetails,
 } from "@/lib/tourism/flight-connections";
@@ -150,7 +153,9 @@ import { normalizeProposalNicheId } from "@/lib/tourism/proposal-theme-palettes"
 import type { UnifiedBridgeCatalogContext } from "@/lib/niches/unified-field-bridge";
 import { CANONICAL_DESTINATIONS } from "@/lib/tourism/destinations-catalog";
 import { normalizeOpportunityText } from "@/lib/travel/opportunity-matching-engine";
-import { reconcileFlightDates, sanitizeTripRange } from "@/lib/travel/trip-dates";
+import { reconcileFlightDates, sanitizeTripRange, deriveTripDatesAndCities } from "@/lib/travel/trip-dates";
+import { formatUserFacingOcrError } from "@/lib/ai/ocr-payload-sanitizer";
+import { deriveCanonicalInclusionsAndExclusions } from "@/lib/tourism/quote-ocr-normalizer";
 import type { DestinationCatalogSearchHit } from "@/lib/travel/travel-intent-parser";
 import { searchUnifiedDestinationsCatalogFn } from "@/services/travel-intent-ai.functions";
 
@@ -162,11 +167,14 @@ export interface UnifiedProposalWorkspaceLead {
   email?: string | null;
   phone?: string | null;
   clientDocument?: string | null;
+  origin?: string | null;
   destination?: string | null;
   estimated_value_cents?: number;
   passenger_count?: number;
   departureDate?: string | null;
   returnDate?: string | null;
+  travel_start?: string | null;
+  travel_end?: string | null;
   adultsCount?: number;
   childrenCount?: number;
   childrenAges?: number[];
@@ -393,6 +401,7 @@ export function UnifiedProposalWorkspace({
       return reconcileFlightDates(prev as any[], { start: departureDate, end: returnDate }).flights as FlightSegmentDTO[];
     });
   }, [departureDate, returnDate, proposalFlights.length]);
+
   const mapExtractedFlightToDto = (
     f: any,
     idx: number,
@@ -520,6 +529,26 @@ export function UnifiedProposalWorkspace({
     normalizeTravelPetsList(lead?.pets || (lead?.customFields as any)?.pets),
   );
   const [proposalHotels, setProposalHotels] = useState<HotelDTO[]>([]);
+
+  // Backfill defensivo: se os voos ou hotéis carregados já possuem datas válidas e
+  // Data de Embarque / Retorno ainda estiverem vazias, preenche automaticamente
+  // para impedir divergência entre o formulário e o resumo lateral.
+  useEffect(() => {
+    if (departureDate && returnDate) return;
+    if (proposalFlights.length === 0 && proposalHotels.length === 0) return;
+    const derived = deriveTripDatesAndCities({
+      travelStart: departureDate || undefined,
+      travelEnd: returnDate || undefined,
+      flights: proposalFlights as any,
+      hotels: proposalHotels as any,
+    });
+    if (!departureDate && derived.departureDate) {
+      setDepartureDate(derived.departureDate);
+    }
+    if (!returnDate && derived.returnDate) {
+      setReturnDate(derived.returnDate);
+    }
+  }, [proposalFlights, proposalHotels, departureDate, returnDate]);
   const [createWebPageToo, setCreateWebPageToo] = useState<boolean>(true);
   const [isGeneratingItinerary, setIsGeneratingItinerary] = useState<boolean>(false);
   const [passHubHotelsByName, setPassHubHotelsByName] = useState<Record<string, HotelDTO>>({});
@@ -680,12 +709,28 @@ export function UnifiedProposalWorkspace({
             incomingFlights.map((f: any, idx: number) =>
               mapExtractedFlightToDto(f, idx, {
                 idPrefix: "fl-ocr",
-                fallbackOrigin: originCity || "",
-                fallbackDestCity: sanitizeDestinationString(lead.destination || ""),
+                fallbackOrigin: lead.origin || ocr.origin || originCity || "",
+                fallbackDestCity: sanitizeDestinationString(lead.destination || ocr.destination || ""),
                 defaultBaggage: "Conforme companhia",
               }),
             ),
           );
+        }
+
+        // Derivação canônica de datas (Ida/Volta), Origem e Destino a partir do Lead + OCR + Voos + Hotéis
+        const hydratedTrip = deriveTripDatesAndCities({
+          travelStart: lead.departureDate || lead.travel_start || ocr.travel_start || cf.travel_start,
+          travelEnd: lead.returnDate || lead.travel_end || ocr.travel_end || cf.travel_end,
+          origin: lead.origin || ocr.origin || cf.origin,
+          destination: lead.destination || ocr.destination,
+          flights: incomingFlights,
+          hotels: incomingHotels,
+        });
+        if (hydratedTrip.departureDate) setDepartureDate(hydratedTrip.departureDate);
+        if (hydratedTrip.returnDate) setReturnDate(hydratedTrip.returnDate);
+        if (hydratedTrip.origin) setOriginCity(hydratedTrip.origin);
+        if (hydratedTrip.destination) {
+          setDestinationQuery(sanitizeDestinationString(hydratedTrip.destination));
         }
 
         if (incomingTransfers.length > 0) {
@@ -709,6 +754,41 @@ export function UnifiedProposalWorkspace({
         if (typeof ocr.fees_cents === "number" && ocr.fees_cents > 0) setFeesCents(ocr.fees_cents);
         if (typeof ocr.exchange_rate === "number" && ocr.exchange_rate > 0) setExchangeRate(ocr.exchange_rate);
         if (typeof ocr.exchange_rate_date === "string" && ocr.exchange_rate_date) setExchangeRateDate(ocr.exchange_rate_date);
+
+        const incomingInclusions =
+          Array.isArray(cf.quote_inclusions) && cf.quote_inclusions.length > 0
+            ? cf.quote_inclusions
+            : Array.isArray(ocr.inclusions)
+              ? ocr.inclusions
+              : [];
+        const incomingExclusions =
+          Array.isArray(cf.quote_exclusions) && cf.quote_exclusions.length > 0
+            ? cf.quote_exclusions
+            : Array.isArray(ocr.exclusions)
+              ? ocr.exclusions
+              : [];
+
+        const derivedIncExc = deriveCanonicalInclusionsAndExclusions({
+          inclusions: incomingInclusions,
+          exclusions: incomingExclusions,
+          flights: incomingFlights,
+          hotels: incomingHotels,
+          transfers: incomingTransfers,
+          tours: incomingTours,
+          tickets: incomingTickets,
+          insurances: incomingInsurances,
+          carRentals: incomingCarRentals,
+          busSegments: incomingBusSegments,
+          cruises: incomingCruises,
+          localHotelFees: typeof ocr.local_hotel_fees === "string" ? ocr.local_hotel_fees : undefined,
+          airPolicies: typeof ocr.air_policies === "string" ? ocr.air_policies : undefined,
+        });
+        if (derivedIncExc.inclusions.length > 0) {
+          setSelectedInclusions(derivedIncExc.inclusions);
+        }
+        if (derivedIncExc.exclusions.length > 0) {
+          setSelectedExclusions(derivedIncExc.exclusions);
+        }
 
         const incomingPets = normalizeTravelPetsList(lead.pets || cf.pets);
         setProposalPets(incomingPets);
@@ -945,6 +1025,34 @@ export function UnifiedProposalWorkspace({
     if (item.paymentConditionsText) {
       setCustomPaymentTermsText(item.paymentConditionsText);
       setIsTermsCustomized(true);
+    }
+
+    if (Array.isArray((item as any).tickets) && (item as any).tickets.length > 0) {
+      setProposalTickets((item as any).tickets);
+    }
+    if (Array.isArray((item as any).insurances) && (item as any).insurances.length > 0) {
+      setProposalInsurances((item as any).insurances);
+    }
+    if (Array.isArray((item as any).carRentals) && (item as any).carRentals.length > 0) {
+      setProposalCarRentals((item as any).carRentals);
+    }
+    if (Array.isArray((item as any).busSegments) && (item as any).busSegments.length > 0) {
+      setProposalBusSegments((item as any).busSegments);
+    }
+    if (Array.isArray((item as any).cruises) && (item as any).cruises.length > 0) {
+      setProposalCruises((item as any).cruises);
+    }
+    if (Array.isArray((item as any).pets) && (item as any).pets.length > 0) {
+      setProposalPets((item as any).pets);
+    }
+    if ((item as any).currency && typeof (item as any).currency === "string") {
+      setCurrency((item as any).currency.toUpperCase());
+    }
+    if (typeof (item as any).boardingTaxCents === "number" && (item as any).boardingTaxCents > 0) {
+      setTaxesCents((item as any).boardingTaxCents);
+    }
+    if (typeof (item as any).otherTaxesCents === "number" && (item as any).otherTaxesCents > 0) {
+      setFeesCents((item as any).otherTaxesCents);
     }
 
     if (!silent) {
@@ -1541,7 +1649,7 @@ export function UnifiedProposalWorkspace({
           inclusions: selectedInclusions,
           highlights: [],
           price_cents: effectiveGrandTotalCents || rooms[0]?.baseAdultPriceCents || 0,
-          max_installments: activeCampaign.maxCardInstallments || 12,
+          max_installments: Math.max(1, activeCampaign.maxCardInstallments || 1),
           pricing_mode: "per_person",
           visibility: "public",
           confidence_score: 0.95,
@@ -1920,226 +2028,309 @@ export function UnifiedProposalWorkspace({
   };
 
   const handleOcrFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const selectedFiles = Array.from(e.target.files || []).slice(0, 12);
+    if (selectedFiles.length === 0) return;
+
+    const oversized = selectedFiles.find((f) => f.size > 15 * 1024 * 1024);
+    if (oversized) {
+      toast.error(`O arquivo "${oversized.name}" excede o limite de 15 MB.`);
+      e.target.value = "";
+      return;
+    }
 
     setIsScanningOcr(true);
-    const toastId = toast.loading(`Lendo documento ${file.name}...`);
+    const label =
+      selectedFiles.length === 1
+        ? selectedFiles[0].name
+        : `${selectedFiles.length} documentos`;
+    const toastId = toast.loading(`Lendo ${label} com OCR híbrido...`);
 
     try {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        try {
-          const base64Data = (reader.result as string).split(",")[1];
+      const batchFiles = await Promise.all(
+        selectedFiles.map(
+          (file) =>
+            new Promise<{ fileBase64: string; fileMime: string; fileName: string }>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => {
+                const raw = String(reader.result || "");
+                const base64Data = raw.includes(",") ? raw.split(",")[1] : raw;
+                const resolvedMime =
+                  file.type ||
+                  (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+                resolve({
+                  fileBase64: base64Data,
+                  fileMime: resolvedMime,
+                  fileName: file.name,
+                });
+              };
+              reader.onerror = () => reject(new Error(`Falha ao ler "${file.name}".`));
+              reader.readAsDataURL(file);
+            }),
+        ),
+      );
 
-          const resolvedMime =
-            file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+      let primaryOcrError: unknown = null;
+      // 1. Tenta primeiramente o motor especializado de operadoras B2B (suporta lote multi-documento)
+      const quoteRes = await processOperatorQuoteOcr({
+        data: {
+          files: batchFiles,
+          ...(batchFiles.length === 1 ? batchFiles[0] : {}),
+          storeId: (lead as any)?.store_id || (lead as any)?.storeId || undefined,
+        },
+      }).catch((err) => {
+        primaryOcrError = err;
+        console.warn("[proposal-ocr] Falha no processOperatorQuoteOcr, tentando fallback universal:", err);
+        return null;
+      });
 
-          // 1. Tenta primeiramente o motor especializado de operadoras B2B de turismo
-          const quoteRes = await processOperatorQuoteOcr({
-            data: {
-              fileBase64: base64Data,
-              fileMime: resolvedMime,
-              fileName: file.name,
-              storeId: (lead as any)?.store_id || (lead as any)?.storeId || undefined,
-            },
-          }).catch((err) => {
-            console.warn("[proposal-ocr] Falha no processOperatorQuoteOcr, tentando fallback universal:", err);
-            return null;
-          });
+      if (quoteRes?.data) {
+        const q = quoteRes.data;
+        if (Array.isArray(q.flights) && q.flights.length > 0) {
+          setProposalFlights(
+            q.flights.map((f: any, i: number) =>
+              mapExtractedFlightToDto(f, i, {
+                idPrefix: "fl-ocr",
+                fallbackDate: i === 0 ? (q.travel_start || "") : (q.travel_end || ""),
+                defaultAirline: "Companhia Aérea",
+              }),
+            ),
+          );
+        }
+        if (Array.isArray(q.transfers) && q.transfers.length > 0) {
+          const normalizedTr = normalizeTransfersList(q.transfers) as TransferDTO[];
+          const enrichedTr = normalizedTr.map((tr) =>
+            !tr.notes && q.transfer_tour_policies
+              ? { ...tr, notes: q.transfer_tour_policies }
+              : tr,
+          );
+          setProposalTransfers(enrichedTr);
+        }
+        if (Array.isArray(q.tours) && q.tours.length > 0) {
+          setProposalTours(normalizeToursList(q.tours) as TourOptionDTO[]);
+        }
+        if (Array.isArray((q as any).tickets) && (q as any).tickets.length > 0) {
+          setProposalTickets((q as any).tickets);
+        }
+        if (Array.isArray((q as any).insurances) && (q as any).insurances.length > 0) {
+          setProposalInsurances((q as any).insurances);
+        }
+        if (Array.isArray((q as any).car_rentals) && (q as any).car_rentals.length > 0) {
+          setProposalCarRentals((q as any).car_rentals);
+        }
+        if (Array.isArray((q as any).bus_segments) && (q as any).bus_segments.length > 0) {
+          setProposalBusSegments((q as any).bus_segments);
+        }
+        if (Array.isArray((q as any).cruises) && (q as any).cruises.length > 0) {
+          setProposalCruises((q as any).cruises);
+        }
+        if (q.currency && typeof q.currency === "string") setCurrency(q.currency.toUpperCase());
+        if (typeof q.taxes_cents === "number" && q.taxes_cents > 0) setTaxesCents(q.taxes_cents);
+        if (typeof (q as any).fees_cents === "number" && (q as any).fees_cents > 0) setFeesCents((q as any).fees_cents);
+        if (typeof (q as any).exchange_rate === "number" && (q as any).exchange_rate > 0) setExchangeRate((q as any).exchange_rate);
+        if (typeof (q as any).exchange_rate_date === "string" && (q as any).exchange_rate_date) setExchangeRateDate((q as any).exchange_rate_date);
+        if (typeof q.notes === "string" && q.notes.trim()) {
+          setNotes((prev) => (prev ? (prev.includes(q.notes!.trim()) ? prev : `${prev}\n${q.notes!.trim()}`) : q.notes!.trim()));
+        }
+        const derivedQuoteTrip = deriveTripDatesAndCities({
+          travelStart: q.travel_start,
+          travelEnd: q.travel_end,
+          origin: q.origin,
+          destination: q.destination,
+          flights: q.flights as any,
+          hotels: q.hotels as any,
+        });
+        const detectedDest = derivedQuoteTrip.destination || undefined;
 
-          if (quoteRes?.data) {
-            const q = quoteRes.data;
-            if (Array.isArray(q.flights) && q.flights.length > 0) {
-              setProposalFlights(
-                q.flights.map((f: any, i: number) =>
-                  mapExtractedFlightToDto(f, i, {
-                    idPrefix: "fl-ocr",
-                    fallbackDate: i === 0 ? (q.travel_start || "") : (q.travel_end || ""),
-                    defaultAirline: "Companhia Aérea",
-                  }),
-                ),
-              );
-            }
-            if (Array.isArray(q.transfers) && q.transfers.length > 0) {
-              const normalizedTr = normalizeTransfersList(q.transfers) as TransferDTO[];
-              const enrichedTr = normalizedTr.map((tr) =>
-                !tr.notes && q.transfer_tour_policies
-                  ? { ...tr, notes: q.transfer_tour_policies }
-                  : tr,
-              );
-              setProposalTransfers(enrichedTr);
-            }
-            if (Array.isArray(q.tours) && q.tours.length > 0) {
-              setProposalTours(normalizeToursList(q.tours) as TourOptionDTO[]);
-            }
-            if (Array.isArray((q as any).tickets) && (q as any).tickets.length > 0) {
-              setProposalTickets((q as any).tickets);
-            }
-            if (Array.isArray((q as any).insurances) && (q as any).insurances.length > 0) {
-              setProposalInsurances((q as any).insurances);
-            }
-            if (Array.isArray((q as any).car_rentals) && (q as any).car_rentals.length > 0) {
-              setProposalCarRentals((q as any).car_rentals);
-            }
-            if (Array.isArray((q as any).bus_segments) && (q as any).bus_segments.length > 0) {
-              setProposalBusSegments((q as any).bus_segments);
-            }
-            if (Array.isArray((q as any).cruises) && (q as any).cruises.length > 0) {
-              setProposalCruises((q as any).cruises);
-            }
-            if (q.currency && typeof q.currency === "string") setCurrency(q.currency.toUpperCase());
-            if (typeof q.taxes_cents === "number" && q.taxes_cents > 0) setTaxesCents(q.taxes_cents);
-            if (typeof (q as any).fees_cents === "number" && (q as any).fees_cents > 0) setFeesCents((q as any).fees_cents);
-            if (typeof (q as any).exchange_rate === "number" && (q as any).exchange_rate > 0) setExchangeRate((q as any).exchange_rate);
-            if (typeof (q as any).exchange_rate_date === "string" && (q as any).exchange_rate_date) setExchangeRateDate((q as any).exchange_rate_date);
-            if (typeof q.notes === "string" && q.notes.trim()) {
-              setNotes((prev) => (prev ? (prev.includes(q.notes!.trim()) ? prev : `${prev}\n${q.notes!.trim()}`) : q.notes!.trim()));
-            }
-            const detectedDest = (q.destination && q.destination !== "Destino a definir")
-              ? q.destination
-              : (q.hotels?.[0]?.city || q.flights?.[0]?.destination_city || q.flights?.[0]?.destination_iata);
+        const derivedQuoteIncExc = deriveCanonicalInclusionsAndExclusions({
+          inclusions: q.inclusions || [],
+          exclusions: q.exclusions || [],
+          flights: (q.flights as any) || [],
+          hotels: (q.hotels as any) || [],
+          transfers: (q.transfers as any) || [],
+          tours: (q.tours as any) || [],
+          tickets: ((q as any).tickets as any) || [],
+          insurances: ((q as any).insurances as any) || [],
+          carRentals: ((q as any).car_rentals as any) || [],
+          busSegments: ((q as any).bus_segments as any) || [],
+          cruises: ((q as any).cruises as any) || [],
+          localHotelFees: (q as any).local_hotel_fees,
+          airPolicies: (q as any).air_policies,
+        });
+        const updatedCount = applyExtractedTravelData({
+          destination: detectedDest,
+          origin: derivedQuoteTrip.origin || undefined,
+          departureDate: derivedQuoteTrip.departureDate,
+          returnDate: derivedQuoteTrip.returnDate,
+          clientName: q.client_name,
+          clientPhone: q.client_phone,
+          clientEmail: q.client_email,
+          clientDocument: q.client_document,
+          operatorName: q.operator_name,
+          hotelName: q.hotels?.[0]?.hotel_name,
+          mealPlan: q.hotels?.[0]?.meal_plan,
+          roomCategory: q.hotels?.[0]?.room_category,
+          adultsCount: q.adults_count,
+          childrenCount: q.children_count,
+          childrenAges: q.children_ages,
+          grossPriceCents: q.gross_price_cents,
+          operatorNetCents: q.operator_net_cents,
+          suggestedCommissionCents: q.suggested_commission_cents,
+          maxInstallments: q.max_installments,
+          hasDownpayment: q.has_downpayment,
+          downpaymentPct: q.downpayment_pct,
+          downpaymentFixedCents: q.downpayment_cents,
+          firstBoletoDue: q.first_installment_due,
+          pixDiscountPct: q.pix_discount_pct,
+          cardInstallments: q.card_installments,
+          boletoInstallments: q.boleto_installments,
+          inclusions: derivedQuoteIncExc.inclusions,
+          exclusions: derivedQuoteIncExc.exclusions,
+          cancellationRules: q.cancellation_rules,
+          hotelsList: q.hotels ?? undefined,
+          toursList: q.tours ?? undefined,
+          rawItineraryLines: q.raw_itinerary_lines ?? undefined,
+          structuredItineraryDays: q.itinerary_days ?? undefined,
+        });
 
-            const updatedCount = applyExtractedTravelData({
-              destination: detectedDest,
-              origin: q.origin || q.flights?.[0]?.origin_city || (q.flights?.[0]?.origin_iata ? `${q.flights[0].origin_iata}` : undefined),
-              departureDate: q.travel_start || q.flights?.[0]?.date || q.hotels?.[0]?.checkin_date,
-              returnDate: q.travel_end || q.hotels?.[0]?.checkout_date,
-              clientName: q.client_name,
-              clientPhone: q.client_phone,
-              clientEmail: q.client_email,
-              clientDocument: q.client_document,
-              operatorName: q.operator_name,
-              hotelName: q.hotels?.[0]?.hotel_name,
-              mealPlan: q.hotels?.[0]?.meal_plan,
-              roomCategory: q.hotels?.[0]?.room_category,
-              adultsCount: q.adults_count,
-              childrenCount: q.children_count,
-              childrenAges: q.children_ages,
-              grossPriceCents: q.gross_price_cents,
-              operatorNetCents: q.operator_net_cents,
-              suggestedCommissionCents: q.suggested_commission_cents,
-              maxInstallments: q.max_installments,
-              hasDownpayment: q.has_downpayment,
-              downpaymentPct: q.downpayment_pct,
-              downpaymentFixedCents: q.downpayment_cents,
-              firstBoletoDue: q.first_installment_due,
-              pixDiscountPct: q.pix_discount_pct,
-              cardInstallments: q.card_installments,
-              boletoInstallments: q.boleto_installments,
-              inclusions: q.inclusions,
-              exclusions: q.exclusions,
-              cancellationRules: q.cancellation_rules,
-              hotelsList: q.hotels ?? undefined,
-              toursList: q.tours ?? undefined,
-              rawItineraryLines: q.raw_itinerary_lines ?? undefined,
-              structuredItineraryDays: q.itinerary_days ?? undefined,
-            });
+        setLastOcrExtraction(q);
 
-            setLastOcrExtraction(q);
-
-            const modeLabel = quoteRes.source === "llm_text" ? "texto rápido" : quoteRes.source === "llm_multimodal" ? "visão IA" : "leitura local";
-            if (updatedCount > 0 || (Array.isArray(q.flights) && q.flights.length > 0)) {
-              if (Array.isArray(q.flights) && q.flights.length > 0) {
-                setStepTab("aereo");
-              } else if (q.hotels?.[0]?.hotel_name) {
-                setStepTab("opcoes");
-              } else {
-                setStepTab("destino");
-              }
-              const highlights = [
-                detectedDest ? `Destino: ${detectedDest}` : null,
-                Array.isArray(q.flights) && q.flights.length > 0 ? `${q.flights.length} voo(s)` : null,
-                q.hotels?.[0]?.hotel_name ? `Hotel: ${q.hotels[0].hotel_name}` : null,
-                q.gross_price_cents ? `Total: ${formatMoney(q.gross_price_cents)}` : null,
-              ].filter(Boolean);
-              toast.success(`Cotação extraída via ${modeLabel}! (${highlights.join(" · ")})`, { id: toastId });
-              return;
-            }
-            toast.info(`Documento lido via ${modeLabel}. Confira os campos da proposta.`, { id: toastId });
-            return;
+        const modeLabel = quoteRes.source === "llm_text" ? "texto rápido" : quoteRes.source === "llm_multimodal" ? "visão IA" : "leitura local";
+        if (updatedCount > 0 || (Array.isArray(q.flights) && q.flights.length > 0)) {
+          if (Array.isArray(q.flights) && q.flights.length > 0) {
+            setStepTab("aereo");
+          } else if (q.hotels?.[0]?.hotel_name) {
+            setStepTab("opcoes");
+          } else {
+            setStepTab("destino");
           }
-
-          // 2. Fallback para o motor universal se o específico não tiver retornado campos
-          const universalRes = await parseUniversalDocumentOCR({
-            data: {
-              files: [
-                {
-                  base64: base64Data,
-                  name: file.name,
-                  mimeType: resolvedMime as any,
-                },
-              ],
-              nicheHint: "tourism",
-            },
-          }).catch(() => null);
-
-          if (universalRes && universalRes.confidence !== "low") {
-            if (Array.isArray(universalRes.flightSegments) && universalRes.flightSegments.length > 0) {
-              setProposalFlights(
-                universalRes.flightSegments.map((f: any, i: number) =>
-                  mapExtractedFlightToDto(f, i, {
-                    idPrefix: "fl-ocr-u",
-                    fallbackDate: (i === 0 ? universalRes.dates?.departure : universalRes.dates?.return) || "",
-                    defaultAirline: "Companhia Aérea",
-                  }),
-                ),
-              );
-            }
-
-            const updatedCount = applyExtractedTravelData({
-              destination: universalRes.destinationCity,
-              origin: universalRes.flightSegments?.[0]?.origin,
-              departureDate: universalRes.dates?.departure,
-              returnDate: universalRes.dates?.return,
-              clientName: universalRes.clientName,
-              clientPhone: universalRes.clientPhone,
-              clientEmail: (universalRes as any).clientEmail,
-              clientDocument: universalRes.clientDocument,
-              operatorName: universalRes.companyName !== "Não identificado" ? universalRes.companyName : undefined,
-              hotelName: universalRes.hotel?.name,
-              grossPriceCents: universalRes.financials?.totalCents || universalRes.financial?.totalAmountCents,
-            });
-
-            setLastOcrExtraction({
-              operator_name: universalRes.companyName !== "Não identificado" ? universalRes.companyName : undefined,
-              destination: universalRes.destinationCity,
-              gross_price_cents: universalRes.financials?.totalCents || universalRes.financial?.totalAmountCents,
-              hotels: universalRes.hotel?.name ? [{ hotel_name: universalRes.hotel.name }] : [],
-              flights: (universalRes.flightSegments || []).map((f: any) => ({
-                airline: f.airline,
-                flight_number: f.flightNumber,
-                origin_iata: f.origin,
-                destination_iata: f.destination,
-              })),
-            } as any);
-
-            if (updatedCount > 0 || (Array.isArray(universalRes.flightSegments) && universalRes.flightSegments.length > 0)) {
-              if (Array.isArray(universalRes.flightSegments) && universalRes.flightSegments.length > 0) {
-                setStepTab("aereo");
-              } else {
-                setStepTab("opcoes");
-              }
-              toast.success("Dados do documento extraídos e preenchidos com sucesso!", { id: toastId });
-              return;
-            }
-          }
-
-          toast.error(
-            "Não foi possível extrair dados estruturados deste arquivo. Use o botão 'Colar Texto' ou preencha manualmente.",
+          const highlights = [
+            detectedDest ? `Destino: ${detectedDest}` : null,
+            Array.isArray(q.flights) && q.flights.length > 0 ? `${q.flights.length} voo(s)` : null,
+            q.hotels?.[0]?.hotel_name ? `Hotel: ${q.hotels[0].hotel_name}` : null,
+            q.gross_price_cents ? `Total: ${formatMoney(q.gross_price_cents)}` : null,
+          ].filter(Boolean);
+          toast.success(
+            `${selectedFiles.length > 1 ? `${selectedFiles.length} documentos consolidados` : "Cotação extraída"} via ${modeLabel}! (${highlights.join(" · ")})`,
             { id: toastId },
           );
-        } catch (innerErr: any) {
-          toast.error(innerErr?.message || "Erro no processamento do OCR da operadora.", { id: toastId });
-        } finally {
-          setIsScanningOcr(false);
-          e.target.value = "";
+          return;
         }
-      };
-      reader.readAsDataURL(file);
-    } catch {
+        toast.info(`Documento(s) lido(s) via ${modeLabel}. Confira os campos da proposta.`, { id: toastId });
+        return;
+      }
+
+      // 2. Fallback para o motor universal em lote se o específico não tiver retornado campos
+      const universalRes = await parseUniversalDocumentOCR({
+        data: {
+          files: batchFiles.map((bf) => ({
+            base64: bf.fileBase64,
+            name: bf.fileName,
+            mimeType: bf.fileMime as any,
+          })),
+          nicheHint: "tourism",
+        },
+      }).catch(() => null);
+
+      if (universalRes && universalRes.confidence !== "low") {
+        if (Array.isArray(universalRes.flightSegments) && universalRes.flightSegments.length > 0) {
+          setProposalFlights(
+            universalRes.flightSegments.map((f: any, i: number) =>
+              mapExtractedFlightToDto(f, i, {
+                idPrefix: "fl-ocr-u",
+                fallbackDate: (i === 0 ? universalRes.dates?.departure : universalRes.dates?.return) || "",
+                defaultAirline: "Companhia Aérea",
+              }),
+            ),
+          );
+        }
+        if (Array.isArray(universalRes.transfers) && universalRes.transfers.length > 0) {
+          setProposalTransfers(normalizeTransfersList(universalRes.transfers) as TransferDTO[]);
+        }
+
+        const derivedUniversalTrip = deriveTripDatesAndCities({
+          travelStart: universalRes.dates?.departure,
+          travelEnd: universalRes.dates?.return,
+          origin: universalRes.flightSegments?.[0]?.origin,
+          destination: universalRes.destinationCity,
+          flights: (universalRes.flightSegments || []).map((seg: any) => ({
+            origin_iata: seg.origin,
+            destination_iata: seg.destination,
+            departure_date: seg.departureTime,
+          })),
+          hotels: universalRes.hotels?.length
+            ? universalRes.hotels
+            : universalRes.hotel
+              ? [universalRes.hotel]
+              : [],
+        });
+        const updatedCount = applyExtractedTravelData({
+          destination: derivedUniversalTrip.destination || universalRes.destinationCity,
+          origin: derivedUniversalTrip.origin || universalRes.flightSegments?.[0]?.origin,
+          departureDate: derivedUniversalTrip.departureDate || universalRes.dates?.departure,
+          returnDate: derivedUniversalTrip.returnDate || universalRes.dates?.return,
+          clientName: universalRes.clientName,
+          clientPhone: universalRes.clientPhone,
+          clientEmail: (universalRes as any).clientEmail,
+          clientDocument: universalRes.clientDocument,
+          operatorName: universalRes.companyName !== "Não identificado" ? universalRes.companyName : undefined,
+          hotelName: universalRes.hotel?.name || universalRes.hotels?.[0]?.name,
+          hotelsList: Array.isArray(universalRes.hotels)
+            ? universalRes.hotels.map((h) => ({
+                hotel_name: h.name || "Hotel a definir",
+                city: h.city,
+                room_category: h.roomType,
+                meal_plan: h.mealPlan,
+                checkin_date: h.checkIn,
+                checkout_date: h.checkOut,
+                nights_count: h.nights,
+                address: h.address,
+              }))
+            : undefined,
+          grossPriceCents: universalRes.financials?.totalCents || universalRes.financial?.totalAmountCents,
+          structuredItineraryDays: universalRes.itinerary_days,
+        });
+
+        setLastOcrExtraction({
+          operator_name: universalRes.companyName !== "Não identificado" ? universalRes.companyName : undefined,
+          destination: universalRes.destinationCity,
+          gross_price_cents: universalRes.financials?.totalCents || universalRes.financial?.totalAmountCents,
+          hotels: universalRes.hotel?.name ? [{ hotel_name: universalRes.hotel.name }] : [],
+          flights: (universalRes.flightSegments || []).map((f: any) => ({
+            airline: f.airline,
+            flight_number: f.flightNumber,
+            origin_iata: f.origin,
+            destination_iata: f.destination,
+          })),
+        } as any);
+
+        if (updatedCount > 0 || (Array.isArray(universalRes.flightSegments) && universalRes.flightSegments.length > 0)) {
+          if (Array.isArray(universalRes.flightSegments) && universalRes.flightSegments.length > 0) {
+            setStepTab("aereo");
+          } else {
+            setStepTab("opcoes");
+          }
+          toast.success("Dados do(s) documento(s) extraídos e preenchidos com sucesso!", { id: toastId });
+          return;
+        }
+      }
+
+      toast.error(
+        primaryOcrError
+          ? formatUserFacingOcrError(
+              primaryOcrError,
+              "Não foi possível extrair dados estruturados destes arquivos. Use 'Colar Texto' ou preencha manualmente.",
+            )
+          : "Não foi possível extrair dados estruturados destes arquivos. Use o botão 'Colar Texto' ou preencha manualmente.",
+        { id: toastId },
+      );
+    } catch (innerErr: any) {
+      toast.error(
+        formatUserFacingOcrError(innerErr, "Erro no processamento do OCR da operadora."),
+        { id: toastId },
+      );
+    } finally {
       setIsScanningOcr(false);
-      toast.error("Falha ao ler o arquivo localmente.", { id: toastId });
+      e.target.value = "";
     }
   };
 
@@ -2207,15 +2398,36 @@ export function UnifiedProposalWorkspace({
         if (typeof q.notes === "string" && q.notes.trim()) {
           setNotes((prev) => (prev ? (prev.includes(q.notes!.trim()) ? prev : `${prev}\n${q.notes!.trim()}`) : q.notes!.trim()));
         }
-        const detectedDest = (q.destination && q.destination !== "Destino a definir")
-          ? q.destination
-          : (q.hotels?.[0]?.city || q.flights?.[0]?.destination_city || q.flights?.[0]?.destination_iata);
+        const derivedPastedTrip = deriveTripDatesAndCities({
+          travelStart: q.travel_start,
+          travelEnd: q.travel_end,
+          origin: q.origin,
+          destination: q.destination,
+          flights: q.flights as any,
+          hotels: q.hotels as any,
+        });
+        const detectedDest = derivedPastedTrip.destination || undefined;
 
+        const derivedPastedIncExc = deriveCanonicalInclusionsAndExclusions({
+          inclusions: q.inclusions || [],
+          exclusions: q.exclusions || [],
+          flights: (q.flights as any) || [],
+          hotels: (q.hotels as any) || [],
+          transfers: (q.transfers as any) || [],
+          tours: (q.tours as any) || [],
+          tickets: ((q as any).tickets as any) || [],
+          insurances: ((q as any).insurances as any) || [],
+          carRentals: ((q as any).car_rentals as any) || [],
+          busSegments: ((q as any).bus_segments as any) || [],
+          cruises: ((q as any).cruises as any) || [],
+          localHotelFees: (q as any).local_hotel_fees,
+          airPolicies: (q as any).air_policies,
+        });
         const updated = applyExtractedTravelData({
           destination: detectedDest,
-          origin: q.origin || q.flights?.[0]?.origin_city || (q.flights?.[0]?.origin_iata ? `${q.flights[0].origin_iata}` : undefined),
-          departureDate: q.travel_start || q.flights?.[0]?.date || q.hotels?.[0]?.checkin_date,
-          returnDate: q.travel_end || q.hotels?.[0]?.checkout_date,
+          origin: derivedPastedTrip.origin || undefined,
+          departureDate: derivedPastedTrip.departureDate,
+          returnDate: derivedPastedTrip.returnDate,
           clientName: q.client_name,
           clientPhone: q.client_phone,
           clientEmail: q.client_email,
@@ -2238,8 +2450,8 @@ export function UnifiedProposalWorkspace({
           pixDiscountPct: q.pix_discount_pct,
           cardInstallments: q.card_installments,
           boletoInstallments: q.boleto_installments,
-          inclusions: q.inclusions,
-          exclusions: q.exclusions,
+          inclusions: derivedPastedIncExc.inclusions,
+          exclusions: derivedPastedIncExc.exclusions,
           cancellationRules: q.cancellation_rules,
           hotelsList: q.hotels ?? undefined,
           toursList: q.tours ?? undefined,
@@ -2698,31 +2910,47 @@ export function UnifiedProposalWorkspace({
               regulatory_custom_note: regulatoryCustomNote.trim() || null,
             },
             installments_options: [
-              {
-                installments_count: 1,
-                installment_value_cents: Math.round(
-                  effectiveClientTotalCents * (1 - activeCampaign.pixCashDiscountPct / 100),
-                ),
-                method: "pix",
-                has_interest: false,
-              },
-              {
-                installments_count: activeCampaign.maxCardInstallments,
-                installment_value_cents: calculation.campaignSummary.cardMonthlyInstallmentCents,
-                method: "credit_card",
-                has_interest: false,
-              },
-              {
-                installments_count: activeCampaign.maxBoletoInstallments,
-                installment_value_cents: calculation.campaignSummary.boletoMonthlyInstallmentCents,
-                method: "boleto",
-                has_interest: false,
-              },
+              ...(enablePixDiscount
+                ? [
+                    {
+                      installments_count: 1,
+                      installment_value_cents: Math.round(
+                        effectiveClientTotalCents * (1 - activeCampaign.pixCashDiscountPct / 100),
+                      ),
+                      method: "pix",
+                      has_interest: false,
+                    },
+                  ]
+                : []),
+              ...(enableCard
+                ? [
+                    {
+                      installments_count: activeCampaign.maxCardInstallments,
+                      installment_value_cents: Math.round(
+                        effectiveClientTotalCents / Math.max(1, activeCampaign.maxCardInstallments),
+                      ),
+                      method: "credit_card",
+                      has_interest: false,
+                    },
+                  ]
+                : []),
+              ...(enableBoleto
+                ? [
+                    {
+                      installments_count: activeCampaign.maxBoletoInstallments,
+                      installment_value_cents: Math.round(
+                        effectiveClientTotalCents / Math.max(1, activeCampaign.maxBoletoInstallments),
+                      ),
+                      method: "boleto",
+                      has_interest: false,
+                    },
+                  ]
+                : []),
             ],
             payment_terms:
               isTermsCustomized && sanitizeRichTextToPlain(customPaymentTermsText)
                 ? sanitizeRichTextToPlain(customPaymentTermsText)
-                : generatedTermsText,
+                : undefined,
           },
           includes: selectedInclusions,
           excludes:
@@ -2926,6 +3154,7 @@ export function UnifiedProposalWorkspace({
                 </Button>
                 <input
                   type="file"
+                  multiple
                   ref={ocrFileInputRef}
                   onChange={handleOcrFileUpload}
                   accept="application/pdf,image/*"
@@ -2938,14 +3167,14 @@ export function UnifiedProposalWorkspace({
                   onClick={() => ocrFileInputRef.current?.click()}
                   disabled={isScanningOcr}
                   className="h-11 min-h-11 px-3 text-xs gap-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  title="Importar proposta ou voucher (PDF ou imagem)"
+                  title="Importar um ou mais documentos da cotação (PDFs ou imagens)"
                 >
                   {isScanningOcr ? (
                     <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-primary shrink-0" />
                   ) : (
                     <Upload className="size-4 text-primary shrink-0" />
                   )}
-                  <span className="sr-only sm:not-sr-only">Importar Documento</span>
+                  <span className="sr-only sm:not-sr-only">Importar Documentos</span>
                 </Button>
                 <Button
                   type="button"
@@ -3919,28 +4148,38 @@ export function UnifiedProposalWorkspace({
                           <Label className="text-2xs text-muted-foreground">Paradas / Conexões</Label>
                           <select
                             aria-label="Paradas e conexões do voo"
-                            value={Math.min(2, resolveFlightStopsCount(flight))}
+                            value={resolveFlightStopsCount(flight)}
                             onChange={(e) => {
                               const nextStops = Math.max(0, Number(e.target.value) || 0);
-                              handleUpdateFlight(fIdx, {
-                                stops_count: nextStops,
-                                stops: nextStops,
-                                ...(nextStops === 0
-                                  ? {
-                                      connection_airports: [],
-                                      connection_details: [],
-                                      connection_wait: "",
-                                      layover_duration: "",
-                                      legs: undefined,
-                                    }
-                                  : {}),
-                              });
+                              if (nextStops === 0) {
+                                handleUpdateFlight(fIdx, {
+                                  stops_count: 0,
+                                  stops: 0,
+                                  connection_airports: [],
+                                  connection_details: [],
+                                  connection_wait: "",
+                                  layover_duration: "",
+                                  legs: undefined,
+                                });
+                              } else {
+                                const hasLegs = Array.isArray(flight.legs) && flight.legs.length > 0;
+                                const nextLegs = hasLegs
+                                  ? buildFlightLegsScaffold(flight, nextStops)
+                                  : undefined;
+                                handleUpdateFlight(fIdx, {
+                                  stops_count: nextStops,
+                                  stops: nextStops,
+                                  ...(nextLegs ? deriveFlightPatchFromLegs(nextLegs, flight.connection_details) : {}),
+                                });
+                              }
                             }}
                             className="w-full h-9 mt-1 rounded-lg bg-background border border-border text-xs px-2"
                           >
-                            <option value={0}>Voo Direto</option>
-                            <option value={1}>1 Parada / Conexão</option>
-                            <option value={2}>2+ Paradas</option>
+                            {getFlightStopsOptions(resolveFlightStopsCount(flight)).map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
                           </select>
                         </div>
 
@@ -4007,24 +4246,51 @@ export function UnifiedProposalWorkspace({
                       </div>
 
                       {/* Pernas individuais / Conexões detalhadas (legs[]) */}
+                      {resolveFlightStopsCount(flight) > 0 && (!Array.isArray(flight.legs) || flight.legs.length === 0) && (
+                        <div className="pt-2 border-t border-border/40 flex items-center justify-between gap-2">
+                          <span className="text-2xs text-muted-foreground">
+                            {resolveFlightStopsCount(flight)} {resolveFlightStopsCount(flight) === 1 ? "parada" : "paradas"} — detalhe cada voo individual se desejar.
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              const scaffold = buildFlightLegsScaffold(flight, resolveFlightStopsCount(flight));
+                              handleUpdateFlight(fIdx, deriveFlightPatchFromLegs(scaffold, flight.connection_details));
+                            }}
+                            className="h-11 sm:h-8 px-3 text-2xs font-semibold gap-1"
+                          >
+                            <Plus className="size-3" /> Detalhar {resolveFlightStopsCount(flight) + 1} voos
+                          </Button>
+                        </div>
+                      )}
                       {Array.isArray(flight.legs) && flight.legs.length > 0 && (
                         <div className="pt-2 border-t border-border/40 space-y-2">
                           <div className="flex items-center justify-between">
                             <span className="text-2xs font-bold uppercase tracking-wide text-muted-foreground">
-                              Pernas do Trecho ({flight.legs.length})
+                              Pernas do Trecho ({flight.legs.length} voos · {Math.max(0, flight.legs.length - 1)} {flight.legs.length - 1 === 1 ? "parada" : "paradas"})
                             </span>
                             <Button
                               type="button"
                               variant="ghost"
                               size="sm"
-                              onClick={() =>
-                                handleUpdateFlight(fIdx, {
-                                  legs: [
-                                    ...(flight.legs || []),
-                                    { from_iata: "", to_iata: "", departure_time: "", arrival_time: "", airline: flight.airline || "", flight_number: "" },
-                                  ],
-                                })
-                              }
+                              onClick={() => {
+                                const lastLeg = flight.legs?.[flight.legs.length - 1];
+                                const nextLegs = [
+                                  ...(flight.legs || []),
+                                  {
+                                    from_iata: lastLeg?.to_iata || "",
+                                    to_iata: "",
+                                    departure_date: lastLeg?.arrival_date || lastLeg?.departure_date || "",
+                                    departure_time: "",
+                                    arrival_time: "",
+                                    airline: flight.airline || "",
+                                    flight_number: "",
+                                  },
+                                ];
+                                handleUpdateFlight(fIdx, deriveFlightPatchFromLegs(nextLegs, flight.connection_details));
+                              }}
                               className="h-11 min-h-11 px-3 text-2xs font-semibold gap-1"
                             >
                               <Plus className="size-3" /> Perna
@@ -4533,13 +4799,13 @@ export function UnifiedProposalWorkspace({
 
                       <div>
                         <Label htmlFor={`${workspaceFieldId}-room-adult-rate-${room.roomNumber}`} className="text-xs text-muted-foreground">Tarifa Adulto (R$)</Label>
-                        <Input
+                        <CurrencyField
                           id={`${workspaceFieldId}-room-adult-rate-${room.roomNumber}`}
-                          type="number"
-                          value={Math.round(room.baseAdultPriceCents / 100)}
-                          onChange={(e) =>
+                          entryMode="free"
+                          value={room.baseAdultPriceCents}
+                          onChange={(val) =>
                             handleUpdateRoom(room.roomNumber, {
-                              baseAdultPriceCents: Math.round(Number(e.target.value) * 100),
+                              baseAdultPriceCents: val ?? 0,
                             })
                           }
                           className="h-11 min-h-11 lg:h-9 lg:min-h-9 mt-1 text-base lg:text-xs font-mono"
@@ -4548,13 +4814,13 @@ export function UnifiedProposalWorkspace({
 
                       <div>
                         <Label htmlFor={`${workspaceFieldId}-room-child-rate-${room.roomNumber}`} className="text-xs text-muted-foreground">Tarifa Criança (R$)</Label>
-                        <Input
+                        <CurrencyField
                           id={`${workspaceFieldId}-room-child-rate-${room.roomNumber}`}
-                          type="number"
-                          value={Math.round(room.baseChildPriceCents / 100)}
-                          onChange={(e) =>
+                          entryMode="free"
+                          value={room.baseChildPriceCents}
+                          onChange={(val) =>
                             handleUpdateRoom(room.roomNumber, {
-                              baseChildPriceCents: Math.round(Number(e.target.value) * 100),
+                              baseChildPriceCents: val ?? 0,
                             })
                           }
                           className="h-11 min-h-11 lg:h-9 lg:min-h-9 mt-1 text-base lg:text-xs font-mono"
@@ -6290,13 +6556,13 @@ export function UnifiedProposalWorkspace({
                     </div>
                   </div>
 
-                  {/* Texto Final das Condições Comerciais (100% Livre e Editável) */}
+                  {/* Observações Comerciais Opcionais (100% Livre — sem texto automático redundante) */}
                   <div className="space-y-2 pt-1">
                     <div className="flex items-center justify-between">
                       <Label className="text-xs font-semibold text-foreground">
-                        Texto de Apresentação das Condições ao Cliente
+                        Observações de Pagamento ao Cliente (Opcional)
                       </Label>
-                      {isTermsCustomized && (
+                      {customPaymentTermsText && (
                         <button
                           type="button"
                           onClick={() => {
@@ -6305,12 +6571,12 @@ export function UnifiedProposalWorkspace({
                           }}
                           className="text-2xs text-primary hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
-                          Restaurar cálculo automático
+                          Limpar texto
                         </button>
                       )}
                     </div>
                     <WaesyDocumentEditor
-                      value={isTermsCustomized ? customPaymentTermsText : generatedTermsText}
+                      value={customPaymentTermsText}
                       onChange={(nextVal) => {
                         const plain = sanitizeRichTextToPlain(nextVal);
                         if (!plain) {
@@ -6321,8 +6587,8 @@ export function UnifiedProposalWorkspace({
                         setIsTermsCustomized(true);
                         setCustomPaymentTermsText(plain);
                       }}
-                      minHeightClass="min-h-40"
-                      placeholder="Texto comercial que sairá na proposta do passageiro..."
+                      minHeightClass="min-h-28"
+                      placeholder="Opcional: escreva observações livres sobre pagamento (deixe vazio para exibir apenas os meios e simulador acima)..."
                       variables={[
                         { key: "{{cliente_nome}}", label: "Passageiro" },
                         { key: "{{destino}}", label: "Destino" },

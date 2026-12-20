@@ -129,7 +129,7 @@ const commonSetupFields: MotionStudioFieldDefinition[] = [
     kind: "select",
     group: "Assets",
     options: backgroundModeOptions,
-    description: "Gradiente procedural ou vídeo/imagem de fundo do catálogo.",
+    description: "Gradiente automático ou vídeo/imagem de fundo do catálogo.",
   },
   {
     id: "backgroundAssetId",

@@ -647,7 +647,7 @@ export async function executeCrawlQueueBatchDirect(
         entities: results.map((r) => r.entityType),
       },
     });
-  } catch {}
+  } catch (err) { console.warn("[crawler-batch-engine] non-blocking operation failed:", err); }
 
   return {
     processed: results.length,

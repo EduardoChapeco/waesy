@@ -24,6 +24,10 @@ vi.mock("@/lib/supabase", () => ({
 
 vi.mock("@/lib/server-access", () => ({
   getServerIdentity: vi.fn().mockResolvedValue({ id: "user-123", store_id: "store-456" }),
+  getSSRClient: vi.fn().mockResolvedValue({
+    auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: "user-123" } } }) },
+  }),
+  getGuestSession: vi.fn().mockResolvedValue(null),
 }));
 
 import {
@@ -148,6 +152,21 @@ describe("SPEC-006: Atomic Reservations Engine (15 Min - Anti-Race Condition)", 
     });
 
     it("deve consumir a reserva atomicamente no fechamento de compra", async () => {
+      mockFrom.mockReturnValueOnce({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: {
+                id: "c7e0c7a5-48b4-4b58-9418-49f3900cb401",
+                user_id: "user-123",
+                session_id: null,
+                metadata: {},
+              },
+              error: null,
+            }),
+          })),
+        })),
+      });
       mockRpc.mockResolvedValueOnce({
         data: {
           status: "consumed",
@@ -174,6 +193,21 @@ describe("SPEC-006: Atomic Reservations Engine (15 Min - Anti-Race Condition)", 
     });
 
     it("deve liberar a reserva antecipadamente se o cliente cancelar ou esvaziar carrinho", async () => {
+      mockFrom.mockReturnValueOnce({
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            maybeSingle: vi.fn().mockResolvedValue({
+              data: {
+                id: "c7e0c7a5-48b4-4b58-9418-49f3900cb401",
+                user_id: "user-123",
+                session_id: null,
+                metadata: {},
+              },
+              error: null,
+            }),
+          })),
+        })),
+      });
       mockRpc.mockResolvedValueOnce({
         data: {
           status: "released",

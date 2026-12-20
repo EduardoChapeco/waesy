@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
+import { timingSafeCompare } from "@/lib/crypto-vault.server";
 import { getPlatformMetaSecretsServerInternal } from "@/services/master.functions";
 import { getActiveIntegrationPayload } from "@/services/integrations.functions";
 import { resolveValidStoreAdToken } from "@/services/ads.functions";
@@ -58,7 +59,7 @@ export const Route = createFileRoute("/api/webhooks/meta-ads")({
         }
 
         if (mode === "subscribe" && Boolean(challenge)) {
-          if (Boolean(verifySecret) && token === verifySecret) {
+          if (Boolean(verifySecret) && Boolean(token) && timingSafeCompare(token!, verifySecret)) {
             return new Response(challenge, {
               status: 200,
               headers: { "Content-Type": "text/plain" },
@@ -78,7 +79,7 @@ export const Route = createFileRoute("/api/webhooks/meta-ads")({
               for (const r of credRows) {
                 if (!r?.store_id) continue;
                 const sc = await resolveMarketingCredentials(db, r.store_id).catch(() => null);
-                if (sc?.meta.webhookVerifyToken && sc.meta.webhookVerifyToken === token) {
+                if (sc?.meta.webhookVerifyToken && timingSafeCompare(sc.meta.webhookVerifyToken, token)) {
                   return new Response(challenge, {
                     status: 200,
                     headers: { "Content-Type": "text/plain" },
@@ -109,15 +110,18 @@ export const Route = createFileRoute("/api/webhooks/meta-ads")({
           }
 
           let signatureValid = await verifyMetaSignature(rawText, signature, appSecret);
+          let verifiedByokStoreId: string | null = null;
           if (!signatureValid && storeIdParam) {
             const { resolveMarketingCredentials } = await import("@/services/marketing-credentials.server");
             const storeCreds = await resolveMarketingCredentials(getServerClient(), storeIdParam).catch(() => null);
             if (storeCreds?.meta.appSecret) {
               signatureValid = await verifyMetaSignature(rawText, signature, storeCreds.meta.appSecret);
+              if (signatureValid) verifiedByokStoreId = storeIdParam;
             }
           }
           if (!signatureValid && !storeIdParam && Array.isArray(body?.entry)) {
-            const entryPageId = String(body.entry[0]?.changes?.[0]?.value?.page_id || body.entry[0]?.id || "").trim();
+            const rawEntryPageId = String(body.entry[0]?.changes?.[0]?.value?.page_id || body.entry[0]?.id || "").trim();
+            const entryPageId = /^[0-9a-zA-Z_-]{1,128}$/.test(rawEntryPageId) ? rawEntryPageId : "";
             if (entryPageId) {
               const db = getServerClient();
               const { data: acc } = await db
@@ -145,6 +149,7 @@ export const Route = createFileRoute("/api/webhooks/meta-ads")({
                 const storeCreds = await resolveMarketingCredentials(db, inferredStoreId).catch(() => null);
                 if (storeCreds?.meta.appSecret) {
                   signatureValid = await verifyMetaSignature(rawText, signature, storeCreds.meta.appSecret);
+                  if (signatureValid) verifiedByokStoreId = inferredStoreId;
                 }
               }
             }
@@ -231,6 +236,10 @@ export const Route = createFileRoute("/api/webhooks/meta-ads")({
                 }
                 if (!targetStoreId && storeIdParam) {
                   targetStoreId = storeIdParam;
+                }
+                // Isolamento BYOK: assinatura validada com segredo da loja S não pode operar sobre outra loja
+                if (verifiedByokStoreId && targetStoreId && targetStoreId !== verifiedByokStoreId) {
+                  continue;
                 }
 
                 // Registra recebimento idempotente no Transactional Inbox
@@ -447,6 +456,7 @@ export const Route = createFileRoute("/api/webhooks/meta-ads")({
                 .maybeSingle();
 
               if (!campaign) continue;
+              if (verifiedByokStoreId && campaign.store_id !== verifiedByokStoreId) continue;
 
               // Registra recebimento no Transactional Inbox
               const { data: inboxRecord } = await supabase

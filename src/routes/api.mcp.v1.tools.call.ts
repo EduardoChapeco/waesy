@@ -40,7 +40,7 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
               method: "notifications/serverInfo",
               params: {
                 name: "Waesy MCP Server",
-                version: "2.3.0",
+                version: "2.2.0",
                 protocolVersion: "2025-03-26",
               },
             })}`,
@@ -63,7 +63,7 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
             {
               jsonrpc: "2.0",
               name: "Waesy MCP Server",
-              version: "2.3.0",
+              version: "2.2.0",
               protocolVersion: "2025-03-26",
               supportedProtocolVersions: ["2025-03-26", "2024-11-05"],
               transport: "streamable-http",

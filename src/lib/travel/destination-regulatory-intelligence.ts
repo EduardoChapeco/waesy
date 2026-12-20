@@ -53,6 +53,7 @@ export interface DestinationRegulatoryRequirement {
   airportIata?: string;
   dueDaysBeforeDeparture?: number;
   suggestedDeadlineDate?: string | null;
+  courtesyByAgency?: boolean;
 }
 
 export interface DestinationRegulatoryReport {
@@ -1175,6 +1176,7 @@ function computePassengerAgeAtDate(birthDate?: string | null, refDate?: string |
  */
 export function detectTripRegulatoryRequirements(params: {
   destination: string | string[] | Array<{ label?: string; [key: string]: unknown }> | null | undefined;
+  destinationCountry?: string | null;
   flights?: Array<Record<string, any>> | null;
   stayDays?: number;
   paxCount?: number;
@@ -1185,7 +1187,12 @@ export function detectTripRegulatoryRequirements(params: {
 }): DestinationRegulatoryReport {
   const stayDays = params.stayDays ?? 7;
   const paxCount = params.paxCount ?? 2;
-  const baseReport = detectDestinationRegulatoryRequirements(params.destination, stayDays, paxCount);
+  let baseReport = detectDestinationRegulatoryRequirements(params.destination, stayDays, paxCount);
+  const destinationCountry = String(params.destinationCountry || "").trim();
+  if (!baseReport.matchedDestination && destinationCountry) {
+    const countryReport = detectDestinationRegulatoryRequirements(destinationCountry, stayDays, paxCount);
+    if (countryReport.matchedDestination) baseReport = countryReport;
+  }
 
   const layoverIatas = extractLayoverAirportsFromFlights(params.flights);
   const layoverRequirements: DestinationRegulatoryRequirement[] = [];

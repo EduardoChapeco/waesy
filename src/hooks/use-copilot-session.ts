@@ -682,10 +682,13 @@ export function useCopilotSession(options: UseCopilotSessionOptions) {
           cleanText.slice(0, 48),
           { folderId: selectedFolderId, projectId: selectedProjectId },
         );
-        if (created?.id) {
-          targetThreadId = created.id;
-          activeThreadRef.current = created.id;
+        if (!created?.id) {
+          setIsSending(false);
+          toast.error("Não foi possível iniciar a conversa no servidor. Tente novamente.");
+          return;
         }
+        targetThreadId = created.id;
+        activeThreadRef.current = created.id;
       }
 
       const requestThreadId = targetThreadId || fallbackId;
@@ -936,6 +939,7 @@ export function useCopilotSession(options: UseCopilotSessionOptions) {
                     fsmPhase: finalAi.fsmPhase,
                     fsmState: finalAi.fsmState,
                     toolCalls: finalAi.toolCalls || [],
+                    executionMetadata: finalAi.executionMetadata,
                   }
                 : {
                     ...(existingStream || {
@@ -1037,8 +1041,23 @@ export function useCopilotSession(options: UseCopilotSessionOptions) {
                 applyStreamEvent(parsed);
               }
             }
+            if (sseBuffer.trim()) {
+              const trailingLine = sseBuffer
+                .split("\n")
+                .find((line) => line.startsWith("data:"));
+              if (trailingLine) {
+                const jsonStr = trailingLine.slice(5).trim();
+                if (jsonStr) {
+                  const parsed = JSON.parse(jsonStr) as AiSseEvent;
+                  if (parsed.type === "done") sawDone = true;
+                  applyStreamEvent(parsed);
+                }
+              }
+            }
             if (sawDone) {
               streamCompleted = true;
+            } else if (receivedStreamPayload && !pausedByUserRef.current && !activeRunAbortRef.current) {
+              throw new Error("A conexão com o streaming foi encerrada antes da conclusão da resposta.");
             }
           } else if (response.status >= 400 && response.status < 500) {
             const errBody = await response.json().catch(() => null);
@@ -1230,6 +1249,7 @@ export function useCopilotSession(options: UseCopilotSessionOptions) {
               .filter((m) => m.id !== streamingAiId)
               .map((m) => (m.id === clientMsgId ? { ...m, status: "failed" as const } : m)),
           );
+          setExecutionPlan([]);
           toast.error(err?.message || "Falha ao processar mensagem com o Copilot.");
         }
       } finally {
@@ -1369,8 +1389,37 @@ export function useCopilotSession(options: UseCopilotSessionOptions) {
               const rawJson = dataLine.slice(5).trim();
               if (!rawJson) continue;
               const ev = JSON.parse(rawJson) as AiSseEvent;
-              if (ev.type === "plan_updated") {
+              if (ev.type === "error") {
+                throw new Error(ev.message || "Falha ao retomar execução do Copilot.");
+              } else if (ev.type === "plan_updated") {
                 setExecutionPlan(ev.steps || []);
+              } else if (ev.type === "step_started" || ev.type === "step_completed") {
+                setMessages((prev) =>
+                  prev.map((m) => {
+                    if (m.id !== streamingResumeId) return m;
+                    const list = [...(m.activitySteps || [])];
+                    const idx = list.findIndex((s) => s.id === ev.step.id);
+                    if (idx >= 0) list[idx] = { ...list[idx], ...ev.step };
+                    else list.push(ev.step);
+                    return { ...m, activitySteps: list };
+                  }),
+                );
+              } else if (ev.type === "artifact_ready") {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === streamingResumeId
+                      ? { ...m, artifact: ev.artifact as unknown as ChatArtifactData }
+                      : m,
+                  ),
+                );
+              } else if (ev.type === "structured") {
+                setMessages((prev) =>
+                  prev.map((m) =>
+                    m.id === streamingResumeId
+                      ? { ...m, structuredPayload: ev.payload }
+                      : m,
+                  ),
+                );
               } else if (ev.type === "file_updated" && ev.file?.path) {
                 setVfsFilesMap((prev) => ({ ...prev, [ev.file.path]: ev.file }));
               } else if (ev.type === "browser_frame") {

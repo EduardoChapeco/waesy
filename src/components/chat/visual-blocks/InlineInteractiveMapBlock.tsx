@@ -11,7 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { MapLibreCanvas, type MapMarkerItem } from "@/components/mobility/maplibre-canvas";
-import { cn } from "@/lib/utils";
+import { cn, formatWhatsappUrl } from "@/lib/utils";
 import {
   hasValidCoordinates,
   sanitizeVisualInternalHref,
@@ -35,14 +35,6 @@ function formatGoogleMapsUrl(place: InteractiveMapPlaceItem, city?: string, stat
     .filter(Boolean)
     .join(", ");
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
-}
-
-function formatWhatsappUrl(raw?: string | null): string | null {
-  if (!raw) return null;
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length < 8) return null;
-  const full = digits.startsWith("55") ? digits : `55${digits}`;
-  return `https://wa.me/${full}`;
 }
 
 export function InlineInteractiveMapBlock({

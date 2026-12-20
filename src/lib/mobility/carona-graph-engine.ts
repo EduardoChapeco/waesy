@@ -33,7 +33,7 @@ export interface CaronaRideGraphInput {
   driverId: string;
   driverName: string;
   driverAvatarUrl?: string | null;
-  driverRating: number;
+  driverRating: number | null;
   originCity: string;
   originState: string;
   destinationCity: string;

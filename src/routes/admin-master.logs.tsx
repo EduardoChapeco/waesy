@@ -8,9 +8,10 @@ import { Input } from "@/components/ui/input";
 import { getSystemLogs, getSystemLogsStats, deleteSystemLog, clearSystemLogs, getForensicAuditEvents, type SystemLogItem, type SystemLogsStats, type ForensicAuditEventItem } from "@/services/admin-logs.functions";
 import { AlertCircle, AlertTriangle, Check, CheckCircle, Clock, Copy, Database, RefreshCw, Search, Server, ShieldCheck, Terminal, Trash2, User, ChevronDown, ChevronUp, Fingerprint, Lock, History, FileCode } from "lucide-react";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 
 export const Route = createFileRoute("/admin-master/logs")({
-  head: () => ({ meta: [{ title: "Logs e Telemetria Forense | Master Admin" }] }),
+  head: () => ({ meta: [{ title: "Registros e Auditoria | Master Admin" }] }),
   loader: async () => {
     try {
       const [logs, stats, forensicEvents] = await Promise.all([
@@ -110,18 +111,19 @@ function SystemLogsPage() {
   };
 
   // Clear all logs
-  const handleClearAll = async () => {
-    if (!confirm("Tem certeza que deseja limpar todos os registros de erros do sistema?")) return;
-    try {
-      setIsClearingAll(true);
-      await clearSystemLogs({ data: { severity: "all" } });
-      toast.success("Logs do sistema expurgados com sucesso.");
-      router.invalidate();
-    } catch (e) {
-      toast.error("Erro ao limpar logs.");
-    } finally {
-      setIsClearingAll(false);
-    }
+  const handleClearAll = () => {
+    confirmActionToast("Tem certeza que deseja limpar todos os registros de erros do sistema?", async () => {
+      try {
+        setIsClearingAll(true);
+        await clearSystemLogs({ data: { severity: "all" } });
+        toast.success("Logs do sistema expurgados com sucesso.");
+        router.invalidate();
+      } catch (e) {
+        toast.error("Erro ao limpar logs.");
+      } finally {
+        setIsClearingAll(false);
+      }
+    });
   };
 
   // Refresh
@@ -241,7 +243,7 @@ function SystemLogsPage() {
           className="rounded-lg text-xs font-bold gap-2"
         >
           <Fingerprint className="size-3.5" />
-          <span>Trilha Forense & Governança ({forensicEvents.length})</span>
+          <span>Histórico de Auditoria ({forensicEvents.length})</span>
         </Button>
       </div>
 
@@ -555,7 +557,7 @@ function SystemLogsPage() {
                   <Fingerprint className="size-6" />
                 </div>
                 <h3 className="font-bold text-base text-foreground">
-                  Nenhum Evento Forense Encontrado
+                  Nenhum Registro de Auditoria Encontrado
                 </h3>
                 <p className="text-xs text-muted-foreground mt-1 max-w-md mx-auto">
                   Ações de moderação, bloqueios de inadimplência, aprovações de fatura e alterações de segurança são registradas automaticamente aqui.

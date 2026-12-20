@@ -1337,11 +1337,11 @@ export function WorkspaceShell({
                   </Link>
                 </DropdownMenuItem>
 
-                {memberships.length > 1 && (
+                {memberships.length >= 1 && (
                   <DropdownMenuItem asChild className="rounded-xl cursor-pointer text-xs min-h-11">
                     <Link to="/auth/portal-selector">
                       <Building2 className="size-3.5 mr-2 text-muted-foreground" />
-                      <span>Trocar Empresa</span>
+                      <span>Trocar Empresa ({memberships.length})</span>
                     </Link>
                   </DropdownMenuItem>
                 )}

@@ -499,17 +499,20 @@ export const listSquads = createServerFn({ method: "GET" }).handler(async (): Pr
 export const executeSquad = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      squadSlug: z.string(),
-      prompt: z.string().min(1, "O prompt inicial é obrigatório"),
-      context: z.record(z.any()).optional(),
+      squadSlug: z.string().min(1).max(120),
+      prompt: z.string().min(1, "O prompt inicial é obrigatório").max(8000, "Prompt excede o limite de 8000 caracteres"),
+      context: z.record(z.unknown()).optional(),
     })
   )
   .handler(async ({ data: input }) => {
-    const identity = await getServerIdentity().catch(() => null);
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para executar Squads de IA.");
+    }
 
     return runSquadGraphExecution(
       input.squadSlug,
       { prompt: input.prompt, context: input.context },
-      { userId: identity?.id || undefined, storeId: identity?.store_id || undefined }
+      { userId: identity.id, storeId: identity.store_id || undefined }
     );
   });

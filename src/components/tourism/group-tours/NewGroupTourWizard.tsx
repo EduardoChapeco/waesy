@@ -43,6 +43,10 @@ const tourWizardSchema = z
     regDeadline: z.string().optional().nullable(),
     seats: z.number({ invalid_type_error: "Deve ser um número" }).min(1, "Mínimo 1 vaga"),
     busLayout: z.string().optional().nullable(),
+    seatSelectionMode: z.enum(["free", "paid", "paid_by_category", "disabled"]).default("free"),
+    seatFeeReais: z.number().min(0).default(0),
+    requirePaymentToSelectSeat: z.boolean().default(true),
+    seatHoldMinutes: z.number().int().min(5).max(30).default(15),
     price: z
       .number({ invalid_type_error: "Insira um valor válido" })
       .min(0, "O preço base não pode ser negativo"),
@@ -181,6 +185,10 @@ export function NewGroupTourWizard({
       regDeadline: "",
       seats: 20,
       busLayout: "",
+      seatSelectionMode: "free",
+      seatFeeReais: 0,
+      requirePaymentToSelectSeat: true,
+      seatHoldMinutes: 15,
       price: 0,
       includes: [],
       excludes: [],
@@ -228,11 +236,11 @@ export function NewGroupTourWizard({
   const watchYoutubeUrl = watch("youtubeUrl");
   const watchPricingTiers = watch("pricingTiers");
   const watchExtraOptions = watch("extraOptions");
-  const watchMaxInstallments = watch("maxInstallments") || 12;
-  const watchFeeFreeInstallments = watch("feeFreeInstallments") || 12;
-  const watchPixDiscountPercent = watch("pixDiscountPercent") ?? 5;
+  const watchMaxInstallments = watch("maxInstallments") || 1;
+  const watchFeeFreeInstallments = watch("feeFreeInstallments") || 0;
+  const watchPixDiscountPercent = watch("pixDiscountPercent") ?? 0;
   const watchAcceptsBoleto = watch("acceptsBoleto") ?? false;
-  const watchBoletoInstallments = watch("boletoInstallments") || 10;
+  const watchBoletoInstallments = watch("boletoInstallments") || 1;
   const watchApplyDepositRule = watch("applyDepositRule") ?? false;
   const watchDepositPercent = watch("depositPercent") ?? 0;
   const watchFullPaymentBeforeDeparture = watch("fullPaymentBeforeDeparture") ?? true;
@@ -380,6 +388,18 @@ export function NewGroupTourWizard({
           coverImageUrl: data.coverUrl || undefined,
           vehicleLayoutId: data.busLayout || undefined,
           vehicleLayoutName: busesQ.data?.find((b: any) => b.id === data.busLayout)?.name || undefined,
+          transportMode:
+            data.transportType === "cruise"
+              ? "cruise"
+              : data.transportType === "air"
+                ? "flight"
+                : data.transportType === "mixed"
+                  ? "mixed"
+                  : "bus",
+          seatSelectionMode: data.seatSelectionMode || "free",
+          defaultSeatFeeCents: Math.round((Number(data.seatFeeReais) || 0) * 100),
+          requirePaymentToSelectSeat: data.requirePaymentToSelectSeat !== false,
+          seatHoldMinutes: Number(data.seatHoldMinutes || 15),
           hotelDetails: {
             name: data.hotelName || "",
             stars: Number(data.hotelStars),
@@ -696,10 +716,49 @@ export function NewGroupTourWizard({
                       ))}
                     </Select>
                     <p className="ds-meta text-muted-foreground mt-1">
-                      Ao atrelar um ônibus, as vendas permitirão a escolha da poltrona.
+                      Ao atrelar um ônibus da Frota 2D, o croqui completo (2+1, DD, WC, Escada) será aplicado automaticamente.
                     </p>
                   </Field>
                 )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
+                  <Field label="Marcação de Assento">
+                    <Select {...register("seatSelectionMode")}>
+                      <option value="free">Gratuita</option>
+                      <option value="paid">Paga (Taxa Fixa)</option>
+                      <option value="paid_by_category">Paga por Categoria</option>
+                      <option value="disabled">Desativada online</option>
+                    </Select>
+                  </Field>
+                  <Field label="Taxa de Assento (R$)">
+                    <Input
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      {...register("seatFeeReais", { valueAsNumber: true })}
+                      placeholder="0.00"
+                    />
+                  </Field>
+                  <Field label="Tempo de Hold (min)">
+                    <Input
+                      type="number"
+                      min={5}
+                      max={30}
+                      {...register("seatHoldMinutes", { valueAsNumber: true })}
+                    />
+                  </Field>
+                </div>
+
+                <label className="flex items-center gap-3 p-3 rounded-lg border border-border bg-muted/20 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    {...register("requirePaymentToSelectSeat")}
+                    className="size-4 rounded border-border"
+                  />
+                  <span className="text-xs font-semibold text-foreground">
+                    Restringir confirmação da poltrona somente a quem efetivar o pagamento dentro do hold de 15 min
+                  </span>
+                </label>
 
                 <div className="border-t border-border pt-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">

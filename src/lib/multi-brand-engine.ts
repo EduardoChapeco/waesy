@@ -703,7 +703,13 @@ export function resolveBrandContextFromHost(host?: string | null): BrandVertical
     return BRAND_VERTICALS_REGISTRY.waesy;
   }
 
-  const cleanHost = host.trim().toLowerCase().replace(/:\d+$/, "");
+  const cleanHost = host
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/.*$/, "")
+    .replace(/:\d+$/, "")
+    .replace(/\.$/, "");
   if (!cleanHost) {
     return BRAND_VERTICALS_REGISTRY.waesy;
   }
@@ -759,16 +765,24 @@ const SKU_CAPABILITY_MODULES: Record<string, string[]> = {
 
 const GROUP_ID_TO_CANONICAL_MODULE: Record<string, string> = {
   "overview": "__core__",
+  "activation": "__core__",
   "settings": "__core__",
   "master-tasks": "__core__",
   "support-desk": "__core__",
   "crm-clients": "crm",
   "master-inbox": "crm",
   "whatsapp-automations": "crm",
+  "commercial": "orders",
   "commercial-sales": "orders",
   "b2b-procurement": "quotes",
   "contracts-global": "contracts",
   "marketing": "marketing",
+  "vitrine-content": "marketing",
+  "marketing-strategy": "marketing",
+  "marketing-campaigns": "marketing",
+  "marketing-studio": "marketing",
+  "marketing-promotions": "marketing",
+  "market-intelligence": "copilot",
   "intelligence-squads": "copilot",
   "tourism-intelligence": "copilot",
   "finance": "financial",
@@ -782,6 +796,9 @@ const GROUP_ID_TO_CANONICAL_MODULE: Record<string, string> = {
   "tourism-boarding": "boarding",
   "tourism-catalog": "quotes",
   "tourism-marketing": "marketing",
+  "tourism-strategy": "marketing",
+  "tourism-campaigns": "marketing",
+  "tourism-promotions": "marketing",
   "tourism-finance": "financial",
   "gastro-catalog": "catalog",
   "gastro-orders": "orders",
@@ -790,6 +807,7 @@ const GROUP_ID_TO_CANONICAL_MODULE: Record<string, string> = {
   "services-agenda": "reservations",
   "services-catalog": "catalog",
   "services-supplies": "reservations",
+  "logistics-services": "reservations",
   "automotive-workshop": "service_orders",
   "vehicles": "vehicles",
   "tech-repair": "service_orders",
@@ -798,8 +816,10 @@ const GROUP_ID_TO_CANONICAL_MODULE: Record<string, string> = {
   "legal": "legal",
   "legal-catalog": "legal",
   "legal-deadlines": "legal",
+  "logistics-legal": "legal",
   "real-estate": "real_estate",
   "property-inspections": "real_estate",
+  "logistics-properties": "real_estate",
   "events-tickets": "catalog",
   "events-catalog": "catalog",
   "logistics-events": "orders",
@@ -816,6 +836,7 @@ const GROUP_ID_TO_CANONICAL_MODULE: Record<string, string> = {
   "logistics-expedition": "orders",
   "logistics-supermarket": "orders",
   "logistics-operations": "orders",
+  "logistics-fleet": "fleet",
   "fleet-operations": "fleet",
   "governance-audit": "contracts",
   "donations-captacao": "financial",

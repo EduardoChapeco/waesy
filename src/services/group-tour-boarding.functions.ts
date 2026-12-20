@@ -83,6 +83,17 @@ function assertTenantBoardingAccess(identity: any, storeId: string) {
   }
 }
 
+async function assertTourBelongsToStore(db: any, tourId: string, storeId: string) {
+  const { data: tour } = await db
+    .from("tourism_experiences")
+    .select("id, store_id")
+    .eq("id", tourId)
+    .maybeSingle();
+  if (!tour || tour.store_id !== storeId) {
+    throw new Error("Excursão não encontrada ou não pertence à organização informada.");
+  }
+}
+
 export const createTourBoardingPoint = createServerFn({ method: "POST" })
   .validator(CreateBoardingPointSchema)
   .handler(async ({ data }) => {
@@ -134,6 +145,7 @@ export const listPassengerCheckins = createServerFn({ method: "GET" })
     assertTenantBoardingAccess(identity, data.store_id);
 
     const db = getServerClient();
+    await assertTourBelongsToStore(db, data.tour_id, data.store_id);
     const { data: logs, error } = await db
       .from("passenger_checkin_logs")
       .select("*")
@@ -151,6 +163,7 @@ export const togglePassengerCheckin = createServerFn({ method: "POST" })
     assertTenantBoardingAccess(identity, data.store_id);
 
  const db = getServerClient();
+ await assertTourBelongsToStore(db, data.tour_id, data.store_id);
 
  // Checar se já existe log para esta poltrona
  const { data: existing } = await db
@@ -167,6 +180,12 @@ export const togglePassengerCheckin = createServerFn({ method: "POST" })
  .from("passenger_checkin_logs")
  .delete()
  .eq("id", existing.id);
+ await db
+ .from("group_tour_seat_reservations")
+ .update({ status: "confirmed", updated_at: new Date().toISOString() })
+ .eq("tour_id", data.tour_id)
+ .eq("seat_number", data.seat_number)
+ .eq("status", "boarded");
  return { action: "cleared", id: existing.id };
  } else {
  // Atualizar status
@@ -183,6 +202,15 @@ export const togglePassengerCheckin = createServerFn({ method: "POST" })
  .single();
 
  if (error) throw error;
+ await db
+ .from("group_tour_seat_reservations")
+ .update({
+ status: data.status === "checked_in" ? "boarded" : "confirmed",
+ updated_at: new Date().toISOString(),
+ })
+ .eq("tour_id", data.tour_id)
+ .eq("seat_number", data.seat_number)
+ .in("status", ["confirmed", "boarded"]);
  return { action: "updated", item: updated };
  }
  } else {
@@ -202,6 +230,14 @@ export const togglePassengerCheckin = createServerFn({ method: "POST" })
  .single();
 
  if (error) throw error;
+ if (data.status === "checked_in") {
+ await db
+ .from("group_tour_seat_reservations")
+ .update({ status: "boarded", updated_at: new Date().toISOString() })
+ .eq("tour_id", data.tour_id)
+ .eq("seat_number", data.seat_number)
+ .eq("status", "confirmed");
+ }
  return { action: "created", item: created };
  }
  });
@@ -232,13 +268,20 @@ export const getTourBoardingOverview = createServerFn({ method: "GET" })
  .select("*")
  .eq("tour_id", data.tour_id);
 
- // 3. Carregar Lista de Passageiros da Excursão (coluna canônica `seats` + fallback `description`)
- const { data: tourRow } = await db
+ // 3. Carregar Lista de Passageiros (fonte canônica `group_tour_seat_reservations` + merge legado `seats`)
+ const [{ data: tourRow }, { data: canonicalRes }] = await Promise.all([
+ db
  .from("tourism_experiences")
  .select("id, store_id, title, location, description, seats, boarding_points")
  .eq("id", data.tour_id)
  .eq("store_id", data.store_id)
- .maybeSingle();
+ .maybeSingle(),
+ db
+ .from("group_tour_seat_reservations")
+ .select("id, seat_number, seat_label, deck, status, payment_status, passenger_name, passenger_document, passenger_phone, passenger_email, boarding_point, voucher_code, document_status, document_expiry")
+ .eq("tour_id", data.tour_id)
+ .in("status", ["confirmed", "boarded"]),
+ ]);
 
  let seats: any[] = Array.isArray((tourRow as any)?.seats) ? (tourRow as any).seats : [];
  if (seats.length === 0 && tourRow?.description) {
@@ -266,7 +309,34 @@ export const getTourBoardingOverview = createServerFn({ method: "GET" })
        }))
      : [];
 
- const reservedSeats = seats.filter((s: any) => s.status === "reserved" || s.status === "paid" || s.status === "occupied");
+ const bySeatNum = new Map<number, any>();
+ for (const s of seats) {
+   if (s.status === "reserved" || s.status === "paid" || s.status === "occupied") {
+     bySeatNum.set(Number(s.seat_number), s);
+   }
+ }
+ for (const r of canonicalRes || []) {
+   const seatNum = Number(r.seat_number);
+   const prev = bySeatNum.get(seatNum) || {};
+   bySeatNum.set(seatNum, {
+     ...prev,
+     seat_number: seatNum,
+     seat_label: r.seat_label || `P-${String(seatNum).padStart(2, "0")}`,
+     floor: r.deck || prev.floor || 1,
+     status: r.status === "boarded" ? "boarded" : "reserved",
+     passenger_name: r.passenger_name || prev.passenger_name || null,
+     passenger_document: r.passenger_document || prev.passenger_document || null,
+     passenger_phone: r.passenger_phone || prev.passenger_phone || null,
+     boarding_point: r.boarding_point || prev.boarding_point || null,
+     voucher_code: r.voucher_code || null,
+     payment_status: r.payment_status || null,
+     document_status: r.document_status || (r.passenger_document ? "valid" : "missing"),
+     document_expiry: r.document_expiry || null,
+   });
+ }
+ const reservedSeats = Array.from(bySeatNum.values()).sort(
+   (a, b) => Number(a.seat_number) - Number(b.seat_number),
+ );
 
  const totalReserved = reservedSeats.length;
  const checkedInCount = (checkinLogs || []).filter((l: any) => l.status === "checked_in").length;

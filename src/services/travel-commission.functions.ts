@@ -139,6 +139,16 @@ export const calculateTravelSaleCommissions = createServerFn({ method: "POST" })
     if (saleErr || !saleRow) {
       throw new Error("Venda não encontrada ou pertence a outra agência.");
     }
+    const { loadStoreCommercialPolicyServer } = await import("@/services/commercial-policies.functions");
+    const policy = await loadStoreCommercialPolicyServer(supabase, identity.store_id);
+    if (!policy.commissions_enabled || !policy.seller_commission_enabled) {
+      return {
+        success: true,
+        replayed: false,
+        allocations: [],
+        message: "Comissões desativadas na política comercial da agência.",
+      };
+    }
     const { data: result, error } = await supabase.rpc("calculate_travel_sale_commissions", {
       p_sale_id: data.saleId,
       p_beneficiary_profile_id: data.beneficiaryProfileId || null,
@@ -173,7 +183,7 @@ export const settleTravelCommission = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const { data: allocRow, error: allocErr } = await supabase
       .from("travel_commission_allocations")
-      .select("id, store_id")
+      .select("id, store_id, commission_amount_cents, status")
       .eq("id", data.allocationId)
       .eq("store_id", identity.store_id)
       .maybeSingle();
@@ -186,6 +196,19 @@ export const settleTravelCommission = createServerFn({ method: "POST" })
       p_reason: data.reason,
     });
     if (error) throw new Error(`Erro ao liquidar comissão: ${error.message}`);
+    const wasReplayed = Boolean((result as any)?.replayed);
+    const amountCents = Number((allocRow as any)?.commission_amount_cents || 0);
+    if (!wasReplayed && amountCents > 0) {
+      await supabase.from("financial_transactions").insert({
+        store_id: identity.store_id,
+        type: "expense_other",
+        amount_cents: -amountCents,
+        category: "comissao_vendas",
+        description: `Liquidação de comissão de viagem (${data.allocationId.slice(0, 8)}) — ${data.reason}`,
+        reference_date: new Date().toISOString().slice(0, 10),
+        created_by: identity.id,
+      });
+    }
     return result;
   });
 

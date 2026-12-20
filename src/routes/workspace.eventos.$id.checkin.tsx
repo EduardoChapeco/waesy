@@ -21,18 +21,27 @@ import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { playCheckinSuccessSound, playWarningAlert } from "@/lib/audio-chimes";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/eventos/$id/checkin")({
   head: () => ({ meta: [{ title: "Check-in de Ingressos | Workspace Waesy" }] }),
   loader: async ({ params }) => {
     try {
-      const event = await getEventWithLots({ data: { eventId: (params as any).id } });
-      return { event };
+      const bundle = await getEventWithLots({ data: { eventId: (params as any).id } });
+      return { event: bundle?.event || bundle?.classifiedEvent || null };
     } catch {
       return { event: null };
     }
   },
-  component: EventCheckinPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="events"
+      toolTitle="Check-in de Ingressos"
+      toolDescription="A portaria e validação de ingressos por QR Code é exclusiva para organizadores de eventos."
+    >
+      <EventCheckinPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function EventCheckinPage() {
@@ -97,33 +106,38 @@ function EventCheckinPage() {
           },
         });
 
+        const cred: any = credRes.credential || {};
+        const credName = cred.nome || cred.nome_completo || "Credenciado";
+        const credType = String(cred.tipo || cred.tipo_credencial || "STAFF").toUpperCase();
+        const credRole = cred.cargo || cred.cargo_funcao || cred.nivel_acesso || cred.setor_acesso || "";
+
         if (credRes.alreadyCheckedIn) {
           playWarningAlert();
           if (navigator.vibrate) navigator.vibrate(300);
           toast.warning(`Atenção: ${credRes.message}`);
           setLastCheckin({
             success: false,
-            name: credRes.credential?.nome_completo,
-            lotName: `Credencial: ${credRes.credential?.tipo_credencial.toUpperCase()} • ${credRes.credential?.cargo_funcao || credRes.credential?.setor_acesso}`,
+            name: credName,
+            lotName: `Credencial: ${credType}${credRole ? ` • ${credRole}` : ""}`,
             message: credRes.message || "Credencial já utilizada!",
             timestamp: new Date(),
           });
         } else {
           playCheckinSuccessSound();
           if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
-          toast.success(`Credencial validada: ${credRes.credential?.nome_completo}`);
+          toast.success(`Credencial validada: ${credName}`);
           setLastCheckin({
             success: true,
-            name: credRes.credential?.nome_completo,
-            lotName: `Credencial: ${credRes.credential?.tipo_credencial.toUpperCase()} • ${credRes.credential?.cargo_funcao || credRes.credential?.setor_acesso}`,
+            name: credName,
+            lotName: `Credencial: ${credType}${credRole ? ` • ${credRole}` : ""}`,
             message: "Credencial Válida! Acesso Liberado.",
             timestamp: new Date(),
           });
           setHistory((prev) => [
             {
               code,
-              name: credRes.credential?.nome_completo,
-              lotName: `Credencial: ${credRes.credential?.tipo_credencial.toUpperCase()}`,
+              name: credName,
+              lotName: `Credencial: ${credType}`,
               success: true,
               time: new Date().toLocaleTimeString(),
             },
@@ -182,31 +196,36 @@ function EventCheckinPage() {
             },
           });
 
+          const cred: any = credRes.credential || {};
+          const credName = cred.nome || cred.nome_completo || "Credenciado";
+          const credType = String(cred.tipo || cred.tipo_credencial || "STAFF").toUpperCase();
+          const credRole = cred.cargo || cred.cargo_funcao || cred.nivel_acesso || cred.setor_acesso || "";
+
           if (credRes.alreadyCheckedIn) {
             playWarningAlert();
             toast.warning(credRes.message);
             setLastCheckin({
               success: false,
-              name: credRes.credential?.nome_completo,
-              lotName: `Credencial: ${credRes.credential?.tipo_credencial.toUpperCase()}`,
+              name: credName,
+              lotName: `Credencial: ${credType}`,
               message: credRes.message || "Credencial já utilizada!",
               timestamp: new Date(),
             });
           } else {
             playCheckinSuccessSound();
-            toast.success(`Credencial validada: ${credRes.credential?.nome_completo}`);
+            toast.success(`Credencial validada: ${credName}`);
             setLastCheckin({
               success: true,
-              name: credRes.credential?.nome_completo,
-              lotName: `Credencial: ${credRes.credential?.tipo_credencial.toUpperCase()} • ${credRes.credential?.cargo_funcao || credRes.credential?.setor_acesso}`,
+              name: credName,
+              lotName: `Credencial: ${credType}${credRole ? ` • ${credRole}` : ""}`,
               message: "Credencial Válida! Acesso Liberado.",
               timestamp: new Date(),
             });
             setHistory((prev) => [
               {
                 code,
-                name: credRes.credential?.nome_completo,
-                lotName: `Credencial: ${credRes.credential?.tipo_credencial.toUpperCase()}`,
+                name: credName,
+                lotName: `Credencial: ${credType}`,
                 success: true,
                 time: new Date().toLocaleTimeString(),
               },

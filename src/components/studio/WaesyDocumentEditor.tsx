@@ -55,6 +55,7 @@ import { getDocumentThemeCanvasStyle } from "@/lib/builder/block-data-resolver";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { getSignedUploadUrl } from "@/services/storage.functions";
 import { cn } from "@/lib/utils";
+import { sanitizeRichDocumentHtml } from "@/lib/sanitize";
 
 export interface DocumentVariableToken {
   key: string;
@@ -254,12 +255,7 @@ function parseTableCells(line: string): string[] {
 export function sanitizeDocumentHtml(rawHtml?: string | null): string {
   const input = String(rawHtml || "");
   if (!input) return "";
-  return input
-    .replace(/<\s*(script|iframe|object|embed|applet|style|form|meta|link|base)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
-    .replace(/<\s*(script|iframe|object|embed|applet|style|form|meta|link|base)\b[^>]*\/?>/gi, "")
-    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/\s+(href|src)\s*=\s*(["'])\s*(?:javascript|vbscript|data\s*:\s*text\/html)[\s\S]*?\2/gi, ' $1="#"')
-    .replace(/\s+(href|src)\s*=\s*(?:javascript|vbscript):[^\s>]+/gi, ' $1="#"');
+  return sanitizeRichDocumentHtml(input);
 }
 
 /**

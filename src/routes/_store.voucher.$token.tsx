@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { Printer, Download, Share2, Loader2, Check, Compass, Globe, FileText } from "lucide-react";
+import { Printer, Download, Share2, Loader2, Check, Compass, Globe, FileText, Smartphone } from "lucide-react";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/design-system/components";
@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { getPublicVoucherByToken } from "@/services/travel-lifecycle.functions";
 import { VoucherWebShowcase } from "@/components/tourism/vouchers/VoucherWebShowcase";
 import { VoucherCanvasRenderer } from "@/components/tourism/vouchers/VoucherCanvasRenderer";
+import { CanvasArtboard } from "@/components/tourism/studio/studio-frame";
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { forceLoadElementImages } from "@/lib/canvas/cors-safe-image";
 
@@ -16,8 +17,8 @@ export const Route = createFileRoute("/_store/voucher/$token")({
     meta: [
       {
         title: loaderData?.data?.voucher
-          ? `Voucher de Embarque: ${loaderData.data.voucher.destination || "Viagem"} — Waesy`
-          : "Voucher de Embarque — Waesy",
+          ? `Voucher de Viagem: ${loaderData.data.voucher.destination || "Viagem"} — Waesy`
+          : "Voucher de Viagem — Waesy",
       },
     ],
   }),
@@ -82,7 +83,7 @@ function PublicTravelVoucherPage() {
       }
       await exportElementAsPdf(
         "voucher-canvas",
-        `Voucher_${voucher.voucher_code || "Embarque"}.pdf`,
+        `Voucher_${voucher.voucher_code || "Viagem"}.pdf`,
       );
       toast.success("Voucher PDF gerado com sucesso!");
     } catch (err: any) {
@@ -121,8 +122,8 @@ function PublicTravelVoucherPage() {
               </div>
             )}
             <div className="min-w-0">
-              <p className="text-xs font-bold text-foreground truncate">
-                {voucher.destination || trip?.destination_city || "Voucher de Embarque"}
+              <p className="text-xs font-bold text-foreground break-words">
+                {voucher.destination || trip?.destination_city || "Voucher de Viagem"}
               </p>
               <p className="text-xs text-muted-foreground truncate">
                 {store.name} · <span className="font-mono font-semibold">{voucher.voucher_code}</span>
@@ -141,6 +142,24 @@ function PublicTravelVoucherPage() {
           />
 
           <div className="flex flex-wrap items-center gap-2">
+            {(voucher?.trip_id || trip?.id) && (
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 sm:min-h-9 bg-primary/10 text-primary border-primary/25 hover:bg-primary/20"
+              >
+                <Link
+                  to="/viajante/viagem/$id"
+                  params={{ id: String(voucher?.trip_id || trip?.id) }}
+                  search={{ token: (trip as any)?.portal_token || undefined }}
+                >
+                  <Smartphone className="size-3.5" />
+                  <span>Minha Viagem</span>
+                </Link>
+              </Button>
+            )}
+
             <Button
               type="button"
               size="sm"
@@ -208,13 +227,21 @@ function PublicTravelVoucherPage() {
             trip={trip}
             store={store}
             publicUrl={typeof window !== "undefined" ? window.location.href : undefined}
+            isStandalonePublicView
           />
         </main>
       ) : (
         <main className="flex-1 bg-muted/40 py-6 px-4 overflow-auto">
-          <div className="max-w-4xl mx-auto rounded-2xl overflow-hidden border border-border/80 bg-card print:border-none print:rounded-none">
+          <CanvasArtboard
+            format={
+              voucher.template === "story-916"
+                ? "story-916"
+                : voucher.studio_config?.canvas_format || "a4-portrait"
+            }
+            className="rounded-2xl overflow-hidden border border-border/80 bg-card print:border-none print:rounded-none"
+          >
             <VoucherCanvasRenderer voucher={voucher} trip={trip} store={store} />
-          </div>
+          </CanvasArtboard>
         </main>
       )}
     </div>

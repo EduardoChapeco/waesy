@@ -852,7 +852,9 @@ export function buildFullProposalAdvisorContext(
           ? `PIX${payCfg.pix_discount_percent ? ` (${payCfg.pix_discount_percent}% desconto)` : ""}`
           : "",
         payCfg.show_card !== false
-          ? `Cartão até ${payCfg.max_installments || 10}x${payCfg.interest_free === false ? " (com acréscimo)" : " sem juros"}`
+          ? Number(payCfg.max_installments) > 1
+            ? `Cartão até ${payCfg.max_installments}x${payCfg.interest_free === false ? " (com acréscimo)" : " sem juros"}`
+            : "Cartão de crédito"
           : "",
         payCfg.show_boleto
           ? `Boleto${payCfg.boleto_due_days ? ` (${payCfg.boleto_due_days} dias)` : ""}`

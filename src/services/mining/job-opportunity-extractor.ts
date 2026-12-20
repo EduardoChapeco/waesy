@@ -542,7 +542,7 @@ export function extractJobLinksFromListing(html: string, baseUrl: string): strin
         if (!/busca|search|\?p=|\/vagas-em-|\/vagas-de-|\/cargo\/|\/profissoes\/|\/mapa-de-carreiras/i.test(resolved)) {
           links.add(resolved);
         }
-      } catch {}
+      } catch (err) { console.warn("[job-opportunity-extractor] non-blocking operation failed:", err); }
     }
   }
 

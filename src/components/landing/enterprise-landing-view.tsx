@@ -458,7 +458,7 @@ export function EnterpriseLandingView({ initialSettings }: EnterpriseLandingView
               <div className="space-y-2 pt-2">
                 <div className="flex items-center gap-2 text-xs text-foreground font-medium">
                   <Check className="size-3.5 text-emerald-600" />
-                  <span>Editor visual estilo Framer / Wix nativo</span>
+                  <span>Editor visual de páginas nativo</span>
                 </div>
                 <div className="flex items-center gap-2 text-xs text-foreground font-medium">
                   <Check className="size-3.5 text-emerald-600" />

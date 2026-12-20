@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Bike, Copy, Check, ExternalLink, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { createDeliveryDispatch, getCompanyDeliverySettings } from "@/services/company-delivery.functions";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 
 export interface DispatchDeliveryModalProps {
   storeId: string;
@@ -59,8 +59,8 @@ export function DispatchDeliveryModal({
 
     setIsSubmitting(true);
     try {
-      const feeCents = Math.max(0, Math.round(parseFloat(deliveryFeeReais.replace(",", ".")) * 100) || 0);
-      const amountCents = Math.round(parseFloat(orderAmountReais.replace(",", ".")) * 100) || 0;
+      const feeCents = Math.max(0, parseReaisToCents(deliveryFeeReais, true) ?? 0);
+      const amountCents = parseReaisToCents(orderAmountReais, true) ?? 0;
 
       const res = await createDeliveryDispatch({
         data: {

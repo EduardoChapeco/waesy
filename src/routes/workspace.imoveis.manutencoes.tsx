@@ -40,6 +40,7 @@ import {
   type StorePropertyItemDTO
 } from "@/services/real-estate.functions";
 import { formatMoney } from "@/lib/money";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/imoveis/manutencoes")({
   head: () => ({ meta: [{ title: "Manutenções & Vistorias | Workspace Waesy" }] }),
@@ -58,7 +59,15 @@ export const Route = createFileRoute("/workspace/imoveis/manutencoes")({
       return { requests: [] as PropertyMaintenanceDTO[], properties: [] as StorePropertyItemDTO[] };
     }
   },
-  component: PropertyMaintenanceDashboard,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["real_estate", "rental"]}
+      toolTitle="Manutenções & Vistorias de Imóveis"
+      toolDescription="O módulo de vistorias e chamados de manutenção predial é exclusivo para imobiliárias e locadoras."
+    >
+      <PropertyMaintenanceDashboard />
+    </NicheOperationalGuard>
+  ),
 });
 
 type MainTab = "maintenance" | "inspections_and_receipts";
@@ -759,7 +768,7 @@ Hash de Verificação: SHA256-${Math.random().toString(36).substring(2, 15)}
           <DialogHeader>
             <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-wider mb-1">
               <ShieldCheck className="size-4" />
-              <span>Dossiê Forense de Vistoria</span>
+              <span>Relatório Completo de Vistoria</span>
             </div>
             <DialogTitle className="text-lg font-black text-foreground">
               {inspectionModalProp?.title || "Laudo Técnico de Vistoria"}

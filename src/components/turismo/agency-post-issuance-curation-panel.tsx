@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { updateTripPortalCustomization } from "@/services/travel-lifecycle.functions";
 
 export interface AgencyPostIssuanceCurationProps {
@@ -158,7 +158,7 @@ export function AgencyPostIssuanceCurationPanel({
             variant="outline"
             onClick={() => {
               if (!feeTitle.trim()) return;
-              const cents = Math.round(parseFloat(feeAmountReais || "0") * 100);
+              const cents = parseReaisToCents(feeAmountReais, true) ?? 0;
               setExtraFees((prev) => [
                 ...prev,
                 {

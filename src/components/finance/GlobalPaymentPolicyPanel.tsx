@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { Save, ShieldCheck, Sliders, Lock, Store, Smartphone, Monitor, Briefcase } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
@@ -247,13 +248,12 @@ export function GlobalPaymentPolicyPanel({
                     </div>
                     <div className="space-y-1">
                       <Label className="text-2xs text-muted-foreground">Parcela Mín. (R$)</Label>
-                      <NumericField
-                        min={0}
-                        fallbackValue={0}
-                        value={Math.round(rule.min_installment_cents / 100)}
+                      <CurrencyField
+                        entryMode="free"
+                        value={rule.min_installment_cents}
                         onChange={(val) =>
                           updateMethod(code, {
-                            min_installment_cents: Math.max(0, Math.round(val * 100)),
+                            min_installment_cents: Math.max(0, val ?? 0),
                           })
                         }
                         aria-label="Parcela Mínima (R$)"
@@ -295,17 +295,21 @@ export function GlobalPaymentPolicyPanel({
             </label>
             <div className="space-y-1">
               <Label className="text-2xs text-muted-foreground">Teto Máximo de Desconto do Vendedor (%)</Label>
-              <Input
-                type="number"
+              <NumericField
                 min={0}
                 max={20}
+                step={0.5}
+                allowDecimal
+                precision={2}
+                fallbackValue={0}
+                suffix="%"
                 value={Number((policy.seller_governance.seller_max_discount_bps / 100).toFixed(2))}
-                onChange={(e) =>
+                onChange={(val) =>
                   setPolicy((prev) => ({
                     ...prev,
                     seller_governance: {
                       ...prev.seller_governance,
-                      seller_max_discount_bps: Math.min(2000, Math.max(0, Math.round((Number(e.target.value) || 0) * 100))),
+                      seller_max_discount_bps: Math.min(2000, Math.max(0, Math.round(val * 100))),
                     },
                   }))
                 }

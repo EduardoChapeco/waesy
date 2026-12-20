@@ -93,7 +93,14 @@ import { Flame } from "lucide-react";
 import { OmniMatchDeckView } from "@/components/branded-app/omni-match-deck-view";
 import { getMatchDeckBatchFn } from "@/services/match-engine.functions";
 import { formatMoney } from "@/lib/money";
-import { resolveRuntimeAppThemeTokens } from "@/lib/branded-app-studio-themes";
+import {
+  computeBrandedAppCssVars,
+  normalizeAppHeaderStyleToChromeVariant,
+  resolveRuntimeAppThemeTokens,
+} from "@/lib/branded-app-studio-themes";
+import { AppThemeScope } from "@/features/branded-app/theme/AppThemeScope";
+import { AppChromeHeader } from "@/features/branded-app/runtime/chrome/AppChromeHeader";
+import { AppThemeConfigSchema } from "@/features/branded-app/model/app-document.schema";
 import { addToCart } from "@/services/cart.functions";
 import { useCartContext } from "@/lib/cart-context";
 import { cn } from "@/lib/utils";
@@ -164,6 +171,7 @@ export function BrandedAppShell({
   );
   const { globalCarts, setCartData, setIsCartOpen } = useCartContext();
   const [directChatOpen, setDirectChatOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   const urlAccessParams = useMemo(() => {
     if (isPreview || typeof window === "undefined") {
@@ -192,6 +200,7 @@ export function BrandedAppShell({
       getClientStorePortalSummaryFn({
         data: { storeId: store.id, accessToken: portalAccessToken || undefined },
       }),
+    enabled: !isPreview,
     staleTime: 1000 * 60,
   });
 
@@ -208,10 +217,11 @@ export function BrandedAppShell({
     );
   }, [commercialModel, store.settings, bundle.collections]);
 
-  const isAuthenticatedClient = Boolean(portalClient?.authenticated);
-  const clientPriceTableName = portalClient?.assignedPriceTable?.name || null;
+  const isAuthenticatedClient = !isPreview && Boolean(portalClient?.authenticated);
+  const clientPriceTableName = !isPreview ? portalClient?.assignedPriceTable?.name || null : null;
   const isFieldRep = Boolean(
-    portalClient?.authMode === "account" &&
+    !isPreview &&
+      portalClient?.authMode === "account" &&
       portalClient?.staffRole &&
       ["owner", "admin", "manager", "seller"].includes(portalClient.staffRole),
   );
@@ -245,8 +255,19 @@ export function BrandedAppShell({
   }, [appConfig.navigation_tabs, isFieldRep, taxonomy]);
 
   const bottomTabs = useMemo(
-    () => activeTabs.filter((t) => t.show_in_bottom_nav !== false).slice(0, 5),
-    [activeTabs],
+    () =>
+      activeTabs
+        .filter((t) => {
+          if (t.show_in_bottom_nav === false) return false;
+          // "Minha Área" só aparece na barra inferior quando o cliente estiver autenticado
+          // (ou durante edição no Construtor para permitir configurar a aba).
+          if (t.kind === "client_portal" && !isAuthenticatedClient && !builderMode) {
+            return false;
+          }
+          return true;
+        })
+        .slice(0, 5),
+    [activeTabs, isAuthenticatedClient, builderMode],
   );
 
   const [activeTabId, setActiveTabId] = useState<string>(() => {
@@ -562,21 +583,37 @@ export function BrandedAppShell({
     }
   }, [headingFont, bodyFont]);
 
-  const appFontVars = useMemo(() => {
-    const vars: Record<string, string> = {};
-    if (headingFont) vars["--brand-heading-font"] = headingFont;
-    if (bodyFont) vars["--brand-body-font"] = bodyFont;
-    if (runtimeTheme.backgroundColor) vars["--brand-bg"] = runtimeTheme.backgroundColor;
-    if (runtimeTheme.textColor) vars["--brand-fg"] = runtimeTheme.textColor;
-    if (runtimeTheme.borderRadius) vars["--radius"] = runtimeTheme.borderRadius;
-    return vars as React.CSSProperties;
-  }, [
-    headingFont,
-    bodyFont,
-    runtimeTheme.backgroundColor,
-    runtimeTheme.textColor,
-    runtimeTheme.borderRadius,
-  ]);
+  const appFontVars = useMemo(
+    () => computeBrandedAppCssVars(runtimeTheme) as React.CSSProperties,
+    [runtimeTheme],
+  );
+  const headerStyle = runtimeTheme.headerStyle || "discovery_greeting";
+  const resolvedChromeVariant = useMemo(
+    () => normalizeAppHeaderStyleToChromeVariant(headerStyle),
+    [headerStyle],
+  );
+  const resolvedThemeConfig = useMemo(
+    () => runtimeTheme.appThemeConfig || AppThemeConfigSchema.parse({}),
+    [runtimeTheme.appThemeConfig],
+  );
+  const bottomNavStyle = runtimeTheme.bottomNavStyle || "floating_pill";
+  const hasLeadingHeroSection = useMemo(
+    () =>
+      sections.some(
+        (s) =>
+          (s.tab_id || "home") === (activeTab?.id || "home") &&
+          s.is_active &&
+          (s.section_type === "banner_carousel" ||
+            s.section_type === "hero_carousel" ||
+            s.section_type === "landing_hero_immersive" ||
+            s.section_type === "tourism_quote_hero" ||
+            s.section_type === "travel_package_hero" ||
+            s.section_type === "metamorphic_banner" ||
+            s.section_type === "split_banner" ||
+            s.section_type === "chef_special_banner"),
+      ),
+    [sections, activeTab?.id],
+  );
 
   const handleShareApp = async () => {
     const shareUrl =
@@ -585,7 +622,7 @@ export function BrandedAppShell({
       try {
         await navigator.share({
           title: appConfig.app_name,
-          text: `Acesse o App Oficial de ${store.name}`,
+          text: `Acesse o aplicativo de ${store.name}`,
           url: shareUrl,
         });
         return;
@@ -713,10 +750,17 @@ export function BrandedAppShell({
   }, [bundle.products, catalogCategoryId, catalogSearch]);
 
   return (
-    <div
-      style={appFontVars}
-      className="min-h-screen flex flex-col waesy-app-font-shell"
+    <AppThemeScope
+      theme={resolvedThemeConfig}
+      className="min-h-screen flex flex-col waesy-app-font-shell bg-background text-foreground"
     >
+      <div
+        style={appFontVars}
+        data-surface-style={runtimeTheme.surfaceStyle || "clean"}
+        data-header-style={headerStyle}
+        data-chrome-variant={resolvedChromeVariant}
+        className="min-h-screen flex flex-col"
+      >
       {!isPreview && (
         <StoreAnalyticsInjector
           storeId={store.id}
@@ -747,11 +791,10 @@ export function BrandedAppShell({
           }
         />
       )}
-      {/* 1. Cabeçalho Padrão App (Capa + Logo Proporcionalizada + Menu Tabs) */}
-      <header
-        data-app-chrome="header"
+      {/* 1. Cabeçalho Canônico Unificado (6 Variantes Estruturais via AppChromeHeader) */}
+      <div
         className={cn(
-          "sticky top-0 z-30 bg-card/95 backdrop-blur border-b border-border safe-top transition-colors",
+          "w-full",
           builderMode && "cursor-pointer",
           builderMode && selectedTarget?.kind === "header"
             ? "outline-2 outline-offset-2 outline-primary"
@@ -760,60 +803,112 @@ export function BrandedAppShell({
               : undefined,
         )}
       >
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <HotFlameAvatar
-              logoUrl={squareLogo}
-              storeName={store.name}
-              activeStoriesCount={storeStories.length}
-              hasHotOfferStory={hasHotOfferStory}
-              flameStyle={activeFlameStyle}
-              onClick={() => {
-                if (storeStories.length > 0) setIsStoryViewerOpen(true);
-              }}
-            />
+        <AppChromeHeader
+          chrome={{
+            variant: resolvedChromeVariant,
+            showLogo: true,
+            showStoreName: resolvedChromeVariant !== "discovery_greeting",
+            showLocation: Boolean(store.city),
+            showCover: Boolean(coverUrl) && (resolvedChromeVariant === "cover_profile" || resolvedChromeVariant === "immersive_bleed"),
+            showGreeting: resolvedChromeVariant === "discovery_greeting",
+            greetingTemplate:
+              (appConfig.settings?.chromeOverrides?.greetingText as string | undefined)?.trim() ||
+              (portalClient?.userName ? "Olá, {nome}!" : "Olá!"),
+            headlineText:
+              (appConfig.settings?.chromeOverrides?.titleText as string | undefined)?.trim() ||
+              (resolvedChromeVariant === "discovery_greeting"
+                ? appConfig.template_id === "tourism_cvc"
+                  ? "Pesquise"
+                  : appConfig.app_name || store.name
+                : appConfig.app_name || store.name),
+            taglineText:
+              (appConfig.settings?.chromeOverrides?.taglineText as string | undefined)?.trim() ||
+              appConfig.description ||
+              store.description ||
+              "",
+            showSearchTrigger:
+              typeof appConfig.settings?.chromeOverrides?.showSearchTrigger === "boolean"
+                ? Boolean(appConfig.settings.chromeOverrides.showSearchTrigger)
+                : resolvedChromeVariant === "discovery_greeting" &&
+                  appConfig.template_id !== "tourism_cvc",
+            searchPlaceholder: `Buscar em ${appConfig.app_name || store.name}...`,
+            showShareAction: appConfig.settings?.chromeOverrides?.showShareAction !== false,
+            showNotificationsAction: false,
+            showCartAction:
+              storeCartItemsCount > 0 ||
+              (appConfig.template_id !== "tourism_cvc" &&
+                appConfig.template_id !== "events_sympla"),
+            showAvatarAction: false,
+            primaryCtaLabel:
+              (appConfig.settings?.chromeOverrides?.primaryCtaLabel as string | undefined)?.trim() ||
+              (resolvedChromeVariant === "cover_profile" || resolvedChromeVariant === "immersive_bleed"
+                ? appConfig.template_id === "tourism_cvc"
+                  ? "Cotar Agora"
+                  : appConfig.template_id === "services_agenda"
+                    ? "Agendar"
+                    : "Explorar"
+                : undefined),
+            overlayOpacity: resolvedChromeVariant === "cover_profile" ? 28 : 48,
+          }}
+          storeName={appConfig.app_name || store.name}
+          storeCity={store.city ? `${store.city}${store.state ? `, ${store.state}` : ""}` : null}
+          fallbackLogoUrl={squareLogo}
+          fallbackCoverUrl={coverUrl}
+          customerFirstName={!isPreview ? portalClient?.userName?.split(" ")[0] || null : null}
+          cartCount={storeCartItemsCount}
+          assets={{}}
+          isSelected={builderMode && selectedTarget?.kind === "header"}
+          builderMode={builderMode}
+          onShare={handleShareApp}
+          onOpenCart={() => setIsCartOpen(true)}
+          onOpenSearch={() => {
+            const catTab = activeTabs.find((t) => t.kind === "catalog");
+            if (catTab) handleTabClick(catTab);
+          }}
+          onAction={() => {
+            if (appConfig.template_id === "tourism_cvc") {
+              setQuoteDestination("");
+              setQuotePrefill(null);
+              setQuoteModalOpen(true);
+            } else {
+              const catTab = activeTabs.find((t) => t.kind === "catalog");
+              if (catTab) handleTabClick(catTab);
+            }
+          }}
+        />
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-base font-extrabold text-foreground truncate">
-                  {appConfig.app_name || store.name}
-                </h1>
-                {store.is_verified && (
-                  <ShieldCheck className="size-4 text-primary shrink-0" weight="fill" />
-                )}
-              </div>
-              <div className="flex items-center gap-2 text-xs text-muted-foreground truncate">
-                {store.city && (
-                  <span className="inline-flex items-center gap-1 truncate">
-                    <MapPin className="size-3 shrink-0" />
-                    <span>
-                      {store.city}
-                      {store.state ? `, ${store.state}` : ""}
-                    </span>
-                  </span>
-                )}
-              </div>
+        {/* Faixa de utilitários públicos ativos (Stories / Ofertas Quentes / Instalar / Chat Direto) */}
+        {(!isPreview && (storeStories.length > 0 || storeHotOffers.length > 0 || appConfig.niche_features.enableInstallPrompt !== false)) && (
+          <div className="max-w-6xl mx-auto px-3 sm:px-6 py-2 flex items-center justify-between gap-2 border-b border-border/40 bg-background">
+            <div className="flex items-center gap-2 min-w-0">
+              {storeStories.length > 0 && (
+                <HotFlameAvatar
+                  logoUrl={squareLogo}
+                  storeName={store.name}
+                  activeStoriesCount={storeStories.length}
+                  hasHotOfferStory={hasHotOfferStory}
+                  flameStyle={activeFlameStyle}
+                  onClick={() => setIsStoryViewerOpen(true)}
+                />
+              )}
+              {storeHotOffers.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setSelectedHotOffer(storeHotOffers[0] as HotOfferDTO);
+                    setIsOfferSheetOpen(true);
+                  }}
+                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold gap-2 border-warning/50 bg-warning/10 text-foreground hover:bg-warning/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+                >
+                  <Flame className="size-4 text-warning shrink-0" />
+                  <span className="hidden sm:inline">Ofertas Quentes</span>
+                  <span className="font-mono text-xs">({storeHotOffers.length})</span>
+                </Button>
+              )}
             </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {storeHotOffers.length > 0 && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setSelectedHotOffer(storeHotOffers[0] as HotOfferDTO);
-                  setIsOfferSheetOpen(true);
-                }}
-                className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold gap-2 border-warning/50 bg-warning/10 text-foreground hover:bg-warning/20 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
-              >
-                <Flame className="size-4 text-warning shrink-0" />
-                <span className="hidden sm:inline">Ofertas Quentes</span>
-                <span className="font-mono text-xs">({storeHotOffers.length})</span>
-              </Button>
-            )}
-            {!isPreview && (
+            <div className="flex items-center gap-2 shrink-0">
               <AppInstallDrawer
                 storeId={store.id}
                 appName={appConfig.app_name}
@@ -822,9 +917,6 @@ export function BrandedAppShell({
                 themeColor={themeColor}
                 enablePrompt={appConfig.niche_features.enableInstallPrompt !== false}
               />
-            )}
-
-            {!isPreview && (
               <Button
                 type="button"
                 variant="outline"
@@ -835,50 +927,23 @@ export function BrandedAppShell({
                 <ChatCircleDots className="size-4 text-primary" weight="bold" />
                 <span className="hidden sm:inline text-xs font-bold">Chat</span>
               </Button>
-            )}
-
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleShareApp}
-              aria-label="Compartilhar link do aplicativo"
-              className="size-11 min-h-11 min-w-11 p-0 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <ShareNetwork className="size-4" />
-            </Button>
-
-            {(storeCartItemsCount > 0 ||
-              (appConfig.template_id !== "tourism_cvc" &&
-                appConfig.template_id !== "events_sympla")) && (
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsCartOpen(true)}
-                aria-label="Abrir sacola de compras"
-                className="h-11 min-h-11 px-3 rounded-lg gap-2 relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => setAccountMenuOpen(true)}
+                aria-label={isAuthenticatedClient ? "Abrir menu da conta" : "Entrar ou abrir menu"}
+                className="size-11 min-h-11 min-w-11 p-0 rounded-lg shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <ShoppingBag className="size-4" />
-                <span className="text-xs font-bold font-mono">{storeCartItemsCount}</span>
+                <UserCircle className="size-5 text-foreground" weight={isAuthenticatedClient ? "fill" : "regular"} />
               </Button>
-            )}
-
-            {storeCartItemsCount > 0 && !isPreview && (
-              <Button
-                type="button"
-                onClick={() => setIsCartOpen(true)}
-                style={{ "--dyn-bg": themeColor } as React.CSSProperties}
-                className="hidden sm:inline-flex h-11 min-h-11 px-4 rounded-lg waesy-dyn-bg text-neutral-50 text-xs font-bold items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span>Finalizar</span>
-              </Button>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Menu Tabs Desktop (>= 768px); no Mobile opera apenas a Bottom Tab Bar */}
         <nav
           aria-label="Abas do aplicativo"
-          className="hidden md:flex max-w-6xl mx-auto px-3 sm:px-6 items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar py-2 border-t border-border/60"
+          className="hidden md:flex max-w-6xl mx-auto px-3 sm:px-6 items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar py-2 border-b border-border/60 bg-background"
         >
           {activeTabs.map((tab) => {
             const isSelected = activeTab?.id === tab.id;
@@ -887,11 +952,10 @@ export function BrandedAppShell({
                 key={tab.id}
                 type="button"
                 onClick={() => handleTabClick(tab)}
-                style={isSelected ? ({ "--dyn-bg": themeColor } as React.CSSProperties) : undefined}
                 className={cn(
                   "h-11 min-h-11 px-4 rounded-lg text-xs font-bold flex items-center gap-2 shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isSelected
-                    ? "waesy-dyn-bg text-neutral-50"
+                    ? "bg-primary text-primary-foreground"
                     : "bg-muted/60 text-foreground hover:bg-muted",
                 )}
               >
@@ -901,18 +965,19 @@ export function BrandedAppShell({
             );
           })}
         </nav>
-      </header>
+      </div>
 
       {/* 2. Conteúdo Principal da Aba Ativa */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 py-4 pb-32 pb-safe safe-area-bottom space-y-6">
-        {/* Capa White-Label da Empresa na Home quando configurada */}
+        {/* Capa Hero Integrada somente em modo compacto sem hero próprio (nunca duplica capa em cover_profile/immersive_bleed/discovery_greeting) */}
         {activeTab?.kind === "home" &&
           coverUrl &&
-          !sections.some((s) => s.tab_id === "home" && s.section_type === "banner_carousel" && s.is_active) && (
-            <div className="aspect-21/9 sm:aspect-4/1 w-full rounded-2xl overflow-hidden border border-border bg-muted">
-              <img src={coverUrl} alt={store.name} className="size-full object-cover" />
-            </div>
-          )}
+          !hasLeadingHeroSection &&
+          resolvedChromeVariant === "compact" && (
+          <div className="relative aspect-16/9 sm:aspect-21/9 w-full rounded-2xl overflow-hidden border border-border bg-muted">
+            <img src={coverUrl} alt={store.name} className="size-full object-cover" />
+          </div>
+        )}
 
         {/* Roteamento por Tipo de Aba */}
         {activeTab?.kind === "home" && appConfig.template_id === "digital_magazine" ? (
@@ -1791,11 +1856,114 @@ export function BrandedAppShell({
         tabs={bottomTabs}
         activeTabId={activeTab?.id}
         themeColor={themeColor}
+        navStyle={bottomNavStyle}
+        showLabels={appConfig.settings?.chromeOverrides?.showBottomNavLabels !== false}
+        centerActionKind={appConfig.settings?.chromeOverrides?.bottomNavCenterAction || "tab"}
         builderMode={builderMode}
         selectedTarget={selectedTarget}
         onTabClick={handleTabClick}
+        onSpecialAction={(actionKind) => {
+          if (actionKind === "ai_assistant") {
+            setQuoteDestination("");
+            setQuotePrefill(null);
+            setQuoteModalOpen(true);
+            return;
+          }
+          if (actionKind === "search") {
+            const catTab = activeTabs.find((t) => t.kind === "catalog");
+            if (catTab) handleTabClick(catTab);
+            return;
+          }
+          if (actionKind === "whatsapp") {
+            const digits = (store.whatsapp || store.phone || "").replace(/\D/g, "");
+            if (digits) {
+              window.open(`https://wa.me/${digits}`, "_blank", "noopener,noreferrer");
+            } else {
+              setDirectChatOpen(true);
+            }
+            return;
+          }
+          if (actionKind === "cart") {
+            setIsCartOpen(true);
+            return;
+          }
+          if (actionKind === "account") {
+            setAccountMenuOpen(true);
+          }
+        }}
         renderTabIcon={renderTabIcon}
       />
+
+      {/* Drawer / Menu Discreto de Conta & Configurações */}
+      {!isPreview && (
+        <Dialog open={accountMenuOpen} onOpenChange={setAccountMenuOpen}>
+          <DialogContent className="max-w-sm rounded-2xl p-5 gap-4">
+            <DialogHeader className="text-left space-y-1">
+              <DialogTitle className="text-base font-extrabold text-foreground">
+                {isAuthenticatedClient
+                  ? portalClient?.userName || "Minha Conta"
+                  : store.name}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                {isAuthenticatedClient
+                  ? "Acesse seus pedidos, viagens e atendimento."
+                  : "Entre para acompanhar pedidos, viagens e dados."}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Button
+                type="button"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  const portalTab = activeTabs.find((t) => t.kind === "client_portal");
+                  if (portalTab) handleTabClick(portalTab);
+                }}
+                className="w-full h-11 min-h-11 rounded-xl justify-start gap-2 text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <UserCircle className="size-4 shrink-0" weight="bold" />
+                <span>{isAuthenticatedClient ? "Acessar Minha Área" : "Entrar na Minha Conta"}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  setDirectChatOpen(true);
+                }}
+                className="w-full h-11 min-h-11 rounded-xl justify-start gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ChatCircleDots className="size-4 text-primary shrink-0" weight="bold" />
+                <span>Atendimento Direto</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  const aboutTab = activeTabs.find((t) => t.kind === "about");
+                  if (aboutTab) handleTabClick(aboutTab);
+                }}
+                className="w-full h-11 min-h-11 rounded-xl justify-start gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Info className="size-4 text-primary shrink-0" weight="bold" />
+                <span>Sobre a Empresa</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  void handleShareApp();
+                }}
+                className="w-full h-11 min-h-11 rounded-xl justify-start gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ShareNetwork className="size-4 text-primary shrink-0" weight="bold" />
+                <span>Compartilhar App</span>
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
 
       {/* 4. Overlays Integrados */}
       {!isPreview && (
@@ -2075,6 +2243,7 @@ export function BrandedAppShell({
         storeName={store.name}
         storeWhatsapp={store.whatsapp || store.phone}
       />
-    </div>
+      </div>
+    </AppThemeScope>
   );
 }

@@ -12,6 +12,8 @@ export interface CanonicalDestination {
   bestSeason: string;
   timezone?: string;
   climateType?: string;
+  latitude?: number;
+  longitude?: number;
   coverImage: string;
   gallery: string[];
   description: string;

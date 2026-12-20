@@ -1,7 +1,8 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  ChevronRight,
   Copy,
   Eye,
   EyeOff,
@@ -28,6 +29,7 @@ import {
   getAllBrandedAppSections,
   getBrandedAppSectionMeta,
 } from "@/lib/branded-app-sections-registry";
+import { getCanonicalSectionContract } from "@/features/branded-app/model/registry-contracts";
 import { cn } from "@/lib/utils";
 import type {
   AppNavTabConfig,
@@ -51,6 +53,7 @@ export interface BrandedAppSectionInspectorProps {
   layoutModeOptions: Array<{ value: AppSectionLayoutMode; label: string }>;
   categories: any[];
   collections: any[];
+  cmsCollections?: any[];
   forms: any[];
   resolveDefaultSourceForSectionType: (
     sectionType: BrandedAppSectionType,
@@ -63,9 +66,19 @@ export interface BrandedAppSectionInspectorProps {
   onDuplicate: () => void;
   onRemove: () => void;
   onClose: () => void;
+  selectedChildNodeId?: string | null;
+  onClearChildSelection?: () => void;
 }
 
 type InspectorTabId = "content" | "style" | "rules";
+
+const DEFAULT_CVC_EDITABLE_CARDS: BrandedAppCustomCard[] = [
+  { id: "tile-pacotes", title: "Pacotes", subtitle: "Aéreo + hotel", tag: null, imageUrl: null, linkUrl: null },
+  { id: "tile-passagens", title: "Passagens", subtitle: "Voos nacionais e internacionais", tag: null, imageUrl: null, linkUrl: null },
+  { id: "tile-hoteis", title: "Hotéis", subtitle: "Hospedagens selecionadas", tag: null, imageUrl: null, linkUrl: null },
+  { id: "tile-cruzeiros", title: "Cruzeiros", subtitle: "Temporada marítima", tag: null, imageUrl: null, linkUrl: null },
+  { id: "tile-circuitos", title: "Circuitos", subtitle: "Roteiros guiados", tag: null, imageUrl: null, linkUrl: null },
+];
 
 export function BrandedAppSectionInspector({
   section,
@@ -77,6 +90,7 @@ export function BrandedAppSectionInspector({
   layoutModeOptions,
   categories,
   collections,
+  cmsCollections = [],
   forms,
   resolveDefaultSourceForSectionType,
   onUpdateSection,
@@ -86,10 +100,26 @@ export function BrandedAppSectionInspector({
   onDuplicate,
   onRemove,
   onClose,
+  selectedChildNodeId,
+  onClearChildSelection,
 }: BrandedAppSectionInspectorProps) {
   const [inspectorTab, setInspectorTab] = useState<InspectorTabId>("content");
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => {
+    if (!selectedChildNodeId) return;
+    setInspectorTab("content");
+    const timer = window.setTimeout(() => {
+      cardRefs.current[selectedChildNodeId]?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [selectedChildNodeId, section.id]);
 
   const meta = getBrandedAppSectionMeta(section.section_type);
+  const sectionContract = getCanonicalSectionContract(section.section_type);
   const resolvedTypeOptions =
     sectionTypeOptions && sectionTypeOptions.length > 0
       ? sectionTypeOptions
@@ -124,6 +154,16 @@ export function BrandedAppSectionInspector({
   const cards: BrandedAppCustomCard[] = Array.isArray(section.config?.cards)
     ? section.config.cards
     : [];
+  const activeTabLabel =
+    navigationTabs.find((t) => t.id === (section.tab_id || "home"))?.label || "Início";
+  const selectedChildCard = selectedChildNodeId
+    ? cards.find(
+        (c, idx) =>
+          c.id === selectedChildNodeId ||
+          `${section.id}-dock-${idx}` === selectedChildNodeId ||
+          `${section.id}-tile-${idx}` === selectedChildNodeId,
+      )
+    : null;
 
   return (
     <div
@@ -132,6 +172,33 @@ export function BrandedAppSectionInspector({
     >
       {/* Cabeçalho Fixo do Inspetor Dedicado */}
       <div className="sticky top-0 z-10 bg-card border-b border-border/70 px-4 py-3 space-y-2 shrink-0">
+        {/* Breadcrumb hierárquico Tela > Seção > Item */}
+        <nav
+          aria-label="Hierarquia de seleção"
+          data-testid="inspector-selection-breadcrumb"
+          className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
+        >
+          <span className="truncate max-w-24 font-medium">{activeTabLabel}</span>
+          <ChevronRight className="size-3.5 shrink-0" />
+          <button
+            type="button"
+            onClick={() => onClearChildSelection?.()}
+            className={cn(
+              "truncate max-w-32 cursor-pointer rounded px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              selectedChildCard ? "hover:text-foreground" : "text-foreground font-semibold",
+            )}
+          >
+            {section.title || meta.label}
+          </button>
+          {selectedChildCard && (
+            <>
+              <ChevronRight className="size-3.5 shrink-0" />
+              <span className="truncate max-w-28 text-primary font-semibold">
+                {selectedChildCard.title || "Item"}
+              </span>
+            </>
+          )}
+        </nav>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <SlidersHorizontal className="size-4 text-primary shrink-0" />
@@ -141,6 +208,11 @@ export function BrandedAppSectionInspector({
             <Badge variant={section.is_active ? "secondary" : "outline"} className="text-2xs shrink-0">
               {section.is_active ? "Ativa" : "Oculta"}
             </Badge>
+            {sectionContract.requiredDatasets.length > 0 && (
+              <Badge variant="outline" className="text-2xs shrink-0">
+                {sectionContract.requiredDatasets[0]}
+              </Badge>
+            )}
           </div>
           <Button
             type="button"
@@ -411,6 +483,15 @@ export function BrandedAppSectionInspector({
                 onCheckedChange={(v) => updateStyle({ showHeader: v })}
               />
             </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => updateConfig({ style: { ...(meta.defaultStyle || {}) } })}
+              className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Restaurar Estilo Padrão
+            </Button>
           </div>
         )}
 
@@ -566,6 +647,7 @@ export function BrandedAppSectionInspector({
                   <SelectItem value="offers">Em Oferta</SelectItem>
                   <SelectItem value="category">Categoria</SelectItem>
                   <SelectItem value="collection">Coleção</SelectItem>
+                  <SelectItem value="cms_collection">Coleção CMS Dinâmica</SelectItem>
                   <SelectItem value="services">Serviços</SelectItem>
                   <SelectItem value="tourism">Turismo</SelectItem>
                   <SelectItem value="events">Eventos</SelectItem>
@@ -643,6 +725,111 @@ export function BrandedAppSectionInspector({
                   ))}
                 </SelectContent>
               </Select>
+            </div>
+          )}
+
+          {(section.source_type === "cms_collection" ||
+            section.section_type === "cms_collection_view" ||
+            section.section_type === "programs_challenges_grid" ||
+            section.section_type === "on_demand_video_library") && (
+            <div className="space-y-3 pt-2 border-t border-border/60">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Coleção CMS Vinculada</Label>
+                <Select
+                  value={String(section.config?.collectionSlug || section.source_id || "")}
+                  onValueChange={(val) =>
+                    onUpdateSection((prev) => ({
+                      ...prev,
+                      source_type: "cms_collection",
+                      source_id: val,
+                      config: { ...(prev.config || {}), collectionSlug: val },
+                    }))
+                  }
+                >
+                  <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                    <SelectValue placeholder="Escolha uma coleção CMS pública" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {cmsCollections.map((col: any) => (
+                      <SelectItem key={col.id} value={String(col.slug || col.id)}>
+                        {col.name} ({col.item_count ?? col.items?.length ?? 0} itens)
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {section.section_type === "cms_collection_view" && (
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">Modo de Exibição CMS</Label>
+                  <Select
+                    value={String(section.config?.viewMode || "cards_grid")}
+                    onValueChange={(val) => updateConfig({ viewMode: val })}
+                  >
+                    <SelectTrigger className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="cards_grid">Grade de Cards</SelectItem>
+                      <SelectItem value="carousel">Carrossel Horizontal</SelectItem>
+                      <SelectItem value="list">Lista Detalhada</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
+          )}
+
+          {section.section_type === "installment_radio_list" && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Valor Base (centavos)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={Number(section.config?.totalCents || 0)}
+                  onChange={(e) => updateConfig({ totalCents: Math.max(0, Number(e.target.value) || 0) })}
+                  className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Máx. Parcelas (1–12)</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  max={12}
+                  value={Number(section.config?.maxInstallments || 6)}
+                  onChange={(e) =>
+                    updateConfig({
+                      maxInstallments: Math.min(12, Math.max(1, Number(e.target.value) || 6)),
+                    })
+                  }
+                  className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                />
+              </div>
+            </div>
+          )}
+
+          {section.section_type === "invite_code_qr_row" && (
+            <div className="space-y-1 pt-2 border-t border-border/60">
+              <Label className="text-xs font-semibold">Código de Convite</Label>
+              <Input
+                value={String(section.config?.inviteCode || "")}
+                onChange={(e) => updateConfig({ inviteCode: e.target.value })}
+                placeholder="Ex: BEMVINDO10"
+                className="h-11 min-h-11 rounded-xl text-xs bg-background"
+              />
+            </div>
+          )}
+
+          {section.section_type === "qr_pin_pass_card" && (
+            <div className="space-y-1 pt-2 border-t border-border/60">
+              <Label className="text-xs font-semibold">Rótulo do Passe / Credencial</Label>
+              <Input
+                value={String(section.config?.passCode || "")}
+                onChange={(e) => updateConfig({ passCode: e.target.value })}
+                placeholder="Deixe vazio para exigir autenticação do cliente"
+                className="h-11 min-h-11 rounded-xl text-xs bg-background"
+              />
             </div>
           )}
 
@@ -745,11 +932,16 @@ export function BrandedAppSectionInspector({
               </div>
             )}
 
-            {meta.supportsCards && (
+            {(meta.supportsCards || section.section_type === "tourism_cvc_dock") && (
               <>
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-foreground">
-                Cards ({cards.length})
+                {section.section_type === "tourism_cvc_dock" ||
+                section.section_type === "tourism_services_grid" ||
+                section.section_type === "buttons_dock" ||
+                section.section_type === "category_icon_grid"
+                  ? `Itens do Dock (${cards.length})`
+                  : `Cards (${cards.length})`}
               </span>
               <Button
                 type="button"
@@ -772,98 +964,257 @@ export function BrandedAppSectionInspector({
                 className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Plus className="size-4" />
-                <span>Novo Card</span>
+                <span>Novo Item</span>
               </Button>
             </div>
 
-            {cards.map((card, cardIdx) => (
+            {section.section_type === "tourism_cvc_dock" && cards.length === 0 && (
+              <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  Carregue os 5 atalhos de viagem para personalizar cada imagem (PNG/WebP), rótulo e destino individualmente.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => updateConfig({ cards: DEFAULT_CVC_EDITABLE_CARDS })}
+                  className="w-full h-11 min-h-11 rounded-xl text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Personalizar 5 Canais de Viagem
+                </Button>
+              </div>
+            )}
+
+            {cards.map((card, cardIdx) => {
+              const isTileSection =
+                section.section_type === "tourism_cvc_dock" ||
+                section.section_type === "tourism_services_grid" ||
+                section.section_type === "buttons_dock" ||
+                section.section_type === "category_icon_grid";
+              const resolvedCardKey = card.id || `${section.id}-card-${cardIdx}`;
+              const isSelectedChild = Boolean(
+                selectedChildNodeId &&
+                  (card.id === selectedChildNodeId ||
+                    `${section.id}-dock-${cardIdx}` === selectedChildNodeId ||
+                    `${section.id}-tile-${cardIdx}` === selectedChildNodeId),
+              );
+              const moveCard = (delta: -1 | 1) => {
+                const targetIdx = cardIdx + delta;
+                if (targetIdx < 0 || targetIdx >= cards.length) return;
+                const copy = [...cards];
+                const [moved] = copy.splice(cardIdx, 1);
+                copy.splice(targetIdx, 0, moved);
+                updateConfig({ cards: copy });
+              };
+              const updateCardField = (patch: Record<string, unknown>) => {
+                updateConfig({
+                  cards: cards.map((c, i) => (i === cardIdx ? { ...c, ...patch } : c)),
+                });
+              };
+              return (
               <div
-                key={card.id || cardIdx}
-                className="space-y-2 pt-3 border-t border-border/60"
+                key={resolvedCardKey}
+                ref={(el) => {
+                  cardRefs.current[resolvedCardKey] = el;
+                  if (card.id) cardRefs.current[card.id] = el;
+                  cardRefs.current[`${section.id}-dock-${cardIdx}`] = el;
+                  cardRefs.current[`${section.id}-tile-${cardIdx}`] = el;
+                }}
+                className={cn(
+                  "space-y-2 pt-3 border-t border-border/60 transition-colors",
+                  isSelectedChild && "rounded-xl border border-primary bg-primary/5 p-3 ring-2 ring-primary/30",
+                )}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-muted-foreground">
-                    Card #{cardIdx + 1}
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    aria-label={`Remover card ${cardIdx + 1}`}
-                    onClick={() =>
-                      updateConfig({
-                        cards: cards.filter((_, i) => i !== cardIdx),
-                      })
-                    }
-                    className="size-11 min-h-11 min-w-11 p-0 text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-semibold text-muted-foreground">
+                      {isTileSection ? `Item #${cardIdx + 1}` : `Card #${cardIdx + 1}`}
+                    </span>
+                    {isSelectedChild && (
+                      <Badge variant="secondary" className="text-2xs">
+                        Selecionado
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={cardIdx === 0}
+                      aria-label={`Mover item ${cardIdx + 1} para cima`}
+                      onClick={() => moveCard(-1)}
+                      className="size-11 min-h-11 min-w-11 p-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <ArrowUp className="size-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={cardIdx === cards.length - 1}
+                      aria-label={`Mover item ${cardIdx + 1} para baixo`}
+                      onClick={() => moveCard(1)}
+                      className="size-11 min-h-11 min-w-11 p-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <ArrowDown className="size-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      aria-label={`Remover card ${cardIdx + 1}`}
+                      onClick={() =>
+                        updateConfig({
+                          cards: cards.filter((_, i) => i !== cardIdx),
+                        })
+                      }
+                      className="size-11 min-h-11 min-w-11 p-0 text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Trash2 className="size-4" />
+                    </Button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <Input
                     value={card.title || ""}
-                    onChange={(e) =>
-                      updateConfig({
-                        cards: cards.map((c, i) =>
-                          i === cardIdx ? { ...c, title: e.target.value } : c,
-                        ),
-                      })
-                    }
-                    placeholder="Título do card"
+                    onChange={(e) => updateCardField({ title: e.target.value })}
+                    placeholder={isTileSection ? "Ex: Pacotes, Hotéis" : "Título do card"}
                     className="h-11 min-h-11 rounded-xl text-xs font-semibold bg-background"
                   />
                   <Input
                     value={card.tag || ""}
-                    onChange={(e) =>
-                      updateConfig({
-                        cards: cards.map((c, i) =>
-                          i === cardIdx ? { ...c, tag: e.target.value || null } : c,
-                        ),
-                      })
-                    }
+                    onChange={(e) => updateCardField({ tag: e.target.value || null })}
                     placeholder="Selo (opcional)"
                     className="h-11 min-h-11 rounded-xl text-xs bg-background"
                   />
                 </div>
                 <Input
                   value={card.subtitle || ""}
-                  onChange={(e) =>
-                    updateConfig({
-                      cards: cards.map((c, i) =>
-                        i === cardIdx ? { ...c, subtitle: e.target.value || null } : c,
-                      ),
-                    })
-                  }
+                  onChange={(e) => updateCardField({ subtitle: e.target.value || null })}
                   placeholder="Descrição curta"
                   className="h-11 min-h-11 rounded-xl text-xs bg-background"
                 />
                 <Input
                   value={card.linkUrl || ""}
-                  onChange={(e) =>
-                    updateConfig({
-                      cards: cards.map((c, i) =>
-                        i === cardIdx ? { ...c, linkUrl: e.target.value || null } : c,
-                      ),
-                    })
-                  }
-                  placeholder="Link do card (https://...)"
+                  onChange={(e) => updateCardField({ linkUrl: e.target.value || null })}
+                  placeholder="Destino ou link (https://... ou #tab)"
                   className="h-11 min-h-11 rounded-xl text-xs bg-background"
                 />
+                {isTileSection && (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <Select
+                        value={String(card.presentation || (card.imageUrl ? "image_text" : "icon_text"))}
+                        onValueChange={(v) => updateCardField({ presentation: v })}
+                      >
+                        <SelectTrigger aria-label="Modo de exibição do item" className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                          <SelectValue placeholder="Exibição" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="image_text">Imagem + Texto</SelectItem>
+                          <SelectItem value="image_only">Apenas Imagem</SelectItem>
+                          <SelectItem value="icon_text">Ícone + Texto</SelectItem>
+                          <SelectItem value="text_only">Apenas Texto</SelectItem>
+                          <SelectItem value="thumbnail_card">Cartão Foto</SelectItem>
+                          <SelectItem value="background_overlay">Fundo + Overlay</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Select
+                        value={String(card.orientation || "top")}
+                        onValueChange={(v) => updateCardField({ orientation: v })}
+                      >
+                        <SelectTrigger aria-label="Posição da mídia no item" className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                          <SelectValue placeholder="Posição" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="top">Mídia Acima</SelectItem>
+                          <SelectItem value="bottom">Mídia Abaixo</SelectItem>
+                          <SelectItem value="left">Mídia à Esquerda</SelectItem>
+                          <SelectItem value="right">Mídia à Direita</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Select
+                        value={String(card.imageFit || "contain")}
+                        onValueChange={(v) => updateCardField({ imageFit: v })}
+                      >
+                        <SelectTrigger aria-label="Enquadramento da imagem" className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                          <SelectValue placeholder="Enquadramento" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="contain">Imagem Inteira</SelectItem>
+                          <SelectItem value="cover">Cobrir Espaço</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Select
+                        value={String(card.imageSize || "md")}
+                        onValueChange={(v) => updateCardField({ imageSize: v })}
+                      >
+                        <SelectTrigger aria-label="Tamanho da imagem" className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                          <SelectValue placeholder="Tamanho" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="sm">Pequena</SelectItem>
+                          <SelectItem value="md">Média</SelectItem>
+                          <SelectItem value="lg">Grande</SelectItem>
+                          <SelectItem value="full">Completa</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Select
+                        value={String(card.surfaceStyle || "squircle")}
+                        onValueChange={(v) => updateCardField({ surfaceStyle: v })}
+                      >
+                        <SelectTrigger aria-label="Superfície do item" className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                          <SelectValue placeholder="Formato" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="squircle">Cantos Suaves</SelectItem>
+                          <SelectItem value="soft_pill">Circular</SelectItem>
+                          <SelectItem value="outlined">Borda</SelectItem>
+                          <SelectItem value="filled">Preenchido</SelectItem>
+                          <SelectItem value="flat">Plano</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Select
+                        value={
+                          card.linkUrl && card.linkUrl.startsWith("#")
+                            ? card.linkUrl
+                            : "__custom__"
+                        }
+                        onValueChange={(val) => {
+                          if (val !== "__custom__") {
+                            updateCardField({ linkUrl: val });
+                          }
+                        }}
+                      >
+                        <SelectTrigger aria-label="Atalho rápido de tela destino" className="h-11 min-h-11 rounded-xl text-xs bg-background">
+                          <SelectValue placeholder="Abrir tela..." />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__custom__">URL personalizada</SelectItem>
+                          {navigationTabs
+                            .filter((t) => t.enabled !== false)
+                            .map((t) => (
+                              <SelectItem key={t.id} value={`#${t.id}`}>
+                                Aba: {t.label}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                )}
                 <ImageUpload
                   value={card.imageUrl || ""}
-                  onChange={(url) =>
-                    updateConfig({
-                      cards: cards.map((c, i) =>
-                        i === cardIdx ? { ...c, imageUrl: url || null } : c,
-                      ),
-                    })
-                  }
+                  onChange={(url) => updateCardField({ imageUrl: url || null })}
                   bucket="store-assets"
-                  aspectPreset="banner"
-                  label="Imagem do Card"
+                  aspectPreset={isTileSection ? "square" : "banner"}
+                  accept="image/png, image/jpeg, image/webp, image/avif"
+                  label={isTileSection ? "Imagem / Ilustração deste Item (PNG/WebP)" : "Imagem do Card"}
                 />
               </div>
-            ))}
+              );
+            })}
               </>
             )}
           </div>

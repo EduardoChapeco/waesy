@@ -21,6 +21,26 @@ import {
 
 export type { MatchedCaronaCorridorDTO };
 
+export function getBusTicketSigningSecret(): string {
+  const secret =
+    process.env.BUS_TICKET_HMAC_SECRET ||
+    process.env.TICKET_CRYPT_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!secret || secret.trim().length < 32) {
+    throw new Error("Chave HMAC de passagem rodoviária não configurada.");
+  }
+  return secret;
+}
+
+export function signBusTicketPayload(rawTicketData: string): string {
+  return crypto
+    .createHmac("sha256", getBusTicketSigningSecret())
+    .update(rawTicketData)
+    .digest("hex")
+    .slice(0, 24)
+    .toUpperCase();
+}
+
 export interface IntercityBusStopDTO {
   city: string;
   time: string;
@@ -48,94 +68,6 @@ export interface IntercityBusScheduleDTO {
   matched_price_cents: number;
   occupied_seats: number[];
 }
-
-const DEFAULT_BUS_SCHEDULES: Omit<
-  IntercityBusScheduleDTO,
-  "matched_boarding_city" | "matched_alighting_city" | "matched_departure_time" | "matched_price_cents" | "occupied_seats"
->[] = [
-  {
-    id: "00000000-0000-4000-8000-000000000201",
-    operator_name: "Reunidas",
-    operator_slug: "reunidas",
-    origin_city: "São Miguel do Oeste",
-    origin_state: "SC",
-    destination_city: "Chapecó",
-    destination_state: "SC",
-    departure_time: "07:00",
-    arrival_time: "09:30",
-    duration_minutes: 150,
-    service_class: "Executivo",
-    price_cents: 6490,
-    total_seats: 42,
-    intermediate_stops: [
-      { city: "Maravilha", time: "08:05", price_cents: 2990 },
-      { city: "Pinhalzinho", time: "08:35", price_cents: 4290 },
-    ],
-  },
-  {
-    id: "00000000-0000-4000-8000-000000000202",
-    operator_name: "Reunidas",
-    operator_slug: "reunidas",
-    origin_city: "Chapecó",
-    origin_state: "SC",
-    destination_city: "Florianópolis",
-    destination_state: "SC",
-    departure_time: "08:00",
-    arrival_time: "17:30",
-    duration_minutes: 570,
-    service_class: "Semi-Leito",
-    price_cents: 21990,
-    total_seats: 42,
-    intermediate_stops: [
-      { city: "Concórdia", time: "09:40", price_cents: 4800 },
-      { city: "Joaçaba", time: "11:10", price_cents: 8500 },
-      { city: "Lages", time: "14:15", price_cents: 14900 },
-      { city: "São José", time: "17:10", price_cents: 20900 },
-    ],
-  },
-  {
-    id: "00000000-0000-4000-8000-000000000203",
-    operator_name: "Planalto",
-    operator_slug: "planalto",
-    origin_city: "Chapecó",
-    origin_state: "SC",
-    destination_city: "Porto Alegre",
-    destination_state: "RS",
-    departure_time: "21:30",
-    arrival_time: "05:00",
-    duration_minutes: 450,
-    service_class: "Leito Total",
-    price_cents: 18990,
-    total_seats: 36,
-    intermediate_stops: [
-      { city: "Iraí", time: "22:50", price_cents: 4500 },
-      { city: "Carazinho", time: "00:45", price_cents: 9800 },
-      { city: "Lajeado", time: "03:15", price_cents: 15500 },
-    ],
-  },
-  {
-    id: "00000000-0000-4000-8000-000000000204",
-    operator_name: "Unesul",
-    operator_slug: "unesul",
-    origin_city: "São Miguel do Oeste",
-    origin_state: "SC",
-    destination_city: "Florianópolis",
-    destination_state: "SC",
-    departure_time: "19:00",
-    arrival_time: "06:30",
-    duration_minutes: 690,
-    service_class: "Semi-Leito",
-    price_cents: 25990,
-    total_seats: 42,
-    intermediate_stops: [
-      { city: "Maravilha", time: "20:05", price_cents: 3200 },
-      { city: "Chapecó", time: "21:40", price_cents: 6500 },
-      { city: "Concórdia", time: "23:15", price_cents: 10900 },
-      { city: "Lages", time: "02:45", price_cents: 18500 },
-      { city: "São José", time: "06:05", price_cents: 24900 },
-    ],
-  },
-];
 
 // ============================================================
 // 1. LISTAR CARONAS MULTI-TRECHO (MATCHING DE GRAFO BLABLACAR)
@@ -234,7 +166,7 @@ export const listMatchingCaronas = createServerFn({ method: "GET" })
           driverId: r.driver_id,
           driverName: r.driver_name,
           driverAvatarUrl: r.driver_avatar_url || null,
-          driverRating: Number(r.driver_rating || 5),
+          driverRating: r.driver_rating != null ? Number(r.driver_rating) : null,
           originCity: r.origin_city,
           originState: r.origin_state || "SC",
           destinationCity: r.destination_city,
@@ -712,25 +644,35 @@ export const listIntercityBusSchedules = createServerFn({ method: "GET" })
       .eq("is_active", true)
       .order("departure_time", { ascending: true });
 
-    const rawSchedules =
-      rows && rows.length > 0
-        ? rows.map((r: any) => ({
-            id: r.id,
-            operator_name: r.operator_name,
-            operator_slug: r.operator_slug,
-            origin_city: r.origin_city,
-            origin_state: r.origin_state || "SC",
-            destination_city: r.destination_city,
-            destination_state: r.destination_state || "SC",
-            departure_time: r.departure_time,
-            arrival_time: r.arrival_time,
-            duration_minutes: Number(r.duration_minutes || 240),
-            service_class: r.service_class || "Executivo",
-            price_cents: Number(r.price_cents || 5000),
-            total_seats: Number(r.total_seats || 42),
-            intermediate_stops: Array.isArray(r.intermediate_stops) ? r.intermediate_stops : [],
-          }))
-        : DEFAULT_BUS_SCHEDULES;
+    // Somente horários cadastrados com dados completos; sem cadastro, a lista fica vazia.
+    const rawSchedules = (rows || [])
+      .filter(
+        (r: any) =>
+          r.id &&
+          r.origin_city &&
+          r.destination_city &&
+          r.departure_time &&
+          r.arrival_time &&
+          Number(r.price_cents) > 0 &&
+          Number(r.total_seats) > 0,
+      )
+      .map((r: any) => ({
+        id: r.id,
+        operator_name: r.operator_name,
+        operator_slug: r.operator_slug,
+        origin_city: r.origin_city,
+        origin_state: r.origin_state || "",
+        destination_city: r.destination_city,
+        destination_state: r.destination_state || "",
+        departure_time: r.departure_time,
+        arrival_time: r.arrival_time,
+        duration_minutes: Number(r.duration_minutes || 0),
+        service_class: r.service_class || "",
+        price_cents: Number(r.price_cents),
+        total_seats: Number(r.total_seats),
+        intermediate_stops: Array.isArray(r.intermediate_stops) ? r.intermediate_stops : [],
+      }));
+    if (rawSchedules.length === 0) return [];
 
     // Consulta poltronas já reservadas na data selecionada
     const scheduleIds = rawSchedules.map((s) => s.id);
@@ -803,7 +745,7 @@ export const listIntercityBusSchedules = createServerFn({ method: "GET" })
         matched_alighting_city: alightingStop.city,
         matched_departure_time: boardingStop.time,
         matched_price_cents: computedPriceCents,
-        occupied_seats: occupiedBySchedule.get(sched.id) || [3, 4, 11, 12],
+        occupied_seats: occupiedBySchedule.get(sched.id) || [],
       });
     }
 
@@ -845,16 +787,46 @@ export const bookIntercityBusTicket = createServerFn({ method: "POST" })
     }
 
     const db = getServerClient();
+    const { data: scheduleRow } = await db
+      .from("bus_routes_schedules")
+      .select("id, total_seats, is_active, stops_json, base_price_cents")
+      .eq("id", scheduleId)
+      .maybeSingle();
+    if (!scheduleRow || scheduleRow.is_active === false) {
+      throw new Error("Horário não encontrado ou indisponível.");
+    }
+    if (seatNumber > Number(scheduleRow.total_seats || 0)) {
+      throw new Error("Poltrona inexistente neste veículo.");
+    }
+    const stopsArr = Array.isArray((scheduleRow as any).stops_json) ? ((scheduleRow as any).stops_json as any[]) : [];
+    const fromNorm = normalizeCityToken(boardingCity);
+    const toNorm = normalizeCityToken(alightingCity);
+    const fromStop = stopsArr.find((s) => {
+      const tok = normalizeCityToken(s?.city || "");
+      return tok === fromNorm || tok.includes(fromNorm) || fromNorm.includes(tok);
+    });
+    const toStop = stopsArr.find((s) => {
+      const tok = normalizeCityToken(s?.city || "");
+      return tok === toNorm || tok.includes(toNorm) || toNorm.includes(tok);
+    });
+    const authoritativePriceCents =
+      fromStop && toStop && Number(toStop.cumulativePriceCents) > Number(fromStop.cumulativePriceCents)
+        ? Math.max(1500, Number(toStop.cumulativePriceCents) - Number(fromStop.cumulativePriceCents))
+        : Math.max(1500, Number((scheduleRow as any).base_price_cents || pricePaidCents));
+    const { data: seatTaken } = await db
+      .from("bus_ticket_bookings")
+      .select("id")
+      .eq("schedule_id", scheduleId)
+      .eq("travel_date", travelDate)
+      .eq("seat_number", seatNumber)
+      .neq("status", "cancelled")
+      .maybeSingle();
+    if (seatTaken?.id) {
+      throw new Error("Poltrona já ocupada nesta data.");
+    }
     const issuedAt = new Date().toISOString();
-    const secret = process.env.SUPABASE_SERVICE_ROLE_KEY || "waesy-bus-hmac-secret-key-2026";
-
     const rawTicketData = `${scheduleId}|${identity.id}|${travelDate}|${seatNumber}|${boardingCity}|${alightingCity}|${issuedAt}`;
-    const signature = crypto
-      .createHmac("sha256", secret)
-      .update(rawTicketData)
-      .digest("hex")
-      .slice(0, 24)
-      .toUpperCase();
+    const signature = signBusTicketPayload(rawTicketData);
 
     const qrCodePayload = `WAESY-BUS|${scheduleId.slice(0, 8)}|POLTRONA-${seatNumber}|${travelDate}|SIG-${signature}`;
 
@@ -869,7 +841,7 @@ export const bookIntercityBusTicket = createServerFn({ method: "POST" })
         seat_number: seatNumber,
         boarding_city: boardingCity,
         alighting_city: alightingCity,
-        price_paid_cents: pricePaidCents,
+        price_paid_cents: authoritativePriceCents,
         qr_code_payload: qrCodePayload,
         ticket_signature: signature,
         status: "issued",
@@ -878,31 +850,10 @@ export const bookIntercityBusTicket = createServerFn({ method: "POST" })
       .maybeSingle();
 
     if (error) {
-      // Se o scheduleId for de demonstração e não existir na tabela física ainda, retorna o bilhete assinado em memória
-      const fallbackSched = DEFAULT_BUS_SCHEDULES.find((s) => s.id === scheduleId);
-      if (fallbackSched) {
-        return {
-          success: true,
-          ticket: {
-            id: crypto.randomUUID(),
-            schedule_id: scheduleId,
-            passenger_id: identity.id,
-            passenger_name: passengerName.trim(),
-            passenger_document: passengerDocument.trim(),
-            travel_date: travelDate,
-            seat_number: seatNumber,
-            boarding_city: boardingCity,
-            alighting_city: alightingCity,
-            price_paid_cents: pricePaidCents,
-            qr_code_payload: qrCodePayload,
-            ticket_signature: signature,
-            status: "issued",
-            created_at: issuedAt,
-            bus_routes_schedules: fallbackSched,
-          },
-        };
-      }
       throw new Error(`Não foi possível emitir a passagem: ${error.message}`);
+    }
+    if (!inserted) {
+      throw new Error("Não foi possível emitir a passagem: registro não gravado.");
     }
 
     return {
@@ -1180,7 +1131,22 @@ export const saveCaronaStopPoint = createServerFn({ method: "POST" })
     })
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para gerenciar pontos de parada.");
+    }
     const db = getServerClient();
+    const { data: ride } = await db
+      .from("carona_rides")
+      .select("id, driver_id")
+      .eq("id", data.rideId)
+      .maybeSingle();
+    if (!ride) {
+      throw new Error("Carona não encontrada.");
+    }
+    if (ride.driver_id !== identity.id && !identity.isPlatformAdmin) {
+      throw new Error("Acesso negado: apenas o condutor da carona pode gerenciar pontos de parada.");
+    }
     const payload = {
       ride_id: data.rideId,
       stop_order: data.stopOrder,

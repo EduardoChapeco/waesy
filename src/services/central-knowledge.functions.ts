@@ -9,6 +9,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
@@ -40,7 +41,7 @@ export const searchCentralVehicles = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchVehiclesSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, category, brand, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -100,7 +101,7 @@ export const searchCentralServices = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchServicesSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, category, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -154,7 +155,7 @@ export const searchCentralCities = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchCitiesSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, state, isTourismHub, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -215,7 +216,7 @@ export const searchCentralFinancialInstitutions = createServerFn({ method: "GET"
   .validator((data: unknown) => searchFinancialInstitutionsSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, popularOnly, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -270,7 +271,7 @@ export const searchCentralCountries = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchCountriesSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, continent, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -325,7 +326,7 @@ export const searchCentralAirlines = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchAirlinesSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, domesticOnly, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -380,7 +381,7 @@ export const searchCentralCruises = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchCruisesSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -429,7 +430,7 @@ export const searchCentralCnae = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchCnaeSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, sector, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -482,7 +483,7 @@ export const searchCentralHealthInsurance = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchHealthInsuranceSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, popularOnly, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -537,7 +538,7 @@ export const searchCentralShippingCarriers = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchShippingCarriersSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, category, supports_same_day, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -598,7 +599,7 @@ export const searchCentralUnitsOfMeasure = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchUnitsOfMeasureSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, category, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -654,7 +655,7 @@ export const searchCentralPaymentMethods = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchPaymentMethodsSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, category, supports_installments, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -716,7 +717,7 @@ export const searchCentralRealEstateTypes = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchRealEstateTypesSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, category, transaction_mode, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -780,7 +781,7 @@ export const searchCentralHolidays = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchHolidaysSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, type, impact, is_official_holiday, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -848,7 +849,7 @@ export const searchCentralProfessions = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchProfessionsSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, category, demand, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();
@@ -910,7 +911,7 @@ export const searchCentralOnDemandServices = createServerFn({ method: "GET" })
   .validator((data: unknown) => searchOnDemandServicesSchema.parse(data))
   .handler(async ({ data }) => {
     const { query, category, pricing_unit, limit } = data;
-    const cleanQuery = (query || "").trim().toLowerCase();
+    const cleanQuery = sanitizePostgrestFilterValue(query).toLowerCase();
 
     try {
       const supabase = getServerClient();

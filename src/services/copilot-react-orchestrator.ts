@@ -10,6 +10,7 @@ import type { AiSseEvent } from "@/lib/ai/sse";
 import { normalizeArtifactType } from "@/lib/ai/artifact-contract";
 import { INTERNAL_ROUTE_MARKDOWN_REGEX, normalizeInternalRoute, validateInternalRoute } from "@/lib/ai/route-validator";
 import { inspectPromptSecurity } from "@/lib/ai/prompt-shield";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import {
   buildVisualBlocksFromMcpTool,
   buildVisualBlocksFromPlatformCards,
@@ -252,6 +253,10 @@ interface ReactExecutionState {
   needsCheckpointContinue?: boolean;
   checkpointReason?: string;
   finishedReason?: string;
+  draftAnswer?: string;
+  provider?: string;
+  model?: string;
+  startedAtMs?: number;
 }
 
 const DEFAULT_HTML_SHELL = (title: string, bodyHtml: string, accentLabel: string) => `<!doctype html>
@@ -293,6 +298,8 @@ function inferQuickToolAssetType(quickToolMode?: string): ChatArtifactType | nul
       return "document";
     case "interactive_map":
       return "map_view";
+    case "hot_offer":
+      return "creative_post";
     default:
       return null;
   }
@@ -369,7 +376,7 @@ function deriveHeuristicFallbackAction(
       artifactType: "creative_post",
       title: userPrompt.slice(0, 72),
       brief: userPrompt,
-      label: "Gerando Arte no Estúdio Canva",
+      label: "Gerando Arte no Estúdio Criativo",
     };
   }
 
@@ -443,7 +450,7 @@ function deriveHeuristicFallbackAction(
   if (/\bsimlab|personas?\s+sint[eé]ticas|teste\s+de\s+campanha|simulac[aã]o\b/i.test(lower) && allowedToolNames.has("simlab_run_batch_simulation") && context.storeId) {
     return {
       type: "mcp_tool",
-      thought: "Usuário solicitou validação de mercado SimLabs 4.0.",
+      thought: "Usuário solicitou validação de mercado.",
       toolName: "simlab_run_batch_simulation",
       toolArgs: {
         storeId: context.storeId,
@@ -452,7 +459,7 @@ function deriveHeuristicFallbackAction(
         municipalityFilter: context.city || "Nacional",
         sampleSize: 8,
       },
-      label: "Executando SimLabs 4.0",
+      label: "Executando Simulação de Mercado",
     };
   }
 
@@ -798,7 +805,7 @@ async function generateStructuredAsset(params: {
           id: "hero",
           type: "hero",
           headline: siteTitle,
-          subheadline: "Estrutura modular criada a partir do seu briefing, pronta para edição no OmniBuilder.",
+          subheadline: "Estrutura modular criada a partir do seu briefing, pronta para edição no Construtor de Páginas.",
           ctaLabel: "Entrar em Contato",
         },
         {
@@ -807,7 +814,7 @@ async function generateStructuredAsset(params: {
           title: "Diferenciais e Escopo",
           items: [
             { title: "Arquitetura Responsiva", description: "Layout mobile-first sem acúmulo de bordas ou containeritis." },
-            { title: "Conteúdo Editável", description: "Substitua títulos, serviços e contatos reais no OmniBuilder." },
+            { title: "Conteúdo Editável", description: "Substitua títulos, serviços e contatos reais no Construtor de Páginas." },
           ],
         },
       ];
@@ -819,7 +826,7 @@ async function generateStructuredAsset(params: {
           <a href="#contato" class="inline-flex items-center px-5 py-3 rounded-xl bg-slate-100 text-slate-950 font-semibold text-sm">Falar com a equipe</a>
         </section>
         <section id="contato" class="grid sm:grid-cols-2 gap-4">
-          <div class="rounded-2xl border border-slate-800 p-5 space-y-2"><h2 class="font-semibold">Escopo Principal</h2><p class="text-sm text-slate-400">Edite esta seção no painel lateral ou no OmniBuilder.</p></div>
+          <div class="rounded-2xl border border-slate-800 p-5 space-y-2"><h2 class="font-semibold">Escopo Principal</h2><p class="text-sm text-slate-400">Edite esta seção no painel lateral ou no Construtor de Páginas.</p></div>
           <div class="rounded-2xl border border-slate-800 p-5 space-y-2"><h2 class="font-semibold">Atendimento Direto</h2><p class="text-sm text-slate-400">Integre seu canal oficial da loja.</p></div>
         </section>`,
         canonicalType === "web_app" ? "Web App" : "Preview ao Vivo",
@@ -1046,8 +1053,11 @@ async function generateStructuredAsset(params: {
         .eq("is_active", true)
         .limit(8);
       if (searchClean.length >= 2) {
-        dirQ = dirQ.or(`business_name.ilike.%${searchClean}%,category.ilike.%${searchClean}%,description.ilike.%${searchClean}%`);
-        storeQ = storeQ.or(`name.ilike.%${searchClean}%,description.ilike.%${searchClean}%,city.ilike.%${searchClean}%`);
+        const safeSearch = sanitizePostgrestFilterValue(searchClean);
+        if (safeSearch.length >= 2) {
+          dirQ = dirQ.or(`business_name.ilike.%${safeSearch}%,category.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%`);
+          storeQ = storeQ.or(`name.ilike.%${safeSearch}%,description.ilike.%${safeSearch}%,city.ilike.%${safeSearch}%`);
+        }
       }
       const [{ data: dirRows }, { data: storeRows }] = await Promise.all([dirQ, storeQ]);
       const seenNames = new Set<string>();
@@ -1095,6 +1105,14 @@ async function generateStructuredAsset(params: {
       userLng: params.context.userLng,
       places,
     };
+    if (params.context.userId && params.context.threadId) {
+      await saveCopilotArtifactRecord({
+        sessionId: params.context.threadId,
+        artifactType: "map_view",
+        title: params.title,
+        payload,
+      }).catch(() => null);
+    }
     return {
       artifact: {
         id: randomUUID(),
@@ -1205,6 +1223,14 @@ async function generateStructuredAsset(params: {
       alerts: ordersCount === 0 ? ["Nenhum pedido registrado no banco para esta loja até o momento."] : undefined,
       isEmpty: ordersCount === 0,
     };
+    if (params.context.userId && params.context.threadId) {
+      await saveCopilotArtifactRecord({
+        sessionId: params.context.threadId,
+        artifactType: "dashboard",
+        title: params.title,
+        payload,
+      }).catch(() => null);
+    }
     return {
       artifact: {
         id: randomUUID(),
@@ -1665,6 +1691,7 @@ export async function runCopilotReactOrchestrator(
       totalTokens: Number(restoredCheckpointState?.totalTokens || 0),
       subrequestsUsed: 2,
       resumeCount,
+      startedAtMs: Date.now(),
       activeBrowserSession: restoredCheckpointState?.activeBrowserSession,
       liveBrowserFrame: restoredCheckpointState?.liveBrowserFrame,
     };
@@ -1689,6 +1716,23 @@ export async function runCopilotReactOrchestrator(
       planNext: async ({ state }) => {
         if (context.signal?.aborted) {
           return { decision: "complete" as const, reason: "Cancelado pelo usuário" };
+        }
+        if (context.userId && executionId && state.executedActions.length > 0) {
+          const execCheck = await loadCopilotExecutionForContinue({
+            executionId,
+            userId: context.userId,
+            storeId: context.storeId,
+          }).catch(() => null);
+          const execStatus = String(execCheck?.execution?.status || "");
+          const pauseReq = Boolean(execCheck?.execution?.state?.pauseRequested);
+          if (execStatus === "cancelled") {
+            return { decision: "complete" as const, reason: "Cancelado pelo usuário" };
+          }
+          if (execStatus === "paused" || pauseReq) {
+            state.needsCheckpointContinue = false;
+            state.checkpointReason = "Execução pausada pelo usuário.";
+            return { decision: "complete" as const, reason: "Pausado pelo usuário" };
+          }
         }
         if (Date.now() > deadlineMs) {
           if (state.plan.some((s) => s.status === "pending" || s.status === "running")) {
@@ -1806,6 +1850,8 @@ ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 26
           });
           state.subrequestsUsed += 1;
           state.totalTokens += planRes.metadata?.usage?.totalTokens || 0;
+          if (planRes.metadata?.provider) state.provider = planRes.metadata.provider;
+          if (planRes.metadata?.model) state.model = planRes.metadata.model;
           const j = planRes.result?.parsedJson;
           if (j && typeof j.type === "string") {
             const parsedPlan = sanitizePlanSteps(j.plan);
@@ -1814,6 +1860,9 @@ ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 26
             }
             if (j.type === "finish") {
               state.needsCheckpointContinue = false;
+              if (typeof j.draftAnswer === "string" && j.draftAnswer.trim().length > 0) {
+                state.draftAnswer = sanitizeInternalRoutesInText(j.draftAnswer.trim());
+              }
               state.plan = state.plan.map((s) =>
                 s.status === "pending" || s.status === "running"
                   ? { ...s, status: "completed" }
@@ -1951,6 +2000,7 @@ ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 26
               context.userId || "",
               action.toolName,
               mcpArgs,
+              { storeId: context.storeId || null },
             );
             mcpResult = {
               status: extRes.status,
@@ -2062,7 +2112,7 @@ ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 26
               state.artifact = {
                 id: randomUUID(),
                 type: "simlab_report",
-                title: String(jsonContent.title || "Relatório SimLab 4.0"),
+                title: String(jsonContent.title || "Relatório de Simulação de Mercado"),
                 version: 1,
                 totalVersions: 1,
                 data: verdictPayload,
@@ -2538,6 +2588,16 @@ ${finalState.observations.length > 0 ? `\nEvidências e resultados reais obtidos
         ? sanitizeInternalRoutesInText(input.precomputedStage1.gatewayResponse.message.trim())
         : "";
 
+    if (
+      !responseText &&
+      finalState.draftAnswer &&
+      finalState.observations.length === 0 &&
+      !isWorkspaceOperationalPrompt
+    ) {
+      responseText = finalState.draftAnswer;
+      await emit({ type: "delta", text: responseText, final: false });
+    }
+
     if (!responseText && (!input.precomputedStage1?.singleCallMode || isWorkspaceOperationalPrompt || finalState.observations.length > 0)) {
       try {
         const streamRes = await executeAiCoreGatewayStream(
@@ -2563,6 +2623,8 @@ ${finalState.observations.length > 0 ? `\nEvidências e resultados reais obtidos
         if (streamRes.success && streamRes.text) {
           responseText = sanitizeInternalRoutesInText(streamRes.text);
         }
+        if (streamRes.metadata?.provider) finalState.provider = streamRes.metadata.provider;
+        if (streamRes.metadata?.model) finalState.model = streamRes.metadata.model;
         finalState.totalTokens += streamRes.metadata?.usage?.totalTokens || 0;
       } catch {
         /* fallback honesto abaixo */
@@ -2631,6 +2693,12 @@ ${finalState.observations.length > 0 ? `\nEvidências e resultados reais obtidos
       plan: finalState.plan,
       vfsFiles: Object.values(finalState.vfsFiles),
       liveBrowserFrame: finalState.liveBrowserFrame,
+      executionMetadata: {
+        provider: finalState.provider,
+        model: finalState.model,
+        totalTokens: finalState.totalTokens,
+        durationMs: finalState.startedAtMs ? Math.max(1, Date.now() - finalState.startedAtMs) : undefined,
+      },
       checkpoint: {
         hasMore: false,
         progressPercent: 100,

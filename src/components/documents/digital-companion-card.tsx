@@ -536,8 +536,8 @@ export function DigitalCompanionCard({
                 <div className="size-10 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center shrink-0">
                   <Info className="size-5" />
                 </div>
-                <div>
-                  <h3 className="text-sm font-bold text-foreground line-clamp-1">Orientações Importantes</h3>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-foreground break-words">Orientações Importantes</h3>
                   <p className="text-xs text-muted-foreground">Guia essencial de atendimento</p>
                 </div>
               </div>
@@ -599,8 +599,8 @@ export function DigitalCompanionCard({
                   <div className="size-10 rounded-lg bg-rose-500/10 text-rose-600 flex items-center justify-center shrink-0">
                     <Siren className="size-5" />
                   </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-foreground line-clamp-1">Contatos de Emergência</h3>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-foreground break-words">Contatos de Emergência</h3>
                     <p className="text-xs text-muted-foreground">Socorro e apoio imediato</p>
                   </div>
                 </div>

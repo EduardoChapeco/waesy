@@ -3,7 +3,7 @@ import { Plus, Trash2, Save, Link2, ChevronUp, ChevronDown } from "lucide-react"
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -68,6 +68,7 @@ function CmsNavigationPage() {
   });
 
   const [isSaving, setIsSaving] = useState(false);
+  const [search, setSearch] = useState("");
 
   // Guard defensivo para erro ou null
   if (loadError || !menus) {
@@ -157,20 +158,30 @@ function CmsNavigationPage() {
   };
 
   return (
-    <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
+    <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
+      <WorkspaceCanonicalToolbar
         title="Navegação"
-        description="Configure os menus de navegação da sua vitrine pública."
-        actions={
-          <Button
-            onClick={handleSave}
-            disabled={isSaving}
-            className="font-bold min-h-11 gap-2"
-          >
-            <Save className="mr-2 h-4 w-4" />
-            {isSaving ? "Salvando..." : "Salvar Menu"}
-          </Button>
-        }
+        searchPlaceholder="Buscar links do menu..."
+        searchValue={search}
+        onSearchChange={setSearch}
+        secondaryAction={{
+          label: "Criar Novo Menu",
+          icon: Plus,
+          onClick: () =>
+            setActiveMenu({
+              id: undefined,
+              name: "Menu Personalizado",
+              handle: `custom-menu-${Date.now().toString(36)}`,
+              items: [],
+            }),
+        }}
+        primaryAction={{
+          label: isSaving ? "Salvando..." : "Salvar Menu",
+          icon: Save,
+          onClick: handleSave,
+          disabled: isSaving,
+          loading: isSaving,
+        }}
       />
 
       <div className="flex justify-center">
@@ -257,7 +268,17 @@ function CmsNavigationPage() {
               />
             ) : (
               <div className="space-y-3">
-                {activeMenu.items.map((item, index) => (
+                {activeMenu.items
+                  .map((item, index) => ({ item, index }))
+                  .filter(({ item }) => {
+                    const q = search.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      item.label.toLowerCase().includes(q) ||
+                      item.url.toLowerCase().includes(q)
+                    );
+                  })
+                  .map(({ item, index }) => (
                   <div
                     key={item.id}
                     className="flex items-center gap-3 p-4 bg-card rounded-lg border border-border/60"

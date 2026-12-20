@@ -76,7 +76,7 @@ export interface McpToolCallResult {
 
 /**
  * Derived Tools Manifest (Single Source of Truth from MCP_TOOL_REGISTRY)
- * 26 domain tools covering catalog, orders, logistics, scheduling, tourism,
+ * 94+ domain tools covering catalog, orders, logistics, scheduling, tourism,
  * proposals, contracts, financial, HR, marketing, fiscal, integrations, and support.
  */
 export const MCP_TOOLS_MANIFEST: McpToolDefinition[] = getAllMcpTools().map((t) => ({
@@ -283,7 +283,7 @@ export async function readMcpResource(
     const { data } = await supabase
       .from("stores")
       .select("city, state")
-      .eq("status", "active");
+      .eq("is_active", true);
 
     const uniqueCities = Array.from(new Set((data || []).map((s: any) => `${s.city} - ${s.state}`))).filter(Boolean);
 

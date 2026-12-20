@@ -47,7 +47,7 @@ describe("SeoGeoOptimizationPanel", () => {
       />
     );
 
-    expect(html).toContain("Título SEO Canônico");
+    expect(html).toContain("Título Principal (SEO)");
     expect(html).toContain("Meta Descrição (Snippet)");
     expect(html).toContain("Tags &amp; Palavras-chave de Busca");
     expect(html).toContain("Geolocalização &amp; Indexação Local (GEO/ICBM)");

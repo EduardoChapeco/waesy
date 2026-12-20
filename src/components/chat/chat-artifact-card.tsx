@@ -153,7 +153,7 @@ const ARTIFACT_TYPE_CONFIG: Record<
     defaultExport: "json",
   },
   omnibuilder: {
-    label: "Projeto OmniBuilder",
+    label: "Projeto de Página",
     icon: Layout,
     defaultExport: "json",
   },
@@ -168,7 +168,7 @@ const ARTIFACT_TYPE_CONFIG: Record<
     defaultExport: "json",
   },
   simlab_report: {
-    label: "Relatório SimLab",
+    label: "Relatório de Simulação",
     icon: BarChart3,
     defaultExport: "json",
   },
@@ -266,7 +266,7 @@ function QualityScorePanel({ rubric, totalScore }: { rubric: Record<string, numb
             className={cn(
               "text-2xs h-4 px-2",
               totalScore >= 80
-                ? "border-green-500/40 text-green-600"
+                ? "border-success/40 text-success"
                 : totalScore >= 60
                 ? "border-warning/40 text-warning-strong"
                 : "border-destructive/40 text-destructive"

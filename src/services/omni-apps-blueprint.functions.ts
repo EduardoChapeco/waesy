@@ -219,7 +219,7 @@ export const OMNI_APP_BLUEPRINTS: Record<OmniAppId, OmniAppBlueprint> = {
   tourism: {
     id: "tourism",
     name: "Turismo, Pacotes & Corporativo",
-    tagline: "Experiência padrão CVC/Decolar com cotação via API, pacotes e portal do viajante",
+    tagline: "Experiência completa de turismo com cotação via API, pacotes e portal do viajante",
     description: "Provisiona catálogo turístico completo, dock de canais (Pacotes, Aéreo, Hotéis, Ônibus, Aluguel, Corporativo), cotação direta na API e área do viajante.",
     iconName: "Plane",
     category: "services",

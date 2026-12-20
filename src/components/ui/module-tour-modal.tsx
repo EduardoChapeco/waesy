@@ -84,7 +84,7 @@ export function ModuleTourModal({
     <Dialog open={open} onOpenChange={(val) => (!val ? handleClose() : undefined)}>
       <DialogContent className="sm:max-w-md p-0 overflow-hidden rounded-2xl bg-background">
         {/* Faixa Superior com Barra de Progresso em Fio */}
-        <div className="relative pt-6 px-6 pb-2">
+        <div className="relative pt-6 pl-6 pr-16 pb-2">
           <div className="flex items-center justify-between pb-3">
             <div className="flex items-center gap-2">
               <span className="text-2xs font-bold uppercase tracking-wider text-primary font-mono">
@@ -95,14 +95,6 @@ export function ModuleTourModal({
                 Etapa {currentSlideIndex + 1} de {slides.length}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={handleClose}
-              className="text-muted-foreground/60 hover:text-foreground p-1 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title="Fechar tour"
-            >
-              <X className="size-4" />
-            </button>
           </div>
 
           {/* Indicadores de Progresso (Pills) */}

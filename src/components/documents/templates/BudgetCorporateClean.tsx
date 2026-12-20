@@ -135,13 +135,13 @@ export const BudgetCorporateClean: React.FC<CommercialDocumentTemplateProps> = (
                     </span>
                   )}
                 </td>
-                <td className="py-4 px-3 align-top text-center font-mono font-semibold text-slate-700">
+                <td className="py-4 px-3 align-top text-center font-mono tabular-nums font-semibold text-slate-700 whitespace-nowrap">
                   {item.quantity}
                 </td>
-                <td className="py-4 px-3 align-top text-right font-mono font-medium text-slate-700">
+                <td className="py-4 px-3 align-top text-right font-mono tabular-nums font-medium text-slate-700 whitespace-nowrap">
                   {formatMoney(item.unitPriceCents)}
                 </td>
-                <td className="py-4 pl-4 align-top text-right font-mono font-bold text-slate-950">
+                <td className="py-4 pl-4 align-top text-right font-mono tabular-nums font-bold text-slate-950 whitespace-nowrap">
                   {formatMoney(item.totalPriceCents)}
                 </td>
               </tr>
@@ -152,27 +152,27 @@ export const BudgetCorporateClean: React.FC<CommercialDocumentTemplateProps> = (
 
       {/* ── 4. Fechamento de Totais ── */}
       <div className="flex flex-col items-end my-8 pt-4 border-t border-slate-200">
-        <div className="w-full sm:w-72 space-y-2 text-xs">
-          <div className="flex justify-between text-slate-600">
+        <div className="w-full sm:w-72 space-y-2 text-xs min-w-0">
+          <div className="flex justify-between gap-2 text-slate-600">
             <span>Subtotal dos Itens:</span>
-            <span className="font-mono font-semibold">{formatMoney(data.subtotalCents)}</span>
+            <span className="font-mono tabular-nums font-semibold whitespace-nowrap">{formatMoney(data.subtotalCents)}</span>
           </div>
           {data.discountCents && data.discountCents > 0 && (
-            <div className="flex justify-between text-emerald-600 font-medium">
+            <div className="flex justify-between gap-2 text-emerald-600 font-medium">
               <span>Desconto Comercial:</span>
-              <span className="font-mono">- {formatMoney(data.discountCents)}</span>
+              <span className="font-mono tabular-nums whitespace-nowrap">- {formatMoney(data.discountCents)}</span>
             </div>
           )}
-          <div className="flex items-center justify-between p-4 rounded-lg bg-slate-950 text-neutral-100 mt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-4 rounded-lg bg-slate-950 text-neutral-100 mt-3">
             <span className="font-bold text-xs uppercase tracking-wider">TOTAL LÍQUIDO</span>
-            <span className="font-mono font-black text-xl">{formatMoney(data.totalCents)}</span>
+            <span className="font-mono tabular-nums font-black text-xl whitespace-nowrap">{formatMoney(data.totalCents)}</span>
           </div>
         </div>
       </div>
 
       {/* ── 5. Pagamento, PIX & QR Code Soberano ── */}
       <div className="my-8 p-6 rounded-lg bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row items-center justify-between gap-6">
-        <div className="flex-1 space-y-2 text-xs">
+        <div className="flex-1 min-w-0 space-y-2 text-xs">
           <span className="font-bold uppercase tracking-wider text-slate-400 block mb-1">
             CONDIÇÕES DE PAGAMENTO E LIQUIDAÇÃO
           </span>

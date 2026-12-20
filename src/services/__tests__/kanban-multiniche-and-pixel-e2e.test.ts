@@ -769,7 +769,8 @@ describe("SPEC-20261114: Multi-Niche Kanban Flows, Synonyms, Sondagem & Briefing
     expect(turismoIndexSrc).toContain("<TourismProposalsManager");
 
     const cotacoesSrc = read("src/routes/workspace.turismo.cotacoes.tsx");
-    expect(cotacoesSrc).toContain("viewSwitcher={");
+    expect(cotacoesSrc).toContain("WorkspaceCanonicalToolbar");
+    expect(cotacoesSrc).toContain("viewModes={[");
     expect(cotacoesSrc).toContain("Sem cotações");
     expect(cotacoesSrc).toContain("onDrop={(e) =>");
 

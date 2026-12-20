@@ -77,7 +77,7 @@ function computeStatus(ob: Pick<FinancialObligation, "status" | "due_date">): Ob
   if (ob.status === "paid" || ob.status === "cancelled") {
     return ob.status;
   }
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
   if (ob.due_date < today) {
     return "overdue";
   }
@@ -253,6 +253,44 @@ export const markObligationAsPaid = createServerFn({ method: "POST" })
           .update({ agent_commission_status: "paid" })
           .eq("agent_payout_receipt_id", sqlTarget.source_id)
           .eq("store_id", identity.store_id);
+        try {
+          const { recordLedgerEntryCore } = await import("@/services/immutable-ledger.functions");
+          await recordLedgerEntryCore({
+            transactionType: "commission_payout",
+            amountCents: Number(settledTarget.amount_cents || 0),
+            storeId: identity.store_id,
+            referenceEntityType: "travel_commission_payout_receipt",
+            referenceEntityId: sqlTarget.source_id,
+            actorId: identity.id,
+            actorRole: identity.role ?? "admin",
+            metadata: { obligation_id: sqlTarget.id, payment_method: paymentMethod },
+          });
+        } catch {
+          // Não-bloqueante
+        }
+      } else if (
+        (sqlTarget.source_type === "operator_net_payable" || sqlTarget.source_type === "trip_operator_payable") &&
+        sqlTarget.source_id
+      ) {
+        if (sqlTarget.source_type === "operator_net_payable") {
+          await supabase
+            .from("travel_operator_billing_batches")
+            .update({
+              status: "paid",
+              paid_at: resolvedPaidAt,
+              updated_at: now,
+            })
+            .eq("id", sqlTarget.source_id)
+            .eq("store_id", identity.store_id);
+        } else {
+          await supabase
+            .from("travel_sale_financial_sheets")
+            .update({
+              updated_at: now,
+            })
+            .eq("trip_id", sqlTarget.source_id)
+            .eq("store_id", identity.store_id);
+        }
       }
     } else {
       // Fallback legado JSONB
@@ -267,6 +305,9 @@ export const markObligationAsPaid = createServerFn({ method: "POST" })
       const targetIndex = obligations.findIndex((o) => o.id === obligationId);
       if (targetIndex === -1) throw new Error("Conta a pagar não encontrada.");
       const target = obligations[targetIndex];
+      if (target.status === "paid") {
+        return target;
+      }
       target.status = "paid";
       target.paid_at = resolvedPaidAt;
       target.payment_method = paymentMethod;
@@ -291,7 +332,7 @@ export const markObligationAsPaid = createServerFn({ method: "POST" })
             ? "repasse_net_operadora"
             : settledTarget.category || "other";
 
-      await supabase.from("financial_transactions").insert({
+      const { error: ftErr } = await supabase.from("financial_transactions").insert({
         store_id: identity.store_id,
         type: "expense_other",
         amount_cents: expenseAmountCents,
@@ -300,6 +341,9 @@ export const markObligationAsPaid = createServerFn({ method: "POST" })
         reference_date: resolvedPaidAt.slice(0, 10),
         created_by: identity.id,
       });
+      if (ftErr) {
+        console.error("[financial-obligations] Falha ao lançar despesa no DRE:", ftErr.message);
+      }
 
       if (paymentMethod === "cash") {
         const { data: openRegister } = await supabase
@@ -312,12 +356,11 @@ export const markObligationAsPaid = createServerFn({ method: "POST" })
           .maybeSingle();
 
         if (openRegister) {
-          await supabase.from("cash_register_entries").insert({
+          const { error: cashErr } = await supabase.from("cash_register_entries").insert({
             cash_register_id: openRegister.id,
             order_id: null,
             amount_cents: expenseAmountCents,
-            entry_type: "cash",
-            payment_method: "cash",
+            entry_type: "out",
             notes: `Pagamento Conta: ${settledTarget.title}`,
             created_by: identity.id,
             channel_source: "pos_counter",
@@ -325,6 +368,9 @@ export const markObligationAsPaid = createServerFn({ method: "POST" })
             net_payout_cents: expenseAmountCents,
             external_reference_id: settledTarget.id,
           });
+          if (cashErr) {
+            console.error("[financial-obligations] Falha ao lançar saída no caixa:", cashErr.message);
+          }
         }
       }
     } catch (syncErr) {

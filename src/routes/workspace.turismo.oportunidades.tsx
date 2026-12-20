@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { createFileRoute } from "@tanstack/react-router";
-import { useState, useMemo, useId } from "react";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
+import { useState, useMemo, useId, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Phone,
@@ -28,6 +29,7 @@ import {
   AlertTriangle,
   Calculator,
   X,
+  List,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +39,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
 import {
   listOpportunityMatchesFn,
@@ -77,7 +80,7 @@ import type {
   StructuredPeriodSpec,
   StructuredRoomOccupancy,
 } from "@/lib/travel/opportunity-matching-engine";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 function mapUnifiedItemToUiMatch(item: UnifiedRadarOpportunityItem) {
@@ -145,7 +148,15 @@ export const Route = createFileRoute("/workspace/turismo/oportunidades")({
       return { matches: [], interests: [], contacts: [], store: null };
     }
   },
-  component: WorkspaceTurismoOportunidadesPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Oportunidades & Match de Viagens"
+      toolDescription="O radar de oportunidades e match de passageiros é exclusivo para agências de turismo."
+    >
+      <WorkspaceTurismoOportunidadesPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 type ActiveTab = "opportunities" | "interests" | "contacts";
@@ -167,7 +178,29 @@ export default function WorkspaceTurismoOportunidadesPage() {
   const [isOcrScannerOpen, setIsOcrScannerOpen] = useState(false);
   const [isOfferAnalyzerOpen, setIsOfferAnalyzerOpen] = useState(false);
   const [isWhatsAppExtensionOpen, setIsWhatsAppExtensionOpen] = useState(false);
-  const [boardGrouping, setBoardGrouping] = useState<"stage" | "month" | "destination" | "temperature" | "grid">("stage");
+  const [boardGrouping, setBoardGrouping] = useState<
+    "list" | "stage" | "month" | "destination" | "temperature" | "grid"
+  >(() => {
+    if (typeof window !== "undefined") {
+      const saved = window.localStorage.getItem("waesy.oportunidades.viewMode");
+      if (
+        saved === "list" ||
+        saved === "stage" ||
+        saved === "month" ||
+        saved === "destination" ||
+        saved === "temperature" ||
+        saved === "grid"
+      ) {
+        return saved;
+      }
+    }
+    return "stage";
+  });
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem("waesy.oportunidades.viewMode", boardGrouping);
+    }
+  }, [boardGrouping]);
   const [selectedMatch, setSelectedMatch] = useState<any | null>(null);
 
   const handleOcrOfferExtractedAndMatch = async (extracted: ExtractedTravelAdDTO) => {
@@ -176,7 +209,7 @@ export default function WorkspaceTurismoOportunidadesPage() {
         data: extracted,
       });
       toast.success(
-        `Oferta "${res.offer.title}" publicada! ${res.radarMatchesFound} match(es) gerados no Radar e ${res.matchedCrmLeadsCount} lead(s) compatíveis.`,
+        `Oferta "${res.offer?.title || extracted.title}" publicada! ${res.radarMatchesFound} match(es) gerados no Radar e ${res.matchedCrmLeadsCount} lead(s) compatíveis.`,
       );
       queryClient.invalidateQueries({ queryKey: ["travel-opportunities"] });
       queryClient.invalidateQueries({ queryKey: ["unified-radar-opportunities"] });
@@ -381,7 +414,7 @@ export default function WorkspaceTurismoOportunidadesPage() {
   }, [matches, search, statusFilter]);
 
   const boardColumns = useMemo(() => {
-    if (boardGrouping === "grid") return null;
+    if (boardGrouping === "grid" || boardGrouping === "list") return null;
 
     if (boardGrouping === "stage") {
       const stages = [
@@ -497,177 +530,136 @@ export default function WorkspaceTurismoOportunidadesPage() {
           : "pb-20 sm:pb-12",
       )}
     >
-      {/* Barra de Topo Canônica do Workspace */}
+      {/* Barra de Topo Canônica do Workspace (Unificada sem segunda barra manual) */}
       <WorkspaceCanonicalToolbar
         className="shrink-0"
-        title="Radar Comercial & Oportunidades"
+        tabs={[
+          { id: "opportunities", label: "Radar", icon: TrendingUp, count: matches.length },
+          { id: "interests", label: "Interesses", icon: Calendar, count: interests.length },
+          { id: "contacts", label: "Pré-CRM", icon: Users, count: contacts.length },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(id) => {
+          if (id === "opportunities" || id === "interests" || id === "contacts") {
+            setActiveTab(id);
+          }
+        }}
+        viewModes={
+          activeTab === "opportunities"
+            ? [
+                { id: "list", label: "Lista", icon: List },
+                { id: "stage", label: "Kanban", icon: Columns },
+                { id: "grid", label: "Grade", icon: LayoutGrid },
+              ]
+            : undefined
+        }
+        activeViewMode={
+          activeTab === "opportunities"
+            ? boardGrouping === "list"
+              ? "list"
+              : boardGrouping === "grid"
+                ? "grid"
+                : "stage"
+            : undefined
+        }
+        onViewModeChange={
+          activeTab === "opportunities"
+            ? (mode) => {
+                if (mode === "list" || mode === "grid") setBoardGrouping(mode);
+                else setBoardGrouping("stage");
+              }
+            : undefined
+        }
         searchPlaceholder="Buscar por viajante, destino ou pacote..."
         searchValue={search}
         onSearchChange={setSearch}
+        filters={
+          activeTab === "opportunities"
+            ? [
+                {
+                  id: "grouping",
+                  label: "Agrupamento",
+                  value: boardGrouping,
+                  defaultValue: "stage",
+                  options: [
+                    { label: "Funil (Kanban)", value: "stage" },
+                    { label: "Lista (Tabela)", value: "list" },
+                    { label: "Por Mês", value: "month" },
+                    { label: "Por Destino", value: "destination" },
+                    { label: "Por Pontuação", value: "temperature" },
+                    { label: "Grade", value: "grid" },
+                  ],
+                  onChange: (val) => setBoardGrouping(val as any),
+                },
+                {
+                  id: "status",
+                  label: "Status",
+                  value: statusFilter,
+                  options: [
+                    { label: "Todas as Oportunidades", value: "all" },
+                    { label: "Alta Prioridade (>= 80%)", value: "high_priority" },
+                    { label: "Novas Detectadas", value: "new" },
+                    { label: "Abordadas", value: "approached" },
+                    { label: "Promovidas ao CRM", value: "promoted_to_crm" },
+                    { label: "Descartadas", value: "dismissed" },
+                  ],
+                  onChange: setStatusFilter,
+                },
+                {
+                  id: "source",
+                  label: "Origem",
+                  value: sourceTypeFilter,
+                  options: [
+                    { label: "Todas as Origens", value: "all" },
+                    { label: "Propostas Enviadas", value: "proposal" },
+                    { label: "Capturas InfoTravel", value: "quote_capture" },
+                    { label: "Pacotes / Ofertas", value: "catalog_package" },
+                    { label: "Cotações Salvas", value: "agency_quote" },
+                  ],
+                  onChange: setSourceTypeFilter,
+                },
+              ]
+            : undefined
+        }
         onOpenDashboard={() => setIsDashboardOpen(true)}
+        secondaryActions={[
+          {
+            label: "Importar Lote",
+            icon: Upload,
+            onClick: () => setIsBulkImportOpen(true),
+          },
+          {
+            label: isOcrScannerOpen ? "Fechar Scanner OCR" : "Escanear OCR",
+            icon: Upload,
+            onClick: () => setIsOcrScannerOpen((prev) => !prev),
+          },
+          {
+            label: "Analisar Orçamento",
+            icon: Calculator,
+            onClick: () => setIsOfferAnalyzerOpen(true),
+          },
+          {
+            label: "WhatsApp",
+            icon: Phone,
+            onClick: () => setIsWhatsAppExtensionOpen(true),
+          },
+          ...(activeTab === "opportunities"
+            ? [
+                {
+                  label: isReevaluating ? "Reavaliando..." : "Reavaliar Radar",
+                  icon: RefreshCw,
+                  disabled: isReevaluating,
+                  onClick: handleReevaluateRadar,
+                },
+              ]
+            : []),
+        ]}
         primaryAction={{
           label: "Novo Interesse",
           icon: Plus,
           onClick: () => setIsNewInterestOpen(true),
         }}
-        secondaryAction={{
-          label: "Importar Lote",
-          icon: Upload,
-          onClick: () => setIsBulkImportOpen(true),
-        }}
       />
-
-      {/* Navegação entre Abas */}
-      <div className="px-4 py-2 border-b border-border bg-card flex flex-wrap items-center justify-between gap-4 shrink-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant={activeTab === "opportunities" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveTab("opportunities")}
-            className="h-11 min-h-11 px-4 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <TrendingUp className="size-4 mr-2" />
-            Radar ({matches.length})
-          </Button>
-          <Button
-            variant={activeTab === "interests" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveTab("interests")}
-            className="h-11 min-h-11 px-4 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Calendar className="size-4 mr-2" />
-            Interesses ({interests.length})
-          </Button>
-          <Button
-            variant={activeTab === "contacts" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setActiveTab("contacts")}
-            className="h-11 min-h-11 px-4 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Users className="size-4 mr-2" />
-            Pré-CRM ({contacts.length})
-          </Button>
-          <Button
-            variant={isOcrScannerOpen ? "default" : "outline"}
-            size="sm"
-            onClick={() => setIsOcrScannerOpen((prev) => !prev)}
-            className="h-11 min-h-11 px-4 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Upload className="size-4 mr-2" />
-            Escanear OCR
-          </Button>
-          <Button
-            variant={isOfferAnalyzerOpen ? "default" : "outline"}
-            size="sm"
-            onClick={() => setIsOfferAnalyzerOpen(true)}
-            className="h-11 min-h-11 px-4 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Calculator className="size-4 mr-2" />
-            Analisar Orçamento
-          </Button>
-          <Button
-            variant={isWhatsAppExtensionOpen ? "default" : "outline"}
-            size="sm"
-            onClick={() => setIsWhatsAppExtensionOpen(true)}
-            className="h-11 min-h-11 px-4 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Phone className="size-4 mr-2 text-success" />
-            WhatsApp
-          </Button>
-        </div>
-
-        {/* Filtro de Status e Agrupamento para Oportunidades */}
-        {activeTab === "opportunities" && (
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Seletor de Agrupamento Multi-Board */}
-            <div className="flex flex-wrap items-center gap-1 border border-border rounded-lg p-1 bg-muted/20">
-              <Button
-                variant={boardGrouping === "stage" ? "default" : "ghost"}
-                size="sm"
-                onClick={() => setBoardGrouping("stage")}
-                className="h-11 min-h-11 px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Columns className="size-3.5 mr-1" />
-                Funil
-              </Button>
-              <Button
-                variant={boardGrouping === "month" ? "default" : "ghost"}
-                size="sm"
-                onClick={() => setBoardGrouping("month")}
-                className="h-11 min-h-11 px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Calendar className="size-3.5 mr-1" />
-                Mês
-              </Button>
-              <Button
-                variant={boardGrouping === "destination" ? "default" : "ghost"}
-                size="sm"
-                onClick={() => setBoardGrouping("destination")}
-                className="h-11 min-h-11 px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <MapPin className="size-3.5 mr-1" />
-                Destino
-              </Button>
-              <Button
-                variant={boardGrouping === "temperature" ? "default" : "ghost"}
-                size="sm"
-                onClick={() => setBoardGrouping("temperature")}
-                className="h-11 min-h-11 px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <TrendingUp className="size-3.5 mr-1" />
-                Score
-              </Button>
-              <Button
-                variant={boardGrouping === "grid" ? "default" : "ghost"}
-                size="sm"
-                onClick={() => setBoardGrouping("grid")}
-                className="h-11 min-h-11 px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <LayoutGrid className="size-3.5 mr-1" />
-                Grade
-              </Button>
-            </div>
-
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger aria-label="Filtrar por status" className="w-full sm:w-48 h-11 min-h-11 bg-background text-sm">
-                <SelectValue placeholder="Filtrar status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas as Oportunidades</SelectItem>
-                <SelectItem value="high_priority">Alta Prioridade (&ge; 80%)</SelectItem>
-                <SelectItem value="new">Novas Detectadas</SelectItem>
-                <SelectItem value="approached">Abordadas</SelectItem>
-                <SelectItem value="promoted_to_crm">Promovidas ao CRM</SelectItem>
-                <SelectItem value="dismissed">Descartadas</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Select value={sourceTypeFilter} onValueChange={setSourceTypeFilter}>
-              <SelectTrigger aria-label="Filtrar por origem" className="w-full sm:w-48 h-11 min-h-11 bg-background text-sm">
-                <SelectValue placeholder="Origem da Oferta" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas as Origens</SelectItem>
-                <SelectItem value="proposal">Propostas Enviadas</SelectItem>
-                <SelectItem value="quote_capture">Capturas InfoTravel</SelectItem>
-                <SelectItem value="catalog_package">Pacotes / Ofertas</SelectItem>
-                <SelectItem value="agency_quote">Cotações Salvas</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isReevaluating}
-              onClick={handleReevaluateRadar}
-              className="h-11 min-h-11 px-4 text-xs font-medium gap-2 focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <RefreshCw className={cn("size-4 motion-reduce:animate-none", isReevaluating && "animate-spin motion-reduce:animate-none")} />
-              <span>{isReevaluating ? "Reavaliando..." : "Reavaliar Radar"}</span>
-            </Button>
-          </div>
-        )}
-      </div>
 
       {/* Conteúdo Principal */}
       <main
@@ -774,6 +766,95 @@ export default function WorkspaceTurismoOportunidadesPage() {
                     </div>
                   );
                 })}
+              </div>
+            ) : boardGrouping === "list" ? (
+              <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
+                <div className="overflow-x-auto scroll-area-carousel native-scroll">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/40 hover:bg-muted/40">
+                        <TableHead>Viajante</TableHead>
+                        <TableHead>Destino</TableHead>
+                        <TableHead>Score</TableHead>
+                        <TableHead>Valor</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead className="text-right">Ações</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredMatches.map((m: any) => {
+                        const totalCents = Number(
+                          m.offer?.effectiveTotalCents || m.offer?.totalPriceCents || 0,
+                        );
+                        return (
+                          <TableRow key={m.id} className="hover:bg-muted/30 transition-colors">
+                            <TableCell className="align-middle py-3">
+                              <div className="space-y-1">
+                                <div className="font-semibold text-sm text-foreground">
+                                  {m.contact?.fullName || "Viajante"}
+                                </div>
+                                {m.contact?.whatsapp && (
+                                  <div className="text-xs font-mono text-muted-foreground">
+                                    {m.contact.whatsapp}
+                                  </div>
+                                )}
+                              </div>
+                            </TableCell>
+                            <TableCell className="align-middle">
+                              <div className="space-y-1">
+                                <div className="text-sm font-medium text-foreground">
+                                  {m.offer?.destination || m.offer?.title || "Oferta"}
+                                </div>
+                                <div className="text-xs text-muted-foreground">
+                                  {m.offer?.datesDisplayText || "Período definido"}
+                                </div>
+                              </div>
+                            </TableCell>
+                            <TableCell className="align-middle">
+                              <Badge variant="outline" className="font-mono text-xs">
+                                {Math.round(Number(m.matchScore || 0))}%
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="align-middle font-mono tabular-nums text-sm font-bold text-foreground">
+                              {totalCents > 0 ? formatMoney(totalCents) : "Sob consulta"}
+                            </TableCell>
+                            <TableCell className="align-middle">
+                              <Badge variant="secondary" className="text-xs">
+                                {m.status === "promoted_to_crm"
+                                  ? "No CRM"
+                                  : m.status === "approached"
+                                    ? "Abordada"
+                                    : m.status === "dismissed"
+                                      ? "Descartada"
+                                      : "Nova"}
+                              </Badge>
+                            </TableCell>
+                            <TableCell className="align-middle text-right">
+                              <div className="inline-flex items-center justify-end gap-2">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={() => handleOpenWhatsApp(m)}
+                                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  WhatsApp
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  onClick={() => setSelectedMatch(m)}
+                                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  Detalhes
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -919,7 +1000,7 @@ export default function WorkspaceTurismoOportunidadesPage() {
               {/* Resumo do Match */}
               <div className="p-4 bg-muted/40 rounded-lg space-y-2 border border-border">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-foreground">Score Final Composto</span>
+                  <span className="text-sm font-semibold text-foreground">Pontuação Geral</span>
                   <Badge
                     variant={selectedMatch.matchScore >= 80 ? "success" : "secondary"}
                     className="text-sm font-bold px-3 py-1"
@@ -1192,8 +1273,8 @@ function NewInterestSheet({ open, onOpenChange, onSuccess }: NewInterestSheetPro
       });
 
       const destList = destinationTags.map((d) => d.label);
-      const installmentCents = maxInstallment ? Math.round(parseFloat(maxInstallment) * 100) : null;
-      const totalCents = maxTotalBudget ? Math.round(parseFloat(maxTotalBudget) * 100) : null;
+      const installmentCents = maxInstallment ? parseReaisToCents(maxInstallment) : null;
+      const totalCents = maxTotalBudget ? parseReaisToCents(maxTotalBudget) : null;
       const totalAdults = roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0);
       const allChildrenAges = roomOccupancies.flatMap((r) => r.childrenAges || []);
 
@@ -1637,9 +1718,9 @@ function BulkImportSheet({ open, onOpenChange, onSuccess }: BulkImportSheetProps
         .filter(Boolean);
 
       const targetMonth = parts[3]?.trim() || undefined;
-      const installmentRaw = parts[4]?.replace(/[^\d.]/g, "") || "";
+      const installmentRaw = parts[4]?.trim() || "";
       const maxInstallmentCents = installmentRaw
-        ? Math.round(parseFloat(installmentRaw) * 100)
+        ? (parseReaisToCents(installmentRaw) ?? undefined)
         : undefined;
 
       const adults = parseInt(parts[5]?.trim() || "2", 10) || 2;

@@ -24,6 +24,7 @@ import { formatMoney } from "@/lib/money";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { getPublicExperienceDocumentBySlug } from "@/services/builder.functions";
 import { ProductAiSdrChat } from "@/components/commerce/product-ai-sdr-chat";
+import { EntityFormBindingsSlot } from "@/components/leads/entity-form-bindings-slot";
 import { addToCart } from "@/services/cart.functions";
 import { registerStorefrontProductInterest } from "@/services/tourism.functions";
 import { getIdentity } from "@/services/identity.functions";
@@ -336,10 +337,15 @@ function TravelProductReserveView({
         }).catch(() => {});
       }
       try {
+        const selectedOptionsPayload: Record<string, string> = {};
+        if (selectedDeparture?.id) selectedOptionsPayload.departure_id = String(selectedDeparture.id);
+        if (selectedDeparture?.label) selectedOptionsPayload.departure_label = String(selectedDeparture.label);
+        if (selectedDeparture?.departure_date) selectedOptionsPayload.departure_date = String(selectedDeparture.departure_date);
         await addToCart({
           data: {
             variantId: targetVariantId,
             quantity: defaultPaxCount,
+            ...(Object.keys(selectedOptionsPayload).length > 0 ? { options: selectedOptionsPayload } : {}),
           },
         });
         toast.success("Pacote de viagem adicionado ao carrinho!");
@@ -1116,6 +1122,13 @@ function ProductContent({
       ) : (
         <ProductDetailMobile {...viewProps} />
       )}
+
+      <EntityFormBindingsSlot
+        storeId={product.store_id || (product as any)?.storeId || (product as any)?.store?.id}
+        entityKind="product"
+        entityId={product.id}
+        entityTitle={product.title}
+      />
 
       {/* Sheets & Modais Globais */}
       <SizeGuideSheet open={sizeGuideOpen} onOpenChange={setSizeGuideOpen} />

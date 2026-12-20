@@ -94,7 +94,7 @@ const LAYOUT_VARIANTS: Array<{ id: HomeLayoutVariant; label: string; desc: strin
   { id: "carousel", label: "Carrossel Deslizante (Banner)", desc: "Trilho com snap scroll horizontal e dots" },
   { id: "cards_action_grid", label: "Grade de Cards / Botões (2x2)", desc: "Cards clicáveis estilo botão com ícone ou background personalizado" },
   { id: "custom_buttons", label: "Botões de Ação Personalizados", desc: "Grade de atalhos rápidos com background e badges configuráveis" },
-  { id: "horizontal_scroll", label: "Menu Deslizante (Noor / iFood)", desc: "Trilho contínuo sem quebra de linha" },
+  { id: "horizontal_scroll", label: "Menu Deslizante (Horizontal)", desc: "Trilho contínuo sem quebra de linha" },
   { id: "bento_grid", label: "Bento Grid Modular (Tetris)", desc: "Composição em blocos com spans flexíveis" },
   { id: "grid_2d", label: "Grade Bidimensional (4 Colunas)", desc: "Grade estática em colunas uniformes" },
   { id: "native_dock", label: "Dock Flutuante Nativo", desc: "Barra de atalhos rápidos com física elástica" },
@@ -102,10 +102,10 @@ const LAYOUT_VARIANTS: Array<{ id: HomeLayoutVariant; label: string; desc: strin
 
 const ASPECT_RATIOS: Array<{ id: HomeAspectRatio; label: string; ratioDesc: string }> = [
   { id: "slim_desktop", label: "Desktop Fino Panorâmico (28:9)", ratioDesc: "Slider fino anti-corte para desktops e monitores ultrawide" },
-  { id: "ifood", label: "iFood Panorâmico (21:9)", ratioDesc: "Ideal para banners horizontais mobile" },
+  { id: "ifood", label: "Banner Panorâmico (21:9)", ratioDesc: "Ideal para banners horizontais mobile" },
   { id: "16:9", label: "Cinema / Vídeo (16:9)", ratioDesc: "Proporção universal widescreen" },
   { id: "4:3", label: "Clássico Fotográfico (4:3)", ratioDesc: "Proporção editorial para fotos" },
-  { id: "1:1", label: "Quadrado Perfeito (1:1)", ratioDesc: "Botões de categorias e ícones iFood" },
+  { id: "1:1", label: "Quadrado Perfeito (1:1)", ratioDesc: "Botões de categorias e ícones rápidos" },
   { id: "4:5", label: "Vertical Feed (4:5)", ratioDesc: "Proporção vertical clássica de posts e cards" },
   { id: "9:16", label: "Story / Reels Vertical (9:16)", ratioDesc: "Proporção de vídeo e momento" },
   { id: "auto", label: "Automático / Responsivo", ratioDesc: "Ajuste dinâmico conforme conteúdo" },
@@ -126,7 +126,7 @@ export const CANONICAL_PRESETS = [
   { key: "classifieds_rail", title: "Classificados & Desapegos", layout: "carousel", aspect: "4:3", desc: "Trilho com classificados recentes de veículos, imóveis e produtos" },
   { key: "places_directory_rail", title: "Lugares e Empresas", layout: "horizontal_scroll", aspect: "16:9", desc: "Guia comercial com contato direto de WhatsApp" },
   { key: "jobs_rail", title: "Vagas de Emprego", layout: "carousel", aspect: "16:9", desc: "Vagas de trabalho recentes na cidade" },
-  { key: "procedural_infinite_feed", title: "Descoberta Procedural Contínua", layout: "grid_2d", aspect: "auto", desc: "Feed algorítmico contínuo intercalando produtos, anúncios e lojas" },
+  { key: "procedural_infinite_feed", title: "Descoberta Contínua", layout: "grid_2d", aspect: "auto", desc: "Feed contínuo intercalando produtos, anúncios e lojas" },
   { key: "vertical_reels_carousel", title: "Carrossel Vertical / Reels", layout: "carousel", aspect: "9:16", desc: "Stories e vídeos curtos verticais 9:16 de alta conversão" },
   { key: "mosaic_gallery_showcase", title: "Galeria Mosaico", layout: "bento_grid", aspect: "4:3", desc: "Mosaico editorial de fotos e banners clicáveis" },
   { key: "canonical_video_player", title: "Vídeo em Destaque", layout: "slim_slider", aspect: "16:9", desc: "Seção de vídeo widescreen com CTA de conversão" },
@@ -258,7 +258,7 @@ function AdminMasterHomeEditorPage() {
       });
       window.location.href = `/workspace/builder/${res.documentId}/editor?from=admin-master`;
     } catch (e: any) {
-      toast.error(e.message || "Falha ao abrir Omni Builder.");
+      toast.error(e.message || "Falha ao abrir o Construtor de Páginas.");
     } finally {
       setIsOpeningOmniBuilder(false);
     }
@@ -587,7 +587,7 @@ function AdminMasterHomeEditorPage() {
             className="gap-2 h-11 min-h-11 font-semibold cursor-pointer"
           >
             <Layout size={16} />
-            <span>{isOpeningOmniBuilder ? "Abrindo..." : "Editar no Omni Builder"}</span>
+            <span>{isOpeningOmniBuilder ? "Abrindo..." : "Editar no Construtor"}</span>
           </Button>
 
           <Button

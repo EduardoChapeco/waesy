@@ -193,8 +193,11 @@ export function PreBoardingPresentationStudio({
   }, [selectedTripId]);
 
   const handleLoadDepartureIntoStudio = (dep: any) => {
-    if (typeof dep?.id === "string" && dep.id) {
-      setSelectedTripId(dep.id);
+    const resolvedTripId =
+      (typeof dep?.trip_id === "string" && dep.trip_id) ||
+      (typeof dep?.id === "string" && dep.id && !dep.id.startsWith("group:") ? dep.id : "");
+    if (resolvedTripId) {
+      setSelectedTripId(resolvedTripId);
     }
     setCustomTitle(`Guia de Pré-Embarque — ${dep.destination || ""}`);
     setCustomDestination(dep.destination || "");
@@ -590,7 +593,7 @@ export function PreBoardingPresentationStudio({
               <p className="text-xs text-muted-foreground">
                 {isPassengerPortal
                   ? `Preparado por ${resolvedAgencyName} com informações oficiais dos seus voos, hospedagem e destino.`
-                  : "Escolha o template visual, aplique o Brand Kit com a logo da empresa, edite cada slide em tempo real e baixe em PDF ou outros formatos."}
+                  : "Escolha o modelo visual, aplique a Identidade Visual com a logo da empresa, edite cada slide em tempo real e baixe em PDF ou outros formatos."}
               </p>
             </div>
           </div>
@@ -631,7 +634,7 @@ export function PreBoardingPresentationStudio({
               [
                 { id: "editorial_deck", label: "Editorial Clean 16:9" },
                 { id: "dark_luxury_deck", label: "Luxury Dark 16:9" },
-                { id: "corporate_pitch_deck", label: "Corporativo Brand Kit" },
+                { id: "corporate_pitch_deck", label: "Corporativo (Identidade Visual)" },
               ] as const
             ).map((tpl) => (
               <button

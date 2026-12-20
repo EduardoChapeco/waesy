@@ -133,6 +133,16 @@ const INTERNAL_SENSITIVE_ATTR_KEYS = new Set([
   "commission_rate",
   "commission_cents",
   "supplier_internal_code",
+  "internal_pricing",
+  "supplier_net_cents",
+  "operator_table_price_cents",
+  "embedded_commission_pct",
+  "embedded_commission_cents",
+  "agency_markup_over_pct",
+  "agency_markup_over_cents",
+  "agency_service_fee_cents",
+  "net_agency_margin_cents",
+  "net_agency_margin_pct",
 ]);
 
 function stripSensitiveNestedKeys(value: unknown, depth = 0): unknown {
@@ -229,9 +239,9 @@ export function mapDatabaseRowToUnifiedListing(
       accepts_pix: row.accepts_pix ?? rawAttrs.accepts_pix ?? true,
       pix_discount_percent: Number(row.pix_discount_percent ?? rawAttrs.pix_discount_percent ?? 0),
       accepts_card: row.accepts_card ?? rawAttrs.accepts_card ?? true,
-      max_installments: Number(row.max_installments ?? rawAttrs.max_installments ?? 12),
+      max_installments: Number(row.max_installments ?? rawAttrs.max_installments ?? 1),
       fee_free_installments: Number(
-        row.fee_free_installments ?? rawAttrs.fee_free_installments ?? 6,
+        row.fee_free_installments ?? rawAttrs.fee_free_installments ?? 0,
       ),
       accepts_cash: row.accepts_cash ?? rawAttrs.accepts_cash ?? false,
       accepts_trade: row.accepts_trade ?? rawAttrs.accepts_trade ?? false,

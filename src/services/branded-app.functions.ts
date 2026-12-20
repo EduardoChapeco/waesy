@@ -539,7 +539,7 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         .order("name", { ascending: true }),
       db
         .from("collections")
-        .select("id, name, slug, description, cover_url, visibility_scope, product_collections(product_id)")
+        .select("id, name, slug, description, cover_url, product_collections(product_id)")
         .eq("store_id", storeId)
         .eq("status", "active")
         .order("name", { ascending: true }),
@@ -547,7 +547,7 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
         .from("products")
         .select(
           `
-          id, title, slug, description, price_cents, compare_at_cents, status, category_id, is_featured, attributes,
+          id, title, slug, description, price_cents, compare_at_cents, status, attributes,
           product_media(url, alt, sort_order),
           product_variants(id, sku, price_override_cents, stock_on_hand, attributes),
           product_collections(collection_id),
@@ -901,6 +901,9 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
       };
     });
 
+    const { loadPublicCmsCollectionsInternal } = await import("@/services/cms-collections.functions");
+    const cmsCollections = await loadPublicCmsCollectionsInternal(getServerClient(), storeId);
+
     return {
       store: {
         id: storeRow.id,
@@ -978,6 +981,7 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
       nextMagazineIssue: nextMagazineIssueRes?.data || null,
       subscriptionPlans: subscriptionPlansRes?.data || [],
       sponsors: sponsorsRes?.data || [],
+      cmsCollections,
       leadForms: (formsRes.data || []).map((f: any) => ({
         ...f,
         fields: Array.isArray(f.fields)
@@ -1234,7 +1238,7 @@ export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
       .from("products")
       .select(
         `
-        id, title, slug, description, price_cents, compare_at_cents, status, category_id, is_featured, attributes,
+        id, title, slug, description, price_cents, compare_at_cents, status, attributes,
         product_media(url, alt, sort_order),
         product_variants(id, sku, price_override_cents, stock_on_hand, attributes),
         product_option_groups(sort_order, option_groups(id, display_name, selection_type, is_required, option_values(id, label, price_modifier_cents, is_active))),
@@ -1244,7 +1248,6 @@ export const getBrandedAppInfiniteCatalogFn = createServerFn({ method: "GET" })
       )
       .eq("store_id", storeId)
       .in("status", ["published", "active"])
-      .order("is_featured", { ascending: false })
       .order("created_at", { ascending: false })
       .range(offset, offset + limit - 1);
 
@@ -1419,7 +1422,7 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
           ? db
               .from("tourism_trips")
               .select(
-                "id, trip_number, title, destination_city, travel_start_date, travel_end_date, total_cents, status, operator_name, cover_image_url, flights, hotels, transfers, tours, itinerary, tariff_rules, financial_details, portal_content, tourism_vouchers(public_token, voucher_code), travel_trip_official_documents(id, doc_category, title, original_pdf_url, is_visible_to_client, created_at), travel_flight_change_cases(*, alternatives:travel_flight_alternatives(*))",
+                "id, trip_number, title, client_name, destination_city, travel_start_date, travel_end_date, total_cents, status, operator_name, cover_image_url, flights, hotels, transfers, tours, itinerary, tariff_rules, financial_details, portal_content, tourism_vouchers(id, public_token, voucher_code, voucher_type, destination), travel_trip_official_documents(id, doc_category, title, original_pdf_url, is_visible_to_client, created_at), travel_trip_installment_boletos(*)",
               )
               .eq("store_id", storeId)
               .or(tripOrParts.join(","))
@@ -1678,34 +1681,93 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
         notes: a.notes || null,
       }));
 
+      const rawTripsList = tripsRes.data || [];
+      let storeVisasList: any[] = [];
+      let storeDeparturesList: any[] = [];
+      let storeChecklistList: any[] = [];
+      if (rawTripsList.length > 0) {
+        const [vRes, dRes] = await Promise.all([
+          db.from("travel_visas").select("*").eq("store_id", storeId).order("created_at", { ascending: false }).limit(50),
+          db.from("travel_departures_kanban").select("*").eq("store_id", storeId).order("created_at", { ascending: false }).limit(50),
+        ]);
+        storeVisasList = vRes.data || [];
+        storeDeparturesList = dRes.data || [];
+        const depIds = storeDeparturesList.map((d: any) => d.id).filter(Boolean);
+        if (depIds.length > 0) {
+          const { data: chkData } = await db
+            .from("boarding_checklist_items")
+            .select("*")
+            .eq("store_id", storeId)
+            .in("departure_id", depIds)
+            .order("sort_order", { ascending: true });
+          storeChecklistList = chkData || [];
+        }
+      }
+
       const trips = [
-        ...(tripsRes.data || []).map((t: any) => ({
-          id: String(t.id),
-          title: t.title || t.destination_city || "Viagem",
-          destination: t.destination_city || null,
-          locator_code: t.trip_number || null,
-          departure_date: t.travel_start_date || null,
-          return_date: t.travel_end_date || null,
-          status: t.status || "active",
-          voucher_url: t.tourism_vouchers?.[0]?.public_token
-            ? `/voucher/${t.tourism_vouchers[0].public_token}`
-            : null,
-          total_cents: t.total_cents ?? null,
-          operator_name: t.operator_name || null,
-          cover_image_url: t.cover_image_url || null,
-          flights: Array.isArray(t.flights) ? t.flights : [],
-          hotels: Array.isArray(t.hotels) ? t.hotels : [],
-          transfers: Array.isArray(t.transfers) ? t.transfers : [],
-          tours: Array.isArray(t.tours) ? t.tours : [],
-          itinerary: Array.isArray(t.itinerary) ? t.itinerary : [],
-          tariff_rules: t.tariff_rules || null,
-          financial_details: t.financial_details || null,
-          portal_content: t.portal_content || null,
-          official_documents: Array.isArray(t.travel_trip_official_documents)
-            ? t.travel_trip_official_documents.filter((d: any) => d.is_visible_to_client !== false)
-            : [],
-          flight_changes: Array.isArray(t.travel_flight_change_cases) ? t.travel_flight_change_cases : [],
-        })),
+        ...rawTripsList.map((t: any) => {
+          const tClient = String(t.client_name || "").trim().toLowerCase();
+          const tDepDate = t.travel_start_date ? String(t.travel_start_date).slice(0, 10) : "";
+          const matchedVisas = storeVisasList.filter((v: any) => {
+            const vNotes = String(v.notes || "");
+            const vName = String(v.client_name || "").trim().toLowerCase();
+            return (t.trip_number && vNotes.includes(t.trip_number)) || (t.id && vNotes.includes(t.id)) || (tClient && vName === tClient);
+          });
+          const matchedDep =
+            storeDeparturesList.find(
+              (d: any) =>
+                d.trip_id === t.id ||
+                (tClient && String(d.client_name || "").trim().toLowerCase() === tClient && (!tDepDate || String(d.departure_date || "").slice(0, 10) === tDepDate)),
+            ) || null;
+          const matchedChk = matchedDep ? storeChecklistList.filter((c: any) => c.departure_id === matchedDep.id) : [];
+          const publicToken = t.portal_content?.public_token || null;
+          const allVouchers = [
+            ...(Array.isArray(t.tourism_vouchers) ? t.tourism_vouchers : []),
+            ...(Array.isArray(t.travel_vouchers)
+              ? t.travel_vouchers.map((sv: any) => ({
+                  id: sv.id,
+                  public_token: sv.qr_code_hash || sv.voucher_number || sv.id,
+                  voucher_code: sv.voucher_number,
+                  title: sv.title,
+                  status: sv.status,
+                }))
+              : []),
+          ];
+          return {
+            id: String(t.id),
+            title: t.title || t.destination_city || "Viagem",
+            destination: t.destination_city || null,
+            locator_code: t.trip_number || null,
+            departure_date: t.travel_start_date || null,
+            return_date: t.travel_end_date || null,
+            status: t.status || "active",
+            voucher_url: allVouchers[0]?.public_token
+              ? `/voucher/${allVouchers[0].public_token}`
+              : null,
+            portal_url: publicToken ? `/viajante/viagem/${t.id}?token=${publicToken}` : `/viajante/viagem/${t.id}`,
+            portal_token: publicToken,
+            vouchers: allVouchers,
+            boletos: Array.isArray(t.travel_trip_installment_boletos) ? t.travel_trip_installment_boletos : [],
+            visas: matchedVisas,
+            boarding_card: matchedDep,
+            boarding_checklist: matchedChk,
+            total_cents: t.total_cents ?? null,
+            operator_name: t.operator_name || null,
+            cover_image_url: t.cover_image_url || null,
+            flights: Array.isArray(t.flights) ? t.flights : [],
+            hotels: Array.isArray(t.hotels) ? t.hotels : [],
+            transfers: Array.isArray(t.transfers) ? t.transfers : [],
+            tours: Array.isArray(t.tours) ? t.tours : [],
+            itinerary: Array.isArray(t.itinerary) ? t.itinerary : [],
+            tariff_rules: t.tariff_rules || null,
+            financial_details: t.financial_details || null,
+            portal_content: t.portal_content || null,
+            official_documents: Array.isArray(t.travel_trip_official_documents)
+              ? t.travel_trip_official_documents.filter((d: any) => d.is_visible_to_client !== false)
+              : [],
+            flight_changes: Array.isArray(t.travel_flight_change_cases) ? t.travel_flight_change_cases : [],
+          };
+        }),
         ...(inquiriesRes.data || []).map((inq: any) => ({
           id: String(inq.id),
           title: inq.tourism_experiences?.title || "Reserva Turística",
@@ -1716,6 +1778,7 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
           status: inq.status || "pending",
           voucher_url: inq.voucher_code ? `/voucher/${inq.voucher_code}` : null,
           total_cents: inq.total_price_cents ?? null,
+          cover_image_url: null,
         })),
       ];
 
@@ -2526,7 +2589,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
       db.from("categories").select("id, name, slug, cover_url").eq("store_id", storeId).eq("status", "active").order("name", { ascending: true }),
       db
         .from("collections")
-        .select("id, name, slug, description, cover_url, visibility_scope, product_collections(product_id)")
+        .select("id, name, slug, description, cover_url, product_collections(product_id)")
         .eq("store_id", storeId)
         .order("name", { ascending: true }),
       db
@@ -2541,7 +2604,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
       db.from("brand_kits").select("*").eq("store_id", storeId).maybeSingle(),
       db
         .from("products")
-        .select("id, title, slug, description, price_cents, compare_at_cents, category_id, is_featured, product_media(url, sort_order)", { count: "exact" })
+        .select("id, title, slug, description, price_cents, compare_at_cents, product_media(url, sort_order)", { count: "exact" })
         .eq("store_id", storeId)
         .in("status", ["published", "active"])
         .order("created_at", { ascending: false })
@@ -2561,7 +2624,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         .limit(12),
       db
         .from("tourism_experiences")
-        .select("id, title, category, destination, location, price_cents, cover_url, image_url", { count: "exact" })
+        .select("id, title, category, destination, location, price_cents, cover_url:cover_image_url, image_url", { count: "exact" })
         .eq("store_id", storeId)
         .eq("status", "active")
         .limit(8),
@@ -2779,6 +2842,9 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         ? sectionsRes.data.map(normalizeSectionRow)
         : buildDefaultSectionsForTemplate(storeId, templateId, nicheFeatures);
 
+    const { loadPublicCmsCollectionsInternal: loadCmsPreview } = await import("@/services/cms-collections.functions");
+    const cmsCollectionsPreview = await loadCmsPreview(db, storeId);
+
     const previewProducts = (productsPreviewRes.data || []).map((p: any) => {
       const media = Array.isArray(p.product_media)
         ? [...p.product_media].sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0))
@@ -2863,6 +2929,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         nextMagazineIssue: nextMagazineIssuePreviewRes?.data || null,
         subscriptionPlans: subscriptionPlansPreviewRes?.data || [],
         sponsors: sponsorsPreviewRes?.data || [],
+        cmsCollections: cmsCollectionsPreview,
         stories: mergeHotOffersIntoAppStories(
           storiesPreviewRes.data || [],
           hotOffersPreviewRes.data || [],
@@ -3011,6 +3078,7 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
       nicheFeatures: z.record(z.any()).default({}),
       settings: z.record(z.any()).default({}),
       syncBrandKit: z.boolean().optional(),
+      expectedCacheVersion: z.number().int().nonnegative().optional(),
       sections: z.array(SaveAppSectionSchema).optional(),
     }),
   )
@@ -3028,6 +3096,17 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
       db.from("stores").select("id, slug, settings").eq("id", storeId).single(),
       db.from("store_pwa_configs").select("cache_version").eq("store_id", storeId).maybeSingle(),
     ]);
+
+    // V08 (O17): Guarda de concorrência otimista quando expectedCacheVersion é informado.
+    const currentCacheVersion = Number(existingPwa?.cache_version ?? 0);
+    if (
+      typeof data.expectedCacheVersion === "number" &&
+      currentCacheVersion !== data.expectedCacheVersion
+    ) {
+      throw new Error(
+        `Conflito de revisão: o aplicativo foi atualizado por outra sessão (versão atual ${currentCacheVersion}, esperada ${data.expectedCacheVersion}). Recarregue antes de salvar.`,
+      );
+    }
 
     const resolvedStoreSlug = storeRow?.slug ? String(storeRow.slug) : null;
     const assetUrlsToValidate = [

@@ -109,7 +109,7 @@ export function AdminB2bOnboardingKanbanPanel() {
           <span className="text-2xl font-bold font-mono text-foreground">{kpis.attributedCount}</span>
         </div>
         <div className="rounded-lg border border-border bg-card p-4 space-y-1 col-span-2 lg:col-span-1">
-          <span className="text-xs text-muted-foreground block">MRR Atribuído</span>
+          <span className="text-xs text-muted-foreground block">Receita Mensal Recorrente</span>
           <span className="text-2xl font-bold font-mono text-foreground">{formatMoney(kpis.estimatedMrrCents)}</span>
         </div>
       </div>

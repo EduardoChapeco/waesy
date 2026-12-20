@@ -6,6 +6,7 @@ import { Bell, BellRing, CheckCheck, ShoppingBag, MessageCircle, AlertTriangle, 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AtendimentoSubmoduleHeader } from "@/components/atendimento/AtendimentoSubmoduleHeader";
+import { ErrorState } from "@/components/state/states";
 import { SegmentedControl } from "@/design-system/components/segmented-control";
 import { listUserNotifications, markNotificationAsRead, markAllNotificationsAsRead, type NotificationItemDTO } from "@/services/notifications.functions";
 import { playMessageChime, isSoundMuted, setSoundMuted } from "@/lib/audio-chimes";
@@ -45,7 +46,7 @@ export default function WorkspaceNotificationsPage() {
     }
   }, []);
 
-  const { data: notifications = initialNotifications } = useQuery({
+  const { data: notifications = initialNotifications, isError: isNotificationsError, error: notificationsError, refetch: refetchNotifications } = useQuery({
     queryKey: ["workspace-notifications-list"],
     queryFn: () => listUserNotifications({ data: { limit: 50 } }),
     initialData: initialNotifications,
@@ -168,6 +169,14 @@ export default function WorkspaceNotificationsPage() {
           </>
         }
       />
+
+      {isNotificationsError && (
+        <ErrorState
+          title="Falha ao carregar notificações"
+          description={notificationsError instanceof Error ? notificationsError.message : "Não foi possível atualizar a caixa de notificações."}
+          onRetry={() => void refetchNotifications()}
+        />
+      )}
 
       {/* Banner de Status Web Push */}
       <div className="bg-card border border-border/60 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">

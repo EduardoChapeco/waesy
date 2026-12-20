@@ -6,7 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, requireStoreVerticalAccess } from "@/lib/server-access";
 import { decryptSecret, encryptSecret } from "@/lib/crypto-vault.server";
 import { logAuditAction } from "./audit.functions";
 import {
@@ -41,6 +41,7 @@ export const saveIFoodMerchantCredentials = createServerFn({ method: "POST" })
     if (!storeId) {
       throw new Error("Store ID não identificado para salvar credencial do iFood.");
     }
+    await requireStoreVerticalAccess("gastronomy", storeId);
 
     const publicMetadata = {
       merchant_id: credentials.merchantId,

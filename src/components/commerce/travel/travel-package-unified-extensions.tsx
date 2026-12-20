@@ -168,6 +168,39 @@ export function TravelPackageMultiHotelsSection({ value, onChange }: SectionProp
                   }
                   className="h-11 text-xs rounded-lg"
                 />
+                <Input
+                  type="number"
+                  min={1}
+                  max={5}
+                  placeholder="Estrelas (1-5)"
+                  value={hotel.stars ?? ""}
+                  onChange={(e) =>
+                    setHotels(
+                      hotels.map((h, i) => (i === hIdx ? { ...h, stars: Number(e.target.value) || undefined } : h)),
+                    )
+                  }
+                  className="h-11 text-xs rounded-lg"
+                />
+                <Input
+                  placeholder="Endereço / Localização"
+                  value={hotel.address || ""}
+                  onChange={(e) =>
+                    setHotels(
+                      hotels.map((h, i) => (i === hIdx ? { ...h, address: e.target.value } : h)),
+                    )
+                  }
+                  className="h-11 text-xs rounded-lg sm:col-span-2"
+                />
+                <Input
+                  placeholder="Descrição / Diferenciais do hotel"
+                  value={hotel.description || ""}
+                  onChange={(e) =>
+                    setHotels(
+                      hotels.map((h, i) => (i === hIdx ? { ...h, description: e.target.value } : h)),
+                    )
+                  }
+                  className="h-11 text-xs rounded-lg sm:col-span-3"
+                />
               </div>
               <MediaGalleryField
                 items={Array.isArray(hotel.media) ? hotel.media : []}
@@ -953,6 +986,64 @@ export function TravelPackageMultiFlightsSection({ value, onChange }: SectionPro
                     setFlights(flights.map((item, i) => (i === idx ? { ...item, arrival_time: e.target.value } : item)))
                   }
                   className="h-11 text-xs rounded-lg bg-background font-mono"
+                />
+                <Input
+                  type="date"
+                  aria-label="Data de embarque"
+                  value={fl.departure_date || ""}
+                  onChange={(e) =>
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, departure_date: e.target.value } : item)))
+                  }
+                  className="h-11 text-xs rounded-lg bg-background"
+                />
+                <Input
+                  type="date"
+                  aria-label="Data de chegada"
+                  value={fl.arrival_date || ""}
+                  onChange={(e) =>
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, arrival_date: e.target.value } : item)))
+                  }
+                  className="h-11 text-xs rounded-lg bg-background"
+                />
+                <Input
+                  placeholder="Classe (Ex: Econômica, Executiva)"
+                  value={fl.cabin_class || ""}
+                  onChange={(e) =>
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, cabin_class: e.target.value } : item)))
+                  }
+                  className="h-11 text-xs rounded-lg bg-background"
+                />
+                <Input
+                  placeholder="Duração (Ex: 3h 40m)"
+                  value={fl.total_duration || fl.duration || ""}
+                  onChange={(e) =>
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, total_duration: e.target.value, duration: e.target.value } : item)))
+                  }
+                  className="h-11 text-xs rounded-lg bg-background"
+                />
+                <Input
+                  type="number"
+                  min={0}
+                  max={5}
+                  placeholder="Paradas (0 = Direto)"
+                  value={fl.stops_count ?? fl.stops ?? 0}
+                  onChange={(e) => {
+                    const count = Math.max(0, Number(e.target.value) || 0);
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, stops_count: count, stops: count } : item)));
+                  }}
+                  className="h-11 text-xs rounded-lg bg-background font-mono"
+                />
+                <Input
+                  placeholder="Conexões IATA (Ex: PTY, MIA)"
+                  value={Array.isArray(fl.connection_airports) ? fl.connection_airports.join(", ") : ""}
+                  onChange={(e) => {
+                    const list = e.target.value
+                      .split(",")
+                      .map((s) => s.trim().toUpperCase())
+                      .filter(Boolean);
+                    setFlights(flights.map((item, i) => (i === idx ? { ...item, connection_airports: list } : item)));
+                  }}
+                  className="h-11 text-xs rounded-lg bg-background font-mono uppercase"
                 />
                 <Input
                   placeholder="Bagagem (Ex: 23kg + 10kg)"

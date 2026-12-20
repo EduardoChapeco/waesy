@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { parseReaisToCents } from "@/lib/money";
 import { toast } from "sonner";
 import type {
   SupermarketPricingTiers,
@@ -116,9 +117,9 @@ export function ProductCatalogPricingSheet({
     setIsSaving(true);
     try {
       const tiers: SupermarketPricingTiers = {
-        online_cents: isOnlineActive && onlinePrice ? Math.round(parseFloat(onlinePrice) * 100) : undefined,
-        club_cents: isClubActive && clubPrice ? Math.round(parseFloat(clubPrice) * 100) : undefined,
-        counter_cents: isCounterActive && counterPrice ? Math.round(parseFloat(counterPrice) * 100) : undefined,
+        online_cents: isOnlineActive && onlinePrice ? (parseReaisToCents(onlinePrice) ?? undefined) : undefined,
+        club_cents: isClubActive && clubPrice ? (parseReaisToCents(clubPrice) ?? undefined) : undefined,
+        counter_cents: isCounterActive && counterPrice ? (parseReaisToCents(counterPrice) ?? undefined) : undefined,
       };
 
       const promo: SupermarketPromotionalRule = {
@@ -126,7 +127,7 @@ export function ProductCatalogPricingSheet({
         buy_qty: ruleType === "buy_x_pay_y" ? parseInt(buyQty, 10) : undefined,
         pay_qty: ruleType === "buy_x_pay_y" ? parseInt(payQty, 10) : undefined,
         max_per_cpf: maxPerCpf ? parseInt(maxPerCpf, 10) : undefined,
-        cashback_cents: cashbackCents ? Math.round(parseFloat(cashbackCents) * 100) : undefined,
+        cashback_cents: cashbackCents ? (parseReaisToCents(cashbackCents) ?? undefined) : undefined,
         badge_ribbon: badgeRibbon as any,
         is_active: ruleType !== "none" || Boolean(cashbackCents),
       };
@@ -161,22 +162,13 @@ export function ProductCatalogPricingSheet({
         side="right"
         className="w-full sm:max-w-xl p-0 flex flex-col bg-background gap-0 max-h-dvh"
       >
-        <SheetHeader className="p-4 border-b border-border/40 flex flex-row items-center justify-between gap-3 shrink-0">
-          <div>
-            <SheetTitle className="text-base font-bold text-foreground">
-              Múltiplos Preços & Regras de Supermercado
-            </SheetTitle>
-            <p className="text-xs text-muted-foreground truncate max-w-sm">
-              {productTitle}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="size-11 min-w-11 min-h-11 flex items-center justify-center rounded-xl hover:bg-muted text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <X size={20} weight="bold" />
-          </button>
+        <SheetHeader className="p-4 border-b border-border/40 shrink-0 space-y-1">
+          <SheetTitle className="text-base font-bold text-foreground">
+            Múltiplos Preços & Regras de Supermercado
+          </SheetTitle>
+          <p className="text-xs text-muted-foreground truncate max-w-sm">
+            {productTitle}
+          </p>
         </SheetHeader>
 
         {/* ── Formulário Roolável em Seções ── */}

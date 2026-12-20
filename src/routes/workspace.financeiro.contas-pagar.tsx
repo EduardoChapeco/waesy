@@ -2,9 +2,10 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
-import { Plus, Search, CheckCircle2, Clock, AlertTriangle, FileSpreadsheet, Copy, Check, Calendar, Building2, Zap, Tag, Briefcase, Layers, Receipt, Trash2, TrendingDown, DollarSign, Landmark, ShieldCheck, XCircle } from "lucide-react";
+import { Plus, CheckCircle2, Clock, AlertTriangle, FileSpreadsheet, Copy, Check, Calendar, Building2, Zap, Tag, Briefcase, Layers, Receipt, Trash2, DollarSign, Landmark, ShieldCheck, XCircle } from "lucide-react";
 
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listFinancialObligations, createFinancialObligation, markObligationAsPaid, deleteFinancialObligation, exportObligationsCsv, type FinancialObligation, type ObligationCategory, type ObligationStatus } from "@/services/financial-obligations.functions";
 import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { playCashRegisterSound, playWarningAlert } from "@/lib/audio-chimes";
 
 export const Route = createFileRoute("/workspace/financeiro/contas-pagar")({
@@ -65,6 +66,7 @@ function ContasPagarPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | ObligationStatus>("all");
   const [categoryFilter, setCategoryFilter] = useState<"all" | ObligationCategory>("all");
+  const [isDashboardOpen, setIsDashboardOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Sheet de Cadastro de Nova Conta
@@ -195,13 +197,11 @@ function ContasPagarPage() {
   // ── CADASTRO DE NOVA CONTA ───────────────────────────────────────────────
   const handleCreateObligation = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanReal = newAmountReal.replace(",", ".");
-    const valFloat = parseFloat(cleanReal);
-    if (isNaN(valFloat) || valFloat <= 0) {
+    const amountCents = parseReaisToCents(newAmountReal) ?? 0;
+    if (amountCents <= 0) {
       toast.error("Informe um valor válido maior que zero.");
       return;
     }
-    const amountCents = Math.round(valFloat * 100);
 
     if (!newTitle.trim()) {
       toast.error("Informe a descrição ou título da conta.");
@@ -305,31 +305,53 @@ function ContasPagarPage() {
 
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Financeiro"
-        title="Contas a Pagar"
-        description="Controle despesas fixas, boletos de fornecedores, impostos e aluguéis com previsão de saída e conciliação financeira."
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={handleExportCsv}
-              variant="outline"
-              size="sm"
-              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 cursor-pointer"
-            >
-              <FileSpreadsheet className="size-3.5 text-emerald-600" />
-              <span>Exportar CSV</span>
-            </Button>
-            <Button
-              onClick={() => setIsCreateOpen(true)}
-              size="sm"
-              className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-2 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
-            >
-              <Plus className="size-3.5" />
-              <span>Nova Conta</span>
-            </Button>
-          </div>
-        }
+      {/* ── TOOLBAR CANÔNICA DE CONTAS A PAGAR ── */}
+      <WorkspaceCanonicalToolbar
+        tabs={[
+          { id: "all", label: "Todas", count: obligations.length },
+          { id: "pending", label: "A Vencer", count: obligations.filter((o) => o.status === "pending").length },
+          { id: "overdue", label: "Atrasadas", count: kpis.overdueCount },
+          { id: "paid", label: "Pagas", count: kpis.paidCount },
+        ]}
+        activeTab={statusFilter}
+        onTabChange={(id) => setStatusFilter(id as any)}
+        searchValue={searchTerm}
+        onSearchChange={setSearchTerm}
+        searchPlaceholder="Buscar por fornecedor, título ou código..."
+        filters={[
+          {
+            id: "category",
+            label: "Categoria",
+            value: categoryFilter,
+            defaultValue: "all",
+            options: [
+              { label: "Todas Categorias", value: "all" },
+              { label: "Fornecedores", value: "supplier" },
+              { label: "Aluguel e Imóvel", value: "rent" },
+              { label: "Água/Luz/Internet", value: "utilities" },
+              { label: "Folha / Equipe", value: "payroll" },
+              { label: "Tributos e DAS", value: "tax" },
+              { label: "Marketing / Ads", value: "marketing" },
+              { label: "Software / SaaS", value: "software" },
+              { label: "Outras", value: "other" },
+            ],
+            onChange: (val) => setCategoryFilter(val as any),
+          },
+        ]}
+        onOpenDashboard={() => setIsDashboardOpen(true)}
+        dashboardLabel="Dashboard"
+        secondaryActions={[
+          {
+            label: "Exportar CSV",
+            icon: FileSpreadsheet,
+            onClick: handleExportCsv,
+          },
+        ]}
+        primaryAction={{
+          label: "Nova Conta",
+          icon: Plus,
+          onClick: () => setIsCreateOpen(true),
+        }}
       />
 
       {/* ── BANNER DE ALERTA DE VENCIMENTO EM ATRASO ── */}
@@ -351,142 +373,6 @@ function ContasPagarPage() {
           </button>
         </div>
       )}
-
-      {/* ── KPIS NO PARADIGMA CLEAN ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Clock className="size-3.5 text-blue-600" />
-            Total a Pagar Previsto
-          </span>
-          <div className="text-2xl font-mono font-bold text-foreground">
-            {formatMoney(kpis.pendingCents)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            {kpis.pendingCount} títulos em aberto
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <Calendar className="size-3.5 text-warning-strong" />
-            Vence Hoje
-          </span>
-          <div className="text-2xl font-mono font-bold text-warning-strong ">
-            {formatMoney(kpis.todayCents)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            {kpis.todayCount > 0 ? `${kpis.todayCount} compromisso(s) para quitar hoje` : "Nenhum boleto para hoje"}
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <AlertTriangle className="size-3.5 text-rose-600" />
-            Em Atraso / Vencidas
-          </span>
-          <div className="text-2xl font-mono font-bold text-rose-600 dark:text-rose-400">
-            {formatMoney(kpis.overdueCents)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            {kpis.overdueCount > 0 ? `${kpis.overdueCount} título(s) vencido(s)` : "Em dia com os fornecedores"}
-          </p>
-        </div>
-
-        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-            <CheckCircle2 className="size-3.5 text-emerald-600" />
-            Total Liquidado
-          </span>
-          <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
-            {formatMoney(kpis.paidCents)}
-          </div>
-          <p className="text-xs text-muted-foreground font-mono">
-            {kpis.paidCount} pagamentos realizados
-          </p>
-        </div>
-      </div>
-
-      {/* ── BARRA DE CONTROLE, BUSCA & FILTROS ── */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-lg border border-border/70">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Buscar por fornecedor, título ou código..."
-            className="pl-10 h-10 rounded-lg text-xs bg-background"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Filtro de Categoria */}
-          <Select value={categoryFilter} onValueChange={(val) => setCategoryFilter(val as any)}>
-            <SelectTrigger className="rounded-lg h-9 text-xs w-40 bg-background">
-              <SelectValue placeholder="Categoria" />
-            </SelectTrigger>
-            <SelectContent className="rounded-lg text-xs">
-              <SelectItem value="all">Todas Categorias</SelectItem>
-              <SelectItem value="supplier">Fornecedores</SelectItem>
-              <SelectItem value="rent">Aluguel e Imóvel</SelectItem>
-              <SelectItem value="utilities">Água/Luz/Internet</SelectItem>
-              <SelectItem value="payroll">Folha / Equipe</SelectItem>
-              <SelectItem value="tax">Tributos e DAS</SelectItem>
-              <SelectItem value="marketing">Marketing / Ads</SelectItem>
-              <SelectItem value="software">Software / SaaS</SelectItem>
-              <SelectItem value="other">Outras</SelectItem>
-            </SelectContent>
-          </Select>
-
-          {/* Filtro de Status */}
-          <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 overflow-x-auto scroll-area-carousel no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setStatusFilter("all")}
-              className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                statusFilter === "all"
-                  ? "bg-background text-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
-              } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-            >
-              Todas ({obligations.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter("pending")}
-              className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                statusFilter === "pending"
-                  ? "bg-background text-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
-              } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-            >
-              A Vencer ({obligations.filter((o) => o.status === "pending").length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter("overdue")}
-              className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                statusFilter === "overdue"
-                  ? "bg-background text-foreground shadow-2xs text-rose-600"
-                  : "text-rose-600/70 hover:text-rose-600"
-              } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-            >
-              Atrasadas ({kpis.overdueCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setStatusFilter("paid")}
-              className={`px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                statusFilter === "paid"
-                  ? "bg-background text-foreground shadow-2xs text-emerald-600"
-                  : "text-emerald-600/70 hover:text-emerald-600"
-              } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-            >
-              Pagas ({kpis.paidCount})
-            </button>
-          </div>
-        </div>
-      </div>
 
       {/* ── TABELA DE OBRIGAÇÕES A PAGAR ── */}
       {filteredObligations.length === 0 ? (
@@ -1015,6 +901,47 @@ function ContasPagarPage() {
           </div>
         </div>
       </SheetPage>
+
+      <WorkspaceDashboardSheet
+        open={isDashboardOpen}
+        onOpenChange={setIsDashboardOpen}
+        title="Dashboard de Contas a Pagar"
+        description="Visão executiva de compromissos financeiros, vencimentos e liquidações."
+        metrics={[
+          {
+            id: "pending",
+            title: "Total a Pagar Previsto",
+            value: formatMoney(kpis.pendingCents),
+            description: `${kpis.pendingCount} títulos em aberto`,
+            icon: Clock,
+            variant: "info",
+          },
+          {
+            id: "today",
+            title: "Vence Hoje",
+            value: formatMoney(kpis.todayCents),
+            description: kpis.todayCount > 0 ? `${kpis.todayCount} compromisso(s) para hoje` : "Nenhum boleto para hoje",
+            icon: Calendar,
+            variant: "warning",
+          },
+          {
+            id: "overdue",
+            title: "Em Atraso / Vencidas",
+            value: formatMoney(kpis.overdueCents),
+            description: kpis.overdueCount > 0 ? `${kpis.overdueCount} título(s) vencido(s)` : "Em dia com fornecedores",
+            icon: AlertTriangle,
+            variant: "danger",
+          },
+          {
+            id: "paid",
+            title: "Total Liquidado",
+            value: formatMoney(kpis.paidCents),
+            description: `${kpis.paidCount} pagamentos realizados`,
+            icon: CheckCircle2,
+            variant: "success",
+          },
+        ]}
+      />
     </div>
   );
 }

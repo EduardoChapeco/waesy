@@ -60,10 +60,9 @@ export const getStoreNFeConfig = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<StoreNFeConfigDTO | null> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) return null;
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     const { data: config, error } = await supabase
       .from("store_nfe_configs")
@@ -124,7 +123,11 @@ export const getStoreNFeConfig = createServerFn({ method: "GET" })
       }
     }
 
-    return config as StoreNFeConfigDTO | null;
+    const sanitizedConfig = {
+      ...config,
+      api_token: config.api_token ? "••••••••" : null,
+    };
+    return sanitizedConfig as StoreNFeConfigDTO;
   });
 
 /**
@@ -338,10 +341,9 @@ export const listStoreNFeInvoices = createServerFn({ method: "GET" })
   .handler(async ({ data }): Promise<StoreNFeInvoiceDTO[]> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) return [];
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     const { data: rows, error } = await supabase
       .from("store_nfe_invoices")
@@ -597,10 +599,9 @@ export const exportFiscalBatch = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     const { data: invoices, error } = await supabase
       .from("store_nfe_invoices")
@@ -661,15 +662,17 @@ export const generateAccountantShareLink = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7);
 
-    const token = `acc_${targetStoreId.slice(0, 8)}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const randomBytes = new Uint8Array(16);
+    crypto.getRandomValues(randomBytes);
+    const randomHex = Array.from(randomBytes, (b) => b.toString(16).padStart(2, "0")).join("");
+    const token = `acc_${targetStoreId.slice(0, 8)}_${Date.now()}_${randomHex}`;
 
     await supabase
       .from("store_nfe_configs")
@@ -695,10 +698,9 @@ export const retryFailedNFeContingency = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin"]);
-
     const targetStoreId = data?.storeId || identity.store_id;
     if (!targetStoreId) return { retried: 0, succeeded: 0 };
+    assertStoreAccess(identity, ["owner", "admin"], targetStoreId);
 
     const { data: failedInvoices } = await supabase
       .from("store_nfe_invoices")

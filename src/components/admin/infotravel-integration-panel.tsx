@@ -314,7 +314,7 @@ export function InfotravelIntegrationPanel() {
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Key className="size-4 text-primary shrink-0" />
-                  <h5 className="text-sm font-semibold text-foreground">Token Bearer Waesy Sync</h5>
+                  <h5 className="text-sm font-semibold text-foreground">Chave de Conexão InfoTravel</h5>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">

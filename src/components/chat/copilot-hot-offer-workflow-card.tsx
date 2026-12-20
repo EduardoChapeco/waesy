@@ -247,11 +247,11 @@ export function CopilotHotOfferWorkflowCard({
         <div className="flex items-center gap-2 min-w-0">
           <Badge variant="default" className="gap-2 px-3 py-1 text-xs font-black uppercase">
             <Flame className="size-3.5" />
-            @oferta Copilot Engine
+            Oferta Inteligente
           </Badge>
           <Badge variant="outline" className="gap-1 text-xs text-emerald-600 font-medium">
             <ShieldCheck className="size-3.5" />
-            Zero-PII
+            Dados Protegidos
           </Badge>
           {savingsPct && savingsPct >= 5 ? (
             <Badge variant="secondary" className="gap-1 text-xs font-bold text-warning">

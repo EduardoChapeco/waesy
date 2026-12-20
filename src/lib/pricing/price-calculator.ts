@@ -107,8 +107,8 @@ export function calcCommercialConditions(
     ? Math.round((savingsCents / originalPriceCents) * 10000) / 100
     : 0;
 
-  // Cálculo de desconto PIX sobre o preço de venda efetivo
-  const pixCalc = calcDiscountPix(sellingPriceCents, input.pixDiscountPercent ?? 5);
+  // Cálculo de desconto PIX sobre o preço de venda efetivo (0% se não configurado — B.33)
+  const pixCalc = calcDiscountPix(sellingPriceCents, input.pixDiscountPercent ?? 0);
 
   // Cálculo de sinal / entrada
   const depPercent = Math.min(Math.max(0, input.depositPercent ?? 0), 100);

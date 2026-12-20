@@ -1,7 +1,8 @@
-import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
+import { createFileRoute, useRouter, Link, useLoaderData } from "@tanstack/react-router";
+import { useState, useEffect, useMemo } from "react";
+import { getNicheSemantics, isPhysicalLogisticsNiche, isTourismNiche } from "@/lib/niches/niche-semantics";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Save, CheckCircle2, Trash2, Key, BarChart, Calendar, MessageCircle, MapPin, Layers, ShieldCheck, Store, FileText, Truck, RefreshCw, ExternalLink, AlertCircle, Check, Zap, CreditCard, Globe2, Terminal, Bot, Cpu, Plane, Mail, Plus, Users } from "lucide-react";
+import { Save, CheckCircle2, Trash2, Key, BarChart, BarChart3, Calendar, MessageCircle, MapPin, Layers, ShieldCheck, Store, FileText, Truck, RefreshCw, ExternalLink, AlertCircle, Check, Zap, CreditCard, Globe2, Terminal, Bot, Cpu, Plane, Mail, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { listTeamMembers } from "@/services/admin-team.functions";
 import {
@@ -12,7 +13,7 @@ import {
   deleteCorporateEmailMailbox,
 } from "@/services/chat.functions";
 
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { ErrorState } from "@/components/state/states";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 
 import { listIntegrationSettings, saveIntegrationCredential, deleteIntegrationCredential, testWhatsAppCloudConnection, testMelhorEnvioConnection, testErpConnection, testPaymentGatewayConnection } from "@/services/integrations.functions";
 import { saveSecretKey, deleteSecretKey, listConfiguredSecrets, testSecretKeyConnection } from "@/services/secret-vault.functions";
@@ -41,6 +42,7 @@ import {
 } from "@/services/travel-gds-workbench.functions";
 import { TravelGdsConnectorsPanel } from "@/components/settings/travel-gds-connectors-panel";
 import { MarketingByokVaultPanel } from "@/components/marketing/MarketingByokVaultPanel";
+import { CommercialPoliciesPanel } from "@/components/commercial/commercial-governance-drawer";
 
 export const Route = createFileRoute("/workspace/configuracoes/integracoes")({
   head: () => ({ meta: [{ title: "Integrações | Workspace Waesy" }] }),
@@ -573,6 +575,19 @@ const EMAIL_SECTORS_CATALOG = [
 ];
 
 function CorporateEmailHostingPanel() {
+  const workspaceLoaderData = useLoaderData({ strict: false }) as
+    | { session?: { store?: any; onboardingData?: { store?: any } }; onboardingData?: { store?: any } }
+    | undefined;
+  const activeStore =
+    workspaceLoaderData?.session?.store ??
+    workspaceLoaderData?.onboardingData?.store ??
+    workspaceLoaderData?.session?.onboardingData?.store ??
+    null;
+  const isTourism = isTourismNiche(getNicheSemantics(activeStore));
+  const filteredEmailSectors = useMemo(
+    () => EMAIL_SECTORS_CATALOG.filter((s) => isTourism || (s.id !== "operadora" && s.id !== "logistica")),
+    [isTourism],
+  );
   const queryClient = useQueryClient();
   const { data: overview, isLoading } = useQuery({
     queryKey: ["corporate-email-hosting-overview"],
@@ -1179,6 +1194,7 @@ function UnifiedIntegrationsHubPage() {
   };
 
   const router = useRouter();
+  const [activeTab, setActiveTab] = useState("payments_gateways");
 
   const [gmb, setGmb] = useState<GmbLocationDTO | null>(gmbStatus);
   const [isSyncingGmb, setIsSyncingGmb] = useState(false);
@@ -1429,75 +1445,87 @@ function UnifiedIntegrationsHubPage() {
     );
   }
 
-  return (
-    <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <PageHeader title="Integrações" />
-        </div>
+  const workspaceLoaderData = useLoaderData({ strict: false }) as
+    | { session?: { store?: any; onboardingData?: { store?: any } }; onboardingData?: { store?: any } }
+    | undefined;
+  const activeStore =
+    workspaceLoaderData?.session?.store ??
+    workspaceLoaderData?.onboardingData?.store ??
+    workspaceLoaderData?.session?.onboardingData?.store ??
+    null;
+  const semantics = getNicheSemantics(activeStore);
+  const showTourismGds = isTourismNiche(semantics);
+  const showCommerceMarketplaces = isPhysicalLogisticsNiche(semantics);
 
-        <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 gap-2 rounded-lg text-xs font-semibold">
-          <Link to="/workspace/integracoes/marketplaces">
-            <Store className="size-4 text-primary" />
-            Marketplaces
-            <ExternalLink className="size-3 text-muted-foreground" />
-          </Link>
-        </Button>
-      </div>
+  const visibleTabs = [
+    { id: "payments_gateways", label: "Pagamentos", icon: CreditCard },
+    ...(showTourismGds ? [{ id: "travel_gds", label: "GDS Turismo", icon: Plane }] : []),
+    { id: "ai_vault", label: "Cofre IA", icon: Bot },
+    ...(showCommerceMarketplaces ? [{ id: "marketplaces", label: "Marketplaces", icon: Store }] : []),
+    { id: "erp_fiscal", label: "Fiscal", icon: FileText },
+    ...(showCommerceMarketplaces ? [{ id: "logistics", label: "Logística", icon: Truck }] : []),
+    { id: "messaging", label: "Mensageria & WhatsApp", icon: MessageCircle },
+    { id: "email_hosting", label: "E-mail & Cloudwebly", icon: Mail },
+    { id: "growth_pixels", label: "Pixels", icon: BarChart },
+    { id: "maps", label: "Mapas", icon: MapPin },
+    { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+  ];
+
+  return (
+    <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
+      <WorkspaceCanonicalToolbar
+        title="Integrações"
+        tabs={visibleTabs}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        primaryAction={
+          showCommerceMarketplaces
+            ? {
+                label: "Marketplaces",
+                icon: Store,
+                variant: "outline",
+                onClick: () => router.navigate({ to: "/workspace/integracoes/marketplaces" }),
+              }
+            : undefined
+        }
+      />
 
       {/* TABS NAVEGAÇÃO DO HUB */}
-      <Tabs defaultValue="payments_gateways" className="w-full space-y-6">
-        <TabsList className="flex flex-wrap items-center h-auto p-2 gap-2 bg-muted rounded-lg border border-border">
-          <TabsTrigger value="payments_gateways" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
-            <CreditCard className="size-4 text-emerald-600 dark:text-emerald-400" />
-            Pagamentos
-          </TabsTrigger>
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full space-y-6">
 
-          <TabsTrigger value="travel_gds" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
-            <Plane className="size-4 text-sky-600 dark:text-sky-400" />
-            GDS Turismo
-          </TabsTrigger>
+        <TabsContent value="dashboard" className="space-y-6 outline-none">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+              <span className="text-xs font-semibold text-muted-foreground">Integrações Ativas</span>
+              <p className="text-2xl font-bold text-success-strong tabular-nums">
+                {settings.filter((i: any) => i.is_active).length}
+              </p>
+              <p className="text-xs text-muted-foreground">Provedores conectados</p>
+            </Card>
+            <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+              <span className="text-xs font-semibold text-muted-foreground">Chaves no Cofre IA</span>
+              <p className="text-2xl font-bold text-primary">{secrets.length}</p>
+              <p className="text-xs text-muted-foreground">Credenciais cifradas</p>
+            </Card>
+            <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+              <span className="text-xs font-semibold text-muted-foreground">Instâncias WhatsApp</span>
+              <p className="text-2xl font-bold text-foreground">{whatsappInstances.length}</p>
+              <p className="text-xs text-muted-foreground">Canais configurados</p>
+            </Card>
+            <Card className="p-4 rounded-lg border-border bg-card space-y-1">
+              <span className="text-xs font-semibold text-muted-foreground">Conectores GDS</span>
+              <p className="text-2xl font-bold text-foreground">{travelGdsItems.length}</p>
+              <p className="text-xs text-muted-foreground">Provedores de turismo</p>
+            </Card>
+          </div>
 
-          <TabsTrigger value="ai_vault" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
-            <Bot className="size-4 text-primary" />
-            Cofre IA
-          </TabsTrigger>
-
-          <TabsTrigger value="marketplaces" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
-            <Store className="size-4 text-emerald-600 dark:text-emerald-400" />
-            Marketplaces
-          </TabsTrigger>
-
-          <TabsTrigger value="erp_fiscal" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
-            <FileText className="size-4 text-sky-600 dark:text-sky-400" />
-            Fiscal
-          </TabsTrigger>
-
-          <TabsTrigger value="logistics" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
-            <Truck className="size-4 text-warning-strong" />
-            Logística
-          </TabsTrigger>
-
-          <TabsTrigger value="messaging" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
-            <MessageCircle className="size-4 text-violet-600 dark:text-violet-400" />
-            Mensageria & WhatsApp
-          </TabsTrigger>
-
-          <TabsTrigger value="email_hosting" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
-            <Mail className="size-4 text-primary" />
-            E-mail & Cloudwebly
-          </TabsTrigger>
-
-          <TabsTrigger value="growth_pixels" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
-            <BarChart className="size-4 text-rose-600 dark:text-rose-400" />
-            Pixels
-          </TabsTrigger>
-
-          <TabsTrigger value="maps" className="h-11 min-h-11 text-xs font-semibold rounded-lg gap-2 data-[state=active]:bg-background data-[state=active]:border data-[state=active]:border-border">
-            <MapPin className="size-4 text-teal-600 dark:text-teal-400" />
-            Mapas
-          </TabsTrigger>
-        </TabsList>
+          <CommercialPoliciesPanel
+            title="Controle de Sincronizações de API"
+            description="Ative ou desative cada sincronização automática e defina se edições manuais são preservadas contra sobrescritas."
+            sections={["sincronizacao"]}
+            defaultTab="sincronizacao"
+          />
+        </TabsContent>
 
         {/* GDS InfoTravel & Wooba: credenciais cifradas AES-256-GCM */}
         <TabsContent value="travel_gds" className="space-y-6 outline-none">
@@ -1658,7 +1686,7 @@ function UnifiedIntegrationsHubPage() {
             <IntegrationCard
               provider="pagar_me"
               title="Pagar.me (Stone Co.)"
-              description="Motor transacional de alta conversão para e-commerce com split de pagamento e antifraude nativo."
+              description="Gateway de pagamento de alta conversão para vendas online com divisão automática e antifraude integrado."
               icon={CreditCard}
               existingSetting={settings.find((s: any) => s.provider === "pagar_me")}
               onSave={handleSaveIntegration}
@@ -1759,7 +1787,7 @@ function UnifiedIntegrationsHubPage() {
               <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 text-xs rounded-lg font-medium cursor-pointer gap-2 border-border text-foreground hover:bg-muted">
                 <Link to="/workspace/configuracoes/ai">
                   <Key className="size-4 text-primary" />
-                  Cofre BYOK & Roteador
+                  Chaves de IA
                   <ExternalLink className="size-3 text-muted-foreground" />
                 </Link>
               </Button>
@@ -1837,7 +1865,7 @@ function UnifiedIntegrationsHubPage() {
             <SecretVaultCard
               provider="firecrawl"
               title="Firecrawl (Deep Web Scraping)"
-              description="Motor inteligente de extração de markdown e produtos via URL. Usado pelo importador e radar de mercado."
+              description="Importador inteligente de páginas e produtos por link. Usado no importador de catálogo e radar de mercado."
               icon={Globe2}
               modelsLabel="Scrape API, Crawl v1, Clean Markdown"
               existingSecret={secrets.find((s: any) => s.provider === "firecrawl" && s.is_active)}
@@ -2167,7 +2195,7 @@ function UnifiedIntegrationsHubPage() {
 
             <IntegrationCard
               provider="google_calendar_sync"
-              title="Google Calendar Sync"
+              title="Sincronização com Google Agenda"
               description="Sincronização bidirecional de agendamentos de serviços, consultas e eventos comunitários."
               icon={Calendar}
               existingSetting={settings.find((s: any) => s.provider === "google_calendar_sync")}
@@ -2379,7 +2407,7 @@ function UnifiedIntegrationsHubPage() {
                 { key: "pixel_id", label: "ID do Pixel da Meta", placeholder: "Ex: 123456789012345" },
                 {
                   key: "access_token",
-                  label: "API de Conversões (CAPI Access Token)",
+                  label: "API de Conversões (Token de Acesso)",
                   type: "password",
                   placeholder: "EAAB...",
                 },

@@ -690,7 +690,7 @@ export function AiWritingCopilotSheet({
       >
         {/* 1. CABEÇALHO FIXO CONTEXTUAL */}
         <SheetHeader className="shrink-0 border-b border-border bg-surface px-4 py-3 sm:px-6">
-          <div className="flex items-center justify-between gap-3 pr-8">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <FileText className="size-5" />

@@ -4,6 +4,7 @@
  */
 
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
@@ -297,12 +298,13 @@ export const searchProcessByCNJ = createServerFn({ method: "POST" })
  const supabase = getServerClient();
 
  const cleanCnj = data.cnj.replace(/\D/g, "");
+ const safeCnj = sanitizePostgrestFilterValue(data.cnj);
 
  // Busca processo no banco
  const { data: lawsuit, error } = await supabase
  .from("mined_lawsuits")
  .select("*, movements:lawsuit_movements(*)")
- .or(`process_number.ilike.%${data.cnj}%,process_number_clean.ilike.%${cleanCnj}%`)
+ .or(`process_number.ilike.%${safeCnj}%,process_number_clean.ilike.%${cleanCnj}%`)
  .order("movement_date", { referencedTable: "lawsuit_movements", ascending: false })
  .maybeSingle();
 

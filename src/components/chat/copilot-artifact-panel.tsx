@@ -56,7 +56,7 @@ export const COPILOT_ARTIFACT_TYPE_LABELS: Record<string, string> = {
   landing_page: "Página de Apresentação",
   website: "Site & Vitrine",
   web_app: "Aplicação Web",
-  omnibuilder: "Estrutura Omni Builder",
+  omnibuilder: "Estrutura da Página",
   code: "Código & Script",
   social_post: "Publicação para Redes",
   creative_post: "Criativo & Publicação",

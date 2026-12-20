@@ -3,17 +3,22 @@ import {
   Building2,
   Bus,
   Compass,
+  Eye,
   FileText,
   Globe,
   Loader2,
   MapPin,
+  Monitor,
   Plus,
   Printer,
   Save,
+  Smartphone,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ProposalCanvasRenderer } from "@/components/tourism/studio/proposal-canvas-renderer";
+import { ProposalWebShowcase } from "@/components/tourism/studio/proposal-web-showcase";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,10 +30,12 @@ import { MediaGalleryField } from "@/components/ui/media-gallery-field";
 import { ProposalWebPageBuilder } from "@/components/tourism/studio/proposal-web-page-builder";
 import { blueprintFromGroupTour, blueprintToTravelProposalDTO } from "@/lib/tourism/travel-blueprint";
 import {
+  buildDefaultWebPageConfig,
   type ProposalMediaItem,
   type ProposalWebPageDTO,
 } from "@/lib/tourism/proposal-normalization";
 import { updateGroupTourContent, type GroupTourDTO } from "@/services/group-tours.functions";
+import { updateGroupTourSeatPolicyFn } from "@/services/group-tour-seats-and-closing.functions";
 import { formatMoney } from "@/lib/money";
 import { calcDepositAndBalancePlan } from "@/lib/pricing/price-calculator";
 
@@ -88,8 +95,15 @@ export function GroupTourContentEditor({
   const [webPageConfig, setWebPageConfig] = useState<ProposalWebPageDTO | null>(
     tour.web_page_config || null,
   );
+  const [cruiseShipName, setCruiseShipName] = useState<string>(tour.cruise_details?.ship_name || "");
+  const [cruiseCabinDeck, setCruiseCabinDeck] = useState<string>(tour.cruise_details?.cabin_deck || "");
+  const [cruisePort, setCruisePort] = useState<string>(tour.cruise_details?.embarkation_port || "");
+  const [flightAirline, setFlightAirline] = useState<string>(tour.flight_details?.airline || "");
+  const [flightLocator, setFlightLocator] = useState<string>(tour.flight_details?.locator_pnr || "");
+  const [flightBaggage, setFlightBaggage] = useState<string>(tour.flight_details?.baggage_allowance || "");
 
   const [subTab, setSubTab] = useState<"editorial" | "webpage">("editorial");
+  const [webPreviewMode, setWebPreviewMode] = useState<"editor" | "desktop" | "mobile">("editor");
   const [pdfPreviewOpen, setPdfPreviewOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -209,6 +223,29 @@ export function GroupTourContentEditor({
           webPageConfig: nextWeb,
         },
       });
+      if (tour.transport_mode === "cruise" || tour.transport_mode === "flight") {
+        await updateGroupTourSeatPolicyFn({
+          data: {
+            tourId: tour.id,
+            cruiseDetails:
+              tour.transport_mode === "cruise"
+                ? {
+                    ship_name: cruiseShipName.trim() || undefined,
+                    cabin_deck: cruiseCabinDeck.trim() || undefined,
+                    embarkation_port: cruisePort.trim() || undefined,
+                  }
+                : undefined,
+            flightDetails:
+              tour.transport_mode === "flight"
+                ? {
+                    airline: flightAirline.trim() || undefined,
+                    locator_pnr: flightLocator.trim() || undefined,
+                    baggage_allowance: flightBaggage.trim() || undefined,
+                  }
+                : undefined,
+          },
+        }).catch(() => {});
+      }
       onTourUpdated({
         ...draftTour,
         web_page_config: nextWeb,
@@ -257,19 +294,74 @@ export function GroupTourContentEditor({
       </div>
 
       {subTab === "webpage" ? (
-        <div className="p-4 rounded-xl bg-card border border-border">
-          <ProposalWebPageBuilder
-            proposal={previewProposal}
-            onChange={(patch) => {
-              if (patch.web_page !== undefined) {
-                setWebPageConfig(patch.web_page || null);
-              }
-            }}
-            onSaveOverride={async (cfg) => {
-              setWebPageConfig(cfg);
-              await handleSaveAll(cfg);
-            }}
-          />
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-muted/30 border border-border">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Sparkles className="size-4 text-primary" />
+              <span>Personalize blocos, ordem das seções, tema visual e pré-visualize antes de publicar.</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <Button
+                type="button"
+                variant={webPreviewMode === "editor" ? "default" : "outline"}
+                onClick={() => setWebPreviewMode("editor")}
+                className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2"
+              >
+                <Globe className="size-4" />
+                <span>Construtor</span>
+              </Button>
+              <Button
+                type="button"
+                variant={webPreviewMode === "desktop" ? "default" : "outline"}
+                onClick={() => setWebPreviewMode("desktop")}
+                className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2"
+              >
+                <Monitor className="size-4" />
+                <span>Preview Desktop</span>
+              </Button>
+              <Button
+                type="button"
+                variant={webPreviewMode === "mobile" ? "default" : "outline"}
+                onClick={() => setWebPreviewMode("mobile")}
+                className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2"
+              >
+                <Smartphone className="size-4" />
+                <span>Preview Mobile</span>
+              </Button>
+            </div>
+          </div>
+
+          {webPreviewMode === "editor" ? (
+            <div className="p-4 rounded-xl bg-card border border-border">
+              <ProposalWebPageBuilder
+                proposal={previewProposal}
+                onChange={(patch) => {
+                  if (patch.web_page !== undefined) {
+                    setWebPageConfig(patch.web_page || null);
+                  }
+                }}
+                onSaveOverride={async (cfg) => {
+                  setWebPageConfig(cfg);
+                  await handleSaveAll(cfg);
+                }}
+              />
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl bg-muted/30 border border-border flex justify-center">
+              <div
+                className={
+                  webPreviewMode === "mobile"
+                    ? "w-full max-w-sm rounded-2xl border border-border bg-background overflow-hidden"
+                    : "w-full max-w-5xl rounded-2xl border border-border bg-background overflow-hidden"
+                }
+              >
+                <ProposalWebShowcase
+                  proposal={previewProposal}
+                  ctaLabel="Reservar Poltrona & Vaga"
+                />
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-6">
@@ -431,16 +523,147 @@ export function GroupTourContentEditor({
             </div>
           </div>
 
-          {/* Mídias Principais */}
-          <div className="p-5 rounded-xl bg-card border border-border space-y-4">
-            <h3 className="text-sm font-bold text-foreground">Capa & Galeria (Fotos e Vídeos)</h3>
-            <ImageUpload
-              value={coverImageUrl || null}
-              onChange={(url) => setCoverImageUrl(url)}
-              onRemove={() => setCoverImageUrl("")}
-              bucket="cms-media"
-              label="Foto de Capa"
-            />
+          {/* Mídias Principais & Estúdio de Capa */}
+          <div className="p-5 rounded-xl bg-card border border-border space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-foreground">Estúdio de Capa & Galeria</h3>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setSubTab("webpage");
+                  setWebPreviewMode("desktop");
+                }}
+                className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2"
+              >
+                <Eye className="size-4 text-primary" />
+                <span>Ver Página Completa</span>
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-5 space-y-4">
+                <ImageUpload
+                  value={coverImageUrl || null}
+                  onChange={(url) => setCoverImageUrl(url)}
+                  onRemove={() => setCoverImageUrl("")}
+                  bucket="cms-media"
+                  label="Foto de Capa Principal"
+                />
+
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold">Estilo do Hero na Página Web</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        { id: "split", label: "Dividido" },
+                        { id: "immersive", label: "Imersivo Full" },
+                        { id: "gallery_mosaic_3", label: "Mosaico 3 Fotos" },
+                        { id: "gallery_bento_4", label: "Bento Grid 4+" },
+                      ] as const
+                    ).map((opt) => {
+                      const currentHero = webPageConfig?.hero_layout || "split";
+                      return (
+                        <Button
+                          key={opt.id}
+                          type="button"
+                          variant={currentHero === opt.id ? "default" : "outline"}
+                          onClick={() => {
+                            const base =
+                              webPageConfig ||
+                              buildDefaultWebPageConfig(previewProposal);
+                            setWebPageConfig({
+                              ...base,
+                              hero_layout: opt.id,
+                            });
+                          }}
+                          className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold focus-visible:ring-2"
+                        >
+                          {opt.label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold">Tema Visual da Página</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(
+                      [
+                        { id: "editorial", label: "Editorial" },
+                        { id: "modern", label: "Moderno" },
+                        { id: "boutique", label: "Boutique" },
+                        { id: "dark", label: "Noturno" },
+                      ] as const
+                    ).map((themeOpt) => {
+                      const currentTheme = webPageConfig?.theme_preset || "editorial";
+                      return (
+                        <Button
+                          key={themeOpt.id}
+                          type="button"
+                          variant={currentTheme === themeOpt.id ? "default" : "outline"}
+                          onClick={() => {
+                            const base =
+                              webPageConfig ||
+                              buildDefaultWebPageConfig(previewProposal);
+                            setWebPageConfig({
+                              ...base,
+                              theme_preset: themeOpt.id,
+                            });
+                          }}
+                          className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold focus-visible:ring-2"
+                        >
+                          {themeOpt.label}
+                        </Button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="lg:col-span-7 space-y-3">
+                <Label className="text-xs font-semibold block">Pré-visualização da Capa (Vitrine & Hero)</Label>
+                <div className="rounded-xl border border-border bg-muted/30 overflow-hidden">
+                  <div className="relative aspect-video w-full bg-muted flex items-center justify-center overflow-hidden">
+                    {coverImageUrl ? (
+                      <img
+                        src={coverImageUrl}
+                        alt={title || "Pré-visualização da capa"}
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      <div className="text-center p-6 space-y-1">
+                        <p className="text-xs font-semibold text-foreground">Sem foto de capa</p>
+                        <p className="text-2xs text-muted-foreground">
+                          Envie uma imagem ao lado para visualizar o destaque da vitrine e do hero.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-4 flex flex-wrap items-center justify-between gap-3 bg-background border-t border-border">
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-xs font-semibold text-primary uppercase tracking-wider truncate">
+                        {destination || "Destino da Viagem"}
+                      </p>
+                      <h4 className="text-sm font-bold text-foreground truncate">
+                        {title || "Título da Excursão"}
+                      </h4>
+                      {subtitle && (
+                        <p className="text-xs text-muted-foreground truncate">{subtitle}</p>
+                      )}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="text-2xs text-muted-foreground block">A partir de</span>
+                      <strong className="text-sm font-mono font-bold text-foreground">
+                        {formatMoney(priceCents)}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <MediaGalleryField
               items={media}
               onChange={setMedia}
@@ -681,6 +904,81 @@ export function GroupTourContentEditor({
               </div>
             ))}
           </div>
+
+          {/* Detalhes Específicos do Modal (Cruzeiro ou Avião) */}
+          {tour.transport_mode === "cruise" && (
+            <div className="p-5 rounded-xl bg-card border border-border space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                Personalização de Cruzeiro (Exibido em Minha Viagem)
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-2">
+                  <Label className="text-xs font-bold">Navio</Label>
+                  <Input
+                    value={cruiseShipName}
+                    onChange={(e) => setCruiseShipName(e.target.value)}
+                    placeholder="Ex: MSC Grandiosa"
+                    className="h-11 text-xs rounded-lg"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs font-bold">Deck / Categoria Cabine</Label>
+                  <Input
+                    value={cruiseCabinDeck}
+                    onChange={(e) => setCruiseCabinDeck(e.target.value)}
+                    placeholder="Ex: Deck 10 · Varanda"
+                    className="h-11 text-xs rounded-lg"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs font-bold">Porto de Embarque</Label>
+                  <Input
+                    value={cruisePort}
+                    onChange={(e) => setCruisePort(e.target.value)}
+                    placeholder="Ex: Porto de Santos"
+                    className="h-11 text-xs rounded-lg"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tour.transport_mode === "flight" && (
+            <div className="p-5 rounded-xl bg-card border border-border space-y-3">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                Personalização Aérea (Exibido em Minha Viagem)
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-2">
+                  <Label className="text-xs font-bold">Companhia Aérea</Label>
+                  <Input
+                    value={flightAirline}
+                    onChange={(e) => setFlightAirline(e.target.value)}
+                    placeholder="Ex: LATAM / GOL / Azul"
+                    className="h-11 text-xs rounded-lg"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs font-bold">Localizador PNR</Label>
+                  <Input
+                    value={flightLocator}
+                    onChange={(e) => setFlightLocator(e.target.value.toUpperCase())}
+                    placeholder="Ex: K7X9LP"
+                    className="h-11 text-xs font-mono uppercase rounded-lg"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs font-bold">Franquia de Bagagem</Label>
+                  <Input
+                    value={flightBaggage}
+                    onChange={(e) => setFlightBaggage(e.target.value)}
+                    placeholder="Ex: 10kg mão + 23kg despachada"
+                    className="h-11 text-xs rounded-lg"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Inclusões e Exclusões */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

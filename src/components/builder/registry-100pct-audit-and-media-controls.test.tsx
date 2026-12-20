@@ -369,7 +369,7 @@ describe("Perfil BioLink, Botões & Links, Depoimentos e Galeria com Controles d
     );
     expect(editorHtml).toContain("Formato do Avatar");
     expect(editorHtml).toContain("Redondo");
-    expect(editorHtml).toContain("Squircle");
+    expect(editorHtml).toContain("Cantos Suaves");
     expect(editorHtml).toContain("Quadrado");
     expect(editorHtml).toContain("Enquadramento do Avatar");
   });

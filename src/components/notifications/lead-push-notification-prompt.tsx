@@ -49,7 +49,7 @@ export async function activateRealWebPushSubscription(options: {
   }
 
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    toast.error("Push Web nativo indisponível neste navegador (sem Service Worker / PushManager).");
+    toast.error("Notificações do navegador não estão disponíveis neste dispositivo.");
     return { ok: false, reason: "push_manager_unsupported" };
   }
 

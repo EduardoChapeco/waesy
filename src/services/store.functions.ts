@@ -45,7 +45,9 @@ export async function _getStoreSettings(input?: { store_id?: string | null }) {
       if (memberRecord?.store_id) {
         targetStoreId = memberRecord.store_id;
       }
-    } catch {}
+    } catch (err) {
+      console.warn("[store.functions] non-blocking operation failed:", err);
+    }
   }
 
   if (
@@ -197,6 +199,7 @@ export const saveStoreSettingsSchema = z.object({
   service_deposit_percentage: z.number().optional(),
   service_full_payment_before_departure: z.boolean().optional(),
   service_balance_deadline_days: z.number().int().min(0).max(180).optional(),
+  whatsapp_phone: z.string().optional().nullable(),
 });
 
 export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsSchema>) {
@@ -242,6 +245,7 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
   service_deposit_percentage,
   service_full_payment_before_departure,
   service_balance_deadline_days,
+  whatsapp_phone,
   latitude,
   longitude,
   zipCode,
@@ -377,6 +381,7 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
   service_deposit_percentage: service_deposit_percentage !== undefined ? service_deposit_percentage : currentStore?.settings?.service_deposit_percentage,
   service_full_payment_before_departure: service_full_payment_before_departure !== undefined ? service_full_payment_before_departure : currentStore?.settings?.service_full_payment_before_departure,
   service_balance_deadline_days: service_balance_deadline_days !== undefined ? service_balance_deadline_days : currentStore?.settings?.service_balance_deadline_days,
+  whatsapp_phone: whatsapp_phone !== undefined ? (whatsapp_phone || null) : currentStore?.settings?.whatsapp_phone,
  };
 
  const { error } = await db
@@ -449,7 +454,9 @@ export async function syncStoreBrandVisualAssets(
 ) {
   try {
     await clearIdentityCache(assets.identityUserId || undefined);
-  } catch {}
+  } catch (err) {
+      console.warn("[store.functions] non-blocking operation failed:", err);
+    }
 
   if (!storeId) return;
   const { logoUrl, bannerUrl, faviconUrl } = assets;
@@ -664,6 +671,13 @@ export const savePoliciesSchema = z.object({
   sensitive_data_policy: z.string().optional().default(""),
   cancellation_policy: z.string().optional().default(""),
   boarding_rules: z.string().optional().default(""),
+  agency_policies: z.string().optional().default(""),
+  general_policies: z.string().optional().default(""),
+  baggage_rules: z.string().optional().default(""),
+  hotel_policies: z.string().optional().default(""),
+  air_policies: z.string().optional().default(""),
+  transfer_tour_policies: z.string().optional().default(""),
+  agency_penalty_pct: z.number().min(0).max(100).optional().nullable(),
   custom_policies: z.record(z.string()).optional().default({}),
 });
 
@@ -686,13 +700,25 @@ export async function _savePolicies(data: z.infer<typeof savePoliciesSchema>) {
  const prevPolicies = (prevSettings.policies || {}) as Record<string, any>;
  const nextPolicies = {
    ...prevPolicies,
-   privacy_policy: data.privacy_policy || prevPolicies.privacy_policy || "",
-   return_policy: data.return_policy || prevPolicies.return_policy || "",
-   terms: data.terms || prevPolicies.terms || "",
-   quotation_policy: data.quotation_policy || prevPolicies.quotation_policy || "",
-   sensitive_data_policy: data.sensitive_data_policy || prevPolicies.sensitive_data_policy || "",
-   cancellation_policy: data.cancellation_policy || prevPolicies.cancellation_policy || "",
-   boarding_rules: data.boarding_rules || prevPolicies.boarding_rules || "",
+   privacy_policy: data.privacy_policy ?? prevPolicies.privacy_policy ?? "",
+   return_policy: data.return_policy ?? prevPolicies.return_policy ?? "",
+   terms: data.terms ?? prevPolicies.terms ?? "",
+   quotation_policy: data.quotation_policy ?? prevPolicies.quotation_policy ?? "",
+   sensitive_data_policy: data.sensitive_data_policy ?? prevPolicies.sensitive_data_policy ?? "",
+   cancellation_policy: data.cancellation_policy ?? prevPolicies.cancellation_policy ?? "",
+   boarding_rules: data.boarding_rules ?? prevPolicies.boarding_rules ?? "",
+   agency_policies: data.agency_policies ?? prevPolicies.agency_policies ?? "",
+   general_policies: data.general_policies ?? prevPolicies.general_policies ?? "",
+   baggage_rules: data.baggage_rules ?? prevPolicies.baggage_rules ?? "",
+   hotel_policies: data.hotel_policies ?? prevPolicies.hotel_policies ?? "",
+   air_policies: data.air_policies ?? prevPolicies.air_policies ?? "",
+   transfer_tour_policies: data.transfer_tour_policies ?? prevPolicies.transfer_tour_policies ?? "",
+   agency_penalty_pct:
+     data.agency_penalty_pct === null
+       ? null
+       : typeof data.agency_penalty_pct === "number"
+         ? Math.min(100, Math.max(0, data.agency_penalty_pct))
+         : prevPolicies.agency_penalty_pct ?? 30,
    custom_policies: {
      ...(prevPolicies.custom_policies || {}),
      ...(data.custom_policies || {}),
@@ -895,9 +921,9 @@ export async function _getPaymentSettings() {
  pix_key: store.pix_key,
  payment_instructions: store.payment_instructions,
  pix_discount_percentage: Number(paySettings.pix_discount_percentage ?? 0),
- max_installments: Number(paySettings.max_installments ?? 12),
- interest_free_installments: Number(paySettings.interest_free_installments ?? 3),
- installment_interest_rate: Number(paySettings.installment_interest_rate ?? 2.99),
+ max_installments: Number(paySettings.max_installments ?? 1),
+ interest_free_installments: Number(paySettings.interest_free_installments ?? 0),
+ installment_interest_rate: Number(paySettings.installment_interest_rate ?? 0),
  },
  };
 }
@@ -1569,12 +1595,12 @@ export const getMyStoresList = createServerFn({ method: "GET" }).handler(async (
     console.warn("[stores] Erro ao buscar memberships em getMyStoresList:", memErr);
   }
 
-  // Também inclui lojas criadas pelo perfil via context_profile_id
+  // Também inclui lojas criadas pelo perfil via owner_id
   try {
     const { data: directStores } = await db
       .from("stores")
       .select("id")
-      .eq("context_profile_id", userId);
+      .eq("owner_id", userId);
 
     (directStores || []).forEach((st: any) => {
       if (st.id) {
@@ -1701,27 +1727,30 @@ export const updateStoreDetailsSchema = z.object({
  status: z.enum(["active", "draft", "maintenance"]).optional(),
 });
 
-export const updateStoreDetails = createServerFn({ method: "POST" })
- .validator(updateStoreDetailsSchema)
- .handler(async ({ data }) => {
+export async function _updateStoreDetails(data: z.infer<typeof updateStoreDetailsSchema>) {
  const identity = await getServerIdentity();
  const db = getServerClient();
 
  // Permissão estrita de proprietário com isolamento multi-tenant
  assertOwnerAccess(identity, data.store_id);
 
- const { data: currentStore } = await db
+ const { data: currentStore, error: readErr } = await db
  .from("stores")
  .select("settings")
  .eq("id", data.store_id)
  .single();
 
- const currentSettings = currentStore?.settings || {};
+ if (readErr) {
+ throw new Error("Erro ao ler configurações atuais da loja: " + readErr.message);
+ }
+
+ const currentSettings = (currentStore?.settings as Record<string, any>) || {};
  const updatedSettings = {
  ...currentSettings,
- logoUrl: data.logo_url,
- bannerUrl: data.banner_url,
- type: data.type,
+ ...(data.logo_url !== undefined ? { logoUrl: data.logo_url } : {}),
+ ...(data.banner_url !== undefined ? { bannerUrl: data.banner_url } : {}),
+ ...(data.type !== undefined ? { type: data.type } : {}),
+ ...(data.status !== undefined ? { status: data.status } : {}),
  hide_address_completely: data.hide_address_completely !== undefined ? data.hide_address_completely : (currentSettings.hide_address_completely ?? false),
  is_address_public: data.is_address_public !== undefined ? data.is_address_public : (data.hide_address_completely ? false : (currentSettings.is_address_public ?? true)),
  };
@@ -1740,12 +1769,6 @@ export const updateStoreDetails = createServerFn({ method: "POST" })
 
  if (data.slug) {
  updatePayload.slug = data.slug.toLowerCase().trim().replace(/[^a-z0-9-]/g, "-");
- }
- if (data.type) {
- updatePayload.type = data.type;
- }
- if (data.status) {
- updatePayload.status = data.status;
  }
  if (data.logo_url !== undefined) {
  updatePayload.logo_url = data.logo_url;
@@ -1772,7 +1795,11 @@ export const updateStoreDetails = createServerFn({ method: "POST" })
  });
 
   return { success: true, store_id: data.store_id, name: data.name };
-});
+}
+
+export const updateStoreDetails = createServerFn({ method: "POST" })
+ .validator(updateStoreDetailsSchema)
+ .handler(async ({ data }) => _updateStoreDetails(data));
 
 // --- SEÇÕES CUSTOMIZÁVEIS DA PÁGINA PÚBLICA (ESTILO WIX/APP EDITOR) ---
 

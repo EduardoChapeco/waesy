@@ -50,7 +50,7 @@ export function SimLabQuickTestSheet({
   sourceEntityType = "standalone",
   sourceEntityId = null,
   creativeMediaUrl = null,
-  triggerLabel = "Simular no SimLabs 4.0",
+  triggerLabel = "Simular Reação do Público",
   onApplyOptimalPrice,
 }: SimLabQuickTestSheetProps) {
   const [open, setOpen] = useState(false);
@@ -76,7 +76,7 @@ export function SimLabQuickTestSheet({
     const effectiveTitle = (title || initialTitle).trim();
     const effectiveDesc = (description || initialDescription).trim();
     if (!effectiveTitle || !effectiveDesc) {
-      toast.error("Informe o título e a descrição da oferta para simular no enxame.");
+      toast.error("Informe o título e a descrição da oferta para iniciar a simulação.");
       return;
     }
 
@@ -107,10 +107,10 @@ export function SimLabQuickTestSheet({
       setSynthesis(res.synthesis);
       setResponses(res.responses || []);
       toast.success(
-        `SimLabs 4.0 concluído! Média de intenção: ${res.synthesis.mean_intent_percent ?? res.synthesis.overall_approval_rate ?? 0}%`,
+        `Simulação concluída! Aceitação média: ${res.synthesis.mean_intent_percent ?? res.synthesis.overall_approval_rate ?? 0}%`,
       );
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Falha ao executar o enxame SimLabs.");
+      toast.error(err instanceof Error ? err.message : "Falha ao executar a simulação.");
     } finally {
       setIsRunning(false);
     }
@@ -133,18 +133,17 @@ export function SimLabQuickTestSheet({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-base font-bold">
               <BrainCircuit className="size-5 text-primary" />
-              SimLabs 4.0 — Validação Instantânea de Enxame
+              Simulador de Aceitação de Oferta
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Teste sua oferta, anúncio ou criativo em uma coorte estratificada pelo IBGE/POF antes
-              de publicar ou investir em tráfego pago.
+              Teste sua oferta ou anúncio com perfis de consumidores da sua região antes de publicar ou investir em mídia.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 pt-2">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1">
-                <Label className="text-xs font-semibold">Município / Coorte IBGE</Label>
+                <Label className="text-xs font-semibold">Cidade / Região</Label>
                 <select
                   value={municipality}
                   onChange={(e) => setMunicipality(e.target.value)}
@@ -251,25 +250,25 @@ export function SimLabQuickTestSheet({
                       R$ {Number(synthesis.optimal_price_point_brl || 0).toFixed(2)}
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      Moda WTP: R$ {Number(synthesis.mode_reservation_price_brl || 0).toFixed(0)}
+                      Preço mais aceito: R$ {Number(synthesis.mode_reservation_price_brl || 0).toFixed(0)}
                     </span>
                   </div>
                   <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1">
-                    <span className="text-xs text-muted-foreground">Clearing PIX P2P</span>
+                    <span className="text-xs text-muted-foreground">Fechamento no PIX</span>
                     <p className="text-base font-bold font-mono text-foreground">
                       R$ {Number(synthesis.p2p_clearing_price_brl || 0).toFixed(0)}
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      Elasticidade: {synthesis.price_elasticity_score ?? 0}
+                      Sensibilidade: {synthesis.price_elasticity_score ?? 0}
                     </span>
                   </div>
                   <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1">
-                    <span className="text-xs text-muted-foreground">NPS & Viralidade</span>
+                    <span className="text-xs text-muted-foreground">Satisfação e Indicação</span>
                     <p className="text-base font-bold font-mono text-foreground">
-                      NPS {synthesis.synthetic_nps ?? 0}
+                      Nota {synthesis.synthetic_nps ?? 0}
                     </p>
                     <span className="text-xs text-muted-foreground block">
-                      Feed: {synthesis.social_virality_index ?? 0}/10
+                      Indicação: {synthesis.social_virality_index ?? 0}/10
                     </span>
                   </div>
                 </div>
@@ -277,7 +276,7 @@ export function SimLabQuickTestSheet({
                 {onApplyOptimalPrice && synthesis.optimal_price_point_brl && (
                   <div className="flex items-center justify-between p-3 rounded-lg border border-primary/30 bg-primary/5">
                     <span className="text-xs text-foreground">
-                      Deseja aplicar o <strong>Preço Ótimo de Maximização de Receita (P*)</strong>{" "}
+                      Deseja aplicar o <strong>Preço Ideal Sugerido</strong>{" "}
                       calculado pelo motor McFadden?
                     </span>
                     <Button

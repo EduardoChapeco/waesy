@@ -587,35 +587,37 @@ export default function TemplateLandscape({ proposal: p, agency }: TemplateProps
             )}
 
             {theme.isSectionVisible("conditions") && hasConditions && (
-              <div className="p-surface-subtle border p-border-main rounded-xl p-5 space-y-3 text-xs p-text-muted">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {raw.boarding_requirements && (
-                    <div>
-                      <strong className="p-text-ink block mb-1">Requisitos de Embarque:</strong>
-                      <span className="whitespace-pre-line">{raw.boarding_requirements}</span>
-                    </div>
-                  )}
-                  {raw.cancellation_policy && (
-                    <div>
-                      <strong className="p-text-ink block mb-1">Política de Cancelamento:</strong>
-                      <span className="whitespace-pre-line">{raw.cancellation_policy}</span>
-                    </div>
-                  )}
-                </div>
+              <div className="pt-5 border-t p-border-main space-y-4 text-xs p-text-muted">
+                {(raw.boarding_requirements || raw.cancellation_policy) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+                    {raw.boarding_requirements && (
+                      <div>
+                        <strong className="p-text-ink block mb-1">Requisitos de Embarque:</strong>
+                        <span className="whitespace-pre-line leading-relaxed">{raw.boarding_requirements}</span>
+                      </div>
+                    )}
+                    {raw.cancellation_policy && (
+                      <div>
+                        <strong className="p-text-ink block mb-1">Política de Cancelamento:</strong>
+                        <span className="whitespace-pre-line leading-relaxed">{raw.cancellation_policy}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {customEntries.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
                     {customEntries.map((entry) => (
                       <div
                         key={entry.key}
-                        className="p-surface-card p-3 rounded-lg border p-border-subtle"
+                        className="pt-3 border-t p-border-subtle"
                       >
-                        <div className="text-xs uppercase font-bold p-text-faint">{entry.label}</div>
+                        <div className="text-2xs uppercase font-bold tracking-wider p-text-faint">{entry.label}</div>
                         <div className="text-xs font-semibold p-text-ink mt-1 whitespace-pre-line">{entry.value}</div>
                       </div>
                     ))}
                   </div>
                 )}
-                {p.terms && <p className="p-text-muted whitespace-pre-line leading-relaxed">{p.terms}</p>}
+                {p.terms && <p className="p-text-muted whitespace-pre-line leading-relaxed pt-3 border-t p-border-subtle">{p.terms}</p>}
               </div>
             )}
           </div>
@@ -643,50 +645,51 @@ export default function TemplateLandscape({ proposal: p, agency }: TemplateProps
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-5 gap-8 items-center">
-              {/* Valor Esquerda */}
-              <div className="sm:col-span-2 space-y-2 p-surface-card border p-border-main rounded-2xl p-6">
-                <span className="text-xs uppercase font-bold tracking-widest p-text-faint block">
+            <div
+              className={`grid gap-6 items-start pb-5 ${
+                isWideFormat ? "grid-cols-1 sm:grid-cols-3" : "grid-cols-1 sm:grid-cols-3"
+              }`}
+            >
+              {/* Valor Total */}
+              <div className="space-y-1 min-w-0">
+                <span className="text-2xs uppercase font-bold tracking-widest p-text-faint block">
                   Valor Total da Viagem
                 </span>
-                <div className="text-4xl sm:text-5xl font-bold tracking-tight p-text-brand">
+                <div className="text-3xl sm:text-4xl font-bold tracking-tight p-text-brand tabular-nums whitespace-nowrap">
                   {formatCurrency(vm.totals.total, p.currency)}
                 </div>
                 {p.valid_until && (
-                  <span className="text-xs font-semibold p-text-muted block pt-2">
+                  <span className="text-xs font-semibold p-text-muted block pt-1">
                     Tarifa válida até {formatDate(p.valid_until)}
                   </span>
                 )}
               </div>
 
-              {/* Condições de Pagamento Direita */}
-              <div className="sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="p-surface-card border p-border-main rounded-2xl p-6">
-                  <span className="text-xs uppercase font-bold tracking-widest p-text-faint block mb-2">
-                    Cartão de Crédito
-                  </span>
-                  <div className="text-2xl font-bold p-text-ink leading-none">
-                    {vm.totals.parcelasCartao}x de
-                  </div>
-                  <div className="text-xl font-bold p-text-muted mt-1">
-                    {formatCurrency(vm.totals.valorParcelaCartao, p.currency)}
-                  </div>
+              {/* Cartão */}
+              <div className="space-y-1 min-w-0 sm:border-l sm:pl-6 p-border-subtle">
+                <span className="text-2xs uppercase font-bold tracking-widest p-text-faint block">
+                  Cartão de Crédito
+                </span>
+                <div className="text-xl font-bold p-text-ink tabular-nums whitespace-nowrap">
+                  {vm.totals.parcelasCartao}x de{" "}
+                  {formatCurrency(vm.totals.valorParcelaCartao, p.currency)}
                 </div>
+              </div>
 
-                <div className="p-surface-brand-soft rounded-2xl p-6 border-2 p-border-brand">
-                  <div className="flex justify-between items-start mb-2">
-                    <span className="text-xs uppercase font-bold tracking-widest p-text-brand">
-                      PIX (À vista)
+              {/* PIX */}
+              <div className="space-y-1 min-w-0 sm:border-l sm:pl-6 p-border-subtle">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-2xs uppercase font-bold tracking-widest p-text-brand">
+                    PIX (À vista)
+                  </span>
+                  {vm.totals.descontoPixPercentual > 0 && (
+                    <span className="p-badge-success text-2xs font-bold px-2 py-1 rounded-full shrink-0 whitespace-nowrap">
+                      -{vm.totals.descontoPixPercentual}%
                     </span>
-                    {vm.totals.descontoPixPercentual > 0 && (
-                      <span className="p-badge-success text-xs font-bold px-2 py-1 rounded-full">
-                        -{vm.totals.descontoPixPercentual}%
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-2xl font-bold p-text-brand leading-none">
-                    {formatCurrency(vm.totals.totalPix, p.currency)}
-                  </div>
+                  )}
+                </div>
+                <div className="text-2xl font-bold p-text-brand tabular-nums whitespace-nowrap">
+                  {formatCurrency(vm.totals.totalPix, p.currency)}
                 </div>
               </div>
             </div>

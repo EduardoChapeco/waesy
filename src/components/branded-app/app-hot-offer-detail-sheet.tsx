@@ -65,9 +65,9 @@ export function AppHotOfferDetailSheet({
   const simulatedTotalCents =
     customAdults * perAdultCents + Math.round(customChildren * perAdultCents * 0.65);
 
-  const installmentsMax = Math.max(1, offer.installments_max || 10);
+  const installmentsMax = Math.max(1, offer.installments_max || 1);
   const installmentValueCents = Math.round(simulatedTotalCents / installmentsMax);
-  const pixPct = Number(offer.pix_discount_pct ?? 5);
+  const pixPct = Math.min(50, Math.max(0, Number(offer.pix_discount_pct ?? 0) || 0));
   const pixTotalCents = Math.round(simulatedTotalCents * (1 - pixPct / 100));
 
   const isHotBlack = offer.badge_kind === "hot_black" || offer.flame_style === "hot_black";
@@ -112,6 +112,7 @@ export function AppHotOfferDetailSheet({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        hideCloseButton
         data-testid="app-hot-offer-detail-sheet"
         className="max-w-3xl max-h-dvh overflow-y-auto p-0 pt-safe-modal bg-background text-foreground z-50"
       >
@@ -226,9 +227,9 @@ export function AppHotOfferDetailSheet({
                 </div>
                 <div className="text-right">
                   <span className="text-xs font-bold text-emerald-600 block">
-                    À vista no PIX ({pixPct}% OFF)
+                    {pixPct > 0 ? `À vista no PIX (${pixPct}% OFF)` : "À vista no PIX"}
                   </span>
-                  <p className="text-base font-black text-emerald-600">
+                  <p className="text-base font-black text-emerald-600 tabular-nums">
                     {formatBrlFromCents(pixTotalCents)}
                   </p>
                 </div>

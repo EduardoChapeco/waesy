@@ -55,8 +55,13 @@ export interface NormalizedExtractedFlight {
     arrival_time?: string;
     duration_text?: string;
     airline?: string;
+    operating_airline?: string;
     flight_number?: string;
     cabin_class?: string;
+    aircraft?: string;
+    terminal_from?: string;
+    terminal_to?: string;
+    baggage_rules?: string;
     layover_duration_after?: string;
     layover_notes?: string;
   }>;
@@ -493,21 +498,46 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
 
   // Voos normalizados
   const rawFlights = Array.isArray(safe.flights) ? safe.flights : [];
-  const flights: NormalizedExtractedFlight[] = rawFlights
+  const normalizedRawFlights: NormalizedExtractedFlight[] = rawFlights
     .filter((f: any) => f && typeof f === "object")
     .map((f: any, idx: number) => {
       const originIata = f.origin_iata ? String(f.origin_iata).toUpperCase().trim() : undefined;
       const destIata = f.destination_iata ? String(f.destination_iata).toUpperCase().trim() : undefined;
       const rawLegs = Array.isArray(f.legs) ? f.legs.filter((l: any) => l && typeof l === "object") : undefined;
+      const cleanLegText = (val: unknown): string | undefined => {
+        if (val === null || val === undefined) return undefined;
+        const s = String(val).trim();
+        if (!s || /^(?:null|undefined|n\/a|none)$/i.test(s)) return undefined;
+        return s;
+      };
       const normalizedLegs = rawLegs?.map((l: any, legIdx: number) => {
         const nextLeg = rawLegs[legIdx + 1];
+        const explicitLayover = cleanLegText(l.layover_duration_after);
         const computedLayover =
-          !l.layover_duration_after && nextLeg
+          !explicitLayover && nextLeg
             ? computeLayoverDurationText(l.arrival_time, nextLeg.departure_time)
             : undefined;
+        const resolvedLayover = explicitLayover || computedLayover;
         return {
-          ...l,
-          ...(computedLayover ? { layover_duration_after: computedLayover } : {}),
+          from_iata: cleanLegText(l.from_iata)?.toUpperCase(),
+          from_city: cleanLegText(l.from_city),
+          departure_date: normalizeDateToken(l.departure_date) || cleanLegText(l.departure_date),
+          departure_time: cleanLegText(l.departure_time),
+          to_iata: cleanLegText(l.to_iata)?.toUpperCase(),
+          to_city: cleanLegText(l.to_city),
+          arrival_date: normalizeDateToken(l.arrival_date) || cleanLegText(l.arrival_date),
+          arrival_time: cleanLegText(l.arrival_time),
+          duration_text: cleanLegText(l.duration_text),
+          airline: cleanLegText(l.airline),
+          ...(cleanLegText(l.operating_airline) ? { operating_airline: cleanLegText(l.operating_airline) } : {}),
+          flight_number: cleanLegText(l.flight_number),
+          cabin_class: cleanLegText(l.cabin_class),
+          ...(cleanLegText(l.aircraft) ? { aircraft: cleanLegText(l.aircraft) } : {}),
+          ...(cleanLegText(l.terminal_from) ? { terminal_from: cleanLegText(l.terminal_from) } : {}),
+          ...(cleanLegText(l.terminal_to) ? { terminal_to: cleanLegText(l.terminal_to) } : {}),
+          ...(cleanLegText(l.baggage_rules) ? { baggage_rules: cleanLegText(l.baggage_rules) } : {}),
+          ...(resolvedLayover ? { layover_duration_after: resolvedLayover } : {}),
+          ...(cleanLegText(l.layover_notes) ? { layover_notes: cleanLegText(l.layover_notes) } : {}),
         };
       });
 
@@ -617,6 +647,87 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
       };
     });
 
+  // Consolida pernas soltas da mesma direção (ex.: OCR retornou 4 objetos encadeados XAP->GRU, GRU->LIS, LIS->MAD, MAD->FCO para "ida")
+  const flights: NormalizedExtractedFlight[] = [];
+  for (const curr of normalizedRawFlights) {
+    const prev = flights[flights.length - 1];
+    const sameDirection =
+      prev &&
+      ((prev.leg && curr.leg && prev.leg.toLowerCase() === curr.leg.toLowerCase()) ||
+        (prev.type && curr.type && prev.type === curr.type));
+    const prevLastTo = (
+      prev?.legs?.[prev.legs.length - 1]?.to_iata ||
+      prev?.destination_iata ||
+      ""
+    ).toUpperCase();
+    const currFirstFrom = (
+      curr.legs?.[0]?.from_iata ||
+      curr.origin_iata ||
+      ""
+    ).toUpperCase();
+    const isChainedConnection =
+      Boolean(sameDirection) &&
+      prevLastTo.length === 3 &&
+      currFirstFrom.length === 3 &&
+      prevLastTo === currFirstFrom &&
+      prevLastTo !== (prev?.origin_iata || "").toUpperCase();
+
+    if (prev && isChainedConnection) {
+      const toLegEntry = (fl: NormalizedExtractedFlight) => ({
+        from_iata: fl.origin_iata,
+        from_city: fl.origin_city,
+        departure_date: fl.departure_date || fl.date,
+        departure_time: fl.departure_time,
+        to_iata: fl.destination_iata,
+        to_city: fl.destination_city,
+        arrival_date: fl.arrival_date || fl.departure_date || fl.date,
+        arrival_time: fl.arrival_time,
+        duration_text: fl.total_duration || fl.duration,
+        airline: fl.airline || fl.airline_name,
+        flight_number: fl.flight_number,
+        cabin_class: fl.cabin_class,
+        layover_duration_after: undefined as string | undefined,
+        layover_notes: undefined as string | undefined,
+      });
+      const prevLegs = prev.legs && prev.legs.length > 0 ? [...prev.legs] : [toLegEntry(prev)];
+      const currLegs = curr.legs && curr.legs.length > 0 ? [...curr.legs] : [toLegEntry(curr)];
+      const lastPrevLeg = prevLegs[prevLegs.length - 1];
+      const firstCurrLeg = currLegs[0];
+      if (lastPrevLeg && firstCurrLeg && !lastPrevLeg.layover_duration_after) {
+        const autoLayover = computeLayoverDurationText(lastPrevLeg.arrival_time, firstCurrLeg.departure_time);
+        if (autoLayover) lastPrevLeg.layover_duration_after = autoLayover;
+      }
+      const mergedLegs = [...prevLegs, ...currLegs];
+      const mergedConns = mergedLegs
+        .slice(0, -1)
+        .map((l) => String(l.to_iata || "").trim().toUpperCase())
+        .filter((c) => c.length === 3);
+      const mergedDetails = syncFlightConnectionDetails(
+        mergedConns,
+        mergedLegs.slice(0, -1).map((l) => ({
+          iata: String(l.to_iata || "").trim().toUpperCase(),
+          city: l.to_city,
+          layover_duration: l.layover_duration_after,
+          notes: l.layover_notes,
+        })),
+      );
+      const mergedStops = Math.max(0, mergedLegs.length - 1);
+      prev.destination_iata = curr.destination_iata || prev.destination_iata;
+      prev.destination_city = curr.destination_city || prev.destination_city;
+      prev.arrival_time = curr.arrival_time || prev.arrival_time;
+      prev.arrival_date = curr.arrival_date || curr.departure_date || prev.arrival_date;
+      prev.legs = mergedLegs;
+      prev.connection_airports = mergedConns;
+      prev.connection_details = mergedDetails;
+      prev.stops_count = mergedStops;
+      prev.connections_count = mergedStops;
+      prev.connection_wait = mergedDetails[0]?.layover_duration || prev.connection_wait;
+      prev.layover_duration = mergedDetails[0]?.layover_duration || prev.layover_duration;
+    } else {
+      flights.push(curr);
+    }
+  }
+
   // Transfers & tours combinados
   const rawTransfers = Array.isArray(safe.transfers) ? safe.transfers : [];
   const transfers: NormalizedExtractedTransfer[] = [];
@@ -708,13 +819,24 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
   }
   const tours = Array.from(toursMap.values());
 
-  // Garante inclusões limpas + passeios inclusos refletidos
-  const inclusionsSet = new Set<string>(rawInclusions);
-  for (const tour of tours) {
-    if (tour.included && !Array.from(inclusionsSet).some((x) => x.toLowerCase().includes(tour.title.toLowerCase()))) {
-      inclusionsSet.add(tour.title);
-    }
-  }
+  // Garante inclusões e exclusões canônicas derivadas dos serviços reais da cotação
+  const derivedIncExc = deriveCanonicalInclusionsAndExclusions({
+    inclusions: rawInclusions,
+    exclusions: Array.isArray(safe.exclusions)
+      ? safe.exclusions.map((s: any) => String(s || "").trim()).filter(Boolean)
+      : [],
+    flights,
+    hotels,
+    transfers,
+    tours,
+    tickets: Array.isArray(safe.tickets) ? safe.tickets : [],
+    insurances: Array.isArray(safe.insurances) ? safe.insurances : [],
+    carRentals: Array.isArray(safe.car_rentals) ? safe.car_rentals : [],
+    busSegments: Array.isArray(safe.bus_segments) ? safe.bus_segments : [],
+    cruises: Array.isArray(safe.cruises) ? safe.cruises : [],
+    localHotelFees: safe.local_hotel_fees ? String(safe.local_hotel_fees) : undefined,
+    airPolicies: safe.air_policies ? String(safe.air_policies) : undefined,
+  });
 
   // Datas globais inferidas de voos/hotéis quando ausentes
   const returnFlight = flights.find((f) => f.type === "return" || f.leg === "volta");
@@ -822,10 +944,8 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
     tickets: Array.isArray(safe.tickets) ? safe.tickets : [],
     insurances: Array.isArray(safe.insurances) ? safe.insurances : [],
     car_rentals: Array.isArray(safe.car_rentals) ? safe.car_rentals : [],
-    inclusions: Array.from(inclusionsSet),
-    exclusions: Array.isArray(safe.exclusions)
-      ? safe.exclusions.map((s: any) => String(s || "").trim()).filter(Boolean)
-      : [],
+    inclusions: derivedIncExc.inclusions,
+    exclusions: derivedIncExc.exclusions,
     taxes_cents: taxesCents,
     fees_cents: feesCents,
     products_subtotal_cents: productsSubtotalCents,
@@ -2019,4 +2139,220 @@ export function extractStructuredPoliciesFromText(
     ...(penaltyTiers.length > 0 ? { penalty_tiers: penaltyTiers } : {}),
     ...(cancellationSummaryParts.length > 0 ? { cancellation_rules: cancellationSummaryParts.join(" | ") } : {}),
   };
+}
+
+function normalizeTagKey(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/**
+ * SSOT para derivação determinística + semântica de Inclusões e Exclusões
+ * a partir dos serviços reais presentes no orçamento/proposta (voos, hotéis,
+ * traslados, seguros, passeios, ingressos, locação, cruzeiros, políticas).
+ * Elimina o estado contraditório de "0 Inclusões" quando o pacote já tem voo, hotel e transfer.
+ */
+export function deriveCanonicalInclusionsAndExclusions(input: {
+  inclusions?: Array<string | null | undefined> | null;
+  exclusions?: Array<string | null | undefined> | null;
+  flights?: Array<Record<string, any>> | null;
+  hotels?: Array<Record<string, any>> | null;
+  transfers?: Array<Record<string, any> | string> | null;
+  tours?: Array<Record<string, any> | string> | null;
+  tickets?: Array<Record<string, any>> | null;
+  insurances?: Array<Record<string, any>> | null;
+  carRentals?: Array<Record<string, any>> | null;
+  busSegments?: Array<Record<string, any>> | null;
+  cruises?: Array<Record<string, any>> | null;
+  localHotelFees?: string | null;
+  airPolicies?: string | null;
+}): { inclusions: string[]; exclusions: string[] } {
+  const flights = Array.isArray(input.flights) ? input.flights.filter((f) => f && typeof f === "object") : [];
+  const hotels = Array.isArray(input.hotels) ? input.hotels.filter((h) => h && typeof h === "object") : [];
+  const transfers = Array.isArray(input.transfers) ? input.transfers.filter(Boolean) : [];
+  const tours = Array.isArray(input.tours) ? input.tours.filter(Boolean) : [];
+  const tickets = Array.isArray(input.tickets) ? input.tickets.filter((t) => t && typeof t === "object") : [];
+  const insurances = Array.isArray(input.insurances) ? input.insurances.filter((i) => i && typeof i === "object") : [];
+  const carRentals = Array.isArray(input.carRentals) ? input.carRentals.filter((c) => c && typeof c === "object") : [];
+  const busSegments = Array.isArray(input.busSegments) ? input.busSegments.filter((b) => b && typeof b === "object") : [];
+  const cruises = Array.isArray(input.cruises) ? input.cruises.filter((c) => c && typeof c === "object") : [];
+
+  const inclusions: string[] = [];
+  const incKeys = new Set<string>();
+  const addInclusion = (label: string) => {
+    const clean = label.trim();
+    if (!clean) return;
+    const key = normalizeTagKey(clean);
+    if (!key || incKeys.has(key)) return;
+    incKeys.add(key);
+    inclusions.push(clean);
+  };
+
+  const exclusions: string[] = [];
+  const excKeys = new Set<string>();
+  const addExclusion = (label: string) => {
+    const clean = label.trim();
+    if (!clean) return;
+    const key = normalizeTagKey(clean);
+    if (!key || excKeys.has(key)) return;
+    excKeys.add(key);
+    exclusions.push(clean);
+  };
+
+  // 1. Mantém inclusões explícitas vindas da IA/documento
+  for (const raw of input.inclusions || []) {
+    if (typeof raw === "string" && raw.trim()) addInclusion(raw);
+  }
+  // 2. Mantém exclusões explícitas vindas da IA/documento
+  for (const raw of input.exclusions || []) {
+    if (typeof raw === "string" && raw.trim()) addExclusion(raw);
+  }
+
+  const hasIncMatching = (re: RegExp) => inclusions.some((item) => re.test(normalizeTagKey(item)));
+  const hasExcMatching = (re: RegExp) => exclusions.some((item) => re.test(normalizeTagKey(item)));
+
+  const hasAnyService =
+    flights.length > 0 ||
+    hotels.length > 0 ||
+    transfers.length > 0 ||
+    tours.length > 0 ||
+    tickets.length > 0 ||
+    insurances.length > 0 ||
+    carRentals.length > 0 ||
+    busSegments.length > 0 ||
+    cruises.length > 0;
+
+  // 3. Derivação automática de INCLUSÕES a partir dos serviços reais
+  if (flights.length > 0) {
+    if (!hasIncMatching(/\b(?:passagem|aereo|voo)\b/)) {
+      addInclusion(flights.length >= 2 ? "Passagem aérea ida e volta" : "Passagem aérea");
+    }
+    const baggageTexts = flights
+      .map((f) => String(f.baggage || f.baggage_included || "").trim())
+      .filter(Boolean)
+      .join(" | ");
+    const combinedAirText = `${baggageTexts} ${input.airPolicies || ""}`;
+    const hasCheckedBag =
+      /(?:23\s*kg|despachada|bagagem\s+inclusa)/i.test(baggageTexts) &&
+      !/sem\s+bagagem|n[ãa]o\s+inclui\s+bagagem/i.test(baggageTexts);
+    if (hasCheckedBag && !hasIncMatching(/bagagem\s+despachada/)) {
+      addInclusion("Bagagem Despachada 23kg");
+    }
+    const explicitlyNoCheckedBag =
+      /sem\s+bagagem|apenas\s+(?:bagagem\s+de\s+m[ãa]o|item\s+pessoal)|somente\s+(?:m[ãa]o|item\s+pessoal)|n[ãa]o\s+inclui\s+bagagem\s+despachada/i.test(
+        combinedAirText,
+      );
+    if (explicitlyNoCheckedBag && !hasCheckedBag && !hasExcMatching(/bagagem/)) {
+      addExclusion("Bagagem despachada extra");
+    }
+  }
+
+  let hasAllInclusiveOrFullBoard = false;
+  if (hotels.length > 0) {
+    for (const h of hotels) {
+      const name = String(h.hotel_name || h.name || "").trim();
+      const meal = String(h.meal_plan || h.board_basis || "").trim();
+      if (/all\s*inclusive|tudo\s+incluso|pens[ãa]o\s+completa/i.test(`${name} ${meal}`)) {
+        hasAllInclusiveOrFullBoard = true;
+      }
+      const normalizedHotelKey = normalizeTagKey(name).slice(0, 18);
+      if (
+        name &&
+        !/hotel\s+a\s+definir/i.test(name) &&
+        (!normalizedHotelKey || !hasIncMatching(new RegExp(normalizedHotelKey)))
+      ) {
+        const nights = Number(h.nights_count || 0);
+        const nightsPrefix = nights > 0 ? `${nights} noites em ` : "Hospedagem em ";
+        const mealSuffix = meal ? ` (${meal})` : "";
+        addInclusion(`${nightsPrefix}${name}${mealSuffix}`);
+      }
+    }
+  }
+
+  if (transfers.length > 0) {
+    // Usa exatamente a tag canônica do botão de sugestão rápida para evitar duplicidade visual
+    if (!hasIncMatching(/transfer\s+in\s+out\s+aeroporto/)) {
+      addInclusion("Transfer In/Out Aeroporto ↔ Hotel");
+    }
+    for (const tr of transfers) {
+      if (tr && typeof tr === "object" && typeof tr.exclusions === "string" && tr.exclusions.trim()) {
+        addExclusion(tr.exclusions.trim());
+      }
+    }
+  }
+
+  const includedInsurances = insurances.filter((ins) => ins.included !== false);
+  if (includedInsurances.length > 0 && !hasIncMatching(/seguro\s+viagem/)) {
+    addInclusion("Seguro Viagem Cobertura Completa");
+  }
+
+  for (const tour of tours) {
+    if (typeof tour === "string") {
+      addInclusion(tour);
+    } else if (tour && typeof tour === "object" && tour.included !== false && tour.is_included !== false) {
+      const title = String(tour.title || tour.name || "").trim();
+      if (title) addInclusion(title);
+    }
+  }
+
+  for (const ticket of tickets) {
+    if (ticket.included !== false) {
+      const title = String(ticket.title || "").trim();
+      if (title) addInclusion(title);
+    }
+  }
+
+  for (const car of carRentals) {
+    if (car.included !== false) {
+      const label = [car.company, car.category].filter(Boolean).join(" — ");
+      addInclusion(label ? `Locação de veículo (${label})` : "Locação de veículo");
+    }
+  }
+
+  for (const cruise of cruises) {
+    const label = String(cruise.ship_name || "").trim();
+    if (label) addInclusion(`Cruzeiro ${label}`);
+  }
+
+  if (busSegments.length > 0 && !hasIncMatching(/rodoviario|onibus/)) {
+    addInclusion("Transporte rodoviário");
+  }
+
+  // 4. Derivação automática de EXCLUSÕES coerentes (sem contradição com o que está incluso)
+  if (hasAnyService) {
+    if (input.localHotelFees && input.localHotelFees.trim() && !hasExcMatching(/taxa|resort\s+fee|municipal/)) {
+      addExclusion("Taxas turísticas municipais no check-in");
+    }
+    if (includedInsurances.length === 0 && !hasIncMatching(/seguro/) && !hasExcMatching(/seguro/)) {
+      addExclusion("Seguro viagem");
+    }
+    if (transfers.length === 0 && !hasIncMatching(/transfer|traslado/) && !hasExcMatching(/transfer|traslado/)) {
+      addExclusion("Traslados aeroporto ↔ hotel");
+    }
+    if (hotels.length > 0 && !hasAllInclusiveOrFullBoard && !hasExcMatching(/refeic|bebid/)) {
+      addExclusion("Refeições e bebidas não mencionadas");
+    }
+    if (tours.length === 0 && tickets.length === 0 && !hasIncMatching(/passeio|ingresso|city\s+tour/) && !hasExcMatching(/passeio|ingresso|atraco|opcional/)) {
+      addExclusion("Ingressos em atrações opcionais");
+    }
+    if (!hasExcMatching(/despesas.*pesso/)) {
+      addExclusion("Despesas de caráter pessoal");
+    }
+  }
+
+  // 5. Anti-contradição: nunca listar em Exclusões um serviço que está efetivamente incluso
+  const finalExclusions = exclusions.filter((exc) => {
+    const k = normalizeTagKey(exc);
+    if (transfers.length > 0 && /\b(?:traslados?|transfers?)\s+aeroporto/.test(k)) return false;
+    if (includedInsurances.length > 0 && /^seguro\s+viagem/.test(k)) return false;
+    if (hasIncMatching(/bagagem\s+despachada/) && /^bagagem\s+despachada/.test(k)) return false;
+    if (hasAllInclusiveOrFullBoard && /^refeicoes\s+e\s+bebidas\s+nao\s+mencionadas/.test(k)) return false;
+    return true;
+  });
+
+  return { inclusions, exclusions: finalExclusions };
 }

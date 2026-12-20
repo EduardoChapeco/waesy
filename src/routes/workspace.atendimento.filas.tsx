@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { getRealtimeChannel } from "@/services/realtime-channel";
 import { toast } from "sonner";
-import { ErrorState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import {
   Bot,
   Layers,
@@ -148,6 +149,25 @@ function WorkspaceAtendimentoFilasPage() {
   // Exclusão de setor
   const [deleteTarget, setDeleteTarget] = useState<ChatDepartmentDTO | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Filtros de visualização
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [search, setSearch] = useState("");
+
+  const filteredDepartments = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return departments.filter((dept) => {
+      const matchesStatus =
+        statusFilter === "all" ||
+        (statusFilter === "active" ? dept.is_active : !dept.is_active);
+      const matchesQuery =
+        !q ||
+        String(dept.name || "").toLowerCase().includes(q) ||
+        String(dept.slug || "").toLowerCase().includes(q) ||
+        String(dept.description || "").toLowerCase().includes(q);
+      return matchesStatus && matchesQuery;
+    });
+  }, [departments, statusFilter, search]);
 
   const reloadDepartments = async () => {
     try {
@@ -318,40 +338,59 @@ function WorkspaceAtendimentoFilasPage() {
 
   return (
     <div className="w-full px-0 sm:px-4 space-y-6">
-      {loadError && (
+      <AtendimentoSubmoduleHeader
+        activeKey="filas"
+        title="Filas"
+        showPrimaryChatCta={false}
+      />
+
+      <WorkspaceCanonicalToolbar
+        tabs={[
+          { id: "all", label: "Todos", count: departments.length },
+          {
+            id: "active",
+            label: "Ativos",
+            count: departments.filter((d) => d.is_active).length,
+          },
+          {
+            id: "paused",
+            label: "Pausados",
+            count: departments.filter((d) => !d.is_active).length,
+          },
+        ]}
+        activeTab={statusFilter}
+        onTabChange={setStatusFilter}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Buscar setor por nome, slug ou descrição..."
+        primaryAction={{
+          label: "Novo Setor",
+          icon: Plus,
+          onClick: handleOpenCreate,
+        }}
+      />
+
+      {loadError ? (
         <ErrorState
           title="Erro ao carregar filas e setores"
           description={loadError}
           onRetry={() => router.invalidate()}
         />
-      )}
-      <AtendimentoSubmoduleHeader
-        activeKey="filas"
-        title="Filas"
-        showPrimaryChatCta={false}
-        rightSlot={
-          <Button
-            type="button"
-            onClick={handleOpenCreate}
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <Plus className="size-4" />
-            <span>Novo Setor</span>
-          </Button>
-        }
-      />
-
-      {departments.length === 0 ? (
-        <section className="rounded-xl border border-border/60 bg-card p-8 text-center space-y-3">
-          <Layers className="size-8 text-muted-foreground mx-auto" />
-          <p className="text-sm font-semibold text-foreground">Nenhum setor configurado</p>
-          <p className="text-xs text-muted-foreground max-w-md mx-auto">
-            Crie filas dedicadas como Comercial, Suporte ou Financeiro para distribuir atendimentos automaticamente.
-          </p>
-        </section>
+      ) : filteredDepartments.length === 0 ? (
+        <EmptyState
+          icon={Layers}
+          title={departments.length === 0 ? "Nenhum setor configurado" : "Nenhum setor encontrado"}
+          description={
+            departments.length === 0
+              ? "Crie filas dedicadas como Comercial, Suporte ou Financeiro para distribuir atendimentos automaticamente."
+              : "Tente ajustar a busca ou o filtro de status."
+          }
+          actionLabel={departments.length === 0 ? "Novo Setor" : undefined}
+          onAction={departments.length === 0 ? handleOpenCreate : undefined}
+        />
       ) : (
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {departments.map((dept) => {
+          {filteredDepartments.map((dept) => {
             const linkedInst = dept.whatsapp_instance_id
               ? instancesById.get(dept.whatsapp_instance_id)
               : null;

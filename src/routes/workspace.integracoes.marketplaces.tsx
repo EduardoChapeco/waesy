@@ -44,6 +44,14 @@ import { formatDateTime } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
 import { getStoreSettings } from "@/services/store.functions";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import {
+  DEFAULT_STORE_COMMERCIAL_POLICY,
+  type StoreCommercialPolicy,
+} from "@/lib/commercial/commercial-policies";
+import {
+  getCommercialGovernanceConfigFn,
+  saveCommercialPoliciesFn,
+} from "@/services/commercial-policies.functions";
 
 export const Route = createFileRoute("/workspace/integracoes/marketplaces")({
   head: () => ({
@@ -349,13 +357,13 @@ function MarketplaceHubPage() {
   } = Route.useLoaderData();
 
   const semantics = getNicheSemantics(initialStore);
-  const isFoodVertical = semantics.nicheId === "gastronomy";
+  const isFoodVertical = semantics.nicheId === "gastronomy" || semantics.nicheId === "market_perishables" || semantics.nicheId === "supermarket";
   const queryClient = useQueryClient();
 
   // Navigation tabs
   const [mainView, setMainView] = useState<"connectors" | "orders" | "mapping" | "questions" | "warehouses" | "audit">("connectors");
   const [categoryFilter, setCategoryFilter] = useState<"all" | "ecommerce" | "food" | "logistics">(
-    isFoodVertical ? "food" : "all"
+    isFoodVertical ? "food" : "ecommerce"
   );
 
   // Modal states
@@ -384,6 +392,53 @@ function MarketplaceHubPage() {
     queryKey: ["marketplace-connectors"],
     queryFn: () => listMarketplaceConnectors(),
     initialData: initialConnectors,
+  });
+
+  const { data: commercialGovernance } = useQuery({
+    queryKey: ["commercial-governance-config"],
+    queryFn: () => getCommercialGovernanceConfigFn({ data: {} }),
+    staleTime: 60_000,
+  });
+  const activePolicy: StoreCommercialPolicy =
+    commercialGovernance?.policy || DEFAULT_STORE_COMMERCIAL_POLICY;
+  const isMarketplaceSyncEnabled =
+    activePolicy.conflict_resolution_mode !== "manual_only" &&
+    activePolicy.sync_policies.marketplace_orders.enabled &&
+    activePolicy.sync_policies.marketplace_orders.mode !== "manual";
+
+  const toggleMarketplaceSyncMutation = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      const nextPolicy: StoreCommercialPolicy = {
+        ...activePolicy,
+        conflict_resolution_mode:
+          enabled && activePolicy.conflict_resolution_mode === "manual_only"
+            ? "preserve_manual"
+            : activePolicy.conflict_resolution_mode,
+        sync_policies: {
+          ...activePolicy.sync_policies,
+          marketplace_orders: {
+            ...activePolicy.sync_policies.marketplace_orders,
+            enabled,
+            mode:
+              enabled && activePolicy.sync_policies.marketplace_orders.mode === "manual"
+                ? "hybrid"
+                : activePolicy.sync_policies.marketplace_orders.mode,
+          },
+        },
+      };
+      return saveCommercialPoliciesFn({ data: nextPolicy });
+    },
+    onSuccess: (_res, enabled) => {
+      toast.success(
+        enabled
+          ? "Sincronização de marketplaces ativada."
+          : "Sincronização de marketplaces pausada.",
+      );
+      queryClient.invalidateQueries({ queryKey: ["commercial-governance-config"] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Erro ao atualizar sincronização de marketplaces.");
+    },
   });
 
   const { data: summary = initialSummary } = useQuery({
@@ -598,6 +653,7 @@ function MarketplaceHubPage() {
   const totalConnected = connectors.filter((c: MarketplaceConnectorDTO) => c.status === "connected").length;
 
   const filteredCatalog = PLATFORMS_CATALOG.filter((p) => {
+    if (!isFoodVertical && p.category === "food") return false;
     if (categoryFilter === "all") return true;
     return p.category === categoryFilter;
   });
@@ -615,7 +671,21 @@ function MarketplaceHubPage() {
               : "Conecte marketplaces, cardápios e canais de venda para receber pedidos e atualizar estoque."
           }
         />
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 px-3 h-11 min-h-11 sm:h-9 rounded-lg border border-border/70 bg-card">
+            <Switch
+              id="marketplace-sync-policy-toggle"
+              disabled={toggleMarketplaceSyncMutation.isPending}
+              checked={isMarketplaceSyncEnabled}
+              onCheckedChange={(checked) => toggleMarketplaceSyncMutation.mutate(checked)}
+            />
+            <Label
+              htmlFor="marketplace-sync-policy-toggle"
+              className="text-xs font-medium text-foreground cursor-pointer whitespace-nowrap"
+            >
+              Sync API: {isMarketplaceSyncEnabled ? "Ativo" : "Pausado"}
+            </Label>
+          </div>
           <Button asChild variant="outline" className="h-11 sm:min-h-11 sm:h-9 px-4 rounded-lg text-xs font-medium cursor-pointer">
             <Link to="/workspace/fiscal/nfe">
               Notas Fiscais
@@ -1081,7 +1151,7 @@ function MarketplaceHubPage() {
                                 title="Sincronizar estoque nos canais"
                               >
                                 <RefreshCw className={cn("size-3 mr-1", syncStockMutation.isPending && "animate-spin motion-reduce:animate-none")} />
-                                Sync Estoque
+                                Sincronizar Estoque
                               </Button>
                               <Button
                                 size="sm"
@@ -1232,7 +1302,7 @@ function MarketplaceHubPage() {
                   <TableRow className="bg-muted/40 text-xs">
                     <TableHead>Data</TableHead>
                     <TableHead>Plataforma</TableHead>
-                    <TableHead>Tipo de Sync</TableHead>
+                    <TableHead>Sincronização</TableHead>
                     <TableHead>Direção</TableHead>
                     <TableHead>Itens Atualizados</TableHead>
                     <TableHead>Duração</TableHead>

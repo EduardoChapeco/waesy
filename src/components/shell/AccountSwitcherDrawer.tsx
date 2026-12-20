@@ -14,8 +14,11 @@
 
 import React from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { purgeAllClientCaches } from "@/lib/cache";
+import { getMyStoresList } from "@/services/store.functions";
+import { isPlatformAdminSession } from "@/lib/identity-core";
+import { setTenantContext } from "@/services/identity.functions";
 import {
   User,
   Store,
@@ -77,6 +80,36 @@ export function AccountSwitcherDrawer({ session, userRole }: AccountSwitcherDraw
   const router = useRouter();
   const queryClient = useQueryClient();
   const currentContext = getClientActiveContext();
+  const isPlatformAdmin = isPlatformAdminSession(session);
+
+  const { data: fetchedStores = [], isLoading: isLoadingStores } = useQuery({
+    queryKey: ["my-stores-list"],
+    queryFn: () => getMyStoresList(),
+    enabled: Boolean(isAuthenticated && isOpen),
+    staleTime: 60_000,
+  });
+
+  const userStores = React.useMemo(() => {
+    const map = new Map<string, { id: string; name: string; logo_url?: string | null }>();
+    for (const s of (fetchedStores as any[]) || []) {
+      if (s?.id) map.set(s.id, { id: s.id, name: s.name || "Empresa", logo_url: s.logo_url || null });
+    }
+    for (const m of (session?.memberships as any[]) || []) {
+      const sid = m?.store_id || m?.id;
+      if (sid && !map.has(sid)) {
+        map.set(sid, { id: sid, name: m.name || m.stores?.name || "Empresa", logo_url: m.logo_url || null });
+      }
+    }
+    return Array.from(map.values());
+  }, [fetchedStores, session?.memberships]);
+
+  const handleSwitchStore = async (storeId: string) => {
+    setOpen(false);
+    await purgeAllClientCaches({ router, queryClient, fullSignOut: false });
+    setClientContextCookies({ context: "store", storeId });
+    await setTenantContext({ data: { store_id: storeId } }).catch(() => null);
+    navigate({ to: "/workspace" as any, search: { storeId } as any });
+  };
 
   const handleSwitchContext = async (type: "civil" | "store" | "courier" | "creator") => {
     setOpen(false);
@@ -241,6 +274,59 @@ export function AccountSwitcherDrawer({ session, userRole }: AccountSwitcherDraw
                   </button>
                 </div>
               </div>
+
+              {isPlatformAdmin && (
+                <button
+                  type="button"
+                  onClick={() => handleNavigate("/admin-master")}
+                  className="w-full h-11 min-h-11 px-4 rounded-2xl bg-foreground text-background hover:bg-foreground/90 flex items-center justify-between text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="flex items-center gap-3">
+                    <ShieldCheck className="size-4 shrink-0" />
+                    <span>Painel Admin Master</span>
+                  </span>
+                  <ChevronRight className="size-4 shrink-0" />
+                </button>
+              )}
+
+              {isLoadingStores && userStores.length === 0 ? (
+                <div className="h-12 rounded-2xl bg-muted/40 animate-pulse motion-reduce:animate-none" />
+              ) : userStores.length > 0 && (
+                <div className="space-y-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground px-1">
+                    Minhas Empresas ({userStores.length})
+                  </span>
+                  <div className="rounded-2xl bg-muted/30 divide-y divide-border/25 overflow-hidden">
+                    {userStores.map((st) => {
+                      const isActive = (session?.store_id || session?.activeTenantId) === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => void handleSwitchStore(st.id)}
+                          className="w-full min-h-12 px-4 py-3 flex items-center justify-between text-left hover:bg-muted/50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="size-8 rounded-lg bg-background/80 flex items-center justify-center shrink-0 overflow-hidden">
+                              {st.logo_url ? (
+                                <img src={st.logo_url} alt={st.name} className="size-full object-cover" />
+                              ) : (
+                                <Store className="size-4 text-primary" />
+                              )}
+                            </div>
+                            <span className="text-sm font-medium text-foreground truncate">{st.name}</span>
+                          </div>
+                          {isActive ? (
+                            <CheckCircle className="size-4 text-primary shrink-0" />
+                          ) : (
+                            <ChevronRight className="size-4 text-muted-foreground shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Serviços Pessoais — Apple Inset Grouped Architecture */}
               <div className="space-y-4 pt-1">

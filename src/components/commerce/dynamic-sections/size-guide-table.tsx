@@ -31,8 +31,11 @@ export function SizeGuideTableSection({
  title = "Guia de Medidas",
  subtitle = "Encontre o tamanho perfeito para o seu caimento ideal.",
  tip = "Dica: Para medir o busto, posicione a fita métrica na parte mais volumosa. Mantenha a fita reta e confortável.",
- rows = DEFAULT_ROWS,
+ rows = [],
 }: SizeGuideTableProps) {
+ if (!Array.isArray(rows) || rows.length === 0) {
+  return null;
+ }
  return (
  <section className="py-12 bg-muted/20 w-full">
  <div className="max-w-4xl mx-auto px-4 sm:px-6 space-y-6">

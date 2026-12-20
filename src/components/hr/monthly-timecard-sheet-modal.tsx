@@ -94,7 +94,7 @@ export function MonthlyTimecardSheetModal({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-4xl p-0 gap-0 overflow-hidden bg-background max-h-screen flex flex-col">
         {/* Header Ações (Oculto na Impressão) */}
-        <div className="p-4 bg-muted/40 border-b border-border flex items-center justify-between print:hidden">
+        <div className="p-4 pr-20 bg-muted/40 border-b border-border flex flex-wrap items-center justify-between gap-2 print:hidden">
           <div className="flex items-center gap-2">
             <Clock className="size-5 text-primary" />
             <h2 className="text-base font-bold text-foreground">

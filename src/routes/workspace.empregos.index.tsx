@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { listMyStoreJobs, createStoreJob } from "@/services/jobs.functions";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { OccupationAutocomplete } from "@/components/profile/occupation-autocomplete";
 import { Linkedin, Lock, ExternalLink, RefreshCw, AlertCircle } from "lucide-react";
 import { getWorkspaceLinkedInStatus, syndicateJobToLinkedIn } from "@/services/linkedin-integrations.functions";
@@ -36,7 +37,15 @@ export const Route = createFileRoute("/workspace/empregos/")({
       return { jobs: [], linkedInStatus: { storeId: "", plan: "FREE", isPro: false, isConnected: false } };
     }
   },
-  component: WorkspaceJobsPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["jobs", "organizations", "services"]}
+      toolTitle="Vagas & Recrutamento"
+      toolDescription="O portal de gestão de vagas e triagem de candidatos é exclusivo para operações de RH, recrutamento e organizações."
+    >
+      <WorkspaceJobsPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WorkspaceJobsPage() {

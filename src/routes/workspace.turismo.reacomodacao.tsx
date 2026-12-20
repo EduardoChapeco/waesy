@@ -20,6 +20,7 @@ import type {
   ReaccommodationPriority,
   ReaccommodationWorkflowStatus,
 } from '@/types/travel-reaccommodation';
+import { NicheOperationalGuard } from '@/components/workspace/niche-operational-guard';
 
 export const Route = createFileRoute('/workspace/turismo/reacomodacao')({
   head: () => ({ meta: [{ title: 'Reacomodação ANAC | Workspace Waesy' }] }),
@@ -32,7 +33,15 @@ export const Route = createFileRoute('/workspace/turismo/reacomodacao')({
       return { store: null };
     }
   },
-  component: ReaccommodationPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Reacomodação ANAC"
+      toolDescription="O módulo de contingência e reacomodação aérea ANAC 400 é exclusivo para agências de turismo."
+    >
+      <ReaccommodationPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 export default function ReaccommodationPage() {
@@ -533,63 +542,72 @@ export default function ReaccommodationPage() {
                 <input
                   type="file"
                   id="reacc-ocr-input"
+                  multiple
                   accept="application/pdf,image/*"
                   className="hidden"
                   onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
+                    const selected = Array.from(e.target.files || []).slice(0, 12);
+                    e.currentTarget.value = '';
+                    if (selected.length === 0) return;
                     setIsOcrLoading(true);
                     try {
-                      const reader = new FileReader();
-                      reader.onload = async () => {
-                        try {
-                          const base64Data = String(reader.result || '');
-                          const resolvedMime =
-                            file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
-                          const ocrRes = await parseUniversalDocumentOCR({
-                            data: {
-                              files: [
-                                {
-                                  base64: base64Data,
-                                  mimeType: resolvedMime as any,
-                                  name: file.name,
-                                },
-                              ],
-                              nicheHint: 'tourism',
-                            },
-                          });
-                          if (ocrRes) {
-                            const paxName = ocrRes.participants?.[0] || ocrRes.clientName || '';
-                            if (paxName && !passengerManualName) setPassengerManualName(paxName);
-                            const flightsText = (ocrRes.flightSegments || [])
-                              .map((f: any) => `${f.airline || 'CIA'} ${f.flightNumber || ''} (${f.origin || ''} -> ${f.destination || ''} ${f.departureTime || ''})`.trim())
-                              .join(' | ');
-                            const hotelText = ocrRes.hotel?.name
-                              ? `Hotel Reacomodado: ${ocrRes.hotel.name}`
-                              : '';
-                            const summaryParts = [
-                              ocrRes.code || ocrRes.flightSegments?.[0]?.locator ? `PNR: ${ocrRes.code || ocrRes.flightSegments?.[0]?.locator}` : '',
-                              flightsText ? `Nova Malha: ${flightsText}` : '',
-                              hotelText,
-                              ocrRes.observations || '',
-                            ].filter(Boolean);
-                            setPassengerNotes((prev) => [prev, ...summaryParts].filter(Boolean).join(' — '));
-                            setInternalNotes((prev) =>
-                              [prev, `Extraído via OCR (${file.name})`].filter(Boolean).join(' | ')
-                            );
-                            toast.success('Dados de voo/hotel de reacomodação extraídos via OCR!');
-                          }
-                        } catch (innerErr: any) {
-                          toast.error(innerErr?.message || 'Não foi possível extrair dados do arquivo.');
-                        } finally {
-                          setIsOcrLoading(false);
-                        }
-                      };
-                      reader.readAsDataURL(file);
-                    } catch {
-                      setIsOcrLoading(false);
+                      const batchFiles = await Promise.all(
+                        selected.map(
+                          (file) =>
+                            new Promise<{ base64: string; mimeType: any; name: string }>((resolve, reject) => {
+                              const reader = new FileReader();
+                              reader.onload = () => {
+                                const rawStr = String(reader.result || '');
+                                const base64 = rawStr.includes(',') ? rawStr.split(',')[1] : rawStr;
+                                const resolvedMime =
+                                  file.type ||
+                                  (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+                                resolve({ base64, mimeType: resolvedMime as any, name: file.name });
+                              };
+                              reader.onerror = () => reject(new Error(`Falha ao ler ${file.name}`));
+                              reader.readAsDataURL(file);
+                            }),
+                        ),
+                      );
+                      const ocrRes = await parseUniversalDocumentOCR({
+                        data: {
+                          files: batchFiles,
+                          nicheHint: 'tourism',
+                        },
+                      });
+                      if (ocrRes) {
+                        const paxName = ocrRes.participants?.[0] || ocrRes.clientName || '';
+                        if (paxName && !passengerManualName) setPassengerManualName(paxName);
+                        const flightsText = (ocrRes.flightSegments || [])
+                          .map((f: any) =>
+                            `${f.airline || 'CIA'} ${f.flightNumber || ''} (${f.origin || ''} -> ${f.destination || ''} ${f.departureTime || ''})`.trim(),
+                          )
+                          .join(' | ');
+                        const hotelText = ocrRes.hotel?.name
+                          ? `Hotel Reacomodado: ${ocrRes.hotel.name}`
+                          : '';
+                        const summaryParts = [
+                          ocrRes.code || ocrRes.flightSegments?.[0]?.locator
+                            ? `PNR: ${ocrRes.code || ocrRes.flightSegments?.[0]?.locator}`
+                            : '',
+                          flightsText ? `Nova Malha: ${flightsText}` : '',
+                          hotelText,
+                          ocrRes.observations || '',
+                        ].filter(Boolean);
+                        setPassengerNotes((prev) => [prev, ...summaryParts].filter(Boolean).join(' — '));
+                        setInternalNotes((prev) =>
+                          [prev, `Extraído via OCR (${selected.map((f) => f.name).join(', ')})`]
+                            .filter(Boolean)
+                            .join(' | '),
+                        );
+                        toast.success(
+                          `Dados de reacomodação extraídos via OCR (${selected.length} arquivo(s))!`,
+                        );
+                      }
+                    } catch (innerErr: any) {
+                      toast.error(innerErr?.message || 'Não foi possível extrair dados do arquivo.');
                     } finally {
-                      e.target.value = '';
+                      setIsOcrLoading(false);
                     }
                   }}
                 />

@@ -12,6 +12,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServerClient } from "@/lib/supabase";
 import { decryptSecret } from "@/lib/crypto-vault.server";
+import { loadStoreCommercialPolicyServer } from "@/services/commercial-policies.functions";
 
 export interface MetaAdSyncSummary {
   storeId: string;
@@ -126,6 +127,27 @@ export async function syncStoreMetaAdsHierarchy(params: {
   const { storeId } = params;
   const nowIso = new Date().toISOString();
 
+  // Respeita a chave Liga/Desliga de sincronizacao Meta Ads na politica comercial da loja
+  const policy = await loadStoreCommercialPolicyServer(db as any, storeId).catch(() => null);
+  if (
+    policy &&
+    (policy.conflict_resolution_mode === "manual_only" ||
+      !policy.sync_policies.meta_ads.enabled ||
+      policy.sync_policies.meta_ads.mode === "manual")
+  ) {
+    return {
+      storeId,
+      campaignsSynced: 0,
+      adsetsSynced: 0,
+      adsSynced: 0,
+      dailyRowsSynced: 0,
+      deactivatedAdsCount: 0,
+      leadsUpdatedCount: 0,
+      tokenSource: "none",
+      syncedAt: nowIso,
+    };
+  }
+
   // Localiza contas Meta Ads ativas da loja + System User Token permanente via cofre unificado
   const { data: accounts } = await db
     .from("store_ad_accounts")
@@ -141,7 +163,7 @@ export async function syncStoreMetaAdsHierarchy(params: {
     const creds = await resolveMarketingCredentials(db, storeId);
     resolvedSystemToken = creds?.meta?.systemUserAccessToken || "";
     resolvedFallbackAccountId = creds?.meta?.adAccountId || "";
-  } catch {}
+  } catch (err) { console.warn("[meta-ads-sync.server] non-blocking operation failed:", err); }
 
   const syncTargets: Array<{ actId: string; accessToken: string; source: "system_user_token" | "oauth_token" }> = [];
   const seenActIds = new Set<string>();

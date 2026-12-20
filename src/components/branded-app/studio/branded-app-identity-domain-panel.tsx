@@ -138,7 +138,7 @@ export function BrandedAppIdentityDomainPanel({
             <Input
               value={description}
               onChange={(e) => onDescriptionChange(e.target.value)}
-              placeholder="Ex: Catálogo oficial, pedidos e atendimento direto."
+              placeholder="Ex: Catálogo, pedidos e atendimento direto."
               className="h-11 min-h-11 rounded-xl text-xs bg-background"
             />
           </div>
@@ -211,9 +211,9 @@ export function BrandedAppIdentityDomainPanel({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="standalone">App Nativo (Standalone)</SelectItem>
+                  <SelectItem value="standalone">Tela Própria (App)</SelectItem>
                   <SelectItem value="fullscreen">Tela Cheia</SelectItem>
-                  <SelectItem value="minimal-ui">Minimal UI</SelectItem>
+                  <SelectItem value="minimal-ui">Navegação Mínima</SelectItem>
                   <SelectItem value="browser">Navegador Padrão</SelectItem>
                 </SelectContent>
               </Select>

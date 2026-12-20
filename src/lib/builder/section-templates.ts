@@ -112,7 +112,7 @@ export const sectionTemplates: Record<string, SectionTemplate> = {
   video_section: {
     id: "video_section",
     name: "Vídeo Imersivo / GIF",
-    description: "Seção de vídeo MP4/WebM com moldura Apple HIG, YouTube, Vimeo e legenda rica.",
+    description: "Seção de vídeo MP4/WebM com moldura minimalista, YouTube, Vimeo e legenda rica.",
     category: "media",
     previewImageUrl: "",
     nodes: [
@@ -1087,7 +1087,7 @@ export const sectionTemplates: Record<string, SectionTemplate> = {
  bento_grid: {
  id: "bento_grid",
  name: "Mosaico Bento Grid",
- description: "Grid moderno assimétrico estilo Apple para links e coleções.",
+ description: "Grid moderno assimétrico editorial para links e coleções.",
  category: "content",
  previewImageUrl:
  "",

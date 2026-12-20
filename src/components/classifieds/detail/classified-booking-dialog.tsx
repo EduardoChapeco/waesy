@@ -1,7 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { Calendar, Users, Check, MapPin, Loader2, AlertTriangle, Clock, Wrench, MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DateField } from "@/components/ui/date-time-field";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -495,10 +497,9 @@ export function ClassifiedBookingDialog({
                   <label className="text-xs font-semibold text-foreground">
                     Check-in *
                   </label>
-                  <Input
-                    type="date"
+                  <DateField
                     value={checkInDate}
-                    onChange={(e) => setCheckInDate(e.target.value)}
+                    onChange={setCheckInDate}
                     className="h-11 rounded-lg text-xs bg-background font-mono"
                   />
                 </div>
@@ -506,10 +507,10 @@ export function ClassifiedBookingDialog({
                   <label className="text-xs font-semibold text-foreground">
                     Check-out *
                   </label>
-                  <Input
-                    type="date"
+                  <DateField
                     value={checkOutDate}
-                    onChange={(e) => setCheckOutDate(e.target.value)}
+                    onChange={setCheckOutDate}
+                    min={checkInDate || undefined}
                     className="h-11 rounded-lg text-xs bg-background font-mono"
                   />
                 </div>
@@ -519,12 +520,12 @@ export function ClassifiedBookingDialog({
                 <label className="text-xs font-semibold text-foreground">
                   Número de Hóspedes
                 </label>
-                <Input
-                  type="number"
+                <NumericField
                   min={1}
                   max={classified?.max_guests || 10}
+                  fallbackValue={1}
                   value={bookingGuests}
-                  onChange={(e) => setBookingGuests(parseInt(e.target.value) || 1)}
+                  onChange={setBookingGuests}
                   className="h-11 rounded-lg text-xs bg-background font-mono"
                 />
               </div>

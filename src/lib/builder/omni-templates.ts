@@ -218,11 +218,11 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
   // 0B. VITRINE COMERCIAL ESTILO IFOOD DELIVERY (PARIDADE 100% COM MULTIVITRINE IFOOD)
   {
     id: "template_ifood_delivery_showcase",
-    name: "Vitrine Comercial Estilo iFood Delivery",
+    name: "Vitrine Comercial Delivery",
     niche: "delivery",
     description:
       "Template canônico idêntico ao iFood: cabeçalho com endereço e clube de vantagens, dock de troca entre vitrines, trilho de subcategorias com fotos recortadas, mini-banners verticais de cupons, últimas lojas, chips de filtros rápidos, feed com avaliação e sacola flutuante.",
-    badge: "Paridade iFood",
+    badge: "Delivery Nativo",
     blocks: [
       {
         type: "vitrine_coupon_strip",
@@ -1879,7 +1879,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
             {
               id: "mg-4",
               imageUrl: "",
-              title: "Workflow Criativo",
+              title: "Etapas do Processo Criativo",
               caption: "Design de interfaces e pós-produção",
             },
           ],
@@ -2691,8 +2691,8 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
     name: "Sistema de Gestão & Delivery para Restaurantes",
     niche: "food_saas",
     description:
-      "Landing page de vendas do sistema para restaurantes e delivery estilo iFood Parceiros: gestor de pedidos no balcão, cardápio digital com adicionais, logística Waesy Go com taxa fixa de R$ 0,99 vs 23% abusiva, promoções, calculadora de economia, vídeo da cozinha, planos com 1º mês grátis, depoimentos reais e credenciamento em 3 passos.",
-    badge: "Paridade iFood Parceiros",
+      "Landing page de vendas do sistema para restaurantes e delivery: gestor de pedidos no balcão, cardápio digital com adicionais, logística Waesy Go com taxa fixa de R$ 0,99 vs 23% abusiva, promoções, calculadora de economia, vídeo da cozinha, planos com 1º mês grátis, depoimentos reais e credenciamento em 3 passos.",
+    badge: "Restaurante Nativo",
     blocks: [
       {
         type: "hero_minimal_split",
@@ -2889,7 +2889,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               badge: "Mais Popular",
               priceMonthlyCents: 15000,
               priceAnnualCents: 11900,
-              description: "Acesso total à rede de entregadores parceiros com telemetria GPS e taxa fixa.",
+              description: "Acesso total à rede de entregadores parceiros com rastreamento GPS e taxa fixa.",
               features: [
                 "Tudo do Plano Básico",
                 "Chamada de entregadores parceiros 24/7",
@@ -3014,8 +3014,8 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
     name: "Software de Força de Vendas e E-commerce B2B",
     niche: "b2b_saas",
     description:
-      "Landing page de vendas do software comercial para indústrias e distribuidoras estilo Mercos: app força de vendas 100% offline, catálogo digital com fotos, políticas comerciais e Saldo Flex, portal do cliente B2B 24/7, integração com mais de 250 ERPs (Totvs, Sankhya, Bling), calculadora de ROI, planos e trial 7 dias.",
-    badge: "Paridade Mercos B2B",
+      "Landing page de vendas do software comercial para indústrias e distribuidoras: app força de vendas 100% offline, catálogo digital com fotos, políticas comerciais e Saldo Flex, portal do cliente B2B 24/7, integração com ERPs, calculadora de ROI, planos e trial 7 dias.",
+    badge: "Comercial B2B Nativo",
     blocks: [
       {
         type: "hero_minimal_split",
@@ -3933,7 +3933,7 @@ export const TOURISM_WIX_APP_PAGES: TourismWixAppPageTemplate[] = [
     document_type: "storefront",
     is_home: true,
     badge: "App Turismo • Home",
-    description: "Página principal integrada ao motor de busca InfoTravel GDS, destinos e hotéis parceiros.",
+    description: "Página principal integrada à busca de viagens InfoTravel, destinos e hotéis parceiros.",
     blocks: [
       {
         type: "dynamic_booking_hero",
@@ -4600,7 +4600,7 @@ export const FORM_LEAD_WIX_APP_PAGES: TourismWixAppPageTemplate[] = [
         config: {
           title: "Como Funciona o Diagnóstico",
           steps: [
-            { step: "1", title: "Responda o Briefing", description: "Informe seu perfil e principais desafios atuais." },
+            { step: "1", title: "Conte Sobre Seu Projeto", description: "Informe seu perfil e principais objetivos atuais." },
             { step: "2", title: "Análise da Equipe", description: "Cruzamos suas necessidades com nossas soluções." },
             { step: "3", title: "Receba o Plano", description: "Proposta formal detalhada enviada diretamente no seu WhatsApp." },
           ],
@@ -4630,13 +4630,13 @@ export const FORM_LEAD_WIX_APP_PAGES: TourismWixAppPageTemplate[] = [
   },
   {
     id: "wix_lead_survey",
-    name: "Pesquisa de Satisfação & Feedback (NPS)",
+    name: "Pesquisa de Satisfação e Avaliação",
     niche: "general",
     slug: "pesquisa-satisfacao",
     title: "Pesquisa de Satisfação — Avalie sua Experiência",
     document_type: "institutional",
     is_home: false,
-    badge: "App Formulários • NPS",
+    badge: "Formulários • Satisfação",
     description: "Formulário de avaliação pós-venda para medir reputação, coletar depoimentos e melhorar processos.",
     blocks: [
       {

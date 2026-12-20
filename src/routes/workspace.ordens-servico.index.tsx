@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/state/states";
-import { formatMoney as formatCurrencyCents } from "@/lib/money";
+import { formatMoney as formatCurrencyCents, parseReaisToCents } from "@/lib/money";
 import {
   Dialog,
   DialogContent,
@@ -44,9 +44,18 @@ import {
 import { getStoreSettings } from "@/services/store.functions";
 import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 import { cn } from "@/lib/utils";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/ordens-servico/")({
-  component: WorkspaceServiceOrdersPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["automotive", "tech_repair", "services", "accounting"]}
+      toolTitle="Ordens de Serviço (OS)"
+      toolDescription="O painel de ordens de serviço técnicas e automotivas é exclusivo para oficinas, assistências e prestadores de serviços técnicos."
+    >
+      <WorkspaceServiceOrdersPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 type ServiceOrderStatus =
@@ -175,7 +184,7 @@ function WorkspaceServiceOrdersPage() {
       return;
     }
 
-    const parsedLabor = Math.max(0, Math.round(Number(laborCostReais.replace(",", ".")) * 100) || 0);
+    const parsedLabor = Math.max(0, parseReaisToCents(laborCostReais, true) ?? 0);
     setSubmitting(true);
     try {
       if (editingOrder) {

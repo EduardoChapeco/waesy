@@ -22,7 +22,10 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { formatMoney } from "@/lib/money";
-import { calculateTripCancellationPenalties } from "@/lib/travel/cancellation-penalty-calculator";
+import {
+  calculateTripCancellationPenalties,
+  getStandardizedAirPolicyItems,
+} from "@/lib/travel/cancellation-penalty-calculator";
 
 export interface PolicyPenaltyTier {
   label: string;
@@ -332,6 +335,25 @@ export function TripPoliciesAndPenaltyModal({
           </div>
         )}
 
+        {policy.category === "flight" && (
+          <div className="p-4 rounded-xl border border-primary/25 bg-primary/5 space-y-3 text-xs">
+            <div className="flex items-center gap-2">
+              <Plane className="size-4 text-primary shrink-0" />
+              <span className="font-bold text-foreground">
+                Regras Padrão ANAC e Políticas da Agência (Aéreo)
+              </span>
+            </div>
+            <ul className="space-y-3">
+              {getStandardizedAirPolicyItems(policy.agencyPenaltyPct ?? 30).map((rule) => (
+                <li key={rule.id} className="space-y-1 leading-relaxed">
+                  <span className="font-bold text-foreground block">{rule.title}</span>
+                  <span className="text-muted-foreground block">{rule.description}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {policy.summaryText && (
           <div className="p-4 rounded-lg border border-border bg-card space-y-1 text-xs">
             <span className="font-bold text-foreground block">Resumo Tarifário e Condições</span>
@@ -428,7 +450,10 @@ export function TripPoliciesAndPenaltyModal({
               </div>
               <div className="flex items-center justify-between pt-2">
                 <span className="text-muted-foreground">
-                  Penalidade Aéreo {simulationResult.calc.isAnac24hFlightExemptionApplied ? "(Isento 24h ANAC)" : ""}
+                  Penalidade Cia. Aérea{" "}
+                  {simulationResult.calc.isAnac24hFlightExemptionApplied
+                    ? "(Isento 24h ANAC — multa da agência mantida)"
+                    : "(Regra tarifária)"}
                 </span>
                 <span className="font-mono font-bold text-foreground">
                   - {formatMoney(simulationResult.calc.flightPenaltyCents)}
@@ -464,6 +489,9 @@ export function TripPoliciesAndPenaltyModal({
                 </span>
               </div>
             </div>
+            <p className="text-2xs text-muted-foreground leading-relaxed pt-1">
+              Nota ANAC 24h: a isenção de multa em até 24h da emissão (para compras com 7+ dias de antecedência do embarque) aplica-se exclusivamente à penalidade da companhia aérea; a multa contratual da agência ({policy.agencyPenaltyPct ?? 30}%) permanece aplicável após a emissão.
+            </p>
           </div>
         )}
       </DialogContent>
@@ -554,9 +582,15 @@ export function TripPoliciesWorkspaceTab({
       ? transferCostCents
       : Math.max(0, totalPackageCents - airCents - hotelCents);
 
+    const safeIssuedIso = (() => {
+      if (!issuedAt) return new Date().toISOString();
+      const d = new Date(issuedAt);
+      return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+    })();
+
     return calculateTripCancellationPenalties({
       totalPackageCents,
-      issuedAt: issuedAt || new Date().toISOString(),
+      issuedAt: safeIssuedIso,
       requestedAt: requestedIso,
       departureDate: depDate,
       flights: {

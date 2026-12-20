@@ -5,6 +5,7 @@
 
 import React, { useEffect, useState } from "react";
 import { CurrencyField } from "@/components/ui/currency-field";
+import { NumericField } from "@/components/ui/numeric-field";
 import {
   OmniPageDocument,
   OmniBlockInstance,
@@ -1097,7 +1098,7 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
       {(selectedBlock.type === "dynamic_booking_hero" || selectedBlock.type === "tourism_quote_hero") && (
         <div className="pt-3 border-t border-border/50 space-y-3 bg-muted/20 p-3 rounded-lg border border-border/60">
           <span className="text-xs font-bold text-foreground block">
-            Motor de Busca & Cotação (Turismo / GDS)
+            Buscador de Viagens e Cotações
           </span>
           <div className="grid grid-cols-2 gap-2">
             <div>
@@ -1184,10 +1185,10 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Preço por Pessoa (R$)
               </label>
-              <Input
-                type="number"
-                value={config.priceCents ? Number(config.priceCents) / 100 : ""}
-                onChange={(e) => onUpdateConfig("priceCents", Math.round(Number(e.target.value || 0) * 100))}
+              <CurrencyField
+                entryMode="free"
+                value={config.priceCents ? Number(config.priceCents) : undefined}
+                onChange={(val) => onUpdateConfig("priceCents", val ?? 0)}
                 placeholder="3490"
                 className="h-11 min-h-11 rounded-lg text-xs"
               />
@@ -1196,10 +1197,12 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Parcelas Sem Juros
               </label>
-              <Input
-                type="number"
-                value={config.installmentsCount || 10}
-                onChange={(e) => onUpdateConfig("installmentsCount", Number(e.target.value || 1))}
+              <NumericField
+                min={1}
+                max={36}
+                fallbackValue={10}
+                value={config.installmentsCount ?? 10}
+                onChange={(val) => onUpdateConfig("installmentsCount", val)}
                 placeholder="10"
                 className="h-11 min-h-11 rounded-lg text-xs"
               />
@@ -1439,13 +1442,11 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Mínimo
               </label>
-              <Input
-                type="number"
-                min="1"
+              <NumericField
+                min={1}
+                fallbackValue={1}
                 value={Number(config.minUnits ?? 1)}
-                onChange={(e) =>
-                  onUpdateConfig("minUnits", Math.max(1, parseInt(e.target.value) || 1))
-                }
+                onChange={(val) => onUpdateConfig("minUnits", val)}
                 className="h-11 min-h-11 text-xs"
               />
             </div>
@@ -1453,13 +1454,11 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Máximo
               </label>
-              <Input
-                type="number"
-                min="1"
+              <NumericField
+                min={1}
+                fallbackValue={50}
                 value={Number(config.maxUnits ?? 50)}
-                onChange={(e) =>
-                  onUpdateConfig("maxUnits", Math.max(1, parseInt(e.target.value) || 50))
-                }
+                onChange={(val) => onUpdateConfig("maxUnits", val)}
                 className="h-11 min-h-11 text-xs"
               />
             </div>
@@ -1467,13 +1466,11 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               <label className="block text-xs font-semibold text-foreground mb-1">
                 Padrão
               </label>
-              <Input
-                type="number"
-                min="1"
+              <NumericField
+                min={1}
+                fallbackValue={5}
                 value={Number(config.defaultUnits ?? 5)}
-                onChange={(e) =>
-                  onUpdateConfig("defaultUnits", Math.max(1, parseInt(e.target.value) || 5))
-                }
+                onChange={(val) => onUpdateConfig("defaultUnits", val)}
                 className="h-11 min-h-11 text-xs"
               />
             </div>
@@ -1648,7 +1645,7 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
                 {(
                   [
                     { id: "circle", label: "Redondo" },
-                    { id: "squircle", label: "Squircle" },
+                    { id: "squircle", label: "Cantos Suaves" },
                     { id: "square", label: "Quadrado" },
                   ] as const
                 ).map((shape) => {
@@ -1928,7 +1925,7 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
                       className="h-11 min-h-11 px-2 rounded-lg border border-border bg-background text-xs"
                     >
                       <option value="pill">Pill</option>
-                      <option value="squircle">Squircle</option>
+                      <option value="squircle">Cantos Suaves</option>
                       <option value="square">Reto (Quadrado)</option>
                     </select>
                   </div>
@@ -2032,7 +2029,7 @@ export const BlockContentFields: React.FC<BlockContentFieldsProps> = ({
               {(
                 [
                   { id: "circle", label: "Redondo" },
-                  { id: "squircle", label: "Squircle" },
+                  { id: "squircle", label: "Cantos Suaves" },
                   { id: "square", label: "Quadrado" },
                 ] as const
               ).map((shape) => (
@@ -3672,12 +3669,12 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
       }
 
       if (applied) {
-        toast.success("Brand Kit oficial aplicado à página!");
+        toast.success("Identidade Visual aplicada à página!");
       } else {
-        toast.info("Configure cores ou tipografia em Brand Kit para aplicar automaticamente.");
+        toast.info("Configure cores ou fontes em Identidade Visual para aplicar automaticamente.");
       }
     } catch (err: any) {
-      toast.error(err?.message || "Não foi possível carregar o Brand Kit da loja.");
+      toast.error(err?.message || "Não foi possível carregar a Identidade Visual da empresa.");
     } finally {
       setIsApplyingBrandKit(false);
     }
@@ -4172,7 +4169,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                 if (nextValue === document.slug) return;
                 const surf = CANONICAL_PLATFORM_SURFACES.find((s) => s.slug === nextValue);
                 try {
-                  toast.info(`Abrindo página ${surf?.title || nextValue} no Omni Builder...`);
+                  toast.info(`Abrindo página ${surf?.title || nextValue} no Construtor...`);
                   const res = await openOrCreatePageExperienceDocument({
                     data: { pageSlug: nextValue, pageTitle: surf?.title || nextValue },
                   });
@@ -4275,7 +4272,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
             className={`h-11 min-h-11 px-3 rounded-lg text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer ${
               editorMode === "split" ? "bg-primary text-primary-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
             } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-            title="Lovable AI Squad Split View"
+            title="Assistente de Criação com IA"
           >
             <Code2 className="size-3.5" />
             <span>Split IA</span>
@@ -6145,7 +6142,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
         onRestoreVersion={(restoredDoc) => {
           commitDocumentMutation(() => restoredDoc);
           setIsVersionHistoryOpen(false);
-          toast.success("Versão restaurada com sucesso no Omni Builder!");
+          toast.success("Versão restaurada com sucesso!");
         }}
       />
     </div>
@@ -6194,7 +6191,7 @@ const VersionHistorySheet: React.FC<VersionHistorySheetProps> = ({
         }
       })
       .catch((err) => {
-        console.error("Erro ao listar versões do documento Omni Builder:", err);
+        console.error("Erro ao listar versões do documento:", err);
         toast.error("Não foi possível carregar as versões anteriores.");
       })
       .finally(() => {
@@ -6211,15 +6208,15 @@ const VersionHistorySheet: React.FC<VersionHistorySheetProps> = ({
     try {
       const res: any = await (restoreOmniDocumentVersion as any)({
         data: {
-          document_id: documentId,
-          version_id: versionId,
+          documentId,
+          versionId,
         },
       });
 
-      if (res.success && res.document) {
+      if ((res?.status === "ok" || res?.success) && res?.document) {
         onRestoreVersion(res.document);
       } else {
-        toast.error(res.error || "Falha ao restaurar versão selecionada.");
+        toast.error(res?.error || "Falha ao restaurar versão selecionada.");
       }
     } catch (err) {
       console.error("Erro ao restaurar versão:", err);
@@ -6267,11 +6264,11 @@ const VersionHistorySheet: React.FC<VersionHistorySheetProps> = ({
                         v{ver.version_number}
                       </span>
                       <span className="text-2xs font-mono px-2 py-1 rounded-md bg-muted text-muted-foreground">
-                        {ver.blocks_count} blocos
+                        {typeof ver.blocks_count === "number" ? `${ver.blocks_count} blocos` : (ver as any).status || "snapshot"}
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground mt-1">
-                      {ver.title || "Publicação / Marco automático"}
+                      {(ver as any).commit_message || ver.title || "Publicação / Marco automático"}
                     </p>
                   </div>
                   <span className="text-2xs text-muted-foreground shrink-0 font-mono">

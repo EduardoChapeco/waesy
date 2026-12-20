@@ -26,6 +26,7 @@ export interface TravelAgentTierDefinition {
   overCommissionPct: number;
   baseCommissionPct?: number;
   bonusFixedCents?: number;
+  isActive?: boolean;
 }
 
 export interface TravelAgentCommissionRuleProfile {
@@ -33,6 +34,13 @@ export interface TravelAgentCommissionRuleProfile {
   profileId?: string | null;
   employeeId?: string | null;
   agentName: string;
+  isCommissionEnabled?: boolean;
+  baseCommissionEnabled?: boolean;
+  overCommissionEnabled?: boolean;
+  tiersEnabled?: boolean;
+  bonusEnabled?: boolean;
+  includeInTeamGoals?: boolean;
+  inheritAgencyDefaults?: boolean;
   goalEvaluationBasis: TravelGoalEvaluationBasis;
   commissionCalculationBasis: TravelCommissionCalculationBasis;
   baseCommissionPct: number;
@@ -70,6 +78,11 @@ export interface TravelCommissionRowCalculationInput {
   agencyServiceFeeCents?: number | null;
   cumulativeMonthlyGoalVolumeCents?: number;
   agentProfile?: TravelAgentCommissionRuleProfile | null;
+  commissionsEnabled?: boolean;
+  agencyCommissionEnabled?: boolean;
+  sellerCommissionEnabled?: boolean;
+  overEnabled?: boolean;
+  tiersEnabled?: boolean;
 }
 
 export interface TravelCommissionRowCalculationResult {
@@ -118,11 +131,32 @@ export function resolveTierForAccumulatedVolume(
   remainingToNextTierCents: number;
 } {
   const volume = Math.max(0, Math.round(accumulatedMonthlyVolumeCents || 0));
-  const fallbackCommissionPct = Math.max(0, Number(profile?.baseCommissionPct || 0));
-  const fallbackOverPct = Math.max(0, Number(profile?.defaultOverCommissionPct ?? 30));
-  const sortedTiers = [...(profile?.tiers || [])].sort(
-    (a, b) => a.minMonthlyRevenueCents - b.minMonthlyRevenueCents,
-  );
+  const isAgentEnabled = profile?.isCommissionEnabled !== false;
+  const fallbackCommissionPct = isAgentEnabled && profile?.baseCommissionEnabled !== false
+    ? Math.max(0, Number(profile?.baseCommissionPct || 0))
+    : 0;
+  const fallbackOverPct = isAgentEnabled && profile?.overCommissionEnabled !== false
+    ? Math.max(0, Number(profile?.defaultOverCommissionPct ?? 0))
+    : 0;
+  const sortedTiers =
+    isAgentEnabled && profile?.tiersEnabled !== false
+      ? [...(profile?.tiers || [])]
+          .filter((t) => t.isActive !== false)
+          .sort((a, b) => a.minMonthlyRevenueCents - b.minMonthlyRevenueCents)
+      : [];
+
+  if (!isAgentEnabled) {
+    return {
+      tierName: "Comissão Desativada",
+      commissionPct: 0,
+      overCommissionPct: 0,
+      basePct: 0,
+      overPct: 0,
+      bonusFixedCents: 0,
+      nextTier: null,
+      remainingToNextTierCents: 0,
+    };
+  }
 
   if (sortedTiers.length === 0) {
     return {
@@ -196,17 +230,30 @@ export function calculateTravelSaleCommissionBreakdown(
   const supplierNetCents = Math.max(0, Math.round(input.supplierNetCents || 0));
   const isNetMode = input.farePricingMode === "net" && supplierNetCents > 0;
 
-  const overGrossCents = isNetMode
-    ? Math.max(0, grossSaleCents - taxesAndFeesCents - supplierNetCents - serviceFeeCents)
-    : Math.max(0, grossSaleCents - operatorTablePriceCents - serviceFeeCents);
+  const globalCommissionsEnabled = input.commissionsEnabled !== false;
+  const agencyCommissionEnabled = globalCommissionsEnabled && input.agencyCommissionEnabled !== false;
+  const overEnabled = globalCommissionsEnabled && input.overEnabled !== false;
+  const sellerCommissionEnabled =
+    globalCommissionsEnabled &&
+    input.sellerCommissionEnabled !== false &&
+    input.agentProfile?.isCommissionEnabled !== false;
+
+  const overGrossCents = !overEnabled
+    ? 0
+    : isNetMode
+      ? Math.max(0, grossSaleCents - taxesAndFeesCents - supplierNetCents - serviceFeeCents)
+      : Math.max(0, grossSaleCents - operatorTablePriceCents - serviceFeeCents);
   const netCommissionableBaseCents = isNetMode
     ? Math.max(0, grossSaleCents - taxesAndFeesCents)
     : Math.max(0, operatorTablePriceCents - taxesAndFeesCents);
 
-  const basePct = Math.max(0, Math.min(100, Number(input.baseCommissionPct || 0)));
-  const baseCommissionGrossCents = isNetMode
-    ? 0
-    : Math.round((netCommissionableBaseCents * basePct) / 100);
+  const basePct = agencyCommissionEnabled
+    ? Math.max(0, Math.min(100, Number(input.baseCommissionPct || 0)))
+    : 0;
+  const baseCommissionGrossCents =
+    !agencyCommissionEnabled || isNetMode
+      ? 0
+      : Math.round((netCommissionableBaseCents * basePct) / 100);
 
   const isCashSettled = input.settlementMethod === "comissao_balcao_a_vista";
   const isZeroRetentionOver =
@@ -226,37 +273,49 @@ export function calculateTravelSaleCommissionBreakdown(
   );
 
   // Resolução de faixa a partir do volume mensal real apurado pelo servidor
+  const effectiveAgentProfile =
+    input.agentProfile && input.tiersEnabled === false
+      ? { ...input.agentProfile, tiersEnabled: false }
+      : input.agentProfile;
   const resolvedTier = resolveTierForAccumulatedVolume(
-    input.agentProfile,
+    effectiveAgentProfile,
     input.cumulativeMonthlyGoalVolumeCents || 0,
   );
 
   const allowOverride = Boolean(input.canApplyOverrides);
-  const appliedCommissionPct =
-    allowOverride && input.agentCommissionPctOverride != null
+  const agentBaseEnabled = sellerCommissionEnabled && input.agentProfile?.baseCommissionEnabled !== false;
+  const agentOverEnabled =
+    sellerCommissionEnabled && overEnabled && input.agentProfile?.overCommissionEnabled !== false;
+
+  const appliedCommissionPct = !agentBaseEnabled
+    ? 0
+    : allowOverride && input.agentCommissionPctOverride != null
       ? Math.max(0, Math.min(100, Number(input.agentCommissionPctOverride)))
       : resolvedTier.commissionPct;
 
-  const appliedOverCommissionPct =
-    allowOverride && input.agentOverCommissionPctOverride != null
+  const appliedOverCommissionPct = !agentOverEnabled
+    ? 0
+    : allowOverride && input.agentOverCommissionPctOverride != null
       ? Math.max(0, Math.min(100, Number(input.agentOverCommissionPctOverride)))
       : resolvedTier.overCommissionPct;
 
   const calcBasis: TravelCommissionCalculationBasis =
     input.agentProfile?.commissionCalculationBasis || "net_sale_plus_over";
 
-  const agentBaseCommissionCents =
-    calcBasis === "agency_commission_share"
+  const agentBaseCommissionCents = !agentBaseEnabled
+    ? 0
+    : calcBasis === "agency_commission_share"
       ? Math.round((agencyRevenueCents * appliedCommissionPct) / 100)
       : Math.round((netCommissionableBaseCents * appliedCommissionPct) / 100);
 
   const agentOverCommissionCents =
-    calcBasis === "agency_commission_share"
+    !agentOverEnabled || calcBasis === "agency_commission_share"
       ? 0
       : Math.round((overNetCents * appliedOverCommissionPct) / 100);
 
-  const grossAgentCommissionCents =
-    allowOverride && input.agentCommissionCentsOverride != null
+  const grossAgentCommissionCents = !sellerCommissionEnabled
+    ? 0
+    : allowOverride && input.agentCommissionCentsOverride != null
       ? Math.max(0, Math.round(input.agentCommissionCentsOverride))
       : agentBaseCommissionCents + agentOverCommissionCents;
 

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { getRealtimeChannel } from "@/services/realtime-channel";
-import { ErrorState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { toast } from "sonner";
 import {
   CheckCircle2,
@@ -238,6 +239,8 @@ function WorkspaceAtendimentoHorariosPage() {
   const initialDerived = deriveHorariosState(loaderData);
 
   // Nível 1: Expediente Estruturado da Empresa (Seg-Dom, múltiplos turnos, fuso horário e feriados)
+  const [activeSection, setActiveSection] = useState<"all" | "expediente" | "roteamento" | "macros">("all");
+  const [macroSearch, setMacroSearch] = useState("");
   const [companySchedule, setCompanySchedule] = useState<CompanyScheduleConfig>(
     () => initialDerived.companySchedule,
   );
@@ -484,8 +487,66 @@ function WorkspaceAtendimentoHorariosPage() {
     }
   };
 
+  const handleSweepOverflow = async () => {
+    setIsSweepingOverflow(true);
+    try {
+      const res = await runAttendanceOverflowSweep({ data: { storeId: store?.id } });
+      toast.success(
+        `Transbordo verificado: ${res.transferredThreads} chats e ${res.transferredTickets} tickets redistribuídos.`,
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao verificar transbordo.");
+    } finally {
+      setIsSweepingOverflow(false);
+    }
+  };
+
+  const filteredQuickAnswers = quickAnswers.filter((qa) => {
+    const q = macroSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(qa.shortcut || "").toLowerCase().includes(q) ||
+      String(qa.title || "").toLowerCase().includes(q) ||
+      String(qa.category || "").toLowerCase().includes(q) ||
+      String(qa.message || qa.content || "").toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="w-full px-0 sm:px-4 space-y-6">
+      <AtendimentoSubmoduleHeader
+        activeKey="horarios"
+        title="Horários"
+        showPrimaryChatCta={false}
+      />
+
+      <WorkspaceCanonicalToolbar
+        tabs={[
+          { id: "all", label: "Visão Geral", icon: Clock },
+          { id: "expediente", label: "Expediente & Feriados", icon: ShieldCheck },
+          { id: "roteamento", label: "Setores & Escalas", icon: GitBranch },
+          { id: "macros", label: "Respostas Rápidas", icon: Zap, count: quickAnswers.length },
+        ]}
+        activeTab={activeSection}
+        onTabChange={(tabId) => setActiveSection(tabId as any)}
+        searchValue={macroSearch}
+        onSearchChange={setMacroSearch}
+        searchPlaceholder="Buscar respostas rápidas (/) por atalho, título ou texto..."
+        secondaryAction={{
+          label: "Verificar Transbordo",
+          loading: isSweepingOverflow,
+          disabled: isSweepingOverflow,
+          onClick: handleSweepOverflow,
+        }}
+        primaryAction={{
+          label: "Salvar Horários",
+          icon: CheckCircle2,
+          loading: isSavingAll,
+          disabled: isSavingAll,
+          onClick: handleSaveHorariosAndGovernance,
+        }}
+      />
+
       {loadError ? (
         <ErrorState
           title="Falha ao carregar horários e governança"
@@ -493,51 +554,8 @@ function WorkspaceAtendimentoHorariosPage() {
           onRetry={() => router.invalidate()}
         />
       ) : null}
-      <AtendimentoSubmoduleHeader
-        activeKey="horarios"
-        title="Horários"
-        showPrimaryChatCta={false}
-        rightSlot={
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={isSweepingOverflow}
-              onClick={async () => {
-                setIsSweepingOverflow(true);
-                try {
-                  const res = await runAttendanceOverflowSweep({ data: { storeId: store?.id } });
-                  toast.success(
-                    `Transbordo verificado: ${res.transferredThreads} chats e ${res.transferredTickets} tickets redistribuídos.`,
-                  );
-                } catch (err: any) {
-                  toast.error(err?.message || "Erro ao verificar transbordo.");
-                } finally {
-                  setIsSweepingOverflow(false);
-                }
-              }}
-              className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium gap-2"
-            >
-              {isSweepingOverflow && <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />}
-              <span>Verificar Transbordo</span>
-            </Button>
-            <Button
-              type="button"
-              disabled={isSavingAll}
-              onClick={handleSaveHorariosAndGovernance}
-              className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              {isSavingAll ? (
-                <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-              ) : (
-                <CheckCircle2 className="size-4" />
-              )}
-              <span>Salvar Horários</span>
-            </Button>
-          </>
-        }
-      />
 
+      {(activeSection === "all" || activeSection === "expediente") && (
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Nível 1: Expediente da Empresa (Seg-Dom com múltiplos turnos, fuso horário e feriados) */}
         <div className="rounded-xl border border-border/60 bg-card p-4 space-y-4">
@@ -879,8 +897,10 @@ function WorkspaceAtendimentoHorariosPage() {
           </div>
         </div>
       </section>
+      )}
 
       {/* Horários por Setor & Roteamento Automático + Escala Individual por Atendente */}
+      {(activeSection === "all" || activeSection === "roteamento") && (
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-xl border border-border/60 bg-card p-4 space-y-4">
           <div className="flex items-center justify-between gap-2">
@@ -1285,8 +1305,10 @@ function WorkspaceAtendimentoHorariosPage() {
           />
         </div>
       </section>
+      )}
 
       {/* Macros / Respostas Rápidas (/) */}
+      {(activeSection === "all" || activeSection === "macros") && (
       <section className="rounded-xl border border-border/60 bg-card p-4 space-y-4">
         <div className="flex items-center gap-2">
           <Zap className="size-4 text-muted-foreground" />
@@ -1343,13 +1365,19 @@ function WorkspaceAtendimentoHorariosPage() {
           </div>
         </form>
 
-        {quickAnswers.length === 0 ? (
-          <p className="text-xs text-muted-foreground py-6 text-center">
-            Nenhuma resposta rápida cadastrada ainda.
-          </p>
+        {filteredQuickAnswers.length === 0 ? (
+          <EmptyState
+            icon={Zap}
+            title={quickAnswers.length === 0 ? "Nenhuma resposta rápida cadastrada" : "Nenhuma resposta rápida encontrada"}
+            description={
+              quickAnswers.length === 0
+                ? "Adicione atalhos de texto para agilizar o atendimento da equipe."
+                : "Tente ajustar o termo de busca."
+            }
+          />
         ) : (
           <div className="divide-y divide-border/50">
-            {quickAnswers.map((qa) => (
+            {filteredQuickAnswers.map((qa) => (
               <div
                 key={qa.id}
                 className="py-3 flex items-start justify-between gap-3 text-xs"
@@ -1381,6 +1409,7 @@ function WorkspaceAtendimentoHorariosPage() {
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }

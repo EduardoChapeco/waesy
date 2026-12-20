@@ -714,7 +714,7 @@ export const createHotel = createServerFn({ method: "POST" })
  google_maps_url: data.google_maps_url?.trim() || null,
  location_lat: data.location_lat ?? null,
  location_lng: data.location_lng ?? null,
- max_installments: data.max_installments ?? 12,
+ max_installments: data.max_installments ?? 1,
  room_categories: data.room_categories || [],
  policies: data.policies || {},
  structure: data.structure || {},
@@ -1490,8 +1490,8 @@ export const getRelatedRealTravelOffersFn = createServerFn({ method: "GET" })
     try {
       let expQuery = db
         .from("tourism_experiences")
-        .select("id, title, destination, summary, cover_image_url, price_cents, slug, status, is_active, store_id")
-        .eq("is_active", true)
+        .select("id, title, destination, summary, cover_image_url, price_cents, status, store_id")
+        .in("status", ["published", "active"])
         .limit(20);
       if (data.storeId) {
         expQuery = expQuery.eq("store_id", data.storeId);
@@ -1525,8 +1525,8 @@ export const getRelatedRealTravelOffersFn = createServerFn({ method: "GET" })
     try {
       let clsQuery = db
         .from("classifieds")
-        .select("id, title, city, state, description, cover_image_url, images, price_cents, slug, status, niche_id, store_id")
-        .eq("niche_id", "tourism")
+        .select("id, title, city, state, content, images, price_cents, status, niche_category, store_id")
+        .eq("niche_category", "tourism")
         .eq("status", "active")
         .limit(20);
       if (data.storeId) {

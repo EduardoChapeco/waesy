@@ -63,12 +63,22 @@ export const getInstallmentPlans = createServerFn({ method: "GET" }).handler(asy
  const { data: installments, error } = await supabase
  .from("installments")
  .select(
- "*, installment_plans!inner(store_id, customer_id, orders(public_token)), profiles:installment_plans(profiles!installment_plans_customer_id_fkey(full_name))",
+ "*, installment_plans!inner(store_id, customer_id, orders(public_token))",
  )
  .eq("installment_plans.store_id", identity.store_id)
  .order("due_date", { ascending: true });
 
  if (error) throw new Error("Erro ao buscar faturas");
+
+ const customerIds = Array.from(
+   new Set((installments || []).map((i: any) => i.installment_plans?.customer_id).filter(Boolean)),
+ );
+ const { data: custProfiles } = customerIds.length > 0
+   ? await supabase.from("profiles").select("id, full_name").in("id", customerIds)
+   : { data: [] as any[] };
+ const custNameMap = new Map<string, string>(
+   (custProfiles || []).map((p: any) => [String(p.id), String(p.full_name || "Cliente Desconhecido")]),
+ );
 
  return installments.map((i: any) => ({
  id: i.id,
@@ -77,7 +87,9 @@ export const getInstallmentPlans = createServerFn({ method: "GET" }).handler(asy
  dueDate: i.due_date,
  paidAt: i.paid_at,
  status: i.status,
- customerName: i.installment_plans?.profiles?.full_name || "Cliente Desconhecido",
+ customerName:
+   (i.installment_plans?.customer_id ? custNameMap.get(String(i.installment_plans.customer_id)) : null) ||
+   "Cliente Desconhecido",
  orderToken: i.installment_plans?.orders?.public_token,
  }));
 });

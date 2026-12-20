@@ -17,7 +17,8 @@ import { listCustomers } from '@/services/crm.functions';
 import { listTravelSuppliers } from '@/services/travel-suppliers.functions';
 import type { TravelFlightItinerary, FlightCabin, FlightItineraryType } from '@/types/travel-flights';
 import { AirportCombobox } from '@/components/ui/airport-combobox';
-import { formatMoney } from '@/lib/money';
+import { formatMoney, parseReaisToCents } from '@/lib/money';
+import { NicheOperationalGuard } from '@/components/workspace/niche-operational-guard';
 
 const CONSOLIDATOR_PRESETS = [
   'RexturAdvance',
@@ -43,7 +44,15 @@ export const Route = createFileRoute('/workspace/turismo/aereos')({
       return { store: null };
     }
   },
-  component: FlightsPage,
+  component: () => (
+    <NicheOperationalGuard
+      targetNiche="tourism"
+      toolTitle="Emissões Aéreas"
+      toolDescription="O painel de emissões aéreas e consolidadoras é exclusivo para agências de turismo."
+    >
+      <FlightsPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 export default function FlightsPage() {
@@ -130,12 +139,14 @@ export default function FlightsPage() {
     return passengerName;
   }, [selectedCustomerId, customers, passengerName]);
 
-  const totalTicketPrice = useMemo(() => {
-    const fare = parseFloat(fareAmount) || 0;
-    const tax = parseFloat(taxAmount) || 0;
-    const fee = parseFloat(agencyFee) || 0;
+  const totalTicketCents = useMemo(() => {
+    const fare = parseReaisToCents(fareAmount, true) ?? 0;
+    const tax = parseReaisToCents(taxAmount, true) ?? 0;
+    const fee = parseReaisToCents(agencyFee, true) ?? 0;
     return fare + tax + fee;
   }, [fareAmount, taxAmount, agencyFee]);
+
+  const totalTicketPrice = totalTicketCents / 100;
 
   const resetForm = () => {
     setEditingItineraryId(null);
@@ -221,11 +232,11 @@ export default function FlightsPage() {
         passenger_name: passenger,
         customer_id: selectedCustomerId || null,
         financial: {
-          fare_cents: Math.round((parseFloat(fareAmount) || 0) * 100),
-          tax_cents: Math.round((parseFloat(taxAmount) || 0) * 100),
-          fee_cents: Math.round((parseFloat(agencyFee) || 0) * 100),
-          commission_cents: Math.round((parseFloat(agencyCommission) || 0) * 100),
-          total_cents: Math.round(totalTicketPrice * 100),
+          fare_cents: parseReaisToCents(fareAmount, true) ?? 0,
+          tax_cents: parseReaisToCents(taxAmount, true) ?? 0,
+          fee_cents: parseReaisToCents(agencyFee, true) ?? 0,
+          commission_cents: parseReaisToCents(agencyCommission, true) ?? 0,
+          total_cents: totalTicketCents,
         },
       };
 

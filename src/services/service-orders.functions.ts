@@ -266,7 +266,7 @@ export const updateServiceOrderStatus = createServerFn({ method: "POST" })
  // 1. Obter estado atual da OS para validar posse e verificar se já foi entregue/concluída
  const { data: currentOs, error: fetchErr } = await supabase
  .from("service_orders")
- .select("id, status, parts_used, store_id")
+ .select("id, status, parts_used, store_id, assigned_technician_id, labor_cost_cents, total_cost_cents")
  .eq("id", data.order_id)
  .eq("store_id", identity.store_id)
  .maybeSingle();
@@ -335,17 +335,55 @@ export const updateServiceOrderStatus = createServerFn({ method: "POST" })
  created_at: new Date().toISOString(),
  });
 
- await supabase
+ const { error: variantStockErr } = await supabase
  .from("product_variants")
  .update({ stock_on_hand: newStock, updated_at: new Date().toISOString() })
- .eq("id", variant.id)
- .eq("store_id", identity.store_id);
+ .eq("id", variant.id);
+ if (variantStockErr) {
+ console.warn(`[service-orders] Falha ao atualizar stock_on_hand de ${variant.id}:`, variantStockErr.message);
+ }
  } catch (stockErr) {
  console.warn(`[service-orders] Erro ao consumir estoque de ${part.name}:`, stockErr);
  }
  }
  }
  }
+ }
+
+ // 4. Propagação de comissão técnica na conclusão / estorno no cancelamento
+ const technicianId = (os as any)?.assigned_technician_id || (currentOs as any)?.assigned_technician_id;
+ if (isConclusionStatus && !wasAlreadyConcluded && technicianId) {
+   try {
+     const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+     const osGrossCents = Number((os as any)?.total_cost_cents ?? (os as any)?.labor_cost_cents ?? (currentOs as any)?.total_cost_cents ?? 0);
+     await recordTransactionalCommissionServer(supabase, {
+       storeId: identity.store_id,
+       employeeId: technicianId,
+       sourceType: "service_order",
+       sourceId: data.order_id,
+       grossBaseCents: osGrossCents,
+       actorId: identity.id,
+       actorRole: identity.role ?? "manager",
+       idempotencyKey: `service_order:${data.order_id}:${technicianId}`,
+       metadata: { status: data.status },
+     });
+   } catch (commErr) {
+     console.warn("[service-orders] Falha ao propagar comissão da OS:", commErr);
+   }
+ } else if (data.status === "cancelled") {
+   try {
+     const { reverseTransactionalCommissionsServer } = await import("@/services/commission-orchestrator.server");
+     await reverseTransactionalCommissionsServer(supabase, {
+       storeId: identity.store_id,
+       sourceType: "service_order",
+       sourceId: data.order_id,
+       reason: "Ordem de serviço cancelada.",
+       actorId: identity.id,
+       actorRole: identity.role ?? "manager",
+     });
+   } catch (revErr) {
+     console.warn("[service-orders] Falha ao estornar comissão da OS:", revErr);
+   }
  }
 
  return os;

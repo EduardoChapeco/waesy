@@ -18,7 +18,17 @@ import {
   Plane,
   ShieldCheck,
   Upload,
+  ScanLine,
+  Send,
 } from "lucide-react";
+import { readFileAsDataUrl } from "@/lib/media-utils";
+import { uploadTravelerTripAttachment } from "@/services/storage.functions";
+import { extractIdentityDocumentOcr } from "@/services/multimodal-ocr.functions";
+import {
+  submitTravelerProcedureAttachmentFn,
+  toggleTravelerBoardingChecklistItemFn,
+  sendTripSupportMessageFn,
+} from "@/services/travel-lifecycle.functions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -35,8 +45,6 @@ import {
   updateTravelerPortalOperationalItemFn,
   addTripGroupMemoryMedia,
 } from "@/services/travel-lifecycle.functions";
-import { uploadTravelerTripAttachment } from "@/services/storage.functions";
-import { readFileAsDataUrl } from "@/lib/media-utils";
 import {
   SectionPolicyInfoButton,
   TripPoliciesAndPenaltyModal,
@@ -365,10 +373,12 @@ export function DepartureDayVisualChecklistBanner({
   departureDate,
   voucherUrl,
   officialDocuments,
+  travelScope = "national",
 }: {
   departureDate?: string | null;
   voucherUrl?: string | null;
   officialDocuments?: any[];
+  travelScope?: "national" | "international";
 }) {
   const [checkedIds, setCheckedIds] = useState<Record<string, boolean>>({});
   const hoursUntil = useMemo(() => {
@@ -379,31 +389,43 @@ export function DepartureDayVisualChecklistBanner({
   }, [departureDate]);
 
   const isImminent = hoursUntil !== null && hoursUntil >= -12 && hoursUntil <= 72;
+  const isInternational = travelScope === "international";
 
-  const items = [
-    { id: "doc_foto", label: "Documento Oficial com Foto (RG < 10 anos ou Passaporte válido)" },
-    { id: "bilhete_aereo", label: "Cartão de Embarque / Localizador Aéreo conferido" },
-    { id: "voucher_hotel", label: "Voucher de Hospedagem e Receptivo salvos no celular" },
-    { id: "seguro_visto", label: "Apólice de Seguro Viagem / Vistos / Vacinas obrigatórias" },
-  ];
+  const items = isInternational
+    ? [
+        { id: "doc_foto", label: "Passaporte original válido (mínimo 6 meses após retorno)" },
+        { id: "bilhete_aereo", label: "Check-in online e Localizador Aéreo conferidos" },
+        { id: "voucher_hotel", label: "Voucher de hospedagem e passagem de volta salvos offline" },
+        { id: "seguro_visto", label: "Visto / ETA, vacinas exigidas e apólice de Seguro Viagem" },
+      ]
+    : [
+        { id: "doc_foto", label: "Documento oficial com foto (RG ou CNH válida)" },
+        { id: "bilhete_aereo", label: "Check-in online e Localizador Aéreo conferidos" },
+        { id: "voucher_hotel", label: "Voucher de hospedagem e receptivo salvos no celular" },
+        { id: "bagagem_mao", label: "Documentos, remédios e powerbank na bagagem de mão" },
+      ];
 
   return (
     <div
-      className={`p-4 rounded-xl border space-y-3 ${
+      className={`p-5 sm:p-6 rounded-2xl border space-y-4 ${
         isImminent ? "border-primary bg-primary/5" : "border-border bg-card"
       }`}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="size-5 text-primary shrink-0" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <ShieldCheck className="size-5 shrink-0" />
+          </div>
           <div>
-            <h3 className="text-sm font-bold text-foreground">
-              Checklist Rápido do Dia da Viagem
+            <h3 className="text-base font-bold text-foreground">
+              Checklist do Dia do Embarque
             </h3>
             <p className="text-xs text-muted-foreground">
               {isImminent
-                ? `Embarque próximo (${Math.max(0, hoursUntil || 0)}h)! Confira seus documentos e abra seus vouchers em 1 clique.`
-                : "Documentos obrigatórios e comprovantes essenciais para o embarque."}
+                ? `Embarque próximo (${Math.max(0, hoursUntil || 0)}h). Confira os itens essenciais abaixo.`
+                : isInternational
+                  ? "Conferência rápida de documentos internacionais e comprovantes."
+                  : "Conferência rápida de documentos nacionais e vouchers."}
             </p>
           </div>
         </div>
@@ -411,7 +433,7 @@ export function DepartureDayVisualChecklistBanner({
           <Button
             asChild
             size="sm"
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <a href={voucherUrl} target="_blank" rel="noopener noreferrer">
               <FileText className="size-4" />
@@ -421,13 +443,13 @@ export function DepartureDayVisualChecklistBanner({
         )}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
         {items.map((it) => (
           <button
             key={it.id}
             type="button"
             onClick={() => setCheckedIds((prev) => ({ ...prev, [it.id]: !prev[it.id] }))}
-            className="h-11 min-h-11 px-3 rounded-lg border border-border bg-background flex items-center gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-11 p-3 rounded-xl bg-muted/40 hover:bg-muted/70 flex items-center gap-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <CheckCircle2
               className={`size-4 shrink-0 ${checkedIds[it.id] ? "text-primary" : "text-muted-foreground/40"}`}
@@ -472,6 +494,7 @@ export function TravelerOperationalPreBoardingSection({
   departureDate,
   paxCount = 2,
   stayDays = 7,
+  hideProcedures = false,
 }: {
   tripId: string;
   portalContent?: Record<string, any> | null;
@@ -480,6 +503,7 @@ export function TravelerOperationalPreBoardingSection({
   departureDate?: string | null;
   paxCount?: number;
   stayDays?: number;
+  hideProcedures?: boolean;
 }) {
   const [localPortal, setLocalPortal] = useState<Record<string, any>>(portalContent || {});
   const autoPayload = useMemo(() => {
@@ -514,9 +538,10 @@ export function TravelerOperationalPreBoardingSection({
     ...autoPayload.requiredProcedures.filter((p) => !savedProcIds.has(p.id)),
   ];
 
+  const visibleProcedures = hideProcedures ? [] : procedures;
   const meetings = Array.isArray(localPortal.trip_meetings) ? localPortal.trip_meetings : [];
 
-  if (extraFees.length === 0 && procedures.length === 0 && meetings.length === 0) {
+  if (extraFees.length === 0 && visibleProcedures.length === 0 && meetings.length === 0) {
     return null;
   }
 
@@ -573,17 +598,17 @@ export function TravelerOperationalPreBoardingSection({
 
   return (
     <div className="space-y-4">
-      {procedures.length > 0 && (
-        <div className="p-5 rounded-xl border border-border bg-card space-y-3">
+      {visibleProcedures.length > 0 && (
+        <div className="p-5 rounded-2xl border border-border bg-card space-y-3">
           <div className="flex items-center gap-2 text-sm font-bold text-foreground">
             <ClipboardCheck className="size-4 text-primary" />
             <span>Procedimentos Obrigatórios Antes do Embarque</span>
           </div>
           <div className="space-y-2 text-xs">
-            {procedures.map((proc: any, idx: number) => (
+            {visibleProcedures.map((proc: any, idx: number) => (
               <div
                 key={proc.id || idx}
-                className="p-3 rounded-lg border border-border/70 bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="p-4 rounded-xl bg-muted/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1087,6 +1112,8 @@ export function TravelerMemoriesLibrary({
 /* ── 6. SUBSISTEMA 13: PARIDADE TOTAL 7 ABAS NO APP PERSONALIZADO DA AGÊNCIA ── */
 type PwaTripTab =
   | "resumo"
+  | "vouchers"
+  | "vistos"
   | "documentos"
   | "pre_embarque"
   | "roteiro_mapa"
@@ -1111,6 +1138,16 @@ export function AppTravelerFullTripDialog({
 }) {
   const [tab, setTab] = useState<PwaTripTab>("resumo");
   const [activePolicy, setActivePolicy] = useState<SectionPolicyPayload | null>(null);
+  const [appChecklist, setAppChecklist] = useState<any[]>(() =>
+    Array.isArray(trip?.boarding_checklist) ? trip.boarding_checklist : [],
+  );
+  const [appProcedures, setAppProcedures] = useState<any[]>(() =>
+    Array.isArray(trip?.portal_content?.required_procedures) ? trip.portal_content.required_procedures : [],
+  );
+  const [uploadingProcId, setUploadingProcId] = useState<string | null>(null);
+  const [quickSubject, setQuickSubject] = useState("");
+  const [quickMessage, setQuickMessage] = useState("");
+  const [isSendingQuickMsg, setIsSendingQuickMsg] = useState(false);
 
   if (!trip) return null;
 
@@ -1135,12 +1172,14 @@ export function AppTravelerFullTripDialog({
 
   const tabs: Array<{ id: PwaTripTab; label: string }> = [
     { id: "resumo", label: "Resumo e Políticas" },
+    ...(!visibility.hide_vouchers ? [{ id: "vouchers" as const, label: "Voucher Rápido" }] : []),
+    ...(!visibility.hide_visas ? [{ id: "vistos" as const, label: "Vistos & Embarque" }] : []),
     { id: "documentos", label: "Documentos" },
     ...(!visibility.hide_pre_boarding ? [{ id: "pre_embarque" as const, label: "Pré-Embarque" }] : []),
     ...(!visibility.hide_itinerary ? [{ id: "roteiro_mapa" as const, label: "Roteiro e Mapa" }] : []),
     ...(!visibility.hide_financial ? [{ id: "financeiro" as const, label: "Financeiro e Recibo" }] : []),
     ...(!visibility.hide_group_album ? [{ id: "memorias" as const, label: "Minhas Memórias" }] : []),
-    ...(!visibility.hide_support ? [{ id: "ajuda" as const, label: "Ajuda 24h" }] : []),
+    ...(!visibility.hide_support ? [{ id: "ajuda" as const, label: "Tickets & Ajuda 24h" }] : []),
   ];
 
   return (
@@ -1157,6 +1196,12 @@ export function AppTravelerFullTripDialog({
                 .join(" · ")}
             </DialogDescription>
           </DialogHeader>
+
+          {trip.cover_image_url && (
+            <div className="w-full h-32 sm:h-40 rounded-xl overflow-hidden bg-muted">
+              <img src={trip.cover_image_url} alt={trip.title || "Capa da Viagem"} className="size-full object-cover" />
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-border">
             {tabs.map((t) => (
@@ -1180,6 +1225,211 @@ export function AppTravelerFullTripDialog({
             departureDate={trip.departure_date}
             agencyPenaltyPct={trip.tariff_rules?.agency_penalty_pct ?? 30}
           />
+
+          {tab === "vouchers" && (
+            <div className="space-y-3 text-xs">
+              {Array.isArray(trip.vouchers) && trip.vouchers.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {trip.vouchers.map((v: any, idx: number) => {
+                    const code = v.voucher_code || trip.locator_code || trip.id;
+                    const vHref = v.public_token ? `/voucher/${v.public_token}` : trip.voucher_url;
+                    return (
+                      <div key={v.id || idx} className="p-4 rounded-xl border border-border bg-card space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-foreground truncate">{v.title || `Voucher #${code}`}</span>
+                          <Badge variant="outline" className="text-2xs">{v.status || "Emitido"}</Badge>
+                        </div>
+                        <p className="font-mono text-muted-foreground">Código: <strong className="text-foreground">{code}</strong></p>
+                        {vHref && (
+                          <Button asChild size="sm" className="h-11 min-h-11 w-full rounded-lg text-xs font-bold">
+                            <a href={vHref} target="_blank" rel="noopener noreferrer">
+                              Abrir Voucher Digital
+                            </a>
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : trip.voucher_url ? (
+                <Button asChild className="h-11 min-h-11 w-full rounded-lg text-xs font-bold">
+                  <a href={trip.voucher_url} target="_blank" rel="noopener noreferrer">
+                    Abrir Voucher Digital Consolidado
+                  </a>
+                </Button>
+              ) : (
+                <p className="text-muted-foreground p-4 rounded-xl border border-dashed border-border text-center">
+                  Voucher em processamento pela agência.
+                </p>
+              )}
+              {trip.portal_url && (
+                <Button asChild variant="outline" className="h-11 min-h-11 w-full rounded-lg text-xs font-bold">
+                  <a href={trip.portal_url} target="_blank" rel="noopener noreferrer">
+                    Abrir Portal Completo Minha Viagem
+                  </a>
+                </Button>
+              )}
+            </div>
+          )}
+
+          {tab === "vistos" && (
+            <div className="space-y-4 text-xs">
+              <div className="p-4 rounded-xl border border-border bg-card space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-foreground">Status em Embarques</span>
+                  <Badge variant="secondary">{trip.boarding_card?.stage || "Reserva Confirmada"}</Badge>
+                </div>
+                {appChecklist.length > 0 && (
+                  <ul className="space-y-2 pt-2">
+                    {appChecklist.map((chk: any) => (
+                      <li key={chk.id}>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const nextVal = !chk.is_completed;
+                            setAppChecklist((prev) =>
+                              prev.map((item) => (item.id === chk.id ? { ...item, is_completed: nextVal } : item)),
+                            );
+                            try {
+                              await toggleTravelerBoardingChecklistItemFn({
+                                data: {
+                                  tripId: trip.id,
+                                  itemId: chk.id,
+                                  isCompleted: nextVal,
+                                  portalToken: trip.portal_token || null,
+                                },
+                              });
+                              toast.success(nextVal ? "Checklist atualizado!" : "Item reaberto.");
+                            } catch (err: any) {
+                              setAppChecklist((prev) =>
+                                prev.map((item) => (item.id === chk.id ? { ...item, is_completed: !nextVal } : item)),
+                              );
+                              toast.error(err?.message || "Erro ao atualizar checklist.");
+                            }
+                          }}
+                          className="w-full min-h-11 flex items-center justify-between gap-2 p-3 rounded-lg bg-muted/30 hover:bg-muted/50 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span className={chk.is_completed ? "line-through text-muted-foreground" : "text-foreground font-medium"}>
+                            {chk.label}
+                          </span>
+                          <Badge variant={chk.is_completed ? "secondary" : "outline"} className="text-2xs shrink-0">
+                            {chk.is_completed ? "Concluído" : "Pendente"}
+                          </Badge>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {Array.isArray(trip.visas) && trip.visas.length > 0 && (
+                <div className="p-4 rounded-xl border border-border bg-card space-y-2">
+                  <span className="font-bold text-foreground block">Vistos Consulares ({trip.visas.length})</span>
+                  {trip.visas.map((v: any) => (
+                    <div key={v.id} className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-foreground block">{v.country} · {v.visa_category}</span>
+                        <span className="text-muted-foreground">{v.client_name}</span>
+                      </div>
+                      <Badge variant="outline">
+                        {v.status === "aprovado" || v.status === "entregue" ? "Visto Emitido" : v.status}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {appProcedures.filter((p: any) => p.enabled !== false).length > 0 && (
+                <div className="p-4 rounded-xl border border-border bg-card space-y-3">
+                  <span className="font-bold text-foreground block">Requisitos & Documentos (Anexo + OCR)</span>
+                  {appProcedures
+                    .filter((p: any) => p.enabled !== false)
+                    .map((proc: any) => (
+                      <div key={proc.id} className="p-3 rounded-lg bg-muted/30 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-foreground truncate">{proc.title}</span>
+                          <Badge variant="outline" className="shrink-0">
+                            {proc.status === "visto_emitido"
+                              ? "Visto Emitido"
+                              : proc.status === "concluido"
+                                ? "Concluído"
+                                : proc.status === "em_analise"
+                                  ? "Em Análise"
+                                  : "Pendente"}
+                          </Badge>
+                        </div>
+                        {proc.instructions && (
+                          <p className="text-muted-foreground">{proc.instructions}</p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="h-11 min-h-11 px-3 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 inline-flex items-center gap-2 text-xs font-bold cursor-pointer">
+                            <ScanLine className="size-4" />
+                            <span>{uploadingProcId === proc.id ? "Analisando..." : "Enviar Anexo + OCR"}</span>
+                            <input
+                              type="file"
+                              accept="image/*,application/pdf"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                setUploadingProcId(proc.id);
+                                try {
+                                  const dataUrl = await readFileAsDataUrl(file);
+                                  const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] || "" : dataUrl;
+                                  const [uploaded, ocrRes] = await Promise.all([
+                                    uploadTravelerTripAttachment({
+                                      data: {
+                                        tripId: trip.id,
+                                        kind: "document",
+                                        fileName: file.name,
+                                        fileType: file.type || "application/pdf",
+                                        base64Data: dataUrl,
+                                        portalToken: trip.portal_token || null,
+                                      },
+                                    }),
+                                    extractIdentityDocumentOcr({
+                                      data: {
+                                        base64,
+                                        mimeType: file.type || "image/jpeg",
+                                        fileName: file.name,
+                                        tripId: trip.id,
+                                        portalToken: trip.portal_token || null,
+                                      },
+                                    }).catch(() => null),
+                                  ]);
+                                  const res = await submitTravelerProcedureAttachmentFn({
+                                    data: {
+                                      tripId: trip.id,
+                                      procedureId: proc.id,
+                                      proofUrl: uploaded.url,
+                                      ocrData: ocrRes || undefined,
+                                      portalToken: trip.portal_token || null,
+                                    },
+                                  });
+                                  setAppProcedures(res.procedures || []);
+                                  toast.success("Documento enviado e validado via OCR!");
+                                } catch (err: any) {
+                                  toast.error(err?.message || "Erro ao enviar documento.");
+                                } finally {
+                                  setUploadingProcId(null);
+                                }
+                              }}
+                            />
+                          </label>
+                          {proc.proof_url && (
+                            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 rounded-lg text-xs">
+                              <a href={proc.proof_url} target="_blank" rel="noopener noreferrer">
+                                Ver Anexo
+                              </a>
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {tab === "resumo" && (
             <div className="space-y-4 text-xs">
@@ -1369,6 +1619,53 @@ export function AppTravelerFullTripDialog({
 
           {tab === "ajuda" && (
             <div className="space-y-4">
+              <div className="p-4 rounded-xl border border-border bg-card space-y-3 text-xs">
+                <span className="font-bold text-foreground block">Falar com a Equipe (Abrir Ticket)</span>
+                <Input
+                  value={quickSubject}
+                  onChange={(e) => setQuickSubject(e.target.value)}
+                  placeholder="Assunto (Ex: Visto, Embarque, Alteração)"
+                  className="h-11 text-xs rounded-lg"
+                />
+                <Input
+                  value={quickMessage}
+                  onChange={(e) => setQuickMessage(e.target.value)}
+                  placeholder="Digite sua dúvida ou solicitação..."
+                  className="h-11 text-xs rounded-lg"
+                />
+                <Button
+                  type="button"
+                  disabled={isSendingQuickMsg}
+                  onClick={async () => {
+                    if (!quickSubject.trim() || !quickMessage.trim()) {
+                      toast.info("Preencha assunto e mensagem.");
+                      return;
+                    }
+                    setIsSendingQuickMsg(true);
+                    try {
+                      await sendTripSupportMessageFn({
+                        data: {
+                          tripId: trip.id,
+                          subject: quickSubject.trim(),
+                          message: quickMessage.trim(),
+                          portalToken: trip.portal_token || null,
+                        },
+                      });
+                      setQuickSubject("");
+                      setQuickMessage("");
+                      toast.success("Ticket enviado para a equipe da agência!");
+                    } catch (err: any) {
+                      toast.error(err?.message || "Erro ao enviar ticket.");
+                    } finally {
+                      setIsSendingQuickMsg(false);
+                    }
+                  }}
+                  className="h-11 min-h-11 w-full rounded-lg text-xs font-bold gap-2 cursor-pointer"
+                >
+                  <Send className="size-4" />
+                  <span>{isSendingQuickMsg ? "Enviando..." : "Enviar Mensagem para Equipe"}</span>
+                </Button>
+              </div>
               <TravelerAgencyCurationAndMapSection
                 destination={trip.destination || storeName}
                 portalContent={{ local_contacts: portalContent.local_contacts || [] }}
@@ -1377,6 +1674,7 @@ export function AppTravelerFullTripDialog({
               {onOpenSupport && (
                 <Button
                   type="button"
+                  variant="outline"
                   onClick={() => {
                     onOpenChange(false);
                     onOpenSupport(`Suporte 24h: ${trip.title || "Viagem"}`);
@@ -1384,7 +1682,7 @@ export function AppTravelerFullTripDialog({
                   className="h-11 min-h-11 w-full rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <LifeBuoy className="size-4" />
-                  <span>Abrir Chamado de Emergência 24h</span>
+                  <span>Ver Todos os Tickets no Portal</span>
                 </Button>
               )}
             </div>

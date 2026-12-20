@@ -1,7 +1,7 @@
 import React, { useState, useEffect, forwardRef } from "react";
 import { Input } from "./input";
 import { cn } from "@/lib/utils";
-import { formatCentsToBRL, parseBRLToCents } from "@/lib/money";
+import { formatCentsToBRL, parseBRLToCents, parseReaisToCents } from "@/lib/money";
 
 export interface CurrencyFieldProps
  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> {
@@ -9,6 +9,7 @@ export interface CurrencyFieldProps
  onChange?: (value: number | undefined) => void;
  currencySymbol?: string | null;
  allowZero?: boolean;
+ entryMode?: "progressive" | "free";
  onEnter?: () => void;
  compact?: boolean;
 }
@@ -29,6 +30,7 @@ export const CurrencyField = forwardRef<HTMLInputElement, CurrencyFieldProps>(
  onChange,
  currencySymbol = "R$",
  allowZero = true,
+ entryMode = "progressive",
  onEnter,
  compact = false,
  onBlur,
@@ -40,9 +42,11 @@ export const CurrencyField = forwardRef<HTMLInputElement, CurrencyFieldProps>(
  ref
  ) => {
  const [displayValue, setDisplayValue] = useState("");
+ const [isFocused, setIsFocused] = useState(false);
 
  // Sincroniza o valor externo (centavos) para a máscara visual
  useEffect(() => {
+ if (entryMode === "free" && isFocused) return;
  if (value === undefined || value === null || isNaN(value)) {
  setDisplayValue("");
  } else if (value === 0) {
@@ -50,12 +54,51 @@ export const CurrencyField = forwardRef<HTMLInputElement, CurrencyFieldProps>(
  } else {
  setDisplayValue(formatCentsToBRL(value));
  }
- }, [value, allowZero]);
+ }, [value, allowZero, entryMode, isFocused]);
+
+ const handleFocus = (e: React.FocusEvent<HTMLInputElement>) => {
+ setIsFocused(true);
+ onFocus?.(e);
+ };
+
+ const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+ setIsFocused(false);
+ if (entryMode === "free") {
+ const trimmed = displayValue.trim();
+ if (!trimmed) {
+ setDisplayValue(allowZero ? "0,00" : "");
+ onChange?.(allowZero ? 0 : undefined);
+ } else {
+ const cents = parseReaisToCents(trimmed);
+ if (cents === null) {
+ setDisplayValue(value ? formatCentsToBRL(value) : allowZero ? "0,00" : "");
+ } else {
+ setDisplayValue(cents === 0 && !allowZero ? "" : formatCentsToBRL(cents));
+ onChange?.(cents === 0 && !allowZero ? undefined : cents);
+ }
+ }
+ }
+ onBlur?.(e);
+ };
 
  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
  const rawInput = e.target.value;
 
- // Extrai apenas os dígitos numéricos
+ if (entryMode === "free") {
+ const cleaned = rawInput.replace(/[^0-9.,]/g, "");
+ setDisplayValue(cleaned);
+ if (!cleaned.trim()) {
+ onChange?.(allowZero ? 0 : undefined);
+ return;
+ }
+ const cents = parseReaisToCents(cleaned);
+ if (cents !== null) {
+ onChange?.(cents === 0 && !allowZero ? undefined : cents);
+ }
+ return;
+ }
+
+ // Extrai apenas os dígitos numéricos (modo progressivo)
  const rawDigits = rawInput.replace(/\D/g, "");
 
  if (!rawDigits) {
@@ -111,7 +154,7 @@ export const CurrencyField = forwardRef<HTMLInputElement, CurrencyFieldProps>(
  <Input
  ref={ref}
  type="text"
- inputMode="numeric"
+ inputMode={entryMode === "free" ? "decimal" : "numeric"}
  placeholder={placeholder}
  className={cn(
  "font-mono font-semibold",
@@ -122,8 +165,8 @@ export const CurrencyField = forwardRef<HTMLInputElement, CurrencyFieldProps>(
  onChange={handleChange}
  onPaste={handlePaste}
  onKeyDown={handleKeyDown}
- onBlur={onBlur}
- onFocus={onFocus}
+ onBlur={handleBlur}
+ onFocus={handleFocus}
  {...props}
  />
  );
@@ -142,7 +185,7 @@ export const CurrencyField = forwardRef<HTMLInputElement, CurrencyFieldProps>(
  <Input
  ref={ref}
  type="text"
- inputMode="numeric"
+ inputMode={entryMode === "free" ? "decimal" : "numeric"}
  placeholder={placeholder}
  className={cn(
  "pl-9 font-mono font-semibold",
@@ -153,8 +196,8 @@ export const CurrencyField = forwardRef<HTMLInputElement, CurrencyFieldProps>(
  onChange={handleChange}
  onPaste={handlePaste}
  onKeyDown={handleKeyDown}
- onBlur={onBlur}
- onFocus={onFocus}
+ onBlur={handleBlur}
+ onFocus={handleFocus}
  {...props}
  />
  </div>

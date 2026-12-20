@@ -77,7 +77,7 @@ const RANKING_OPTIONS: Array<{ id: SurfaceRankingStrategy; label: string; desc: 
 
 export const LAYOUT_OPTIONS: Array<{ id: SurfaceLayoutVariant; label: string }> = [
   { id: "rail_standard", label: "Trilho com Snap Scroll (Padrão)" },
-  { id: "rail_feature_card", label: "Trilho com Card Vertical Líder (iFood-Style)" },
+  { id: "rail_feature_card", label: "Trilho com Card Vertical Líder" },
   { id: "rail_lead_banner", label: "Trilho com Banner Líder de Categoria" },
   { id: "rail_compact", label: "Trilho Compacto para Lojas" },
   { id: "grid_4col", label: "Grade Completa de 4 Colunas" },
@@ -292,7 +292,7 @@ function AdminMasterVitrinesPage() {
                 });
                 window.location.href = `/workspace/builder/${res.documentId}/editor?from=admin-master`;
               } catch (err: any) {
-                toast.error(err?.message || "Erro ao abrir vitrine no Omni Builder.");
+                toast.error(err?.message || "Erro ao abrir vitrine no Construtor de Páginas.");
               } finally {
                 setIsOpeningOmniBuilder(false);
               }
@@ -300,7 +300,7 @@ function AdminMasterVitrinesPage() {
             className="h-11 min-h-11 sm:h-9 px-4 rounded-lg gap-2 font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <Layout className="size-4" />
-            <span>{isOpeningOmniBuilder ? "Abrindo..." : "Editar no Omni Builder"}</span>
+            <span>{isOpeningOmniBuilder ? "Abrindo..." : "Editar no Construtor"}</span>
           </Button>
 
           <Button

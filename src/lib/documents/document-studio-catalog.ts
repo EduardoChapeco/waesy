@@ -1321,7 +1321,9 @@ export function buildTravelProposalDtoFromStudio(
       ],
       payment_terms:
         form.paymentConditions ||
-        `Entrada + saldo em até ${form.installmentsCount || 10}x via ${form.paymentMethod || "PIX, Boleto ou Cartão"}.`,
+        (Number(form.installmentsCount) > 1
+          ? `Entrada + saldo em até ${form.installmentsCount}x via ${form.paymentMethod || "PIX, Boleto ou Cartão"}.`
+          : `Pagamento à vista via ${form.paymentMethod || "PIX, Boleto ou Cartão"}.`),
       custom_fields: {
         custom_per_person_cents: perPersonCents,
         price_per_person_reais: pricePerPersonReais,

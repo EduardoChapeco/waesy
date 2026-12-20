@@ -16,7 +16,7 @@ import { toast } from "sonner";
 
 export const Route = createFileRoute("/admin-master/entregadores/auditoria")({
   head: () => ({
-    meta: [{ title: "Auditoria Forense de Entregadores | Admin Master Waesy" }],
+    meta: [{ title: "Auditoria de Entregadores | Admin Master Waesy" }],
   }),
   loader: async () => {
     try {
@@ -255,7 +255,7 @@ function AdminCourierAuditPage() {
           <DialogContent className="max-w-4xl max-h-(--spacing-screen-90,90vh) overflow-y-auto rounded-lg">
             <DialogHeader>
               <DialogTitle className="text-base font-bold flex items-center justify-between">
-                <span>Dossiê Forense de Credenciamento de Parceiro</span>
+                <span>Dossiê de Credenciamento de Parceiro</span>
                 <span className="font-mono text-xs text-muted-foreground font-normal">
                   ID: #{selectedApp.id.slice(0, 8)}
                 </span>

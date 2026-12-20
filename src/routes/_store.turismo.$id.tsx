@@ -214,9 +214,17 @@ function TourismDetailPage() {
           destination={experience.destination || experience.location || "Destino"}
           basePriceCents={unitPriceCents}
           seats={Array.isArray((experience as any)?.seats) ? (experience as any).seats : []}
+          layoutSnapshot={(experience as any)?.vehicle_layout_snapshot || null}
+          pricingPolicy={{
+            seat_selection_mode: (experience as any)?.seat_selection_mode || "free",
+            default_seat_fee_cents: Number((experience as any)?.default_seat_fee_cents || 0),
+            seat_category_fees: (experience as any)?.seat_category_fees || {},
+            require_payment_to_select_seat: (experience as any)?.require_payment_to_select_seat !== false,
+            seat_hold_minutes: Number((experience as any)?.seat_hold_minutes || 15),
+          }}
           allowSharedRooms={true}
           singleSupplementCents={Math.round(unitPriceCents * 0.35)}
-          maxInstallments={Number((experience as any)?.max_installments || (experience as any)?.attributes?.max_installments) || 12}
+          maxInstallments={Math.max(1, Number((experience as any)?.max_installments || (experience as any)?.attributes?.max_installments) || 1)}
           applyDepositRule={Boolean((experience as any)?.apply_deposit_rule || (experience as any)?.attributes?.apply_deposit_rule)}
           depositPercent={Number((experience as any)?.deposit_percent || (experience as any)?.attributes?.deposit_percent || 0)}
           fullPaymentBeforeDeparture={Boolean((experience as any)?.full_payment_before_departure || (experience as any)?.attributes?.full_payment_before_departure)}
@@ -486,13 +494,23 @@ function TourismDetailPage() {
             whatsappHref={whatsappHref}
             supplementarySlot={
               <ExcursionAndPackageBlocks
+                tourId={experience.id}
                 seats={unifiedBlueprint.publicSeats}
+                layoutSnapshot={(experience as any)?.vehicle_layout_snapshot || null}
+                pricingPolicy={{
+                  seat_selection_mode: (experience as any)?.seat_selection_mode || "free",
+                  default_seat_fee_cents: Number((experience as any)?.default_seat_fee_cents || 0),
+                  seat_category_fees: (experience as any)?.seat_category_fees || {},
+                  require_payment_to_select_seat: (experience as any)?.require_payment_to_select_seat !== false,
+                  seat_hold_minutes: Number((experience as any)?.seat_hold_minutes || 15),
+                }}
                 totalSeats={unifiedBlueprint.totalSeats}
                 availableSeats={unifiedBlueprint.availableSeats}
                 busCompanyName={unifiedBlueprint.busCompanyName}
                 boardingPoints={unifiedBlueprint.boardingPoints}
                 pricingTiers={unifiedBlueprint.pricingTiers}
                 extraOptions={unifiedBlueprint.extraOptions}
+                onOpenBooking={handleOpenBooking}
               />
             }
           />

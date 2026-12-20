@@ -148,7 +148,11 @@ export const createContractFolder = createServerFn({ method: "POST" })
 
     if (error || !folder) {
       console.error("[contracts-vault] createContractFolder error:", error);
-      throw new Error("Não foi possível criar a pasta no cofre.");
+      throw new Error(
+        error?.message
+          ? `Não foi possível criar a pasta no cofre: ${error.message}`
+          : "Não foi possível criar a pasta no cofre.",
+      );
     }
 
     return { folder: { ...folder, contractCount: 0 } };

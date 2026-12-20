@@ -42,7 +42,7 @@ export const Route = createFileRoute("/workspace/onboarding/")({
   head: () => ({
     meta: [
       {
-        title: "Onboarding | Workspace Waesy",
+        title: "Ativação da Empresa | Workspace Waesy",
       },
     ],
   }),

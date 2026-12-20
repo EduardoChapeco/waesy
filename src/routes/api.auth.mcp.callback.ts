@@ -3,6 +3,10 @@ import { getServerClient } from "@/lib/supabase";
 import { encryptSecret, maskSecret, verifyOAuthState } from "@/lib/crypto-vault.server";
 import { discoverExternalMcpTools, exchangeMcpOAuthCode } from "@/lib/ai/mcp-client";
 import { sanitizeReturnToPath } from "@/lib/auth-return-path";
+import {
+  findMcpServerForUser,
+  updateMcpServerOAuthTokens,
+} from "@/services/auth-callbacks.server";
 
 import type {} from "@tanstack/react-start";
 
@@ -76,12 +80,7 @@ export const Route = createFileRoute("/api/auth/mcp/callback")({
             ? new Date(Date.now() + exchanged.expiresInSeconds * 1000).toISOString()
             : null;
 
-          const { data: srvRow } = await (supabase as any)
-            .from("ai_mcp_servers")
-            .select("id, endpoint_url, transport")
-            .eq("id", decoded.serverId)
-            .eq("user_id", decoded.userId)
-            .maybeSingle();
+          const srvRow = await findMcpServerForUser(decoded.serverId, decoded.userId);
 
           if (!srvRow?.id) {
             return redirectWith({ remote_oauth_error: "Conector remoto nao encontrado." });
@@ -93,7 +92,7 @@ export const Route = createFileRoute("/api/auth/mcp/callback")({
           try {
             toolsManifest = await discoverExternalMcpTools({
               endpointUrl: String(srvRow.endpoint_url),
-              transport: srvRow.transport || "streamable_http",
+              transport: srvRow.transport === "sse" ? "sse" : "streamable_http",
               authType: "oauth2_pkce",
               secret: exchanged.accessToken,
             });
@@ -103,24 +102,19 @@ export const Route = createFileRoute("/api/auth/mcp/callback")({
             lastError = syncErr?.message || "Conectado, aguardando primeira sincronizacao de catalogo.";
           }
 
-          await (supabase as any)
-            .from("ai_mcp_servers")
-            .update({
-              encrypted_secret: encryptSecret(exchanged.accessToken),
-              key_hint: maskSecret(exchanged.accessToken),
-              ...(exchanged.refreshToken
-                ? { encrypted_refresh_token: encryptSecret(exchanged.refreshToken) }
-                : {}),
-              token_expires_at: expiresAtIso,
-              tools_manifest: toolsManifest,
-              tool_count: toolsManifest.length,
-              health_status: healthStatus,
-              last_error: lastError,
-              last_synced_at: new Date().toISOString(),
-              is_active: true,
-            })
-            .eq("id", decoded.serverId)
-            .eq("user_id", decoded.userId);
+          await updateMcpServerOAuthTokens({
+            serverId: decoded.serverId,
+            userId: decoded.userId,
+            encryptedSecret: encryptSecret(exchanged.accessToken),
+            keyHint: maskSecret(exchanged.accessToken),
+            ...(exchanged.refreshToken
+              ? { encryptedRefreshToken: encryptSecret(exchanged.refreshToken) }
+              : {}),
+            tokenExpiresAt: expiresAtIso,
+            toolsManifest,
+            healthStatus,
+            lastError,
+          });
 
           return redirectWith({
             remote_oauth_connected: "1",

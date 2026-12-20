@@ -1,7 +1,12 @@
 import React, { useState, useMemo, useRef, useEffect, useId } from "react";
 import { CustomerEmailHistoryPanel } from "@/components/email/CustomerEmailHistoryPanel";
+import { SendExistingPackageModal } from "@/components/tourism/crm/SendExistingPackageModal";
 import { sanitizeCustomerEmail } from "@/lib/contact-sanitize";
 import { sanitizeRichTextToPlain } from "@/lib/tourism/proposal-normalization";
+import {
+  getProposalApprovalProvenance,
+  getProposalStatusMeta,
+} from "@/components/tourism/proposals/proposal-ui-helpers";
 import { computeCustomerTouchpointJourney } from "@/lib/attribution-journey";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -135,7 +140,9 @@ import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -214,6 +221,9 @@ import {
   processOperatorQuoteOcr,
   type OperatorQuoteExtractionResult,
 } from "@/services/travel-operator-ocr.functions";
+import { formatUserFacingOcrError } from "@/lib/ai/ocr-payload-sanitizer";
+import { deriveTripDatesAndCities } from "@/lib/travel/trip-dates";
+import { deriveCanonicalInclusionsAndExclusions } from "@/lib/tourism/quote-ocr-normalizer";
 
 import {
   TOURISM_DOSSIER_INTEREST_TYPES as INTEREST_TYPES,
@@ -500,6 +510,7 @@ export function TourismPipeCardDossier({
 
   // OCR de Cotações & Orçamentos de Operadoras (B2B)
   const [isQuoteOcrModalOpen, setIsQuoteOcrModalOpen] = useState(false);
+  const [isSendPackageModalOpen, setIsSendPackageModalOpen] = useState(false);
   const [isScanningQuoteOcr, setIsScanningQuoteOcr] = useState(false);
   const [extractedOcrQuote, setExtractedOcrQuote] = useState<OperatorQuoteExtractionResult | null>(null);
   const [quoteOcrRawText, setQuoteOcrRawText] = useState("");
@@ -507,6 +518,9 @@ export function TourismPipeCardDossier({
   const [quoteOcrBase64, setQuoteOcrBase64] = useState("");
   const [quoteOcrFileName, setQuoteOcrFileName] = useState("");
   const [quoteOcrFileMime, setQuoteOcrFileMime] = useState("");
+  const [quoteOcrFiles, setQuoteOcrFiles] = useState<
+    Array<{ fileName: string; fileMime: string; fileBase64: string }>
+  >([]);
   const [ocrApplyOptions, setOcrApplyOptions] = useState({
     applyDestinationAndDates: true,
     applyPax: true,
@@ -654,9 +668,12 @@ export function TourismPipeCardDossier({
     } else if (cleanConditionTerms) {
       formattedNotes = cleanConditionTerms;
     } else if (detectedMethod === "pix_cash") {
-      const pixDiscount = Number(pricing.pix_discount_percent ?? 5);
+      const pixDiscount = Math.min(50, Math.max(0, Number(pricing.pix_discount_percent ?? 0) || 0));
       const pixTotal = Math.round(totalCents * (1 - pixDiscount / 100));
-      formattedNotes = `Pagamento à vista via PIX com ${pixDiscount}% de desconto (${formatMoney(pixTotal)})`;
+      formattedNotes =
+        pixDiscount > 0
+          ? `Pagamento à vista via PIX com ${pixDiscount}% de desconto (${formatMoney(pixTotal)})`
+          : `Pagamento à vista via PIX (${formatMoney(totalCents)})`;
     } else if (detectedMethod === "split_deposit" || detectedMethod === "entry_plus_installments") {
       const balance = Math.max(0, totalCents - downPaymentCents);
       const perInst = safeInstallments > 0 ? Math.round(balance / safeInstallments) : balance;
@@ -960,65 +977,116 @@ export function TourismPipeCardDossier({
   }, [lead.id]);
 
   const buildProposalLeadPayload = (overrides: Record<string, any> = {}) => {
-    const customFields =
+    const baseCustomFields =
       lead?.custom_fields && typeof lead.custom_fields === "object" ? lead.custom_fields : {};
-    const safeProposalCustomFields = sanitizeLeadCustomFieldsForProposal(customFields);
+    const effectiveCustomFields =
+      overrides.customFields && typeof overrides.customFields === "object"
+        ? { ...baseCustomFields, ...overrides.customFields }
+        : baseCustomFields;
+    const safeProposalCustomFields = sanitizeLeadCustomFieldsForProposal(effectiveCustomFields);
     const crmCustomer = customer360Data?.customer || null;
     const resolvedCustomerId = lead.customer_id || crmCustomer?.id || null;
+    const ocrQuote = (effectiveCustomFields.ocr_extracted_quote || {}) as Record<string, any>;
+    const resolvedFlights =
+      Array.isArray(effectiveCustomFields.quote_flights) && effectiveCustomFields.quote_flights.length > 0
+        ? effectiveCustomFields.quote_flights
+        : Array.isArray(ocrQuote.flights)
+          ? ocrQuote.flights
+          : [];
+    const resolvedHotels =
+      Array.isArray(effectiveCustomFields.quote_hotels) && effectiveCustomFields.quote_hotels.length > 0
+        ? effectiveCustomFields.quote_hotels
+        : Array.isArray(ocrQuote.hotels)
+          ? ocrQuote.hotels
+          : [];
+
+    const derivedTrip = deriveTripDatesAndCities({
+      travelStart:
+        overrides.departureDate ||
+        overrides.travel_start ||
+        formData.travel_start ||
+        lead.travel_start ||
+        ocrQuote.travel_start,
+      travelEnd:
+        overrides.returnDate ||
+        overrides.travel_end ||
+        formData.travel_end ||
+        lead.travel_end ||
+        ocrQuote.travel_end,
+      origin: overrides.origin || effectiveCustomFields.origin || ocrQuote.origin,
+      destination:
+        overrides.destination ||
+        formData.destination ||
+        lead.destination ||
+        ocrQuote.destination,
+      flights: resolvedFlights,
+      hotels: resolvedHotels,
+    });
+
     return {
       id: lead.id,
       customerId: resolvedCustomerId,
       customer_id: resolvedCustomerId,
-      fullName: formData.name || lead.full_name || crmCustomer?.full_name || crmCustomer?.legal_name || "",
-      phone: formData.phone || lead.phone || crmCustomer?.phone || crmCustomer?.whatsapp || "",
-      email: formData.email || sanitizeCustomerEmail(lead.email) || sanitizeCustomerEmail(crmCustomer?.email) || "",
+      fullName: overrides.fullName || overrides.name || formData.name || lead.full_name || crmCustomer?.full_name || crmCustomer?.legal_name || "",
+      phone: overrides.phone || formData.phone || lead.phone || crmCustomer?.phone || crmCustomer?.whatsapp || "",
+      email: overrides.email || formData.email || sanitizeCustomerEmail(lead.email) || sanitizeCustomerEmail(crmCustomer?.email) || "",
       clientDocument: String(
         lead.document ||
           lead.cpf_cnpj ||
           crmCustomer?.document ||
           crmCustomer?.cpf ||
-          customFields.document ||
-          customFields.cpf ||
+          effectiveCustomFields.document ||
+          effectiveCustomFields.cpf ||
           "",
       ),
-      destination: formData.destination,
-      estimated_value_cents: formData.estimated_value_cents,
+      origin: derivedTrip.origin || undefined,
+      destination: derivedTrip.destination || formData.destination,
+      estimated_value_cents: overrides.estimated_value_cents ?? formData.estimated_value_cents,
       passenger_count:
-        (roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) || formData.pax_adults || 1) +
-        (formData.pax_children || 0),
-      departureDate: formData.travel_start,
-      returnDate: formData.travel_end,
+        (roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) || overrides.pax_adults || formData.pax_adults || 1) +
+        (overrides.pax_children ?? formData.pax_children ?? 0),
+      departureDate: derivedTrip.departureDate || formData.travel_start || "",
+      returnDate: derivedTrip.returnDate || formData.travel_end || "",
+      travel_start: derivedTrip.departureDate || formData.travel_start || "",
+      travel_end: derivedTrip.returnDate || formData.travel_end || "",
       adultsCount:
-        roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) || formData.pax_adults || 1,
-      childrenCount: formData.pax_children || 0,
-      childrenAges: formData.pax_ages || [],
+        overrides.pax_adults ||
+        roomOccupancies.reduce((sum, r) => sum + (r.adultsCount || 1), 0) ||
+        formData.pax_adults ||
+        1,
+      childrenCount: overrides.pax_children ?? formData.pax_children ?? 0,
+      childrenAges: overrides.pax_ages || formData.pax_ages || [],
       rooms: roomOccupancies,
       pets,
-      notes: formData.notes || "",
+      notes: overrides.notes ?? formData.notes ?? "",
       customFields: {
         ...safeProposalCustomFields,
         pets,
         pets_count: pets.length,
-        quote_flights: customFields.quote_flights || customFields.ocr_extracted_quote?.flights || [],
-        quote_hotels: customFields.quote_hotels || customFields.ocr_extracted_quote?.hotels || [],
-        quote_transfers: customFields.quote_transfers || customFields.ocr_extracted_quote?.transfers || [],
-        quote_bus_segments: customFields.quote_bus_segments || customFields.ocr_extracted_quote?.bus_segments || [],
-        quote_cruises: customFields.quote_cruises || customFields.ocr_extracted_quote?.cruises || [],
-        quote_tours: customFields.quote_tours || customFields.ocr_extracted_quote?.tours || [],
-        quote_tickets: customFields.quote_tickets || customFields.ocr_extracted_quote?.tickets || [],
-        quote_insurances: customFields.quote_insurances || customFields.ocr_extracted_quote?.insurances || [],
-        quote_car_rentals: customFields.quote_car_rentals || customFields.ocr_extracted_quote?.car_rentals || [],
-        quote_inclusions: customFields.quote_inclusions || customFields.ocr_extracted_quote?.inclusions || [],
-        quote_exclusions: customFields.quote_exclusions || customFields.ocr_extracted_quote?.exclusions || [],
-        ocr_extracted_quote: customFields.ocr_extracted_quote || null,
+        quote_flights: resolvedFlights,
+        quote_hotels: resolvedHotels,
+        quote_transfers: effectiveCustomFields.quote_transfers || ocrQuote.transfers || [],
+        quote_bus_segments: effectiveCustomFields.quote_bus_segments || ocrQuote.bus_segments || [],
+        quote_cruises: effectiveCustomFields.quote_cruises || ocrQuote.cruises || [],
+        quote_tours: effectiveCustomFields.quote_tours || ocrQuote.tours || [],
+        quote_tickets: effectiveCustomFields.quote_tickets || ocrQuote.tickets || [],
+        quote_insurances: effectiveCustomFields.quote_insurances || ocrQuote.insurances || [],
+        quote_car_rentals: effectiveCustomFields.quote_car_rentals || ocrQuote.car_rentals || [],
+        quote_inclusions: effectiveCustomFields.quote_inclusions || ocrQuote.inclusions || [],
+        quote_exclusions: effectiveCustomFields.quote_exclusions || ocrQuote.exclusions || [],
+        ocr_extracted_quote: effectiveCustomFields.ocr_extracted_quote || null,
       },
-      cruises: customFields.cruises || customFields.quote_cruises || (lead as any).cruises || [],
-      sourceListingId: lead.source_listing_id || customFields.source_listing_id || "",
-      sourceListingOrigin: lead.source_listing_origin || customFields.source_listing_origin || "",
+      cruises: effectiveCustomFields.cruises || effectiveCustomFields.quote_cruises || (lead as any).cruises || [],
+      sourceListingId: lead.source_listing_id || effectiveCustomFields.source_listing_id || "",
+      sourceListingOrigin: lead.source_listing_origin || effectiveCustomFields.source_listing_origin || "",
       paxList: Array.isArray(lead.pax_list) ? lead.pax_list : undefined,
-      boardingPoint: customFields.boarding_point ? String(customFields.boarding_point) : undefined,
-      departureOption: customFields.departure_option || undefined,
+      boardingPoint: effectiveCustomFields.boarding_point ? String(effectiveCustomFields.boarding_point) : undefined,
+      departureOption: effectiveCustomFields.departure_option || undefined,
       ...overrides,
+      ...(derivedTrip.departureDate ? { departureDate: derivedTrip.departureDate, travel_start: derivedTrip.departureDate } : {}),
+      ...(derivedTrip.returnDate ? { returnDate: derivedTrip.returnDate, travel_end: derivedTrip.returnDate } : {}),
+      ...(derivedTrip.origin ? { origin: derivedTrip.origin } : {}),
+      ...(derivedTrip.destination ? { destination: derivedTrip.destination } : {}),
     };
   };
 
@@ -1311,7 +1379,7 @@ export function TourismPipeCardDossier({
           ...prev.filter((c) => c.policy_type !== physicalPolicyType),
         ]);
       }
-      toast.success("Consentimento presencial registrado com telemetria probatória.");
+      toast.success("Consentimento presencial registrado com sucesso.");
       setIsPhysicalConsentModalOpen(false);
     } catch (err: any) {
       toast.error(err?.message || "Erro ao registrar termo presencial.");
@@ -2337,44 +2405,73 @@ export function TourismPipeCardDossier({
     window.open(`https://wa.me/${waPhone}?text=${msg}`, "_blank");
   };
 
-  const handleQuoteOcrFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 15 * 1024 * 1024) {
-      toast.error("O arquivo da cotação deve ter no máximo 15 MB.");
+  const handleQuoteOcrFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(e.target.files || []).slice(0, 12);
+    if (selected.length === 0) return;
+    const oversized = selected.find((f) => f.size > 15 * 1024 * 1024);
+    if (oversized) {
+      toast.error(`O arquivo "${oversized.name}" excede o limite de 15 MB.`);
       e.target.value = "";
       return;
     }
-    setQuoteOcrFile(file);
-    setQuoteOcrFileName(file.name);
-    const inferredMime =
-      file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
-    setQuoteOcrFileMime(inferredMime);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const raw = String(reader.result || "");
-      const b64 = raw.includes(",") ? raw.split(",")[1] : raw;
-      setQuoteOcrBase64(b64);
-    };
-    reader.onerror = () => {
-      toast.error(`Falha ao ler o arquivo "${file.name}".`);
-    };
-    reader.readAsDataURL(file);
+
+    try {
+      const readList = await Promise.all(
+        selected.map(
+          (file) =>
+            new Promise<{ fileName: string; fileMime: string; fileBase64: string }>((resolve, reject) => {
+              const inferredMime =
+                file.type || (file.name.toLowerCase().endsWith(".pdf") ? "application/pdf" : "image/jpeg");
+              const reader = new FileReader();
+              reader.onload = () => {
+                const raw = String(reader.result || "");
+                const b64 = raw.includes(",") ? raw.split(",")[1] : raw;
+                resolve({ fileName: file.name, fileMime: inferredMime, fileBase64: b64 });
+              };
+              reader.onerror = () => reject(new Error(`Falha ao ler "${file.name}".`));
+              reader.readAsDataURL(file);
+            }),
+        ),
+      );
+
+      setQuoteOcrFiles((prev) => {
+        const merged = [...prev, ...readList].slice(0, 12);
+        const first = merged[0];
+        if (first) {
+          setQuoteOcrFile(selected[0]);
+          setQuoteOcrFileName(
+            merged.length === 1 ? first.fileName : `${merged.length} arquivos selecionados`,
+          );
+          setQuoteOcrFileMime(first.fileMime);
+          setQuoteOcrBase64(first.fileBase64);
+        }
+        return merged;
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "Falha ao ler os arquivos selecionados.");
+    } finally {
+      e.target.value = "";
+    }
   };
 
   const handleRunQuoteOcr = async () => {
-    if (!quoteOcrBase64 && !quoteOcrRawText.trim()) {
-      toast.error("Selecione um arquivo de cotação (PDF ou imagem) ou cole o texto do orçamento.");
+    if (quoteOcrFiles.length === 0 && !quoteOcrBase64 && !quoteOcrRawText.trim()) {
+      toast.error("Selecione um ou mais arquivos de cotação (PDF ou imagem) ou cole o texto do orçamento.");
       return;
     }
     setIsScanningQuoteOcr(true);
-    const toastId = toast.loading("Extraindo dados da cotação...");
+    const toastId = toast.loading(
+      quoteOcrFiles.length > 1
+        ? `Extraindo e consolidando ${quoteOcrFiles.length} documentos...`
+        : "Extraindo dados da cotação...",
+    );
     try {
       const res = await processOperatorQuoteOcr({
         data: {
-          fileBase64: quoteOcrBase64 || undefined,
-          fileMime: quoteOcrFileMime || "application/pdf",
-          fileName: quoteOcrFileName || "cotacao.pdf",
+          files: quoteOcrFiles.length > 0 ? quoteOcrFiles : undefined,
+          fileBase64: quoteOcrFiles.length === 0 ? quoteOcrBase64 || undefined : undefined,
+          fileMime: quoteOcrFiles.length === 0 ? quoteOcrFileMime || "application/pdf" : undefined,
+          fileName: quoteOcrFiles.length === 0 ? quoteOcrFileName || "cotacao.pdf" : undefined,
           rawText: quoteOcrRawText.trim() || undefined,
           storeId: (lead as any)?.store_id || undefined,
         },
@@ -2399,7 +2496,10 @@ export function TourismPipeCardDossier({
         toast.error("Não foi possível decodificar os dados da cotação.", { id: toastId });
       }
     } catch (err: any) {
-      toast.error(err?.message || "Erro no processamento do OCR da cotação.", { id: toastId });
+      toast.error(
+        formatUserFacingOcrError(err, "Erro no processamento do OCR da cotação."),
+        { id: toastId },
+      );
     } finally {
       setIsScanningQuoteOcr(false);
     }
@@ -2411,10 +2511,16 @@ export function TourismPipeCardDossier({
     const toastId = toast.loading("Aplicando dados do OCR ao card do CRM...");
 
     try {
-      // 1. Atualiza Destino, Datas e Passageiros no formData
-      const detectedDest = (q.destination && q.destination !== "Destino a definir")
-        ? q.destination
-        : (q.hotels?.[0]?.city || q.flights?.[0]?.destination_city || formData.destination);
+      // 1. Atualiza Destino, Origem, Datas e Passageiros no formData (com derivação canônica de voos/hotéis)
+      const derivedOcrTrip = deriveTripDatesAndCities({
+        travelStart: q.travel_start,
+        travelEnd: q.travel_end,
+        origin: q.origin,
+        destination: q.destination,
+        flights: q.flights as any,
+        hotels: q.hotels as any,
+      });
+      const detectedDest = derivedOcrTrip.destination || formData.destination;
 
       let nextFormData = { ...formData };
       let nextDestTags = [...destinationTags];
@@ -2426,13 +2532,20 @@ export function TourismPipeCardDossier({
           nextDestTags = normalizeDestinationTagList(nextDestTags, detectedDest);
           setDestinationTags(nextDestTags);
         }
-        if (q.travel_start) {
-          nextFormData.travel_start = q.travel_start;
-          nextPeriodSpec.startDate = q.travel_start;
+        if (derivedOcrTrip.departureDate) {
+          nextFormData.travel_start = derivedOcrTrip.departureDate;
+          nextPeriodSpec.startDate = derivedOcrTrip.departureDate;
         }
-        if (q.travel_end) {
-          nextFormData.travel_end = q.travel_end;
-          nextPeriodSpec.endDate = q.travel_end;
+        if (derivedOcrTrip.returnDate) {
+          nextFormData.travel_end = derivedOcrTrip.returnDate;
+          nextPeriodSpec.endDate = derivedOcrTrip.returnDate;
+        }
+        if (derivedOcrTrip.departureDate) {
+          nextPeriodSpec.mode = "exact";
+          const startBr = derivedOcrTrip.departureDate.split("-").reverse().join("/");
+          const endBr = derivedOcrTrip.returnDate ? derivedOcrTrip.returnDate.split("-").reverse().join("/") : "";
+          nextPeriodSpec.displayLabel = endBr ? `${startBr} a ${endBr}` : startBr;
+          nextFormData.interest_period = nextPeriodSpec.displayLabel;
         }
         setPeriodSpec(nextPeriodSpec);
       }
@@ -2505,38 +2618,62 @@ export function TourismPipeCardDossier({
         setPaymentPlan(nextPaymentPlan);
       }
 
-      // 4. Anexa o documento original ao card (sem duplicar se já anexado)
+      // 4. Anexa os documentos originais ao card (sem duplicar os já anexados)
       let updatedAttachments = [...cardAttachments];
-      const alreadyAttachedOcr = updatedAttachments.some(
-        (att: any) =>
-          att?.name === quoteOcrFileName && att?.tag === "Cotação Operadora (OCR)",
-      );
-      if (ocrApplyOptions.attachFileToCard && quoteOcrBase64 && quoteOcrFileName && !alreadyAttachedOcr) {
-        try {
-          const uploaded = await uploadStoreMedia({
-            data: {
-              fileName: quoteOcrFileName,
-              fileType: quoteOcrFileMime || "application/pdf",
-              base64Data: quoteOcrBase64,
-              bucket: "identity-vault",
-            },
-          });
-          updatedAttachments.unshift({
-            id: `att-ocr-${Date.now()}`,
-            name: quoteOcrFileName,
-            size: "OCR Processado",
-            type: quoteOcrFileMime || "application/pdf",
-            url: uploaded.url,
-            storage_bucket: "identity-vault",
-            storage_path: uploaded.path,
-            createdAt: new Date().toISOString(),
-            tag: "Cotação Operadora (OCR)",
-          });
-          setCardAttachments(updatedAttachments);
-        } catch (attErr) {
-          console.warn("[handleApplyQuoteOcrToDossier] Falha secundária ao salvar anexo:", attErr);
+      const filesToAttach =
+        quoteOcrFiles.length > 0
+          ? quoteOcrFiles
+          : quoteOcrBase64 && quoteOcrFileName
+            ? [{ fileName: quoteOcrFileName, fileMime: quoteOcrFileMime || "application/pdf", fileBase64: quoteOcrBase64 }]
+            : [];
+      if (ocrApplyOptions.attachFileToCard && filesToAttach.length > 0) {
+        for (const item of filesToAttach) {
+          const alreadyAttachedOcr = updatedAttachments.some(
+            (att: any) => att?.name === item.fileName && att?.tag === "Cotação Operadora (OCR)",
+          );
+          if (alreadyAttachedOcr) continue;
+          try {
+            const uploaded = await uploadStoreMedia({
+              data: {
+                fileName: item.fileName,
+                fileType: item.fileMime || "application/pdf",
+                base64Data: item.fileBase64,
+                bucket: "identity-vault",
+              },
+            });
+            updatedAttachments.unshift({
+              id: `att-ocr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              name: item.fileName,
+              size: "OCR Processado",
+              type: item.fileMime || "application/pdf",
+              url: uploaded.url,
+              storage_bucket: "identity-vault",
+              storage_path: uploaded.path,
+              createdAt: new Date().toISOString(),
+              tag: "Cotação Operadora (OCR)",
+            });
+          } catch (attErr) {
+            console.warn("[handleApplyQuoteOcrToDossier] Falha secundária ao salvar anexo:", attErr);
+          }
         }
+        setCardAttachments(updatedAttachments);
       }
+
+      const derivedIncExc = deriveCanonicalInclusionsAndExclusions({
+        inclusions: q.inclusions || [],
+        exclusions: q.exclusions || [],
+        flights: (q.flights as any) || [],
+        hotels: (q.hotels as any) || [],
+        transfers: (q.transfers as any) || [],
+        tours: (q.tours as any) || [],
+        tickets: ((q as any).tickets as any) || [],
+        insurances: ((q as any).insurances as any) || [],
+        carRentals: ((q as any).car_rentals as any) || [],
+        busSegments: ((q as any).bus_segments as any) || [],
+        cruises: ((q as any).cruises as any) || [],
+        localHotelFees: (q as any).local_hotel_fees,
+        airPolicies: (q as any).air_policies,
+      });
 
       // 5. Salva no banco de dados via onSaveLead
       const mergedCustomFields = {
@@ -2568,9 +2705,13 @@ export function TourismPipeCardDossier({
         quote_hotels: q.hotels || [],
         quote_transfers: q.transfers || [],
         quote_tours: q.tours || [],
-        quote_inclusions: q.inclusions || [],
-        quote_exclusions: q.exclusions || [],
-        ocr_extracted_quote: q,
+        quote_inclusions: derivedIncExc.inclusions,
+        quote_exclusions: derivedIncExc.exclusions,
+        ocr_extracted_quote: {
+          ...q,
+          inclusions: derivedIncExc.inclusions,
+          exclusions: derivedIncExc.exclusions,
+        },
         ...(q.client_document ? { document: q.client_document } : {}),
       };
 
@@ -2613,6 +2754,10 @@ export function TourismPipeCardDossier({
       if (andOpenProposal) {
         onGenerateProposal(buildProposalLeadPayload({
           ...nextFormData,
+          departureDate: nextFormData.travel_start || derivedOcrTrip.departureDate || "",
+          returnDate: nextFormData.travel_end || derivedOcrTrip.returnDate || "",
+          origin: derivedOcrTrip.origin || undefined,
+          destination: detectedDest || nextFormData.destination,
           customFields: mergedCustomFields,
         }));
       }
@@ -3550,17 +3695,17 @@ export function TourismPipeCardDossier({
                         </div>
                         <div className="space-y-1 min-w-0">
                           <Label htmlFor={`${dossierFieldId}-budget`} className="text-xs text-muted-foreground font-semibold">Orçamento Estimado (R$)</Label>
-                          <Input
+                          <CurrencyField
                             id={`${dossierFieldId}-budget`}
-                            type="number"
-                            value={formData.estimated_value_cents ? formData.estimated_value_cents / 100 : ""}
-                            onChange={(e) =>
+                            entryMode="free"
+                            value={formData.estimated_value_cents || undefined}
+                            onChange={(val) =>
                               setFormData((prev) => ({
                                 ...prev,
-                                estimated_value_cents: Math.round(Number(e.target.value || 0) * 100),
+                                estimated_value_cents: val ?? 0,
                               }))
                             }
-                            placeholder="R$ 0,00"
+                            placeholder="0,00"
                             className="h-11 min-h-11 w-full text-base sm:text-xs rounded-lg font-mono"
                           />
                         </div>
@@ -4722,7 +4867,16 @@ export function TourismPipeCardDossier({
                       Cotações & Propostas ({effectiveProposals.length})
                     </h3>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setIsSendPackageModalOpen(true)}
+                      className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Send className="size-3.5 text-primary" />
+                      <span>Enviar Pacote / Grupo</span>
+                    </Button>
                     <Button
                       type="button"
                       variant="outline"
@@ -4764,14 +4918,8 @@ export function TourismPipeCardDossier({
                 {effectiveProposals.length > 0 ? (
                   <div className="space-y-3">
                     {effectiveProposals.map((prop: any) => {
-                      const statusLabel =
-                        prop.status === "approved"
-                          ? "Aprovada"
-                          : prop.status === "sent"
-                            ? "Publicada"
-                            : prop.status === "expired"
-                              ? "Arquivada"
-                              : "Rascunho";
+                      const statusMeta = getProposalStatusMeta(prop);
+                      const approvalProvenance = getProposalApprovalProvenance(prop);
                       const totalCents =
                         prop.pricing?.total_price_cents ||
                         prop.pricing?.total_cents ||
@@ -4790,14 +4938,22 @@ export function TourismPipeCardDossier({
                                 <span className="font-bold text-foreground text-sm truncate">
                                   {prop.title || prop.destination_city || "Proposta de Viagem"}
                                 </span>
-                                <Badge variant={prop.status === "sent" || prop.status === "approved" ? "secondary" : "outline"} className="text-3xs font-semibold">
-                                  {statusLabel}
+                                <Badge variant={statusMeta.badgeVariant} className={cn("text-3xs font-semibold", statusMeta.badgeClassName)}>
+                                  {statusMeta.label}
                                 </Badge>
                               </div>
                               <span className="text-2xs text-muted-foreground font-mono block">
                                 {formatMoney(totalCents)}
                                 {prop.destination_city ? ` · ${prop.destination_city}` : ""}
                               </span>
+                              {approvalProvenance.isApproved && approvalProvenance.summaryLine && (
+                                <span className="text-2xs text-foreground/80 block">
+                                  {approvalProvenance.summaryLine}
+                                  {!approvalProvenance.isClientVerified && approvalProvenance.reasonLabel
+                                    ? ` · ${approvalProvenance.reasonLabel}`
+                                    : ""}
+                                </span>
+                              )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -4950,21 +5106,28 @@ export function TourismPipeCardDossier({
                   </div>
                 </div>
 
-                {/* Banner de Auto-Preenchimento a partir de Proposta Aceita */}
-                {acceptedProposal && (
+                {/* Banner de Auto-Preenchimento a partir de Proposta Aprovada/Autorizada */}
+                {acceptedProposal && (() => {
+                  const acceptedProv = getProposalApprovalProvenance(acceptedProposal);
+                  return (
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-primary/30 bg-primary/5">
                     <div className="space-y-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <FileCheck2 className="size-4 text-primary" />
                         <span className="text-xs font-bold text-foreground">
-                          Proposta Aceita Detectada
+                          {acceptedProv.isClientVerified
+                            ? "Proposta Aceita pelo Cliente"
+                            : "Proposta Autorizada pela Agência"}
                         </span>
                         <Badge variant="outline" className="text-2xs bg-background text-primary font-semibold border-primary/40">
-                          {acceptedProposal.title || "Proposta Aprovada"}
+                          {acceptedProposal.title || "Proposta"}
                         </Badge>
                       </div>
                       <p className="text-2xs text-muted-foreground">
-                        Sincronize automaticamente os serviços contratados, valores econômicos e condições de parcelamento desta proposta.
+                        {acceptedProv.summaryLine
+                          ? `${acceptedProv.summaryLine}. `
+                          : ""}
+                        Sincronize automaticamente os serviços, valores e condições desta proposta.
                       </p>
                     </div>
                     <Button
@@ -4976,7 +5139,8 @@ export function TourismPipeCardDossier({
                       <span>Preencher com Proposta</span>
                     </Button>
                   </div>
-                )}
+                  );
+                })()}
 
                 {/* Presets Rápidos de Modelos de Contrato */}
                 <div className="space-y-2">
@@ -5061,10 +5225,13 @@ export function TourismPipeCardDossier({
                           prop.pricing?.total_cents ||
                           prop.total_value_cents ||
                           0;
-                        const isPropAccepted =
-                          prop.status === "approved" ||
-                          prop.status === "accepted" ||
-                          prop.acceptance_status === "accepted";
+                        const propProv = getProposalApprovalProvenance(prop);
+                        const isPropAccepted = propProv.isApproved;
+                        const propTag = propProv.isApproved
+                          ? propProv.isClientVerified
+                            ? " [ACEITA CLIENTE]"
+                            : " [AUTORIZADA AGÊNCIA]"
+                          : "";
                         return (
                           <Button
                             key={prop.id}
@@ -5082,7 +5249,7 @@ export function TourismPipeCardDossier({
                             <FileCheck2 className="size-3.5 shrink-0" />
                             <span>
                               {prop.title || prop.destination_city || "Proposta"} ({formatMoney(price)})
-                              {isPropAccepted ? " [ACEITA]" : ""}
+                              {propTag}
                             </span>
                           </Button>
                         );
@@ -5122,11 +5289,11 @@ export function TourismPipeCardDossier({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Valor Total Contratado (R$)</Label>
-                        <Input
-                          type="number"
-                          value={contractFormTotalCents ? contractFormTotalCents / 100 : ""}
-                          onChange={(e) => setContractFormTotalCents(Math.round(Number(e.target.value || 0) * 100))}
-                          placeholder="R$ 0,00"
+                        <CurrencyField
+                          entryMode="free"
+                          value={contractFormTotalCents || undefined}
+                          onChange={(val) => setContractFormTotalCents(val ?? 0)}
+                          placeholder="0,00"
                           className="h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
@@ -5317,7 +5484,7 @@ export function TourismPipeCardDossier({
                                 { step: 2, label: "Disparado" },
                                 { step: 3, label: "Visualizado" },
                                 { step: 4, label: "Validação KYC" },
-                                { step: 5, label: "Selado SHA-256" },
+                                { step: 5, label: "Assinado Digitalmente" },
                               ].map((st) => {
                                 const isDone = currentStep >= st.step;
                                 const isCurrent = currentStep === st.step;
@@ -5725,76 +5892,76 @@ export function TourismPipeCardDossier({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Aéreo / Passagens (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.flight_cents ? paymentPlan.flight_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.flight_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              flight_cents: Math.round(Number(e.target.value || 0) * 100),
+                              flight_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Hotelaria / Resort (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.hotel_cents ? paymentPlan.hotel_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.hotel_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              hotel_cents: Math.round(Number(e.target.value || 0) * 100),
+                              hotel_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Seguro Viagem & Assistência (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.insurance_cents ? paymentPlan.insurance_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.insurance_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              insurance_cents: Math.round(Number(e.target.value || 0) * 100),
+                              insurance_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Taxas de Embarque & Portuárias (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.boarding_tax_cents ? paymentPlan.boarding_tax_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.boarding_tax_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              boarding_tax_cents: Math.round(Number(e.target.value || 0) * 100),
+                              boarding_tax_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1 sm:col-span-2">
                         <Label className="text-2xs text-muted-foreground font-semibold">Comissão / Markup da Agência (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.commission_cents ? paymentPlan.commission_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.commission_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              commission_cents: Math.round(Number(e.target.value || 0) * 100),
+                              commission_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
@@ -5803,76 +5970,76 @@ export function TourismPipeCardDossier({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Serviços / Mão de Obra / Honorários (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.services_cents ? paymentPlan.services_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.services_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              services_cents: Math.round(Number(e.target.value || 0) * 100),
+                              services_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Produtos / Peças / Materiais (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.products_cents ? paymentPlan.products_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.products_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              products_cents: Math.round(Number(e.target.value || 0) * 100),
+                              products_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Taxas / Impostos / Despesas (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.taxes_cents ? paymentPlan.taxes_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.taxes_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              taxes_cents: Math.round(Number(e.target.value || 0) * 100),
+                              taxes_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1">
                         <Label className="text-2xs text-muted-foreground font-semibold">Desconto Comercial (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.discount_cents ? paymentPlan.discount_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.discount_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              discount_cents: Math.round(Number(e.target.value || 0) * 100),
+                              discount_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
                       <div className="space-y-1 sm:col-span-2">
                         <Label className="text-2xs text-muted-foreground font-semibold">Margem / Markup Comercial (R$)</Label>
-                        <Input
-                          type="number"
-                          value={paymentPlan.margin_cents ? paymentPlan.margin_cents / 100 : ""}
-                          onChange={(e) =>
+                        <CurrencyField
+                          entryMode="free"
+                          value={paymentPlan.margin_cents || undefined}
+                          onChange={(val) =>
                             setPaymentPlan((prev) => ({
                               ...prev,
-                              margin_cents: Math.round(Number(e.target.value || 0) * 100),
+                              margin_cents: val ?? 0,
                             }))
                           }
-                          placeholder="R$ 0,00"
+                          placeholder="0,00"
                           className="h-11 min-h-11 text-xs rounded-lg font-mono"
                         />
                       </div>
@@ -6015,15 +6182,15 @@ export function TourismPipeCardDossier({
                             <Label className="text-2xs text-muted-foreground font-semibold">
                               Editar Qtd. Livremente
                             </Label>
-                            <Input
-                              type="number"
+                            <NumericField
                               min={1}
                               max={MAX_SUPPORTED_INSTALLMENTS}
-                              value={paymentPlan.installments_count || ""}
-                              onChange={(e) =>
+                              fallbackValue={1}
+                              value={paymentPlan.installments_count || 1}
+                              onChange={(val) =>
                                 setPaymentPlan((prev) => ({
                                   ...prev,
-                                  installments_count: clampInstallments(e.target.value, 1),
+                                  installments_count: clampInstallments(val, 1),
                                 }))
                               }
                               placeholder="1 a 36"
@@ -6036,16 +6203,16 @@ export function TourismPipeCardDossier({
                               <Label className="text-2xs text-muted-foreground font-semibold">
                                 Entrada / Sinal (R$)
                               </Label>
-                              <Input
-                                type="number"
-                                value={paymentPlan.down_payment_cents ? paymentPlan.down_payment_cents / 100 : ""}
-                                onChange={(e) =>
+                              <CurrencyField
+                                entryMode="free"
+                                value={paymentPlan.down_payment_cents || undefined}
+                                onChange={(val) =>
                                   setPaymentPlan((prev) => ({
                                     ...prev,
-                                    down_payment_cents: Math.round(Number(e.target.value || 0) * 100),
+                                    down_payment_cents: val ?? 0,
                                   }))
                                 }
-                                placeholder="R$ 0,00"
+                                placeholder="0,00"
                                 className="h-11 min-h-11 text-xs rounded-lg font-mono"
                               />
                             </div>
@@ -6288,7 +6455,7 @@ export function TourismPipeCardDossier({
                       </span>
                     </div>
                     <p className="text-2xs text-muted-foreground">
-                      Marco Civil da Internet (Lei 12.965/2014) e LGPD (Lei 13.709/2018). Rastreabilidade forense incontestável.
+                      Marco Civil da Internet (Lei 12.965/2014) e LGPD (Lei 13.709/2018). Rastreabilidade completa de consentimento.
                     </p>
                   </div>
 
@@ -6336,7 +6503,7 @@ export function TourismPipeCardDossier({
                       Vincular Modelo de Termo
                     </span>
                     <p className="text-3xs text-muted-foreground">
-                      Selecione um modelo padronizado configurado para vincular e coletar aceite com telemetria militar.
+                      Selecione um modelo configurado para vincular e coletar o aceite digital com registro completo.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap min-w-0">
@@ -6525,7 +6692,7 @@ export function TourismPipeCardDossier({
                               </div>
 
                               <div>
-                                <span className="text-3xs uppercase font-bold text-muted-foreground block">Data e Hora Forense</span>
+                                <span className="text-3xs uppercase font-bold text-muted-foreground block">Data e Hora do Registro</span>
                                 <span className="text-foreground">
                                   {new Date(record.proof.accepted_at).toLocaleString("pt-BR")}
                                 </span>
@@ -6543,7 +6710,7 @@ export function TourismPipeCardDossier({
                               </div>
 
                               <div>
-                                <span className="text-3xs uppercase font-bold text-muted-foreground block">Telemetria de Rede (IP)</span>
+                                <span className="text-3xs uppercase font-bold text-muted-foreground block">Registro de Acesso (IP)</span>
                                 <span className="text-foreground">
                                   {record.proof.ip_address}
                                   {record.proof.geolocation?.city ? ` (${record.proof.geolocation.city}/${record.proof.geolocation.state || "BR"})` : ""}
@@ -6553,7 +6720,7 @@ export function TourismPipeCardDossier({
 
                             <div className="pt-1 border-t border-border/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-3xs text-muted-foreground">
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-semibold text-foreground shrink-0">Hash SHA-256:</span>
+                                <span className="font-semibold text-foreground shrink-0">Código de Validação:</span>
                                 <span className="truncate select-all text-muted-foreground max-w-xs sm:max-w-md font-mono">
                                   {record.proof.sha256_hash}
                                 </span>
@@ -6562,7 +6729,7 @@ export function TourismPipeCardDossier({
                                   onClick={() => {
                                     if (record?.proof?.sha256_hash) {
                                       navigator.clipboard.writeText(record.proof.sha256_hash);
-                                      toast.success("Hash SHA-256 copiado!");
+                                      toast.success("Código de validação copiado!");
                                     }
                                   }}
                                   className="text-muted-foreground hover:text-foreground cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded"
@@ -7279,7 +7446,7 @@ export function TourismPipeCardDossier({
                   </div>
                   <div className="space-y-2 pt-1 border-t border-border/30">
                     <div className="flex justify-between">
-                      <span>Score de Crédito:</span>
+                      <span>Pontuação de Crédito:</span>
                       <strong className="text-foreground font-mono">
                         {typeof crmCustomer.score === "number" ? `${crmCustomer.score} pts` : "Não avaliado"}
                       </strong>
@@ -7368,7 +7535,7 @@ export function TourismPipeCardDossier({
                   </h4>
                 </div>
                 <Badge variant="outline" className="text-2xs shrink-0">
-                  Brand Kit + PDF
+                  Identidade Visual + PDF
                 </Badge>
               </div>
               <p className="text-2xs text-muted-foreground leading-relaxed">
@@ -7491,7 +7658,7 @@ export function TourismPipeCardDossier({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="size-5 text-emerald-600" />
                 <DialogTitle className="text-base font-bold text-foreground">
-                  Certidão Forense de Assinatura & Telemetria LGPD
+                  Comprovante de Assinatura e Privacidade (LGPD)
                 </DialogTitle>
               </div>
               <DialogDescription className="text-2xs text-muted-foreground">
@@ -7517,7 +7684,7 @@ export function TourismPipeCardDossier({
               <div className="p-4 rounded-xl border border-border/60 bg-muted/20 space-y-3 font-mono text-2xs">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <span className="text-3xs uppercase font-bold text-muted-foreground block">Data e Hora Forense (UTC)</span>
+                    <span className="text-3xs uppercase font-bold text-muted-foreground block">Data e Hora do Registro (UTC)</span>
                     <span className="text-foreground">{new Date(selectedCertificate.accepted_at).toLocaleString("pt-BR")}</span>
                   </div>
                   <div>
@@ -7537,7 +7704,7 @@ export function TourismPipeCardDossier({
                 </div>
 
                 <div className="pt-2 border-t border-border/40">
-                  <span className="text-3xs uppercase font-bold text-muted-foreground block">Hash Criptográfico SHA-256</span>
+                  <span className="text-3xs uppercase font-bold text-muted-foreground block">Código de Verificação Digital</span>
                   <span className="text-3xs text-foreground font-mono select-all break-all">
                     {selectedCertificate.sha256_hash}
                   </span>
@@ -7894,6 +8061,14 @@ export function TourismPipeCardDossier({
         }}
       />
 
+      {/* ── DIALOG 5B: ENVIAR PACOTE / GRUPO DA VITRINE ── */}
+      <SendExistingPackageModal
+        open={isSendPackageModalOpen}
+        onOpenChange={setIsSendPackageModalOpen}
+        customerName={lead?.customer_name || lead?.name || null}
+        customerPhone={lead?.customer_phone || lead?.phone || null}
+      />
+
       {/* ── DIALOG 6: IMPORTADOR & SCANNER OCR DE COTAÇÕES DE OPERADORAS B2B ── */}
       {isQuoteOcrModalOpen && (
         <Dialog open={isQuoteOcrModalOpen} onOpenChange={setIsQuoteOcrModalOpen}>
@@ -7913,10 +8088,11 @@ export function TourismPipeCardDossier({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="p-4 rounded-xl border border-dashed border-border/70 bg-muted/10 space-y-2 text-center">
                   <Upload className="size-6 text-primary mx-auto" />
-                  <p className="text-xs font-semibold text-foreground">Arquivo da Cotação</p>
-                  <p className="text-3xs text-muted-foreground">Suporta PDFs e imagens (PNG, JPEG)</p>
+                  <p className="text-xs font-semibold text-foreground">Arquivo(s) da Cotação</p>
+                  <p className="text-3xs text-muted-foreground">Suporta múltiplos PDFs e imagens (até 12)</p>
                   <input
                     type="file"
+                    multiple
                     id="quote-ocr-file-input"
                     accept="application/pdf,image/*"
                     onChange={handleQuoteOcrFileChange}
@@ -7928,13 +8104,28 @@ export function TourismPipeCardDossier({
                     onClick={() => document.getElementById("quote-ocr-file-input")?.click()}
                     className="h-11 min-h-11 px-3 text-xs w-full font-semibold cursor-pointer"
                   >
-                    {quoteOcrFileName ? "Trocar Arquivo" : "Selecionar Arquivo"}
+                    {quoteOcrFiles.length > 0 ? "Adicionar Mais Arquivos" : "Selecionar Arquivos"}
                   </Button>
-                  {quoteOcrFileName && (
-                    <p className="text-3xs text-success font-medium truncate flex items-center justify-center gap-1">
-                      <Check className="size-3 shrink-0" />
-                      <span>{quoteOcrFileName}</span>
-                    </p>
+                  {quoteOcrFiles.length > 0 && (
+                    <div className="space-y-1 text-left">
+                      <p className="text-3xs text-success font-medium truncate flex items-center justify-center gap-1">
+                        <Check className="size-3 shrink-0" />
+                        <span>{quoteOcrFileName}</span>
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuoteOcrFiles([]);
+                          setQuoteOcrFile(null);
+                          setQuoteOcrFileName("");
+                          setQuoteOcrFileMime("");
+                          setQuoteOcrBase64("");
+                        }}
+                        className="text-3xs text-muted-foreground hover:text-destructive underline block mx-auto cursor-pointer rounded-sm px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        Limpar arquivos
+                      </button>
+                    </div>
                   )}
                 </div>
 

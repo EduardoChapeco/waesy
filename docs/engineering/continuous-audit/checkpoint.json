@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0.0",
+  "protocol": "WAESY_CONTINUOUS_AUDIT_V1",
+  "updated_at": "2026-12-19T18:44:00-03:00",
+  "repo": {
+    "branch": "feat/apple-inputs-e2e-waves-dec667",
+    "head_sha": "431260dcf199be6c3ce0b42289a0f8545b2d4f53"
+  },
+  "current_lote": 3,
+  "phase": "LOTE_3_ZERO_FALLBACK_VERIFIED_AND_DEPLOYED",
+  "verified_gates": {
+    "vitest_suites_passed": 8,
+    "vitest_tests_passed": 50,
+    "design_lint_ratchet_violations": 0,
+    "design_lint_files_scanned": 2740,
+    "build_exit_code": 0,
+    "worker_bundle_mib": 24.351,
+    "deploy_exit_code": 0,
+    "last_deploy_url": "https://b014b0e6.usewaesy.pages.dev",
+    "supabase_primary_ref": "wlxapubsesiwtxzbuygt"
+  },
+  "lotes": [
+    {
+      "lote": 0,
+      "name": "Baseline Pre-Protocolo (Templates, Export Engine, P0 Pricing, RLS, Brindes)",
+      "status": "VERIFIED",
+      "completed_at": "2026-12-19T16:40:00-03:00"
+    },
+    {
+      "lote": 1,
+      "name": "Propagação Global Pricing/Editorial, Storage Prefix, .doc Parity, Contract Viewers, CanvasArtboard SSOT & Guardrails",
+      "status": "VERIFIED",
+      "completed_at": "2026-12-19T17:32:30-03:00"
+    },
+    {
+      "lote": 2,
+      "name": "Erradicação de Fallbacks Sintéticos de Parcelas/Markups (Turismo), Integração Zero-Trust Brindes <-> Checkout e Deploy",
+      "status": "VERIFIED",
+      "completed_at": "2026-12-19T18:28:15-03:00"
+    },
+    {
+      "lote": 3,
+      "name": "Erradicação Global Zero-Fallback (Políticas de Pagamento, Serviços, Faturas, Catálogo, Fornecedores, Wizards e Rotas) + Deploy Produção",
+      "status": "VERIFIED",
+      "completed_at": "2026-12-19T18:44:00-03:00"
+    }
+  ]
+}

@@ -1790,7 +1790,7 @@ async function buildHydratedPlatformOmniDocument(
             id: `sl_${normalizedSlug}_1`,
             badge: docName.toUpperCase(),
             title: `${docName} — Destaques e Ofertas Oficiais`,
-            subtitle: "Personalize banners, botões, cores, vídeos, timers e localização aqui no Omni Builder.",
+            subtitle: "Personalize banners, botões, cores, vídeos, timers e localização aqui no Construtor de Páginas.",
             ctaLabel: "Explorar Agora",
             href: `/${normalizedSlug}`,
             showOverlay: true,
@@ -1984,7 +1984,7 @@ export const openOrCreatePageExperienceDocument = createServerFn({ method: "POST
    .single();
 
   if (docErr || !newDoc) {
-   throw new Error("Falha ao criar documento Omni Builder para a página: " + (docErr?.message || normalizedSlug));
+   throw new Error("Falha ao criar página no Construtor para: " + (docErr?.message || normalizedSlug));
   }
 
   await supabase.from("experience_versions").insert({
@@ -2483,7 +2483,6 @@ export const resolveSurfacePageExperienceDocument = createServerFn({ method: "GE
               .from("products")
               .select("id, store_id, title, slug, price_cents, compare_at_cents, status, attributes, stores(id, name, slug, city, settings), product_media(url, sort_order)")
               .eq("status", "published")
-              .is("deleted_at", null)
               .order("created_at", { ascending: false })
               .limit(40),
           ).catch(() => ({ data: [] })),

@@ -15,17 +15,17 @@ export const BRANDED_APP_TEMPLATE_OPTIONS: BrandedAppTemplateOption[] = [
   {
     id: "tourism_cvc",
     label: "Turismo & Viagens",
-    tag: "CVC / Decolar",
+    tag: "Turismo / OTA",
   },
   {
     id: "delivery_ifood",
     label: "Delivery & Cardápio",
-    tag: "iFood",
+    tag: "Delivery",
   },
   {
     id: "events_sympla",
     label: "Eventos & Ingressos",
-    tag: "Sympla",
+    tag: "Ingressos",
   },
   {
     id: "services_agenda",

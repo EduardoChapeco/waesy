@@ -25,9 +25,10 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/state/states";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { formatDate } from "@/lib/datetime";
 
 export const Route = createFileRoute("/workspace/configuracoes/ai")({
@@ -80,6 +81,8 @@ function AIConfigurationPage() {
   const loaderData = (Route.useLoaderData as any)?.() || {};
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"all" | "provedores" | "roteador" | "dashboard">("all");
+  const [search, setSearch] = useState("");
   const [provider, setProvider] = useState<string>("gemini");
   const [label, setLabel] = useState("");
   const [secretKey, setSecretKey] = useState("");
@@ -235,40 +238,84 @@ function AIConfigurationPage() {
     }
   };
 
+  const q = search.trim().toLowerCase();
+  const filteredSecrets = (secrets || []).filter((sec: any) => {
+    if (!q) return true;
+    const info = PROVIDER_ICONS[sec.provider];
+    return (
+      (sec.label || "").toLowerCase().includes(q) ||
+      (sec.provider || "").toLowerCase().includes(q) ||
+      (info?.label || "").toLowerCase().includes(q)
+    );
+  });
+  const filteredLegacyProviders = (legacyProviders || []).filter((prov: any) => {
+    if (!q) return true;
+    const info = PROVIDER_ICONS[prov.provider];
+    return (
+      (prov.provider || "").toLowerCase().includes(q) ||
+      (prov.model_name || "").toLowerCase().includes(q) ||
+      (info?.label || "").toLowerCase().includes(q)
+    );
+  });
+  const filteredBindings = (bindings || []).filter((binding: any) => {
+    if (!q) return true;
+    return (
+      (binding.label || "").toLowerCase().includes(q) ||
+      (binding.description || "").toLowerCase().includes(q) ||
+      (binding.provider || "").toLowerCase().includes(q) ||
+      (binding.model_name || "").toLowerCase().includes(q)
+    );
+  });
+
   return (
-    <div className="w-full space-y-6 pb-20">
-      <header className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 border-b border-border/60 pb-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
-            Chaves de API & Modelos (BYOK)
-          </h1>
-          <p className="text-xs text-muted-foreground mt-1">
-            Cofre criptografado de chaves da empresa, franquia mensal e roteamento de modelos por capacidade.
-          </p>
-        </div>
+    <div className="w-full px-0 sm:px-4 space-y-6 pb-20">
+      <WorkspaceCanonicalToolbar
+        title="Chaves de API & Modelos"
+        tabs={[
+          { id: "all", label: "Visão Geral" },
+          {
+            id: "provedores",
+            label: "Provedores",
+            icon: Key,
+            count: (secrets?.length || 0) + (legacyProviders?.length || 0),
+          },
+          {
+            id: "roteador",
+            label: "Roteador",
+            icon: Sliders,
+            count: (bindings || []).length,
+          },
+          { id: "dashboard", label: "Visão Geral", icon: Zap },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as "all" | "provedores" | "roteador" | "dashboard")}
+        searchPlaceholder="Buscar provedores ou capacidades..."
+        searchValue={search}
+        onSearchChange={setSearch}
+        primaryAction={{
+          label: "Conectar Provedor",
+          icon: Plus,
+          onClick: () => setDialogOpen(true),
+        }}
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2">
-            <Link to="/workspace/configuracoes" search={{ tab: "conhecimento" }}>
-              <BookOpen className="size-4 text-primary" />
-              <span>Base de Conhecimento</span>
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2">
-            <Link to="/workspace/configuracoes/inteligencia-artificial">
-              <Bot className="size-4 text-primary" />
-              <span>Agentes de IA</span>
-            </Link>
-          </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild variant="outline" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2">
+          <Link to="/workspace/configuracoes" search={{ tab: "conhecimento" }}>
+            <BookOpen className="size-4 text-primary" />
+            <span>Base de Conhecimento</span>
+          </Link>
+        </Button>
+        <Button asChild variant="outline" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2">
+          <Link to="/workspace/configuracoes/inteligencia-artificial">
+            <Bot className="size-4 text-primary" />
+            <span>Agentes de IA</span>
+          </Link>
+        </Button>
+      </div>
 
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-            <DialogTrigger asChild>
-              <Button className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                <Plus className="size-4" />
-                <span>Conectar Provedor</span>
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-md sm:rounded-lg pt-safe-modal">
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="sm:max-w-md sm:rounded-lg pt-safe-modal">
               <DialogHeader>
                 <DialogTitle className="text-base font-semibold">
                   Adicionar Credencial ao Cofre
@@ -347,13 +394,12 @@ function AIConfigurationPage() {
                     </>
                   )}
                 </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
-        </div>
-      </header>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Card de Quotas de IA & Arquitetura Dual */}
+      {(activeTab === "all" || activeTab === "dashboard") && (
       <div className="p-5 rounded-xl border border-border/60 bg-card shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -414,13 +460,15 @@ function AIConfigurationPage() {
             <p className="text-xs text-muted-foreground">
               {quota.hasByokConfigured
                 ? "Sua empresa possui credencial própria vinculada no cofre seguro. Ao esgotar a franquia do plano, o tráfego comuta automaticamente para sua chave."
-                : "Conecte sua própria chave de API (BYOK) acima para uso contínuo sem bloqueio ao atingir o limite mensal."}
+                : "Conecte sua própria chave de API acima para uso contínuo sem bloqueio ao atingir o limite mensal."}
             </p>
           </div>
         ) : null}
       </div>
+      )}
 
       {/* Provedores Conectados */}
+      {(activeTab === "all" || activeTab === "provedores") && (
       <div className="space-y-3">
         <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
           <Key className="size-3.5 text-primary" />
@@ -438,9 +486,9 @@ function AIConfigurationPage() {
             description="Não foi possível ler as chaves do cofre."
             onRetry={() => void refetchSecrets()}
           />
-        ) : (secrets && secrets.length > 0) || (legacyProviders && legacyProviders.length > 0) ? (
+        ) : filteredSecrets.length > 0 || filteredLegacyProviders.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {(secrets || []).map((sec: any) => {
+            {filteredSecrets.map((sec: any) => {
               const info = PROVIDER_ICONS[sec.provider] || {
                 label: sec.provider,
                 description: "Serviço externo",
@@ -505,7 +553,7 @@ function AIConfigurationPage() {
               );
             })}
 
-            {(legacyProviders || []).map((prov: any) => {
+            {filteredLegacyProviders.map((prov: any) => {
               const info = PROVIDER_ICONS[prov.provider] || { label: prov.provider };
               const isTesting = testingKeyId === `legacy-${prov.id}`;
               return (
@@ -573,8 +621,10 @@ function AIConfigurationPage() {
           />
         )}
       </div>
+      )}
 
       {/* Roteador Real de Modelos por Capacidade */}
+      {(activeTab === "all" || activeTab === "roteador") && (
       <div className="bg-card rounded-xl p-6 border border-border/60 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -597,14 +647,14 @@ function AIConfigurationPage() {
             description="Não foi possível carregar os vínculos de modelo."
             onRetry={() => void refetchBindings()}
           />
-        ) : !bindings || bindings.length === 0 ? (
+        ) : filteredBindings.length === 0 ? (
           <EmptyState
             title="Nenhuma capacidade configurada"
             description="Os vínculos de roteamento aparecerão aqui."
           />
         ) : (
           <div className="space-y-3">
-            {bindings.map((binding: any) => {
+            {filteredBindings.map((binding: any) => {
               const draft = editingBinding[binding.capability_key] || {
                 provider: binding.provider,
                 model_name: binding.model_name,
@@ -690,6 +740,7 @@ function AIConfigurationPage() {
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

@@ -87,8 +87,8 @@ CREATE POLICY "store_members_social_posts" ON public.store_social_posts
   FOR ALL TO authenticated
   USING (
     store_id IN (
-      SELECT store_id FROM public.store_members
-      WHERE user_id = auth.uid()
+      SELECT store_id FROM public.workspace_members
+      WHERE profile_id = auth.uid()
         AND role IN ('owner','admin','manager','editor')
     )
   );
@@ -125,8 +125,8 @@ CREATE POLICY "store_owner_ad_accounts" ON public.store_ad_accounts
   FOR ALL TO authenticated
   USING (
     store_id IN (
-      SELECT store_id FROM public.store_members
-      WHERE user_id = auth.uid()
+      SELECT store_id FROM public.workspace_members
+      WHERE profile_id = auth.uid()
         AND role IN ('owner','admin')
     )
   );
@@ -152,8 +152,8 @@ CREATE POLICY "store_owner_pixel_log_read" ON public.pixel_dispatch_log
   FOR SELECT TO authenticated
   USING (
     store_id IN (
-      SELECT store_id FROM public.store_members
-      WHERE user_id = auth.uid()
+      SELECT store_id FROM public.workspace_members
+      WHERE profile_id = auth.uid()
         AND role IN ('owner','admin')
     )
   );

@@ -21,10 +21,19 @@ import { formatMoney } from "@/lib/money";
 import { playCashRegisterSound, playWarningAlert } from "@/lib/audio-chimes";
 import { ShippingLabelModal } from "@/components/commerce/shipping-label-modal";
 import { BarcodeScannerModal } from "@/components/scanner/barcode-scanner-modal";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/pedidos/expedicao")({
   head: () => ({ meta: [{ title: "Separação e Envio | Waesy" }] }),
-  component: WmsExpedicaoPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["gastronomy", "retail", "supermarket", "market_perishables", "pharmacy", "wholesale"]}
+      toolTitle="Separação & Expedição (WMS)"
+      toolDescription="O módulo de separação de pacotes e despacho físico é exclusivo para operações de varejo, mercados, farmácias e delivery."
+    >
+      <WmsExpedicaoPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function WmsExpedicaoPage() {

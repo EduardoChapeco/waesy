@@ -63,7 +63,7 @@ export function MediaUploader({
 
  const getStudioAssetPayload = (fileType: string) => {
    if (!studioAssetUsageSlot) return undefined;
-   if (!fileType.toLowerCase().startsWith("image/")) throw new Error("O Omni Builder aceita somente imagens neste campo.");
+   if (!fileType.toLowerCase().startsWith("image/")) throw new Error("Este campo aceita somente imagens.");
    if (!rightsAttested) throw new Error("Confirme os direitos e consentimentos necessários antes de enviar esta imagem.");
    return { usageSlot: studioAssetUsageSlot, rightsAttested: true as const, altText: "" };
  };

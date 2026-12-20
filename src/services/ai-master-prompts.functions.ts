@@ -188,7 +188,7 @@ export const BUILTIN_MASTER_PROMPTS_REGISTRY: Record<string, MasterPromptDefinit
   builder_copy_generator: {
     slug: "builder_copy_generator",
     version: "1.0.0",
-    title: "Redator Canônico para Omni-Builder",
+    title: "Redator para Construtor de Páginas",
     description: "Gera títulos concisos e textos de alta conversão para blocos do builder sem clichês de IA.",
     category: "builder",
     purpose: "site_composition",
@@ -264,12 +264,12 @@ export const BUILTIN_MASTER_PROMPTS_REGISTRY: Record<string, MasterPromptDefinit
   simlab_marketing_campaign: {
     slug: "simlab_marketing_campaign",
     version: "1.0.0",
-    title: "Estrategista de Campanhas SimLab",
+    title: "Estrategista de Campanhas",
     description: "Desenvolve planos de anúncios com ganchos, personas, canais e projeção de ROI.",
     category: "creative",
     purpose: "marketing",
     systemInstruction:
-      "Você é o estrategista de crescimento do SimLab Marketing. Elabore planos de mídia mensuráveis com copies persuasivas e distribuição em múltiplos canais.",
+      "Você é o estrategista de crescimento de marketing. Elabore planos de mídia mensuráveis com textos persuasivos e distribuição em múltiplos canais.",
     promptTemplate:
       "Produto/Oferta: {{product_name}}\nPreço: {{price_str}}\nObjetivo da campanha: {{campaign_goal}}\nPúblico-alvo: {{target_audience}}\nGere 3 ganchos para criativos e distribuição de orçamento recomendada.",
     variablesSchema: [

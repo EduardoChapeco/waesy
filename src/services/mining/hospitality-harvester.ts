@@ -158,7 +158,7 @@ export async function harvestHotelsAndResorts(params: {
         const dom = new URL(websiteUrl).hostname.replace(/^www\./, "");
         realCoverImage = `https://www.google.com/s2/favicons?domain=${dom}&sz=128`;
         realPhotos.push(realCoverImage);
-      } catch {}
+      } catch (err) { console.warn("[hospitality-harvester] non-blocking operation failed:", err); }
     }
 
     const googleMapsUrl =
@@ -467,7 +467,7 @@ export async function purgeUnsplashFromHotelsBank(): Promise<{
               enrichedWebsitesCount++;
             }
           }
-        } catch {}
+        } catch (err) { console.warn("[hospitality-harvester] non-blocking operation failed:", err); }
       }
 
       if (needsUpdate) {

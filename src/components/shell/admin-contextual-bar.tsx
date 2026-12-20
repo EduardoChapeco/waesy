@@ -82,7 +82,7 @@ export function AdminContextualBar({ userRole }: AdminContextualBarProps) {
         });
       }
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao abrir página no OmniBuilder.");
+      toast.error(err?.message || "Erro ao abrir página no construtor.");
     } finally {
       setOpeningOmni(false);
     }
@@ -134,7 +134,7 @@ export function AdminContextualBar({ userRole }: AdminContextualBarProps) {
           ) : (
             <Layers className="size-3.5" />
           )}
-          <span>Editar no OmniBuilder</span>
+          <span>Editar no Construtor</span>
         </Button>
 
         <Button

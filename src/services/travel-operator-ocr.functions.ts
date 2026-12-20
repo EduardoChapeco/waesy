@@ -14,6 +14,23 @@ import {
   normalizeMultimodalMedia,
 } from "@/lib/ai/multimodal-payload";
 import {
+  formatUserFacingOcrError,
+  mergeHybridOcrPayloads,
+  ocrNullishBoolean,
+  ocrNullishInt,
+  ocrNullishIntArray,
+  ocrNullishNumber,
+  ocrNullishNumberRecord,
+  ocrNullishString,
+  ocrNullishStringArray,
+  sanitizeOcrPayloadDeep,
+} from "@/lib/ai/ocr-payload-sanitizer";
+import {
+  isMechanicalTextDenseEnough,
+  prepareHybridDocumentBatch,
+  type HybridDocumentInput,
+} from "./hybrid-document-ocr.server";
+import {
   extractOperatorQuoteDeterministically,
   normalizeExtractedQuoteResult,
   parseMoneyToCents,
@@ -23,220 +40,242 @@ import { reconcileFlightDates, sanitizeTripRange } from "@/lib/travel/trip-dates
 // ─── CONTRATOS DE DADOS DE COTAÇÃO DE OPERADORA B2B ─────────────────────────
 
 export const OperatorFlightItemSchema = z.object({
-  leg: z.string().optional(),
-  type: z.enum(["outbound", "return", "round_trip"]).optional(),
-  airline: z.string().optional(),
-  airline_name: z.string().optional(),
-  flight_number: z.string().optional(),
-  origin_iata: z.string().optional(),
-  origin_city: z.string().optional(),
-  destination_iata: z.string().optional(),
-  destination_city: z.string().optional(),
-  departure_time: z.string().optional(),
-  arrival_time: z.string().optional(),
-  date: z.string().optional(),
-  departure_date: z.string().optional(),
-  arrival_date: z.string().optional(),
-  baggage: z.string().optional(),
-  baggage_included: z.string().optional(),
-  connections_count: z.number().int().optional(),
-  stops_count: z.number().int().optional(),
-  cabin_class: z.string().optional(),
-  duration: z.string().optional(),
-  total_duration: z.string().optional(),
-  connection_wait: z.string().optional(),
-  layover_duration: z.string().optional(),
-  connection_airports: z.array(z.string()).optional(),
+  leg: ocrNullishString(),
+  type: z.preprocess((val) => {
+    if (typeof val !== "string") return undefined;
+    const low = val.trim().toLowerCase();
+    if (low === "outbound" || low === "ida") return "outbound";
+    if (low === "return" || low === "volta") return "return";
+    if (low === "round_trip" || low === "ida_e_volta") return "round_trip";
+    return undefined;
+  }, z.enum(["outbound", "return", "round_trip"]).optional()),
+  airline: ocrNullishString(),
+  airline_name: ocrNullishString(),
+  flight_number: ocrNullishString(),
+  locator: ocrNullishString(),
+  gds_locator: ocrNullishString(),
+  airline_locator: ocrNullishString(),
+  origin_iata: ocrNullishString(),
+  origin_city: ocrNullishString(),
+  destination_iata: ocrNullishString(),
+  destination_city: ocrNullishString(),
+  departure_time: ocrNullishString(),
+  arrival_time: ocrNullishString(),
+  date: ocrNullishString(),
+  departure_date: ocrNullishString(),
+  arrival_date: ocrNullishString(),
+  baggage: ocrNullishString(),
+  baggage_included: ocrNullishString(),
+  connections_count: ocrNullishInt(),
+  stops_count: ocrNullishInt(),
+  cabin_class: ocrNullishString(),
+  duration: ocrNullishString(),
+  total_duration: ocrNullishString(),
+  connection_wait: ocrNullishString(),
+  layover_duration: ocrNullishString(),
+  connection_airports: ocrNullishStringArray(),
   connection_details: z
     .array(
       z.object({
-        iata: z.string(),
-        city: z.string().optional(),
-        layover_duration: z.string().optional(),
-        notes: z.string().optional(),
+        iata: ocrNullishString().transform((v) => v || ""),
+        city: ocrNullishString(),
+        layover_duration: ocrNullishString(),
+        notes: ocrNullishString(),
       }),
     )
-    .optional(),
+    .optional()
+    .nullable()
+    .transform((arr) => (Array.isArray(arr) ? arr.filter((item) => Boolean(item.iata)) : undefined)),
   legs: z
     .array(
       z.object({
-        from_iata: z.string().optional(),
-        from_city: z.string().optional(),
-        departure_date: z.string().optional(),
-        departure_time: z.string().optional(),
-        to_iata: z.string().optional(),
-        to_city: z.string().optional(),
-        arrival_date: z.string().optional(),
-        arrival_time: z.string().optional(),
-        duration_text: z.string().optional(),
-        airline: z.string().optional(),
-        flight_number: z.string().optional(),
-        cabin_class: z.string().optional(),
-        layover_duration_after: z.string().optional(),
-        layover_notes: z.string().optional(),
+        from_iata: ocrNullishString(),
+        from_city: ocrNullishString(),
+        departure_date: ocrNullishString(),
+        departure_time: ocrNullishString(),
+        to_iata: ocrNullishString(),
+        to_city: ocrNullishString(),
+        arrival_date: ocrNullishString(),
+        arrival_time: ocrNullishString(),
+        duration_text: ocrNullishString(),
+        airline: ocrNullishString(),
+        operating_airline: ocrNullishString(),
+        flight_number: ocrNullishString(),
+        cabin_class: ocrNullishString(),
+        aircraft: ocrNullishString(),
+        terminal_from: ocrNullishString(),
+        terminal_to: ocrNullishString(),
+        baggage_rules: ocrNullishString(),
+        layover_duration_after: ocrNullishString(),
+        layover_notes: ocrNullishString(),
       }),
     )
-    .optional(),
+    .optional()
+    .nullable()
+    .transform((arr) => (Array.isArray(arr) ? arr : undefined)),
 });
 
 export const OperatorHotelItemSchema = z.object({
-  hotel_name: z.string().optional().default("Hotel a definir"),
-  city: z.string().optional().nullable(),
-  room_category: z.string().optional().nullable(),
-  meal_plan: z.string().optional().nullable(),
-  checkin_date: z.string().optional().nullable(),
-  checkout_date: z.string().optional().nullable(),
-  nights_count: z.coerce.number().optional().nullable(),
-  stars: z.coerce.number().optional().nullable(),
-  address: z.string().optional().nullable(),
-  price_cents: z.coerce.number().optional().nullable(),
+  hotel_name: ocrNullishString().transform((v) => v || "Hotel a definir"),
+  city: ocrNullishString(),
+  room_category: ocrNullishString(),
+  meal_plan: ocrNullishString(),
+  board_basis: ocrNullishString(),
+  checkin_date: ocrNullishString(),
+  checkout_date: ocrNullishString(),
+  nights_count: ocrNullishNumber().nullable(),
+  stars: ocrNullishNumber().nullable(),
+  address: ocrNullishString(),
+  price_cents: ocrNullishNumber().nullable(),
 });
 
 export const OperatorTransferItemSchema = z.object({
-  id: z.string().optional(),
-  name: z.string().optional(),
-  title: z.string().optional(),
-  kind: z.string().optional(),
-  type: z.string().optional(),
-  route_name: z.string().optional(),
-  route: z.string().optional(),
-  vehicle: z.string().optional(),
-  vehicle_type: z.string().optional(),
-  is_private: z.boolean().optional(),
-  date: z.string().optional(),
-  included: z.boolean().optional(),
-  price_cents: z.coerce.number().optional().default(0),
-  supplier: z.string().optional().nullable(),
-  emergency_phone: z.string().optional().nullable(),
-  duration: z.string().optional().nullable(),
-  exclusions: z.string().optional().nullable(),
-  driver_language: z.string().optional().nullable(),
-  meeting_point: z.string().optional().nullable(),
-  luggage_notes: z.string().optional().nullable(),
-  notes: z.string().optional(),
+  id: ocrNullishString(),
+  name: ocrNullishString(),
+  title: ocrNullishString(),
+  kind: ocrNullishString(),
+  type: ocrNullishString(),
+  route_name: ocrNullishString(),
+  route: ocrNullishString(),
+  vehicle: ocrNullishString(),
+  vehicle_type: ocrNullishString(),
+  is_private: ocrNullishBoolean(),
+  date: ocrNullishString(),
+  included: ocrNullishBoolean(),
+  price_cents: ocrNullishNumber().transform((v) => v ?? 0),
+  supplier: ocrNullishString(),
+  emergency_phone: ocrNullishString(),
+  duration: ocrNullishString(),
+  exclusions: ocrNullishString(),
+  driver_language: ocrNullishString(),
+  meeting_point: ocrNullishString(),
+  luggage_notes: ocrNullishString(),
+  notes: ocrNullishString(),
 });
 
 export const OperatorTicketItemSchema = z.object({
-  id: z.string().optional(),
-  title: z.string(),
-  venue: z.string().optional().nullable(),
-  ticket_type: z.string().optional().nullable(),
-  date: z.string().optional().nullable(),
-  valid_until: z.string().optional().nullable(),
-  quantity: z.coerce.number().int().optional().nullable(),
-  included: z.boolean().optional().default(true),
-  price_cents: z.coerce.number().optional().default(0),
-  description: z.string().optional().nullable(),
-  notes: z.string().optional().nullable(),
+  id: ocrNullishString(),
+  title: ocrNullishString().transform((v) => v || "Ingresso"),
+  venue: ocrNullishString(),
+  ticket_type: ocrNullishString(),
+  date: ocrNullishString(),
+  valid_until: ocrNullishString(),
+  quantity: ocrNullishInt().nullable(),
+  included: ocrNullishBoolean().transform((v) => v ?? true),
+  price_cents: ocrNullishNumber().transform((v) => v ?? 0),
+  description: ocrNullishString(),
+  notes: ocrNullishString(),
 });
 
 export const OperatorInsuranceItemSchema = z.object({
-  id: z.string().optional(),
-  provider: z.string(),
-  plan_name: z.string(),
-  coverage_medical: z.string().optional().nullable(),
-  coverage_baggage: z.string().optional().nullable(),
-  start_date: z.string().optional().nullable(),
-  end_date: z.string().optional().nullable(),
-  travelers_count: z.coerce.number().int().optional().nullable(),
-  included: z.boolean().optional().default(true),
-  price_cents: z.coerce.number().optional().default(0),
-  policy_number: z.string().optional().nullable(),
-  notes: z.string().optional().nullable(),
+  id: ocrNullishString(),
+  provider: ocrNullishString().transform((v) => v || "Seguradora"),
+  plan_name: ocrNullishString().transform((v) => v || "Seguro Viagem"),
+  coverage_medical: ocrNullishString(),
+  coverage_baggage: ocrNullishString(),
+  start_date: ocrNullishString(),
+  end_date: ocrNullishString(),
+  travelers_count: ocrNullishInt().nullable(),
+  included: ocrNullishBoolean().transform((v) => v ?? true),
+  price_cents: ocrNullishNumber().transform((v) => v ?? 0),
+  policy_number: ocrNullishString(),
+  notes: ocrNullishString(),
 });
 
 export const OperatorCarRentalItemSchema = z.object({
-  id: z.string().optional(),
-  company: z.string(),
-  category: z.string(),
-  vehicle_model: z.string().optional().nullable(),
-  pickup_location: z.string().optional().nullable(),
-  dropoff_location: z.string().optional().nullable(),
-  pickup_date: z.string().optional().nullable(),
-  dropoff_date: z.string().optional().nullable(),
-  pickup_time: z.string().optional().nullable(),
-  dropoff_time: z.string().optional().nullable(),
-  protection_included: z.string().optional().nullable(),
-  included: z.boolean().optional().default(true),
-  price_cents: z.coerce.number().optional().default(0),
-  notes: z.string().optional().nullable(),
+  id: ocrNullishString(),
+  company: ocrNullishString().transform((v) => v || "Locadora"),
+  category: ocrNullishString().transform((v) => v || "Categoria a definir"),
+  vehicle_model: ocrNullishString(),
+  pickup_location: ocrNullishString(),
+  dropoff_location: ocrNullishString(),
+  pickup_date: ocrNullishString(),
+  dropoff_date: ocrNullishString(),
+  pickup_time: ocrNullishString(),
+  dropoff_time: ocrNullishString(),
+  protection_included: ocrNullishString(),
+  included: ocrNullishBoolean().transform((v) => v ?? true),
+  price_cents: ocrNullishNumber().transform((v) => v ?? 0),
+  notes: ocrNullishString(),
 });
 
 export const OperatorBusSegmentItemSchema = z.object({
-  id: z.string().optional(),
-  company: z.string(),
-  seat_class: z.string().optional().nullable(),
-  origin: z.string(),
-  destination: z.string(),
-  departure_date: z.string().optional().nullable(),
-  departure_time: z.string().optional().nullable(),
-  arrival_date: z.string().optional().nullable(),
-  arrival_time: z.string().optional().nullable(),
-  boarding_point: z.string().optional().nullable(),
-  dropoff_point: z.string().optional().nullable(),
-  included: z.boolean().optional().default(true),
-  price_cents: z.coerce.number().optional().default(0),
-  notes: z.string().optional().nullable(),
+  id: ocrNullishString(),
+  company: ocrNullishString().transform((v) => v || "Viação"),
+  seat_class: ocrNullishString(),
+  origin: ocrNullishString().transform((v) => v || ""),
+  destination: ocrNullishString().transform((v) => v || ""),
+  departure_date: ocrNullishString(),
+  departure_time: ocrNullishString(),
+  arrival_date: ocrNullishString(),
+  arrival_time: ocrNullishString(),
+  boarding_point: ocrNullishString(),
+  dropoff_point: ocrNullishString(),
+  included: ocrNullishBoolean().transform((v) => v ?? true),
+  price_cents: ocrNullishNumber().transform((v) => v ?? 0),
+  notes: ocrNullishString(),
 });
 
 export const OperatorCruiseItemSchema = z.object({
-  id: z.string().optional(),
-  ship_name: z.string(),
-  company: z.string().optional().nullable(),
-  cabin_category: z.string().optional().nullable(),
-  departure_port: z.string().optional().nullable(),
-  arrival_port: z.string().optional().nullable(),
-  departure_date: z.string().optional().nullable(),
-  return_date: z.string().optional().nullable(),
-  duration_nights: z.coerce.number().int().optional().nullable(),
-  board_basis: z.string().optional().nullable(),
-  route_summary: z.string().optional().nullable(),
-  price_cents: z.coerce.number().optional().default(0),
-  notes: z.string().optional().nullable(),
+  id: ocrNullishString(),
+  ship_name: ocrNullishString().transform((v) => v || "Cruzeiro"),
+  company: ocrNullishString(),
+  cabin_category: ocrNullishString(),
+  departure_port: ocrNullishString(),
+  arrival_port: ocrNullishString(),
+  departure_date: ocrNullishString(),
+  return_date: ocrNullishString(),
+  duration_nights: ocrNullishInt().nullable(),
+  board_basis: ocrNullishString(),
+  route_summary: ocrNullishString(),
+  price_cents: ocrNullishNumber().transform((v) => v ?? 0),
+  notes: ocrNullishString(),
 });
 
 export const OperatorTourItemSchema = z.object({
-  id: z.string().optional(),
-  title: z.string(),
-  description: z.string().optional().default(""),
-  date: z.string().optional(),
-  duration: z.string().optional(),
-  included: z.boolean().optional().default(true),
-  is_included: z.boolean().optional().default(true),
-  price_cents: z.coerce.number().optional().default(0),
-  notes: z.string().optional(),
+  id: ocrNullishString(),
+  title: ocrNullishString().transform((v) => v || "Passeio"),
+  description: ocrNullishString().transform((v) => v ?? ""),
+  date: ocrNullishString(),
+  duration: ocrNullishString(),
+  included: ocrNullishBoolean().transform((v) => v ?? true),
+  is_included: ocrNullishBoolean().transform((v) => v ?? true),
+  price_cents: ocrNullishNumber().transform((v) => v ?? 0),
+  notes: ocrNullishString(),
 });
 
 export const OperatorItineraryDaySchema = z.object({
-  day_number: z.coerce.number().int().min(1),
-  date: z.string().optional().nullable(),
-  city: z.string().optional().nullable(),
-  title: z.string().min(1),
-  description: z.string().default(""),
-  hotel_name: z.string().optional().nullable(),
-  overnight_city: z.string().optional().nullable(),
-  included_meals: z.array(z.string()).optional().nullable(),
-  transfers: z.array(z.string()).optional().nullable(),
-  activities: z.array(z.string()).optional().nullable(),
+  day_number: ocrNullishInt().transform((v) => Math.max(1, v ?? 1)),
+  date: ocrNullishString(),
+  city: ocrNullishString(),
+  title: ocrNullishString().transform((v) => v || "Dia do Roteiro"),
+  description: ocrNullishString().transform((v) => v ?? ""),
+  hotel_name: ocrNullishString(),
+  overnight_city: ocrNullishString(),
+  included_meals: ocrNullishStringArray().nullable(),
+  transfers: ocrNullishStringArray().nullable(),
+  activities: ocrNullishStringArray().nullable(),
 });
 
 export const OperatorQuoteExtractionResultSchema = z.object({
-  client_name: z.string().optional().nullable(),
-  client_phone: z.string().optional().nullable(),
-  client_email: z.string().optional().nullable(),
-  client_document: z.string().optional().nullable(),
-  operator_name: z.string().optional().nullable(),
-  quote_reference_number: z.string().optional().nullable(),
-  agency_name: z.string().optional().nullable(),
-  consultant_name: z.string().optional().nullable(),
-  origin: z.string().optional().nullable(),
-  destination: z.string().optional().default("Destino a definir"),
-  travel_start: z.string().optional().nullable(),
-  travel_end: z.string().optional().nullable(),
-  adults_count: z.coerce.number().int().optional().nullable(),
-  children_count: z.coerce.number().int().optional().nullable(),
-  infants_count: z.coerce.number().int().optional().nullable(),
-  children_ages: z.array(z.coerce.number().int()).optional().nullable(),
+  client_name: ocrNullishString(),
+  client_phone: ocrNullishString(),
+  client_email: ocrNullishString(),
+  client_document: ocrNullishString(),
+  operator_name: ocrNullishString(),
+  quote_reference_number: ocrNullishString(),
+  agency_name: ocrNullishString(),
+  consultant_name: ocrNullishString(),
+  origin: ocrNullishString(),
+  destination: ocrNullishString().transform((v) => v || "Destino a definir"),
+  travel_start: ocrNullishString(),
+  travel_end: ocrNullishString(),
+  adults_count: ocrNullishInt().nullable(),
+  children_count: ocrNullishInt().nullable(),
+  infants_count: ocrNullishInt().nullable(),
+  children_ages: ocrNullishIntArray().nullable(),
+  passengers: z.array(z.record(z.string(), z.any())).optional().nullable(),
+  contractors: z.array(z.record(z.string(), z.any())).optional().nullable(),
   flights: z.array(OperatorFlightItemSchema).optional().nullable(),
   hotels: z.array(OperatorHotelItemSchema).optional().nullable(),
   transfers: z.array(z.union([z.string(), OperatorTransferItemSchema])).optional().nullable(),
@@ -246,60 +285,67 @@ export const OperatorQuoteExtractionResultSchema = z.object({
   tickets: z.array(OperatorTicketItemSchema).optional().nullable(),
   insurances: z.array(OperatorInsuranceItemSchema).optional().nullable(),
   car_rentals: z.array(OperatorCarRentalItemSchema).optional().nullable(),
-  inclusions: z.array(z.string()).optional().nullable(),
-  exclusions: z.array(z.string()).optional().nullable(),
-  taxes_cents: z.coerce.number().int().optional().nullable(),
-  fees_cents: z.coerce.number().int().optional().nullable(),
-  products_subtotal_cents: z.coerce.number().int().optional().nullable(),
-  gross_price_cents: z.coerce.number().int().optional().nullable(),
-  operator_net_cents: z.coerce.number().int().optional().nullable(),
-  suggested_commission_cents: z.coerce.number().int().optional().nullable(),
-  exchange_rate: z.coerce.number().optional().nullable(),
-  exchange_rate_date: z.string().optional().nullable(),
+  inclusions: ocrNullishStringArray().nullable(),
+  exclusions: ocrNullishStringArray().nullable(),
+  taxes_cents: ocrNullishInt().nullable(),
+  fees_cents: ocrNullishInt().nullable(),
+  products_subtotal_cents: ocrNullishInt().nullable(),
+  gross_price_cents: ocrNullishInt().nullable(),
+  operator_net_cents: ocrNullishInt().nullable(),
+  suggested_commission_cents: ocrNullishInt().nullable(),
+  exchange_rate: ocrNullishNumber().nullable(),
+  exchange_rate_date: ocrNullishString(),
   payment_options: z
     .array(
       z.object({
-        method: z.string(),
-        max_installments: z.coerce.number().int().optional().nullable(),
-        min_installment_cents: z.coerce.number().int().optional().nullable(),
-        has_interest: z.boolean().optional().nullable(),
-        notes: z.string().optional().nullable(),
+        method: ocrNullishString().transform((v) => v || "Pagamento"),
+        max_installments: ocrNullishInt().nullable(),
+        min_installment_cents: ocrNullishInt().nullable(),
+        has_interest: ocrNullishBoolean().nullable(),
+        notes: ocrNullishString(),
       }),
     )
     .optional()
     .nullable(),
-  max_installments: z.coerce.number().int().optional().nullable(),
-  installment_cents: z.coerce.number().int().optional().nullable(),
-  has_downpayment: z.boolean().optional().nullable(),
-  downpayment_pct: z.coerce.number().optional().nullable(),
-  downpayment_cents: z.coerce.number().int().optional().nullable(),
-  first_installment_due: z.string().optional().nullable(),
-  pix_discount_pct: z.coerce.number().optional().nullable(),
-  card_installments: z.coerce.number().int().optional().nullable(),
-  boleto_installments: z.coerce.number().int().optional().nullable(),
-  currency: z.string().optional().nullable(),
-  cancellation_rules: z.string().optional().nullable(),
-  hotel_policies: z.string().optional().nullable(),
-  air_policies: z.string().optional().nullable(),
-  transfer_tour_policies: z.string().optional().nullable(),
-  car_rental_policies: z.string().optional().nullable(),
-  general_policies: z.string().optional().nullable(),
-  minor_travel_policy: z.string().optional().nullable(),
-  local_hotel_fees: z.string().optional().nullable(),
-  online_checkin_url: z.string().optional().nullable(),
-  booking_emission_deadline: z.string().optional().nullable(),
-  agency_penalty_pct: z.coerce.number().optional().nullable(),
+  max_installments: ocrNullishInt().nullable(),
+  installment_cents: ocrNullishInt().nullable(),
+  has_downpayment: ocrNullishBoolean().nullable(),
+  downpayment_pct: ocrNullishNumber().nullable(),
+  downpayment_cents: ocrNullishInt().nullable(),
+  first_installment_due: ocrNullishString(),
+  pix_discount_pct: ocrNullishNumber().nullable(),
+  card_installments: ocrNullishInt().nullable(),
+  boleto_installments: ocrNullishInt().nullable(),
+  currency: ocrNullishString(),
+  cancellation_rules: ocrNullishString(),
+  hotel_policies: ocrNullishString(),
+  air_policies: ocrNullishString(),
+  transfer_tour_policies: ocrNullishString(),
+  car_rental_policies: ocrNullishString(),
+  general_policies: ocrNullishString(),
+  minor_travel_policy: ocrNullishString(),
+  local_hotel_fees: ocrNullishString(),
+  online_checkin_url: ocrNullishString(),
+  booking_emission_deadline: ocrNullishString(),
+  agency_penalty_pct: ocrNullishNumber().nullable(),
   penalty_tiers: z
     .array(
       z.object({
-        label: z.string(),
-        scope: z.string().optional().nullable(),
-        starts_at: z.string().optional().nullable(),
-        ends_at: z.string().optional().nullable(),
-        penalty_type: z.enum(["free", "fixed", "percent", "full"]),
-        penalty_cents: z.coerce.number().optional().nullable(),
-        penalty_pct: z.coerce.number().optional().nullable(),
-        description: z.string().optional().nullable(),
+        label: ocrNullishString().transform((v) => v || "Regra de multa"),
+        scope: ocrNullishString(),
+        starts_at: ocrNullishString(),
+        ends_at: ocrNullishString(),
+        penalty_type: z.preprocess((val) => {
+          if (typeof val !== "string") return "fixed";
+          const low = val.trim().toLowerCase();
+          if (low === "free" || low === "gratis" || low === "gratuito") return "free";
+          if (low === "percent" || low === "percentual" || low === "percentage") return "percent";
+          if (low === "full" || low === "total" || low === "non_refundable") return "full";
+          return "fixed";
+        }, z.enum(["free", "fixed", "percent", "full"])),
+        penalty_cents: ocrNullishNumber().nullable(),
+        penalty_pct: ocrNullishNumber().nullable(),
+        description: ocrNullishString(),
       }),
     )
     .optional()
@@ -307,28 +353,37 @@ export const OperatorQuoteExtractionResultSchema = z.object({
   faq_items: z
     .array(
       z.object({
-        question: z.string(),
-        answer: z.string(),
+        question: ocrNullishString().transform((v) => v || ""),
+        answer: ocrNullishString().transform((v) => v || ""),
       }),
     )
     .optional()
-    .nullable(),
-  notes: z.string().optional().nullable(),
-  raw_itinerary_lines: z.array(z.string()).optional().nullable(),
+    .nullable()
+    .transform((arr) => (Array.isArray(arr) ? arr.filter((i) => i.question && i.answer) : arr)),
+  notes: ocrNullishString(),
+  raw_itinerary_lines: ocrNullishStringArray().nullable(),
   itinerary_days: z.array(OperatorItineraryDaySchema).optional().nullable(),
-  confidence_by_field: z.record(z.string(), z.number()).optional().nullable(),
-  review_flags: z.array(z.string()).optional().nullable(),
+  confidence_by_field: ocrNullishNumberRecord().nullable(),
+  review_flags: ocrNullishStringArray().nullable(),
 });
 
 export type OperatorQuoteExtractionResult = z.infer<typeof OperatorQuoteExtractionResultSchema>;
 
-// ─── 1. EXTRAÇÃO DE COTAÇÃO DE OPERADORA (PDF / IMAGEM / TEXTO) ─────────────
+// ─── 1. EXTRAÇÃO DE COTAÇÃO DE OPERADORA (LOTE MULTI-DOCUMENTO: PDF / IMAGEM / TEXTO) ─
+
+const OcrBatchFileItemSchema = z.object({
+  fileBase64: z.string().max(15_000_000, "Arquivo excede o limite de 11 MB.").optional(),
+  fileMime: z.string().max(120).optional(),
+  fileName: z.string().max(255).optional(),
+  rawText: z.string().max(200_000).optional(),
+});
 
 export const ProcessOperatorQuoteInputSchema = z.object({
-  fileBase64: z.string().optional(),
-  fileMime: z.string().optional(),
-  fileName: z.string().optional(),
-  rawText: z.string().optional(),
+  fileBase64: z.string().max(15_000_000, "Arquivo excede o limite de 11 MB.").optional(),
+  fileMime: z.string().max(120).optional(),
+  fileName: z.string().max(255).optional(),
+  rawText: z.string().max(200_000).optional(),
+  files: z.array(OcrBatchFileItemSchema).max(12).optional(),
   storeId: z.string().optional(),
 });
 
@@ -370,11 +425,11 @@ DIRETRIZES FUNDAMENTAIS (ZERO ALUCINAÇÃO):
    - adults_count: Quantidade de adultos
    - children_count: Quantidade de crianças
    - children_ages: Array de números com as idades das crianças (ex: [4, 8])
-7. Extraia os voos com precisão TOTAL (NUNCA omita conexões):
-   - Agrupe as pernas da IDA em 1 objeto ("leg": "ida", "type": "outbound", origin_iata = primeiro aeroporto, destination_iata = destino final, departure_date/departure_time da 1ª perna, arrival_date/arrival_time da última perna) e as pernas da VOLTA em 1 objeto ("leg": "volta", "type": "return").
-   - SEMPRE preencha "legs" com TODAS as pernas individuais (ex: XAP->GRU, GRU->LIM, LIM->PUJ), incluindo "from_iata", "from_city", "departure_date" (YYYY-MM-DD), "departure_time", "to_iata", "to_city", "arrival_date" (YYYY-MM-DD), "arrival_time", "airline", "flight_number", "cabin_class" e "layover_duration_after".
-   - Paradas / Conexões: "stops_count" e "connections_count" (= legs.length - 1), "connection_airports" (array de IATAs intermediários, ex: ["GRU", "LIM"]), "connection_details": [{ "iata": "GRU", "city": "São Paulo", "layover_duration": "8h 15m" }].
-   - Bagagem inclusa (ex: "sem bagagem", "1x Mala de mão 10kg", "1x Despachada 23kg").
+7. Extraia os voos com precisão TOTAL (NUNCA omita conexões, mesmo em viagens com 2, 3, 4 ou mais paradas):
+   - Agrupe todas as pernas da IDA em 1 objeto ("leg": "ida", "type": "outbound", origin_iata = primeiro aeroporto, destination_iata = destino final, departure_date/departure_time da 1ª perna, arrival_date/arrival_time da última perna) e todas as pernas da VOLTA em 1 objeto ("leg": "volta", "type": "return").
+   - SEMPRE preencha "legs" com TODAS as pernas individuais na ordem exata (ex: XAP->GRU, GRU->LIM, LIM->PTY, PTY->MCO), incluindo "from_iata", "from_city", "departure_date" (YYYY-MM-DD), "departure_time", "to_iata", "to_city", "arrival_date" (YYYY-MM-DD), "arrival_time", "duration_text", "airline", "operating_airline", "flight_number", "cabin_class", "aircraft", "terminal_from", "terminal_to", "baggage_rules" e "layover_duration_after".
+   - Paradas / Conexões REAIS: "stops_count" e "connections_count" DEVEM ser exatamente iguais a (legs.length - 1) — se houver 3, 4 ou 5 paradas, informe 3, 4 ou 5 (nunca trunque em 2). Preencha "connection_airports" com TODOS os IATAs intermediários na ordem e "connection_details" com cidade e tempo de espera de cada conexão.
+   - Localizadores e Bagagem: extraia "locator"/"airline_locator"/"gds_locator" se constar, e bagagem inclusa real (ex: "Apenas mochila", "1x Mala de mão 10kg", "1x Despachada 23kg").
 8. Extraia TODOS os hotéis/resorts listados (mesmo que haja 2 ou 3 hospedagens na mesma viagem, cada uma com suas datas exatas de check-in/check-out, cidade, ENDEREÇO COMPLETO em "address", categoria do quarto em "room_category", regime em "meal_plan", "nights_count", "stars" e "price_cents").
 9. Extraia TODOS os traslados/serviços terrestres em "transfers" preservando 100% das observações (inclusive blocos longos de páginas seguintes):
    - "name": nome completo descritivo do traslado/serviço.
@@ -389,6 +444,7 @@ DIRETRIZES FUNDAMENTAIS (ZERO ALUCINAÇÃO):
    - "bus_segments": SOMENTE transporte rodoviário/ônibus (company, seat_class, origin, destination, departure_date, departure_time, arrival_date, arrival_time, boarding_point, price_cents, notes).
    - "cruises": SOMENTE cruzeiros marítimos (ship_name, company, cabin_category, departure_port, arrival_port, departure_date, return_date, duration_nights, board_basis, route_summary, price_cents, notes).
 11. Se o documento contiver roteiro dia a dia ou circuito multi-cidades ("Dia 1...", "Dia 2...", etc.), extraia TANTO as linhas em "raw_itinerary_lines" QUANTO o array estruturado "itinerary_days".
+11.1. INCLUSÕES E EXCLUSÕES (OBRIGATÓRIO): SEMPRE preencha "inclusions" (tudo o que está efetivamente incluso no orçamento: aéreo, bagagem se houver, hospedagem + regime alimentar, traslados, seguro viagem, passeios, taxas) E "exclusions" (tudo o que o documento declara não incluso ou ausente: bagagem despachada quando a tarifa for sem bagagem, seguro viagem quando ausente, taxas locais/resort fee, gorjetas, manejo de malas, despesas pessoais, passeios opcionais).
 12. Extraia a composição financeira completa (todos valores em centavos inteiros: R$ 243,06 -> 24306; R$ 33.565,86 -> 3356586):
    - products_subtotal_cents (Tarifa), taxes_cents (Taxas), fees_cents (Impostos), gross_price_cents (Total com taxas e impostos),
    - exchange_rate (câmbio numérico, ex: 5.82) e exchange_rate_date (YYYY-MM-DD),
@@ -438,7 +494,40 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       "total_duration": "6h 40m",
       "connection_wait": "1h 50m",
       "connection_airports": ["GRU"],
-      "connection_details": [{ "iata": "GRU", "city": "São Paulo", "layover_duration": "1h 50m" }]
+      "connection_details": [{ "iata": "GRU", "city": "São Paulo", "layover_duration": "1h 50m" }],
+      "legs": [
+        {
+          "from_iata": "XAP",
+          "from_city": "Chapecó",
+          "departure_date": "2027-01-09",
+          "departure_time": "09:40",
+          "to_iata": "GRU",
+          "to_city": "São Paulo",
+          "arrival_date": "2027-01-09",
+          "arrival_time": "11:10",
+          "duration_text": "1h 30m",
+          "airline": "LATAM",
+          "flight_number": "LA3412",
+          "cabin_class": "Econômica",
+          "terminal_to": "2",
+          "layover_duration_after": "1h 50m"
+        },
+        {
+          "from_iata": "GRU",
+          "from_city": "São Paulo",
+          "departure_date": "2027-01-09",
+          "departure_time": "13:00",
+          "to_iata": "MCZ",
+          "to_city": "Maceió",
+          "arrival_date": "2027-01-09",
+          "arrival_time": "16:20",
+          "duration_text": "3h 20m",
+          "airline": "LATAM",
+          "flight_number": "LA3890",
+          "cabin_class": "Econômica",
+          "terminal_from": "2"
+        }
+      ]
     }
   ],
   "hotels": [
@@ -496,58 +585,67 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
   ]
 }`;
 
-    const normalizedInputMedia = data.fileBase64
-      ? normalizeMultimodalMedia({
-          base64: data.fileBase64,
-          mimeType: inferMimeTypeFromFileName(data.fileName, data.fileMime || "application/pdf"),
-          filename: data.fileName,
-        })
-      : null;
-    const cleanB64 = normalizedInputMedia?.base64;
-
-    let extractedMechanicalText = "";
-    let effectiveBase64 = cleanB64;
-    let effectiveMime = normalizedInputMedia?.mimeType || inferMimeTypeFromFileName(data.fileName, data.fileMime || "application/pdf");
-    let effectiveImages: Array<{ mimeType: string; base64: string }> = cleanB64
-      ? [{ mimeType: effectiveMime, base64: cleanB64 }]
-      : [];
-
-    if (cleanB64) {
-      try {
-        const mech = await extractDocumentMechanically({
-          base64: cleanB64,
-          mimeType: effectiveMime,
-          name: data.fileName,
-        });
-        if (mech && mech.text && mech.text.trim().length >= 40) {
-          extractedMechanicalText = mech.text.trim();
+    const batchInputs: HybridDocumentInput[] = [];
+    if (Array.isArray(data.files) && data.files.length > 0) {
+      for (const f of data.files) {
+        if (f.fileBase64 || f.rawText?.trim()) {
+          batchInputs.push({
+            base64: f.fileBase64,
+            mimeType: f.fileMime,
+            fileName: f.fileName,
+            rawText: f.rawText,
+          });
         }
-        if (mech?.imagePages && mech.imagePages.length > 0) {
-          effectiveImages = mech.imagePages;
-          effectiveBase64 = mech.imagePages[0].base64;
-          effectiveMime = mech.imagePages[0].mimeType;
-        } else if (mech && mech.imageBase64) {
-          effectiveBase64 = mech.imageBase64;
-          effectiveMime = mech.imageMime || "image/jpeg";
-          effectiveImages = [{ mimeType: effectiveMime, base64: effectiveBase64 }];
-        }
-      } catch (mechErr) {
-        console.warn("[travel-operator-ocr] Extração mecânica indisponível:", mechErr);
       }
     }
+    if (batchInputs.length === 0 && (data.fileBase64 || data.rawText?.trim())) {
+      batchInputs.push({
+        base64: data.fileBase64,
+        mimeType: data.fileMime,
+        fileName: data.fileName,
+        rawText: data.rawText,
+      });
+    } else if (data.rawText?.trim() && Array.isArray(data.files) && data.files.length > 0) {
+      batchInputs.push({ rawText: data.rawText.trim(), fileName: "texto_colado.txt" });
+    }
 
-    const effectiveText = (data.rawText?.trim() || "") || extractedMechanicalText;
-    const deterministicBase = effectiveText.length >= 20 ? extractOperatorQuoteDeterministically(effectiveText) : {};
+    if (batchInputs.length === 0) {
+      throw new Error("Envie ao menos 1 arquivo (PDF ou imagem) ou cole o texto da cotação.");
+    }
 
-    const hasRawTextOnly = Boolean(data.rawText?.trim() && !cleanB64);
-    const hasFile = Boolean(effectiveBase64);
+    const preparedBatch = await prepareHybridDocumentBatch(batchInputs, {
+      minCharsSinglePage: 40,
+      maxFiles: 12,
+      maxCombinedTextChars: 80_000,
+    });
+
+    const extractedMechanicalText = preparedBatch.combinedMechanicalText;
+    const primaryVisionPayloads = preparedBatch.allOriginalVisualPayloads;
+    const fallbackEmbeddedImages = preparedBatch.fallbackImagePages;
+    const effectiveText = extractedMechanicalText;
+    const deterministicBase =
+      effectiveText.length >= 20 ? extractOperatorQuoteDeterministically(effectiveText) : {};
+
+    const hasRawTextOnly = primaryVisionPayloads.length === 0 && Boolean(effectiveText);
+    const hasFile = primaryVisionPayloads.length > 0;
+    const fileLabel =
+      preparedBatch.fileNames.length > 1
+        ? `${preparedBatch.fileNames.length} documentos (${preparedBatch.fileNames.join(", ")})`
+        : preparedBatch.fileNames[0] || data.fileName || "cotação";
+
+    const multiDocDirective =
+      preparedBatch.documents.length > 1
+        ? "\nCONSOLIDAÇÃO MULTI-DOCUMENTO: Você recebeu múltiplos arquivos/páginas desta mesma cotação (ex: aéreo + hotel + traslado/passeio + condições). Unifique TODOS os serviços, voos, hotéis, traslados, passeios, políticas e valores em um único JSON consolidado sem perder itens de nenhum anexo."
+        : "";
 
     let userPrompt = "";
     if (hasRawTextOnly) {
-      userPrompt = `Analise o seguinte texto estruturado de cotação/orçamento da operadora (${data.fileName || "cotação"}) e extraia todos os dados no formato JSON:\n\n${data.rawText!.trim().slice(0, 30000)}`;
+      userPrompt = `Analise o seguinte texto estruturado de cotação/orçamento da operadora (${fileLabel}) e extraia todos os dados no formato JSON:${multiDocDirective}\n\n${effectiveText.slice(0, 60_000)}`;
     } else {
-      userPrompt = `Analise o documento anexo de cotação/proposta da operadora (${data.fileName || "cotação"}) e extraia todos os dados estruturados no formato JSON.${
-        extractedMechanicalText ? `\n\nTexto auxiliar pré-extraído do arquivo:\n${extractedMechanicalText.slice(0, 30000)}` : ""
+      userPrompt = `Analise o(s) documento(s) anexo(s) de cotação/proposta da operadora (${fileLabel}) e extraia todos os dados estruturados no formato JSON.${multiDocDirective}${
+        extractedMechanicalText
+          ? `\n\nTexto auxiliar pré-extraído do(s) arquivo(s):\n${extractedMechanicalText.slice(0, 60_000)}`
+          : ""
       }`;
     }
 
@@ -555,21 +653,26 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
     let ocrSource: "llm_text" | "llm_multimodal" | "deterministic_fallback" = "deterministic_fallback";
     let ocrWarning: string | null = null;
 
-    // Estratégia Otimizada: Se já possuímos texto mecânico decodificado do PDF (>= 40 caracteres) ou texto puro,
-    // priorizamos Groq em modo texto (sub-segundo). Se for imagem/scan ou falhar, recorremos a Gemini/Anthropic multimodal.
-    const hasRichExtractedText = (hasRawTextOnly || (extractedMechanicalText && extractedMechanicalText.length >= 40));
+    // Camada Híbrida 2: igual ao motor de Reservas — usa Groq fast_json somente quando todos os documentos
+    // têm texto mecânico denso E o texto consolidado cabe com folga (<= 16KB). Lotes maiores ou imagens/scans
+    // vão direto para Gemini Vision/contexto longo (Camada 3), evitando truncamento.
+    const canRunFastText =
+      (hasRawTextOnly || preparedBatch.allMechanicallyReadable) &&
+      !preparedBatch.preferVisionDirectly;
 
-    if (hasRichExtractedText) {
+    if (canRunFastText && effectiveText.length > 0) {
       try {
-        const textPayloadPrompt = `Analise o seguinte texto estruturado da cotação/orçamento da operadora (${data.fileName || "cotação"}) e extraia todos os dados no formato JSON:\n\n${(data.rawText?.trim() || extractedMechanicalText).slice(0, 30000)}`;
+        const textPayloadPrompt = `Analise o seguinte texto estruturado da cotação/orçamento da operadora (${fileLabel}) e extraia todos os dados no formato JSON:${multiDocDirective}\n\n${effectiveText.slice(0, 30_000)}`;
         const textAiResponse = await executeUnifiedAiCall({
           preferredProvider: "groq",
           taskType: "fast_json",
           feature: "ocr_operator_quote_fast_text",
           storeId: data.storeId || identity.store_id || undefined,
+          ownerId: identity.id || undefined,
           systemPrompt,
           userPrompt: textPayloadPrompt,
           responseFormat: "json_object",
+          expectJson: true,
           temperature: 0.1,
         });
 
@@ -577,7 +680,7 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
           textAiResponse.parsedJson ??
           extractJsonFromAiText(textAiResponse.text || textAiResponse.content || "");
         if (parsedTextJson && typeof parsedTextJson === "object") {
-          rawJson = parsedTextJson;
+          rawJson = sanitizeOcrPayloadDeep(parsedTextJson as Record<string, any>);
           ocrSource = "llm_text";
         }
       } catch (fastTextErr) {
@@ -611,47 +714,20 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
           (textHasMoney && rawGrossCents <= 0 && !rawJson.total && !rawJson.valor_total)),
     );
 
-    const mergeOcrPayloads = (baseObj: Record<string, any> | null, incomingObj: Record<string, any>): Record<string, any> => {
-      if (!baseObj) return incomingObj;
-      const merged: Record<string, any> = { ...baseObj };
-      const isPlaceholderStr = (val: unknown) =>
-        typeof val === "string" &&
-        /^(?:n[ãa]o\s+especificad[oa]|n[ãa]o\s+informad[oa]|hotel\s+a\s+definir|destino\s+a\s+definir|a\s+definir)$/i.test(
-          val.trim(),
-        );
-      for (const [key, val] of Object.entries(incomingObj)) {
-        if (val === undefined || val === null || val === "" || isPlaceholderStr(val)) continue;
-        if (Array.isArray(val)) {
-          if (val.length === 0) continue;
-          if (
-            key === "hotels" &&
-            val.every((h: any) => !h?.hotel_name || isPlaceholderStr(h.hotel_name))
-          ) {
-            continue;
-          }
-          merged[key] = val;
-          continue;
-        }
-        if (typeof val === "number" && val <= 0 && typeof merged[key] === "number" && merged[key] > 0) {
-          continue;
-        }
-        merged[key] = val;
-      }
-      return merged;
-    };
-
-    // Tentativa Multimodal: se não obteve resultado OU resultado text-only veio incompleto em arquivo com suporte visual
-    if ((!rawJson || textResultIncomplete) && hasFile) {
-      try {
-        const effectiveStoreId = data.storeId || identity.store_id || undefined;
+    // Tentativa Multimodal / Contexto Longo (Camada 3 Híbrida):
+    // executa direto para imagens, scans ou lotes > 16KB, OU como reforço quando a Camada 2 veio incompleta.
+    if ((!rawJson || textResultIncomplete) && (hasFile || effectiveText.length > 0)) {
+      const effectiveStoreId = data.storeId || identity.store_id || undefined;
+      const runVisionAttempt = async (visionImages: Array<{ mimeType: string; base64: string }>) => {
         const aiResponse = await executeUnifiedAiCall({
           preferredProvider: "gemini",
-          taskType: "ocr",
+          taskType: visionImages.length > 0 ? "ocr" : "fast_json",
           feature: "ocr_operator_quote_multimodal",
           storeId: effectiveStoreId,
+          ownerId: identity.id || undefined,
           systemPrompt,
           userPrompt,
-          images: effectiveImages,
+          images: visionImages,
           responseFormat: "json_object",
           expectJson: true,
           temperature: 0.1,
@@ -661,8 +737,29 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
           aiResponse.parsedJson ??
           extractJsonFromAiText(aiResponse.text || aiResponse.content || "");
         if (parsedVisionJson && typeof parsedVisionJson === "object") {
-          rawJson = mergeOcrPayloads(rawJson, parsedVisionJson);
-          ocrSource = "llm_multimodal";
+          return sanitizeOcrPayloadDeep(parsedVisionJson as Record<string, any>);
+        }
+        return null;
+      };
+
+      try {
+        const primaryBatch =
+          preparedBatch.visionNeededPayloads.length > 0 && !textResultIncomplete
+            ? preparedBatch.visionNeededPayloads
+            : primaryVisionPayloads;
+        let visionResult = await runVisionAttempt(primaryBatch).catch((primaryErr) => {
+          console.warn("[travel-operator-ocr] Chamada IA multimodal no arquivo original falhou:", primaryErr);
+          return null;
+        });
+        if (!visionResult && hasFile && fallbackEmbeddedImages.length > 0) {
+          visionResult = await runVisionAttempt(fallbackEmbeddedImages).catch((imgErr) => {
+            console.warn("[travel-operator-ocr] Fallback IA multimodal em JPEGs embutidos falhou:", imgErr);
+            return null;
+          });
+        }
+        if (visionResult) {
+          rawJson = mergeHybridOcrPayloads(rawJson, visionResult);
+          ocrSource = hasFile ? "llm_multimodal" : "llm_text";
         }
       } catch (aiErr) {
         console.warn("[travel-operator-ocr] Chamada IA multimodal falhou:", aiErr);
@@ -990,7 +1087,13 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       }
     }
 
-    const validated = OperatorQuoteExtractionResultSchema.parse(rawJson);
+    const sanitizedForSchema = sanitizeOcrPayloadDeep(rawJson);
+    let validated: OperatorQuoteExtractionResult;
+    try {
+      validated = OperatorQuoteExtractionResultSchema.parse(sanitizedForSchema);
+    } catch (parseErr) {
+      throw new Error(formatUserFacingOcrError(parseErr, "Não foi possível validar os campos extraídos da cotação."));
+    }
 
     // Persistência no Banco Histórico Perpétuo de Preços (travel_price_observations)
     // Tabela imutável para identificação futura de temperatura, padrões tarifários e sazonalidade
@@ -1068,27 +1171,38 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
 // ─── CONTRATOS DE DADOS DE CARNÊS E BOLETOS BANCÁRIOS ───────────────────────
 
 export const BoletoInstallmentItemSchema = z.object({
-  installment_number: z.number().int().optional(),
-  total_installments: z.number().int().optional(),
-  due_date: z.string(), // YYYY-MM-DD
-  amount_cents: z.number().int().positive(),
-  digitable_line: z.string().optional(),
-  barcode: z.string().optional(),
-  bank_name: z.string().optional(),
-  beneficiary_name: z.string().optional(),
-  beneficiary_document: z.string().optional(),
-  status: z.enum(["pending", "paid", "overdue"]).optional(),
+  installment_number: ocrNullishInt(),
+  total_installments: ocrNullishInt(),
+  due_date: ocrNullishString().transform((v) => v || ""),
+  amount_cents: ocrNullishInt().transform((v) => Math.max(0, v ?? 0)),
+  digitable_line: ocrNullishString(),
+  barcode: ocrNullishString(),
+  bank_name: ocrNullishString(),
+  beneficiary_name: ocrNullishString(),
+  beneficiary_document: ocrNullishString(),
+  status: z.preprocess((val) => {
+    if (typeof val !== "string") return undefined;
+    const low = val.trim().toLowerCase();
+    if (low === "pending" || low === "paid" || low === "overdue") return low;
+    return undefined;
+  }, z.enum(["pending", "paid", "overdue"]).optional()),
 });
 
 export const BoletoExtractionResultSchema = z.object({
-  beneficiary_name: z.string().optional(),
-  beneficiary_document: z.string().optional(),
-  payer_name: z.string().optional(),
-  total_amount_cents: z.number().int().optional(),
-  total_installments: z.number().int().optional(),
-  currency: z.string().optional(),
-  installments: z.array(BoletoInstallmentItemSchema).optional(),
-  raw_notes: z.string().optional(),
+  beneficiary_name: ocrNullishString(),
+  beneficiary_document: ocrNullishString(),
+  payer_name: ocrNullishString(),
+  total_amount_cents: ocrNullishInt(),
+  total_installments: ocrNullishInt(),
+  currency: ocrNullishString(),
+  installments: z
+    .array(BoletoInstallmentItemSchema)
+    .optional()
+    .nullable()
+    .transform((arr) =>
+      Array.isArray(arr) ? arr.filter((i) => i.amount_cents > 0 && Boolean(i.due_date)) : undefined,
+    ),
+  raw_notes: ocrNullishString(),
 });
 
 export type BoletoExtractionResult = z.infer<typeof BoletoExtractionResultSchema>;
@@ -1096,10 +1210,11 @@ export type BoletoExtractionResult = z.infer<typeof BoletoExtractionResultSchema
 // ─── 2. EXTRAÇÃO EM LOTE DE CARNÊS / BOLETOS BANCÁRIOS ───────────────────────
 
 export const ProcessBoletoInputSchema = z.object({
-  fileBase64: z.string().optional(),
-  fileMime: z.string().optional(),
-  fileName: z.string().optional(),
-  rawText: z.string().optional(),
+  fileBase64: z.string().max(15_000_000, "Arquivo excede o limite de 11 MB.").optional(),
+  fileMime: z.string().max(120).optional(),
+  fileName: z.string().max(255).optional(),
+  rawText: z.string().max(200_000).optional(),
+  files: z.array(OcrBatchFileItemSchema).max(12).optional(),
   storeId: z.string().optional(),
 });
 
@@ -1152,91 +1267,112 @@ Retorne ESTRITAMENTE um JSON compatível com o schema BoletoExtractionResult:
 }`;
 
     const effectiveStoreId = data.storeId || identity.store_id || undefined;
-    let extractedBoletoText = data.rawText?.trim() || "";
-    const normalizedBoletoMedia = data.fileBase64
-      ? normalizeMultimodalMedia({
-          base64: data.fileBase64,
-          mimeType: inferMimeTypeFromFileName(data.fileName, data.fileMime || "application/pdf"),
-          filename: data.fileName,
-        })
-      : null;
-    let effectiveFileBase64 = normalizedBoletoMedia?.base64;
-    let effectiveFileMime = normalizedBoletoMedia?.mimeType || inferMimeTypeFromFileName(data.fileName, data.fileMime || "application/pdf");
-    let effectiveBoletoImages: Array<{ mimeType: string; base64: string }> = effectiveFileBase64
-      ? [{ mimeType: effectiveFileMime, base64: effectiveFileBase64 }]
-      : [];
-    let needsVision = Boolean(effectiveFileBase64);
-
-    if (effectiveFileBase64 && !extractedBoletoText) {
-      try {
-        const mech = await extractDocumentMechanically({
-          base64: effectiveFileBase64,
-          mimeType: effectiveFileMime,
-          name: data.fileName,
-        });
-        if (mech && !mech.needsVisionModel && mech.text && mech.text.trim().length >= 40) {
-          extractedBoletoText = mech.text.trim();
-          needsVision = false;
-        } else if (mech?.imagePages && mech.imagePages.length > 0) {
-          effectiveBoletoImages = mech.imagePages;
-          effectiveFileBase64 = mech.imagePages[0].base64;
-          effectiveFileMime = mech.imagePages[0].mimeType;
-        } else if (mech?.imageBase64) {
-          effectiveFileBase64 = mech.imageBase64;
-          effectiveFileMime = mech.imageMime || "image/jpeg";
-          effectiveBoletoImages = [{ mimeType: effectiveFileMime, base64: effectiveFileBase64 }];
+    const boletoBatchInputs: HybridDocumentInput[] = [];
+    if (Array.isArray(data.files) && data.files.length > 0) {
+      for (const f of data.files) {
+        if (f.fileBase64 || f.rawText?.trim()) {
+          boletoBatchInputs.push({
+            base64: f.fileBase64,
+            mimeType: f.fileMime,
+            fileName: f.fileName,
+            rawText: f.rawText,
+          });
         }
-      } catch (mechErr) {
-        console.warn("[ocr_boleto] Extração mecânica indisponível:", mechErr);
       }
-    } else if (extractedBoletoText) {
-      needsVision = false;
+    }
+    if (boletoBatchInputs.length === 0 && (data.fileBase64 || data.rawText?.trim())) {
+      boletoBatchInputs.push({
+        base64: data.fileBase64,
+        mimeType: data.fileMime,
+        fileName: data.fileName,
+        rawText: data.rawText,
+      });
+    }
+    if (boletoBatchInputs.length === 0) {
+      throw new Error("Envie ao menos 1 arquivo de boleto/carnê ou cole o texto.");
     }
 
-    let aiResponse: Awaited<ReturnType<typeof executeUnifiedAiCall>> | null = null;
-    if (!needsVision && extractedBoletoText) {
+    const boletoBatch = await prepareHybridDocumentBatch(boletoBatchInputs, {
+      minCharsSinglePage: 40,
+      maxFiles: 12,
+      maxCombinedTextChars: 80_000,
+    });
+
+    const extractedBoletoText = boletoBatch.combinedMechanicalText;
+    const primaryBoletoImages = boletoBatch.allOriginalVisualPayloads;
+    const fallbackBoletoImages = boletoBatch.fallbackImagePages;
+    const boletoFileLabel =
+      boletoBatch.fileNames.length > 1
+        ? `${boletoBatch.fileNames.length} arquivos (${boletoBatch.fileNames.join(", ")})`
+        : boletoBatch.fileNames[0] || data.fileName || "carnê";
+
+    let rawJson: Record<string, any> | null = null;
+    if (!boletoBatch.preferVisionDirectly && extractedBoletoText) {
       try {
-        aiResponse = await executeUnifiedAiCall({
+        const textRes = await executeUnifiedAiCall({
           preferredProvider: "groq",
           taskType: "fast_json",
           feature: "ocr_boleto_fast_text",
           storeId: effectiveStoreId,
+          ownerId: identity.id || undefined,
           systemPrompt,
-          userPrompt: `Analise o texto extraído do carnê/boleto (${data.fileName || "carnê"}) e extraia todas as parcelas estruturadas no formato JSON:\n\n${extractedBoletoText.slice(0, 30000)}`,
+          userPrompt: `Analise o texto extraído do(s) carnê(s)/boleto(s) (${boletoFileLabel}) e extraia todas as parcelas estruturadas no formato JSON:\n\n${extractedBoletoText.slice(0, 30_000)}`,
           responseFormat: "json_object",
+          expectJson: true,
           temperature: 0.1,
         });
+        const parsedText =
+          textRes.parsedJson ?? extractJsonFromAiText(textRes.text || textRes.content || "");
+        if (parsedText && typeof parsedText === "object") {
+          rawJson = sanitizeOcrPayloadDeep(parsedText as Record<string, any>);
+        }
       } catch (fastErr) {
         console.warn("[ocr_boleto] Extração rápida via texto falhou, tentando visão:", fastErr);
       }
     }
 
-    if (!aiResponse) {
-      const userPrompt = effectiveFileBase64
-        ? `Analise este documento de carnê/boleto (${data.fileName || "carnê"}) e extraia todas as parcelas estruturadas no formato JSON.`
-        : `Analise o texto do boleto e extraia as informações no formato JSON:\n\n${extractedBoletoText}`;
-      aiResponse = await executeUnifiedAiCall({
-        preferredProvider: "gemini",
-        taskType: effectiveBoletoImages.length > 0 ? "ocr" : "fast_json",
-        feature: "ocr_boleto",
-        storeId: effectiveStoreId,
-        systemPrompt,
-        userPrompt,
-        images: effectiveBoletoImages,
-        responseFormat: "json_object",
-        expectJson: true,
-        temperature: 0.1,
-      });
+    const textBoletoHasInstallments = Array.isArray(rawJson?.installments) && rawJson.installments.length > 0;
+    if ((!rawJson || !textBoletoHasInstallments) && (primaryBoletoImages.length > 0 || extractedBoletoText)) {
+      const userPrompt = `Analise o(s) documento(s) de carnê/boleto (${boletoFileLabel}) e extraia TODAS as parcelas estruturadas de todos os arquivos no formato JSON.${
+        extractedBoletoText ? `\n\nTexto auxiliar:\n${extractedBoletoText.slice(0, 45_000)}` : ""
+      }`;
+      const callVisionBoleto = async (imgs: Array<{ mimeType: string; base64: string }>) => {
+        const aiRes = await executeUnifiedAiCall({
+          preferredProvider: "gemini",
+          taskType: imgs.length > 0 ? "ocr" : "fast_json",
+          feature: "ocr_boleto",
+          storeId: effectiveStoreId,
+          ownerId: identity.id || undefined,
+          systemPrompt,
+          userPrompt,
+          images: imgs,
+          responseFormat: "json_object",
+          expectJson: true,
+          temperature: 0.1,
+        });
+        const parsed = aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+        return parsed && typeof parsed === "object" ? sanitizeOcrPayloadDeep(parsed as Record<string, any>) : null;
+      };
+      const visionHit =
+        (await callVisionBoleto(primaryBoletoImages).catch(() => null)) ||
+        (primaryBoletoImages.length > 0 && fallbackBoletoImages.length > 0
+          ? await callVisionBoleto(fallbackBoletoImages).catch(() => null)
+          : null);
+      if (visionHit) {
+        rawJson = mergeHybridOcrPayloads(rawJson, visionHit);
+      }
     }
 
-    const rawJson =
-      aiResponse.parsedJson ??
-      extractJsonFromAiText(aiResponse.text || aiResponse.content || "");
     if (!rawJson || typeof rawJson !== "object") {
       throw new Error("Não foi possível decodificar os dados do boleto.");
     }
 
-    const validated = BoletoExtractionResultSchema.parse(rawJson);
+    let validated: BoletoExtractionResult;
+    try {
+      validated = BoletoExtractionResultSchema.parse(sanitizeOcrPayloadDeep(rawJson));
+    } catch (parseErr) {
+      throw new Error(formatUserFacingOcrError(parseErr, "Não foi possível validar os dados do boleto."));
+    }
     const sanitizedData: BoletoExtractionResult = {
       ...validated,
       installments: (validated.installments || []).map((inst) => ({

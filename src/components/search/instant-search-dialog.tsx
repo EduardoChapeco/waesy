@@ -106,7 +106,7 @@ export function InstantSearchDialog({ open, onOpenChange }: InstantSearchDialogP
  </DialogHeader>
 
  {/* Input Bar Silencioso */}
- <div className="p-4 border-b border-border/40 flex items-center gap-3">
+ <div className="p-4 pr-16 border-b border-border/40 flex items-center gap-3">
  <Search className="size-5 text-muted-foreground shrink-0" />
  <Input
  ref={inputRef}

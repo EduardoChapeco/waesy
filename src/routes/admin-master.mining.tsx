@@ -610,7 +610,7 @@ function AdminMiningHubPage() {
  className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring inline-flex items-center gap-2 rounded-lg border border-border/70 bg-card px-4 h-11 min-h-11 text-xs font-semibold text-foreground hover:bg-muted/50 transition-colors duration-200 cursor-pointer"
  >
  <Database className="h-4 w-4 text-primary" />
- <span>Telemetria e Fila Contínua</span>
+ <span>Monitoramento e Fila Contínua</span>
  </Link>
  </div>
  </div>
@@ -651,7 +651,7 @@ function AdminMiningHubPage() {
       </div>
 
       {/* ══════════════════════════════════════════════════════════════════
-          ABA 0: Fontes Canônicas (Omni-Crawler V127)
+          Fontes Oficiais de Coleta
       ══════════════════════════════════════════════════════════════════ */}
       {activeTab === "sources" && (
         <div className="space-y-4">
@@ -693,7 +693,7 @@ function AdminMiningHubPage() {
           {isCreatingSource && (
             <form onSubmit={handleCreateSource} className="bg-card p-5 rounded-lg border border-primary/30 space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-foreground">Cadastrar Fonte do Omni-Crawler V127</h3>
+                <h3 className="text-sm font-bold text-foreground">Cadastrar Nova Fonte de Coleta</h3>
                 <Badge variant="outline">Importação Oficial</Badge>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -904,7 +904,7 @@ function AdminMiningHubPage() {
               <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-2xs font-bold uppercase text-primary tracking-wider">
-                    Inspeção e Curadoria Forense
+                    Inspeção e Curadoria
                   </span>
                   <span className="text-xs text-muted-foreground">·</span>
                   <span className="text-xs font-mono text-muted-foreground">{focusedArticle.source_domain}</span>
@@ -1905,7 +1905,7 @@ function AdminMiningHubPage() {
  {activeTab === "scrapers" && (
  <div className="rounded-lg border border-border bg-card p-6">
  <div className="mb-4 flex items-center justify-between">
- <h2 className="text-base font-bold text-foreground">Configurações de Scraper por Domínio</h2>
+ <h2 className="text-base font-bold text-foreground">Configurações de Coleta por Domínio</h2>
  <span className="text-xs text-muted-foreground">{scrapers.filter((s) => !s.is_blocked).length} ativos · {scrapers.filter((s) => s.is_blocked).length} bloqueados</span>
  </div>
 

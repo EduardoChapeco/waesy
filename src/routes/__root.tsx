@@ -156,7 +156,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
    activeWorkspaceMembership?.store_logo ||
    null;
 
- const isExplicitPublicTenantHost = Boolean(store?.resolved_by_host || store?.is_platform_root);
+ const isExplicitPublicTenantHost = Boolean(store?.resolved_by_host && !store?.is_platform_root);
  const publicStoreName = isExplicitPublicTenantHost ? store?.name : null;
  const publicStoreLogo = isExplicitPublicTenantHost ? store?.logoUrl : null;
  const publicStoreFavicon = isExplicitPublicTenantHost

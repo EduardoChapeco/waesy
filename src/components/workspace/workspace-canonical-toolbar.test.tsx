@@ -279,4 +279,27 @@ describe("WorkspaceCanonicalToolbar & Bidirectional Proportional Layout Suite", 
     expect(viagensCode).not.toContain("ModuleTourTrigger");
     expect(viagensCode).not.toContain("metricsBadge=");
   });
+
+  it("colapsa em barra única de 1 linha quando não há tabs explícitas (viewModes + busca + CTA na mesma fileira)", () => {
+    const html = renderToStaticMarkup(
+      <WorkspaceCanonicalToolbar
+        viewModes={[
+          { id: "kanban", label: "Kanban", icon: Kanban },
+          { id: "grid", label: "Grade", icon: LayoutList },
+        ]}
+        activeViewMode="kanban"
+        onViewModeChange={() => {}}
+        searchValue=""
+        onSearchChange={() => {}}
+        onMetricsClick={() => {}}
+        primaryAction={{ label: "Nova Cotação", icon: Plus, onClick: () => {} }}
+      />,
+    );
+
+    expect(html).not.toContain('role="tablist"');
+    expect(html).toContain('aria-label="Modo de visualização"');
+    expect(html).toContain("waesy-toolbar-tier2");
+    expect(html).toContain("Métricas");
+    expect(html).toContain("Nova Cotação");
+  });
 });

@@ -7,7 +7,7 @@ import { BrandKitManagerPanel } from "@/components/settings/brand-kit-manager-pa
 
 export const Route = createFileRoute("/workspace/marketing/brand-kit")({
   head: () => ({
-    meta: [{ title: "Brand Kit | Workspace Waesy" }],
+    meta: [{ title: "Identidade Visual | Workspace Waesy" }],
   }),
   loader: async () => {
     try {
@@ -33,7 +33,7 @@ export function BrandKitPage() {
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Building2 className="size-4 text-primary shrink-0" />
           <span>
-            O Brand Kit & Voz da Marca agora também fica centralizado em Dados da Empresa.
+            A Identidade Visual e o Tom de Voz da Marca agora também ficam centralizados em Dados da Empresa.
           </span>
         </div>
         <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-4 rounded-lg text-xs gap-2 shrink-0">

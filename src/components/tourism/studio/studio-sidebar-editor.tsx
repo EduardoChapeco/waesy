@@ -58,9 +58,13 @@ import { searchGlobalAirports } from "@/services/tourism-airports.functions";
 import { CruiseRouteSvgMap } from "@/components/tourism/shared/CruiseRouteSvgMap";
 import { CURATED_AIRPORT_COORDINATES, normalizeIataCode, resolveCruisePortCoordinates } from "@/lib/tourism/flight-route-geometry";
 import {
+  buildFlightLegsScaffold,
+  deriveFlightPatchFromLegs,
+  getFlightStopsOptions,
   resolveFlightStopsCount,
   syncFlightConnectionDetails,
   type FlightConnectionDetail,
+  type FlightLegScaffoldItem,
 } from "@/lib/tourism/flight-connections";
 import { StudioMapWidget } from "./StudioMapWidget";
 import {
@@ -88,7 +92,6 @@ import {
   PROPOSAL_NICHE_CATALOG,
   PROPOSAL_SECTION_CATALOG,
   TEMPLATE_DEFAULT_PALETTES,
-  normalizeProposalNicheId,
   resolveProposalCanvasTheme,
   resolveProposalNicheCopy,
   type ProposalNicheId,
@@ -132,7 +135,7 @@ function buildColorSwatchStyle(hexColor: string): React.CSSProperties {
 }
 
 const TEMPLATE_CATALOG = [
-  { id: "bento-grid", label: "Bento Grid Visual", desc: "Mosaico modular 100% preenchido, multi-nicho e visual", icon: LayoutGrid },
+  { id: "bento-grid", label: "Bento Grid Visual", desc: "Mosaico modular 100% preenchido e visual", icon: LayoutGrid },
   { id: "editorial-flat", label: "Clean Apple", desc: "Design minimalista, foco em tipografia e fotos amplas", icon: LayoutTemplate },
   { id: "dark-premium", label: "Dark Luxo", desc: "Capa cinematográfica escura, acabamento sofisticado", icon: Moon },
   { id: "executivo-b2b", label: "Executivo B2B", desc: "Tabela corporativa limpa, direto ao ponto", icon: Briefcase },
@@ -320,8 +323,16 @@ export function StudioSidebarEditor({
     brandColorProp: (proposal as any).brand_color,
   });
 
-  const currentNicheId: ProposalNicheId = normalizeProposalNicheId(studioCustomFields.proposal_niche);
+  const currentNicheId: ProposalNicheId = "tourism";
   const nicheCopy = resolveProposalNicheCopy(currentNicheId);
+
+  const syncWebPagePatch = (patch: Partial<NonNullable<TravelProposalDTO["web_page"]>>) => {
+    if (!proposal.web_page) return undefined;
+    return {
+      ...proposal.web_page,
+      ...patch,
+    };
+  };
 
   const destinationGalleryUrls: string[] = (() => {
     const raw = studioCustomFields.destination_gallery_urls;
@@ -497,8 +508,7 @@ export function StudioSidebarEditor({
  onChange({ rooms: newRooms });
  };
 
- const handleUpdateRoomPriceReais = (roomId: string, rawReais: string) => {
-   const cents = parseReaisToCents(rawReais, true);
+ const handleUpdateRoomPriceCents = (roomId: string, cents: number | undefined) => {
    const newRooms = currentRooms.map((r) => {
      if (r.id !== roomId) return r;
      const pax = Math.max(1, (r.adults || 1) + (r.children || 0));
@@ -1322,25 +1332,12 @@ export function StudioSidebarEditor({
        { id: "design", label: "Design", icon: LayoutTemplate },
        { id: "web", label: "Página Web", icon: Globe },
        { id: "dados", label: "Geral", icon: FileText },
-       ...(nicheCopy.showAviationAndHotelTerms ? [{ id: "voos", label: "Voos", icon: Plane }] : []),
-       {
-         id: "hotel",
-         label:
-           nicheCopy.shortLabel === "Turismo"
-             ? "Hotel"
-             : currentNicheId === "real_estate"
-               ? "Imóvel"
-               : currentNicheId === "automotive"
-                 ? "Veículo"
-                 : currentNicheId === "projects"
-                   ? "Escopo"
-                   : "Itens",
-         icon: Building2,
-       },
-       ...(nicheCopy.showAviationAndHotelTerms ? [{ id: "rodoviario", label: "Rodoviário", icon: Bus }] : []),
-       ...(nicheCopy.showAviationAndHotelTerms ? [{ id: "cruzeiro", label: "Cruzeiro", icon: Ship }] : []),
-       { id: "roteiro", label: nicheCopy.showAviationAndHotelTerms ? "Roteiro" : "Etapas", icon: Calendar },
-       { id: "servicos", label: nicheCopy.showAviationAndHotelTerms ? "Serviços" : "Extras", icon: Compass },
+       { id: "voos", label: "Voos", icon: Plane },
+       { id: "hotel", label: "Hotel", icon: Building2 },
+       { id: "rodoviario", label: "Rodoviário", icon: Bus },
+       { id: "cruzeiro", label: "Cruzeiro", icon: Ship },
+       { id: "roteiro", label: "Roteiro", icon: Calendar },
+       { id: "servicos", label: "Serviços", icon: Compass },
        { id: "inclusoes", label: "Inclusões", icon: CheckCircle },
        { id: "opcoes", label: "Opções", icon: Layers },
        { id: "preco", label: "Preço", icon: DollarSign },
@@ -1380,45 +1377,25 @@ export function StudioSidebarEditor({
    </TabsList>
 
    <div className="flex-1 overflow-y-auto no-scrollbar p-4 space-y-4">
-        {/* ── ABA 0: MODELOS, NICHO & DESIGN DO CANVAS ── */}
+        {/* ── ABA 0: MODELOS & DESIGN DA LÂMINA PDF ── */}
         <TabsContent value="design" className="space-y-4 mt-0">
-          {/* ── SELETOR DE NICHO / SEGMENTO COMERCIAL ── */}
-          <div className="p-3 rounded-xl border border-border/70 bg-muted/20 space-y-2">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs font-bold text-foreground flex items-center gap-2">
-                <Layers className="size-4 text-primary" />
-                <span>Segmento / Nicho da Proposta</span>
-              </Label>
-              <span className="text-2xs font-mono text-primary font-semibold uppercase">
-                {nicheCopy.shortLabel}
-              </span>
+          <div className="p-3 rounded-xl border border-border/70 bg-muted/20 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-foreground">Design da Lâmina PDF / Imagem</p>
+              <p className="text-2xs text-muted-foreground">Para editar o site interativo, use a aba Página Web</p>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {Object.values(PROPOSAL_NICHE_CATALOG).map((niche) => {
-                const isActive = currentNicheId === niche.id;
-                return (
-                  <button
-                    key={niche.id}
-                    type="button"
-                    onClick={() => {
-                      updateStudioCustomField("proposal_niche", niche.id);
-                      if (!niche.showAviationAndHotelTerms && (activeTab === "voos" || activeTab === "rodoviario")) {
-                        setActiveTab("dados");
-                      }
-                    }}
-                    className={cn(
-                      "min-h-11 sm:min-h-9 px-2 py-2 rounded-lg border text-left text-2xs font-semibold transition-colors cursor-pointer flex items-center justify-between gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      isActive
-                        ? "border-primary bg-primary/10 text-primary ring-1 ring-primary"
-                        : "border-border/60 bg-card text-foreground hover:bg-muted/40"
-                    )}
-                  >
-                    <span className="truncate">{niche.shortLabel}</span>
-                    {isActive && <Check className="size-3 shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setActiveTab("web");
+                onTabChange?.("web");
+              }}
+              className="h-11 min-h-11 px-3 text-xs font-semibold shrink-0 cursor-pointer"
+            >
+              Ir para Web
+            </Button>
           </div>
 
           <div className="space-y-2">
@@ -1918,9 +1895,17 @@ export function StudioSidebarEditor({
  <Label className="text-2xs font-bold">Título da Proposta *</Label>
  <Input
  value={proposal.title}
- onChange={(e) => onChange({ title: e.target.value })}
+ onChange={(e) => {
+   const nextTitle = e.target.value;
+   const shouldSyncHeadline =
+     !proposal.web_page?.headline || proposal.web_page.headline === proposal.title;
+   onChange({
+     title: nextTitle,
+     ...(shouldSyncHeadline ? { web_page: syncWebPagePatch({ headline: nextTitle }) } : {}),
+   });
+ }}
  placeholder="Ex: Férias em Porto de Galinhas / Apresentação Executiva"
- className="h-9 text-xs rounded-lg"
+ className="h-11 text-xs rounded-lg"
  />
  </div>
 
@@ -2149,15 +2134,12 @@ export function StudioSidebarEditor({
  <Label className="text-3xs font-mono uppercase text-muted-foreground">
  {nicheCopy.showAviationAndHotelTerms ? "Valor deste Quarto (R$)" : "Valor deste Bloco (R$)"}
  </Label>
- <Input
- type="text"
+ <CurrencyField
+ entryMode="free"
+ allowZero={false}
  placeholder="Automático ou valor em R$"
- value={
- typeof room.price_cents === "number" && room.price_cents > 0
- ? (room.price_cents / 100).toFixed(2).replace(".", ",")
- : ""
- }
- onChange={(e) => handleUpdateRoomPriceReais(room.id, e.target.value)}
+ value={typeof room.price_cents === "number" && room.price_cents > 0 ? room.price_cents : undefined}
+ onChange={(val) => handleUpdateRoomPriceCents(room.id, val)}
  className="min-h-11 sm:min-h-0 h-11 sm:h-8 text-xs font-mono rounded-lg bg-background"
  />
  </div>
@@ -2213,7 +2195,19 @@ export function StudioSidebarEditor({
  <Label className="text-2xs font-bold">Foto de Capa da Proposta</Label>
  <ImageUpload
  value={proposal.cover_image_url || ""}
- onChange={(url) => onChange({ cover_image_url: url })}
+ onChange={(url) => {
+   const wp = proposal.web_page;
+   const nextHeroMedia = wp
+     ? [
+         { id: "cover-primary", type: "image" as const, url, aspectPreset: "16:9" as const },
+         ...(wp.hero_media || []).filter((m) => m.url !== proposal.cover_image_url && m.url !== url),
+       ]
+     : undefined;
+   onChange({
+     cover_image_url: url,
+     ...(wp && nextHeroMedia ? { web_page: syncWebPagePatch({ hero_media: nextHeroMedia }) } : {}),
+   });
+ }}
  onRemove={() => onChange({ cover_image_url: "" })}
  aspectPreset="free"
  allowAspectSwitch={true}
@@ -2226,7 +2220,15 @@ export function StudioSidebarEditor({
  <Label className="text-xs font-bold">Subtítulo / Chamada Comercial</Label>
  <Input
    value={proposal.subtitle || ""}
-   onChange={(e) => onChange({ subtitle: e.target.value })}
+   onChange={(e) => {
+     const nextSub = e.target.value;
+     const shouldSyncSub =
+       !proposal.web_page?.subheadline || proposal.web_page.subheadline === proposal.subtitle;
+     onChange({
+       subtitle: nextSub,
+       ...(shouldSyncSub ? { web_page: syncWebPagePatch({ subheadline: nextSub }) } : {}),
+     });
+   }}
    placeholder="Ex: Roteiro Exclusivo 7 Dias • All Inclusive"
    className="h-11 text-xs rounded-lg mb-2"
  />
@@ -2339,10 +2341,19 @@ export function StudioSidebarEditor({
              const next = { ...studioCustomFields };
              if (!val.trim()) delete next.agent_whatsapp;
              else next.agent_whatsapp = val.trim();
+             const prevWa = String(
+               studioCustomFields.agent_whatsapp ??
+                 proposal.agent_whatsapp ??
+                 proposal.agency_whatsapp ??
+                 "",
+             );
+             const shouldSyncWa =
+               !proposal.web_page?.whatsapp_phone || proposal.web_page.whatsapp_phone === prevWa;
              onChange({
                agent_whatsapp: val,
                custom_fields: next,
                pricing: { ...proposal.pricing, custom_fields: next } as any,
+               ...(shouldSyncWa ? { web_page: syncWebPagePatch({ whatsapp_phone: val.trim() || null }) } : {}),
              });
            }}
            placeholder="(49) 99999-9999"
@@ -2562,13 +2573,38 @@ export function StudioSidebarEditor({
      <label className="text-3xs font-mono uppercase text-muted-foreground">Paradas / Conexões</label>
      <select
        aria-label="Paradas e conexões do voo"
-       value={Math.min(2, resolvedStops)}
-       onChange={(e) => handleFlightChange(f.id, "stops_count", Number(e.target.value))}
+       value={resolvedStops}
+       onChange={(e) => {
+         const nextStops = Math.max(0, Number(e.target.value) || 0);
+         if (nextStops === 0) {
+           handleFlightPatch(f.id, {
+             stops_count: 0,
+             stops: 0,
+             connection_airports: [],
+             connection_details: [],
+             connection_wait: "",
+             layover_duration: "",
+             legs: undefined,
+           });
+         } else {
+           const existingLegs = Array.isArray(f.legs) && f.legs.length > 0 ? f.legs : undefined;
+           const nextLegs = existingLegs
+             ? buildFlightLegsScaffold(f, nextStops)
+             : undefined;
+           handleFlightPatch(f.id, {
+             stops_count: nextStops,
+             stops: nextStops,
+             ...(nextLegs ? deriveFlightPatchFromLegs(nextLegs, f.connection_details) : {}),
+           });
+         }
+       }}
        className="w-full h-11 sm:h-8 text-xs rounded-lg bg-background border border-border px-2 mt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
      >
-       <option value={0}>Voo Direto</option>
-       <option value={1}>1 Parada / Conexão</option>
-       <option value={2}>2+ Paradas</option>
+       {getFlightStopsOptions(resolvedStops).map((opt) => (
+         <option key={opt.value} value={opt.value}>
+           {opt.label}
+         </option>
+       ))}
      </select>
    </div>
  </div>
@@ -3031,6 +3067,110 @@ export function StudioSidebarEditor({
                 </>
               );
             })()}
+          </div>
+
+          {/* Editor de Trechos de Ônibus Dedicados (bus_segments) */}
+          <div className="p-4 rounded-lg border border-border bg-card space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-foreground flex items-center gap-2">
+                <Bus className="size-4 text-primary" />
+                <span>Ônibus / Excursão ({(proposal.bus_segments || []).length})</span>
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const next = [
+                    ...(proposal.bus_segments || []),
+                    {
+                      id: `bus-${Date.now()}`,
+                      company: "",
+                      route: "",
+                      origin: "",
+                      destination: "",
+                      departure_date: proposal.travel_start_date || "",
+                      departure_time: "",
+                      arrival_time: "",
+                      seat_class: "Leito",
+                      boarding_point: "",
+                    },
+                  ];
+                  onChange({ bus_segments: next });
+                }}
+                className="h-11 min-h-11 px-3 text-xs font-semibold gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Plus className="size-3.5" />
+                <span>+ Ônibus</span>
+              </Button>
+            </div>
+
+            {(proposal.bus_segments || []).map((bus: any, bIdx: number) => (
+              <div key={bus.id || bIdx} className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-foreground">Trecho Rodoviário #{bIdx + 1}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Remover ônibus ${bIdx + 1}`}
+                    onClick={() => {
+                      const next = (proposal.bus_segments || []).filter((_, i) => i !== bIdx);
+                      onChange({ bus_segments: next });
+                    }}
+                    className="h-11 min-h-11 px-2 text-destructive cursor-pointer"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </Button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <Input
+                    value={bus.company || ""}
+                    onChange={(e) => {
+                      const next = (proposal.bus_segments || []).map((item: any, i: number) =>
+                        i === bIdx ? { ...item, company: e.target.value } : item,
+                      );
+                      onChange({ bus_segments: next });
+                    }}
+                    placeholder="Viação / Empresa"
+                    className="h-11 text-xs"
+                  />
+                  <Input
+                    value={bus.route || ""}
+                    onChange={(e) => {
+                      const next = (proposal.bus_segments || []).map((item: any, i: number) =>
+                        i === bIdx ? { ...item, route: e.target.value } : item,
+                      );
+                      onChange({ bus_segments: next });
+                    }}
+                    placeholder="Rota (Ex: Chapecó → Camboriú)"
+                    className="h-11 text-xs"
+                  />
+                  <Input
+                    type="date"
+                    value={bus.departure_date || ""}
+                    onChange={(e) => {
+                      const next = (proposal.bus_segments || []).map((item: any, i: number) =>
+                        i === bIdx ? { ...item, departure_date: e.target.value } : item,
+                      );
+                      onChange({ bus_segments: next });
+                    }}
+                    className="h-11 text-xs"
+                  />
+                  <Input
+                    value={bus.seat_class || ""}
+                    onChange={(e) => {
+                      const next = (proposal.bus_segments || []).map((item: any, i: number) =>
+                        i === bIdx ? { ...item, seat_class: e.target.value } : item,
+                      );
+                      onChange({ bus_segments: next });
+                    }}
+                    placeholder="Classe (Leito, Semileito)"
+                    className="h-11 text-xs"
+                  />
+                </div>
+              </div>
+            ))}
           </div>
         </TabsContent>
 
@@ -4482,18 +4622,14 @@ export function StudioSidebarEditor({
  <Label className="text-2xs text-muted-foreground">
  Valor por {nicheCopy.perPersonLabel} (opcional, R$)
  </Label>
- <Input
- type="text"
- value={
- activeCanvasTheme.pricingDisplay.customPerPersonCents
- ? (activeCanvasTheme.pricingDisplay.customPerPersonCents / 100).toFixed(2).replace(".", ",")
- : ""
- }
- onChange={(e) => {
- const parsed = parseReaisToCents(e.target.value, true);
+ <CurrencyField
+ entryMode="free"
+ allowZero={false}
+ value={activeCanvasTheme.pricingDisplay.customPerPersonCents ?? undefined}
+ onChange={(val) => {
  updateStudioCustomField(
  "custom_price_per_person_cents",
- parsed && parsed > 0 ? String(parsed) : null,
+ val && val > 0 ? String(val) : null,
  );
  }}
  placeholder="Automático (Total / Viajantes)"
@@ -4879,6 +5015,8 @@ function FlightConnectionEditorField({
   onPatchFlight: (patch: Partial<FlightSegmentDTO>) => void;
 }) {
   const [query, setQuery] = useState("");
+  const currentLegs: FlightLegScaffoldItem[] = Array.isArray(flight.legs) ? flight.legs : [];
+  const [legsOpen, setLegsOpen] = useState(currentLegs.length > 1);
   const currentConnections: string[] = Array.isArray(flight.connection_airports)
     ? flight.connection_airports
     : [];
@@ -5061,6 +5199,179 @@ function FlightConnectionEditorField({
               <span className="font-mono font-bold text-primary shrink-0">{ap.iata_code}</span>
             </button>
           ))}
+        </div>
+      )}
+
+      {/* Detalhamento Individual por Perna / Voo de Conexão */}
+      {(resolvedStops > 0 || currentLegs.length > 0) && (
+        <div className="pt-2 border-t border-border/50 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-3xs font-mono uppercase text-muted-foreground">
+              {currentLegs.length > 1
+                ? `Voos do Trecho (${currentLegs.length} pernas · ${currentLegs.length - 1} ${currentLegs.length - 1 === 1 ? "parada" : "paradas"})`
+                : `Detalhar Voos (${resolvedStops + 1} pernas)`}
+            </span>
+            {currentLegs.length === 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const scaffold = buildFlightLegsScaffold(flight, Math.max(1, resolvedStops));
+                  onPatchFlight(deriveFlightPatchFromLegs(scaffold, currentDetails));
+                  setLegsOpen(true);
+                }}
+                className="h-11 sm:h-7 px-2 text-2xs rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Plus className="size-3 mr-1" /> Detalhar {resolvedStops + 1} voos
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setLegsOpen((prev) => !prev)}
+                className="h-11 sm:h-7 px-2 text-2xs rounded-md text-primary focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {legsOpen ? "Recolher voos" : `Editar ${currentLegs.length} voos`}
+              </Button>
+            )}
+          </div>
+
+          {legsOpen && currentLegs.length > 0 && (
+            <div className="divide-y divide-border/50 border-t border-b border-border/50">
+              {currentLegs.map((lg, lIdx) => {
+                const isLastLeg = lIdx === currentLegs.length - 1;
+                const updateLeg = (patch: Partial<FlightLegScaffoldItem>) => {
+                  const nextLegs = currentLegs.map((item, idx) =>
+                    idx === lIdx ? { ...item, ...patch } : item,
+                  );
+                  onPatchFlight(deriveFlightPatchFromLegs(nextLegs, currentDetails));
+                };
+                return (
+                  <div key={lIdx} className="py-2 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-3xs font-mono font-bold uppercase text-primary">
+                        Voo {lIdx + 1} de {currentLegs.length}
+                      </span>
+                      {currentLegs.length > 2 && (
+                        <button
+                          type="button"
+                          aria-label={`Remover voo ${lIdx + 1}`}
+                          onClick={() => {
+                            const nextLegs = currentLegs.filter((_, idx) => idx !== lIdx);
+                            onPatchFlight(deriveFlightPatchFromLegs(nextLegs, currentDetails));
+                          }}
+                          className="min-h-11 sm:min-h-6 px-2 text-2xs text-muted-foreground hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          Remover
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <Input
+                        aria-label={`Origem IATA voo ${lIdx + 1}`}
+                        placeholder="Orig (XAP)"
+                        value={lg.from_iata || ""}
+                        onChange={(e) => updateLeg({ from_iata: e.target.value.toUpperCase().slice(0, 3) })}
+                        className="h-11 sm:h-7 text-xs font-mono uppercase rounded-md"
+                      />
+                      <Input
+                        aria-label={`Destino IATA voo ${lIdx + 1}`}
+                        placeholder="Dest (GRU)"
+                        value={lg.to_iata || ""}
+                        onChange={(e) => updateLeg({ to_iata: e.target.value.toUpperCase().slice(0, 3) })}
+                        className="h-11 sm:h-7 text-xs font-mono uppercase rounded-md"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <Input
+                        aria-label={`Companhia voo ${lIdx + 1}`}
+                        placeholder="Cia (Ex: Latam)"
+                        value={lg.airline || ""}
+                        onChange={(e) => updateLeg({ airline: e.target.value })}
+                        className="h-11 sm:h-7 text-xs rounded-md"
+                      />
+                      <Input
+                        aria-label={`Número voo ${lIdx + 1}`}
+                        placeholder="Nº Voo (LA3241)"
+                        value={lg.flight_number || ""}
+                        onChange={(e) => updateLeg({ flight_number: e.target.value })}
+                        className="h-11 sm:h-7 text-xs font-mono rounded-md"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <Input
+                        aria-label={`Saída voo ${lIdx + 1}`}
+                        placeholder="Saída 19:35"
+                        value={lg.departure_time || ""}
+                        onChange={(e) => updateLeg({ departure_time: e.target.value })}
+                        className="h-11 sm:h-7 text-xs font-mono rounded-md"
+                      />
+                      <Input
+                        aria-label={`Chegada voo ${lIdx + 1}`}
+                        placeholder="Chegada 21:05"
+                        value={lg.arrival_time || ""}
+                        onChange={(e) => updateLeg({ arrival_time: e.target.value })}
+                        className="h-11 sm:h-7 text-xs font-mono rounded-md"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      <Input
+                        type="date"
+                        aria-label={`Data saída voo ${lIdx + 1}`}
+                        value={(lg.departure_date || "").slice(0, 10)}
+                        onChange={(e) => updateLeg({ departure_date: e.target.value })}
+                        className="h-11 sm:h-7 text-2xs font-mono rounded-md"
+                      />
+                      <Input
+                        aria-label={`Duração voo ${lIdx + 1}`}
+                        placeholder="Duração (Ex: 1h 30m)"
+                        value={lg.duration_text || ""}
+                        onChange={(e) => updateLeg({ duration_text: e.target.value })}
+                        className="h-11 sm:h-7 text-xs rounded-md"
+                      />
+                    </div>
+                    {!isLastLeg && (
+                      <Input
+                        aria-label={`Espera após voo ${lIdx + 1}`}
+                        placeholder={`Espera em ${lg.to_iata || "conexão"} (Ex: 2h 15m)`}
+                        value={lg.layover_duration_after || ""}
+                        onChange={(e) => updateLeg({ layover_duration_after: e.target.value })}
+                        className="h-11 sm:h-7 text-xs rounded-md"
+                      />
+                    )}
+                  </div>
+                );
+              })}
+              <div className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const last = currentLegs[currentLegs.length - 1];
+                    const nextLegs: FlightLegScaffoldItem[] = [
+                      ...currentLegs,
+                      {
+                        from_iata: last?.to_iata || "",
+                        to_iata: "",
+                        departure_date: last?.arrival_date || last?.departure_date || "",
+                        departure_time: "",
+                        arrival_time: "",
+                        airline: flight.airline || "",
+                        flight_number: "",
+                      },
+                    ];
+                    onPatchFlight(deriveFlightPatchFromLegs(nextLegs, currentDetails));
+                  }}
+                  className="w-full h-11 sm:h-7 text-2xs rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Plus className="size-3 mr-1" /> Adicionar mais uma conexão / voo
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

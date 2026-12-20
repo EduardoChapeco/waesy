@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, Save, Undo, Redo, ListOrdered, Layers, Users, Bus, ShieldCheck, Ban, CheckCircle2, SlidersHorizontal, BookmarkPlus, Info } from "lucide-react";
+import { ArrowLeft, Save, Undo, Redo, ListOrdered, Layers, Users, Bus, ShieldCheck, Ban, CheckCircle2, SlidersHorizontal, BookmarkPlus, Info, Copy, Eye, ZoomIn, ZoomOut } from "lucide-react";
 
 import { PageHeader } from "@/components/commerce/page-header";
 import { NativeBackButton } from "@/components/ui/native-back-button";
@@ -9,10 +9,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
+import { MediaGalleryField } from "@/components/ui/media-gallery-field";
+import type { ProposalMediaItem } from "@/lib/tourism/proposal-normalization";
 import { cn } from "@/lib/utils";
 
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
-import { getVehicleLayout, updateVehicleLayout, generateDefaultBusSeatMap, type SeatCell, type SeatElementType, type SeatCategory } from "@/services/vehicle-layouts.functions";
+import { getVehicleLayout, updateVehicleLayout, duplicateVehicleLayout, generateDefaultBusSeatMap, type SeatCell, type SeatElementType, type SeatCategory } from "@/services/vehicle-layouts.functions";
+import { listTravelSuppliers } from "@/services/travel-suppliers.functions";
+import { FLEET_MODEL_PRESETS, generateFleetPresetSeatMap, STRUCTURAL_ELEMENT_LABELS, type FleetPresetId } from "@/lib/tourism/bus-seat-engine";
+import { BusSeatMap2D } from "@/components/tourism/groups/bus-seat-map-2d";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/turismo/frota/$id")({
  staleTime: 60_000,
@@ -22,21 +28,31 @@ export const Route = createFileRoute("/workspace/turismo/frota/$id")({
    try {
  const store = await ensureWorkspaceStoreSettings(context?.queryClient);
  const storeId = store?.id || "";
- const layout = storeId
- ? await getVehicleLayout({ data: { store_id: storeId, layout_id: params.id } }).catch(
- () => null
- )
- : null;
+ const [layout, suppliers] = await Promise.all([
+ storeId
+ ? getVehicleLayout({ data: { store_id: storeId, layout_id: params.id } }).catch(() => null)
+ : Promise.resolve(null),
+ storeId ? listTravelSuppliers({ data: {} }).catch(() => []) : Promise.resolve([]),
+ ]);
  return {
  store,
  layout,
+ suppliers: Array.isArray(suppliers) ? suppliers : [],
  };
    } catch (err) {
      console.error("[loader:workspace.turismo.frota.$id] Unhandled loader error:", err);
      return { store: null, layout: null };
    }
  },
- component: VehicleLayoutEditorPage,
+ component: () => (
+   <NicheOperationalGuard
+     targetNiche="tourism"
+     toolTitle="Editor de Assentos 2D"
+     toolDescription="O editor visual de poltronas e frota rodoviária é exclusivo para agências e fretadoras de turismo."
+   >
+     <VehicleLayoutEditorPage />
+   </NicheOperationalGuard>
+ ),
 });
 
 const TOOL_OPTIONS: Array<{
@@ -51,6 +67,12 @@ const TOOL_OPTIONS: Array<{
  { type: "driver", label: "Motorista", badgeColor: "bg-indigo-100 text-indigo-900 dark:bg-indigo-950 dark:text-indigo-200 border border-indigo-200 dark:border-indigo-800" },
  { type: "guide", label: "Guia", badgeColor: "bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200 border border-violet-200 dark:border-violet-800" },
  { type: "stairs", label: "Escada", badgeColor: "bg-muted text-foreground border border-border" },
+ { type: "frigobar", label: "Frigobar", badgeColor: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200 border border-sky-200 dark:border-sky-800" },
+ { type: "cafeteira", label: "Cafeteira", badgeColor: "bg-warning/15 text-warning-strong border border-warning/40" },
+ { type: "vip_room", label: "Sala VIP", badgeColor: "bg-purple-100 text-purple-900 dark:bg-purple-950 dark:text-purple-200 border border-purple-200 dark:border-purple-800" },
+ { type: "hall", label: "Hall Entrada", badgeColor: "bg-muted text-foreground border border-border" },
+ { type: "geladeira", label: "Geladeira", badgeColor: "bg-cyan-100 text-cyan-900 dark:bg-cyan-950 dark:text-cyan-200 border border-cyan-200 dark:border-cyan-800" },
+ { type: "kitchen", label: "Copa", badgeColor: "bg-warning/15 text-warning-strong border border-warning/40" },
  { type: "empty", label: "Vazio", badgeColor: "bg-background text-muted-foreground border border-border" },
 ];
 
@@ -67,7 +89,7 @@ const CATEGORY_OPTIONS: Array<{
 ];
 
 function VehicleLayoutEditorPage() {
- const { store, layout } = (Route.useLoaderData as any)();
+ const { store, layout, suppliers = [] } = (Route.useLoaderData as any)();
  const router = useRouter();
  const storeId = store?.id || "";
 
@@ -79,12 +101,28 @@ function VehicleLayoutEditorPage() {
  const [activeTool, setActiveTool] = useState<SeatElementType>("seat");
  const [activeCategory, setActiveCategory] = useState<SeatCategory>("executivo");
  const [saving, setSaving] = useState(false);
+ const [duplicating, setDuplicating] = useState(false);
+ const [supplierId, setSupplierId] = useState<string>(layout?.supplier_id || "");
+ const [supplierName, setSupplierName] = useState<string>(layout?.supplier_name || "");
+ const [coachTheme, setCoachTheme] = useState<"modern_light" | "executive_dark" | "panoramic_vip">(
+   layout?.coach_theme || "modern_light",
+ );
+ const [amenitiesSummary, setAmenitiesSummary] = useState<string[]>(
+   Array.isArray(layout?.amenities_summary) ? layout.amenities_summary : ["Ar-condicionado", "Banheiro WC", "Tomada USB"],
+ );
+ const [coachPhotos, setCoachPhotos] = useState<ProposalMediaItem[]>(
+   Array.isArray(layout?.coach_photos) ? layout.coach_photos : [],
+ );
+ const [canvasZoom, setCanvasZoom] = useState<number>(100);
+ const [previewClientMode, setPreviewClientMode] = useState<boolean>(false);
 
  // Modal de edição detalhada de assento
+ const [inspectMode, setInspectMode] = useState<boolean>(false);
  const [selectedSeat, setSelectedSeat] = useState<SeatCell | null>(null);
  const [seatLabel, setSeatLabel] = useState("");
  const [seatCategory, setSeatCategory] = useState<SeatCategory>("executivo");
  const [seatStatus, setSeatStatus] = useState<"available" | "blocked" | "accessible">("available");
+ const [seatFeeReais, setSeatFeeReais] = useState<string>("");
 
  // Modal de presets
  const [presetModalOpen, setPresetModalOpen] = useState(false);
@@ -149,17 +187,24 @@ function VehicleLayoutEditorPage() {
  (cell) => cell.r === r && cell.c === c && cell.deck === activeDeck
  );
 
- // Se pressionar Shift ou Alt ou se for clique em poltrona existente com ferramenta 'seat', abre detalhes
- if (existingIndex >= 0 && seatMap[existingIndex].type === "seat" && (e.shiftKey || e.altKey)) {
+ // Se pressionar Shift/Alt ou modo Inspecionar ativo em poltrona existente, abre detalhes
+ if (existingIndex >= 0 && seatMap[existingIndex].type === "seat" && (inspectMode || e.shiftKey || e.altKey)) {
  const seat = seatMap[existingIndex];
  setSelectedSeat(seat);
  setSeatLabel(seat.label);
  setSeatCategory(seat.category || "executivo");
  setSeatStatus(seat.status || "available");
+ setSeatFeeReais(typeof seat.fee_cents === "number" && seat.fee_cents > 0 ? (seat.fee_cents / 100).toFixed(2) : "");
  return;
  }
 
  let nextMap = [...seatMap];
+
+ const resolveDefaultLabel = (tool: SeatElementType, currentLabel?: string) => {
+ if (tool === "seat") return currentLabel && /^\d+/.test(currentLabel) ? currentLabel : String(totalSeats + 1).padStart(2, "0");
+ if (tool === "aisle" || tool === "empty") return "";
+ return STRUCTURAL_ELEMENT_LABELS[tool] || tool;
+ };
 
  if (existingIndex >= 0) {
  const current = nextMap[existingIndex];
@@ -174,17 +219,7 @@ function VehicleLayoutEditorPage() {
  category: nextCat,
  };
  } else {
- // Altera elemento
- let newLabel = current.label;
- if (activeTool === "seat" && !newLabel) {
- newLabel = String(totalSeats + 1).padStart(2, "0");
- } else if (activeTool === "wc") newLabel = "WC";
- else if (activeTool === "door") newLabel = "Porta";
- else if (activeTool === "driver") newLabel = "Motorista";
- else if (activeTool === "guide") newLabel = "Guia";
- else if (activeTool === "stairs") newLabel = "Escada";
- else if (activeTool === "aisle" || activeTool === "empty") newLabel = "";
-
+ const newLabel = resolveDefaultLabel(activeTool, current.label);
  nextMap[existingIndex] = {
  r,
  c,
@@ -196,15 +231,7 @@ function VehicleLayoutEditorPage() {
  };
  }
  } else {
- // Cria nova célula
- let newLabel = "";
- if (activeTool === "seat") newLabel = String(totalSeats + 1).padStart(2, "0");
- else if (activeTool === "wc") newLabel = "WC";
- else if (activeTool === "door") newLabel = "Porta";
- else if (activeTool === "driver") newLabel = "Motorista";
- else if (activeTool === "guide") newLabel = "Guia";
- else if (activeTool === "stairs") newLabel = "Escada";
-
+ const newLabel = resolveDefaultLabel(activeTool);
  nextMap.push({
  r,
  c,
@@ -224,6 +251,9 @@ function VehicleLayoutEditorPage() {
  const handleSaveSeatDetail = () => {
  if (!selectedSeat) return;
 
+ const parsedFee = Number(String(seatFeeReais || "").replace(",", "."));
+ const feeCents = Number.isFinite(parsedFee) && parsedFee > 0 ? Math.round(parsedFee * 100) : undefined;
+
  const nextMap = seatMap.map((cell) => {
  if (cell.r === selectedSeat.r && cell.c === selectedSeat.c && cell.deck === selectedSeat.deck) {
  return {
@@ -231,6 +261,7 @@ function VehicleLayoutEditorPage() {
  label: seatLabel.trim() || cell.label,
  category: seatCategory,
  status: seatStatus,
+ fee_cents: feeCents,
  };
  }
  return cell;
@@ -242,55 +273,61 @@ function VehicleLayoutEditorPage() {
  toast.success(`Poltrona ${seatLabel} configurada!`);
  };
 
- // Renumeração Sequencial Automática
+ // Renumeração Sequencial Automática ordenada fisicamente por (deck desc, r asc, c asc)
  const handleAutoRenumber = () => {
- let seatNumber = 1;
+ const seatKeys = seatMap
+ .filter((cell) => cell.type === "seat")
+ .sort((a, b) => Number(b.deck || 1) - Number(a.deck || 1) || a.r - b.r || a.c - b.c);
+ const numberByKey = new Map<string, string>();
+ seatKeys.forEach((cell, idx) => {
+ numberByKey.set(`${cell.deck || 1}:${cell.r}:${cell.c}`, String(idx + 1).padStart(2, "0"));
+ });
  const nextMap = seatMap.map((cell) => {
  if (cell.type === "seat") {
- const label = String(seatNumber).padStart(2, "0");
- seatNumber++;
- return { ...cell, label };
+ const key = `${cell.deck || 1}:${cell.r}:${cell.c}`;
+ return { ...cell, label: numberByKey.get(key) || cell.label };
  }
  return cell;
  });
 
  setSeatMap(nextMap);
  pushHistory(nextMap);
- toast.success(`${seatNumber - 1} poltronas renumeradas sequencialmente!`);
+ toast.success(`${seatKeys.length} poltronas renumeradas na ordem física do veículo!`);
  };
 
- // Aplicar Preset de Ônibus
- const handleApplyPreset = (presetType: "exec_46" | "semi_42" | "dd_60" | "micro_28") => {
- let newRows = 12;
- let newCols = 5;
- let isDD = false;
-
- if (presetType === "exec_46") {
- newRows = 12;
- newCols = 5;
- isDD = false;
- } else if (presetType === "semi_42") {
- newRows = 11;
- newCols = 5;
- isDD = false;
- } else if (presetType === "dd_60") {
- newRows = 12;
- newCols = 5;
- isDD = true;
- } else if (presetType === "micro_28") {
- newRows = 8;
- newCols = 4;
- isDD = false;
- }
-
- const generated = generateDefaultBusSeatMap(newRows, newCols, isDD);
- setRows(newRows);
- setCols(newCols);
- setIsDoubleDecker(isDD);
- setSeatMap(generated);
- pushHistory(generated);
+ // Aplicar Preset de Ônibus (10 modelos brasileiros fiéis)
+ const handleApplyPreset = (presetId: FleetPresetId) => {
+ const preset = generateFleetPresetSeatMap(presetId);
+ setRows(preset.rows);
+ setCols(preset.cols);
+ setIsDoubleDecker(preset.is_double_decker);
+ setSeatMap(preset.seat_map);
+ setActiveDeck(preset.is_double_decker ? 2 : 1);
+ pushHistory(preset.seat_map);
  setPresetModalOpen(false);
- toast.success("Planta de veículo aplicada com sucesso!");
+ toast.success(`Planta (${preset.total_capacity} poltronas) aplicada com sucesso!`);
+ };
+
+ // Duplicar Layout de Frota
+ const handleDuplicate = async () => {
+ try {
+ setDuplicating(true);
+ const cloned = await duplicateVehicleLayout({
+ data: {
+ store_id: storeId,
+ layout_id: layout.id,
+ new_name: `${name.trim() || "Mapa"} (Cópia)`,
+ },
+ });
+ toast.success("Mapa duplicado com sucesso!");
+ if (cloned?.id) {
+ router.navigate({ to: "/workspace/turismo/frota/$id" as any, params: { id: cloned.id } as any });
+ }
+ } catch (err: any) {
+ toast.error(err?.message || "Erro ao duplicar mapa");
+ } finally {
+ setDuplicating(false);
+ }
  };
 
  // Salvar no Banco Supabase
@@ -305,6 +342,11 @@ function VehicleLayoutEditorPage() {
  rows,
  cols,
  is_double_decker: isDoubleDecker,
+ supplier_id: supplierId || null,
+ supplier_name: supplierName.trim() || null,
+ coach_theme: coachTheme,
+ amenities_summary: amenitiesSummary,
+ coach_photos: coachPhotos,
  seat_map: seatMap,
  },
  });
@@ -395,6 +437,29 @@ function VehicleLayoutEditorPage() {
  <ListOrdered className="size-3.5 text-primary" /> Renumerar
  </Button>
 
+ {/* Duplicar */}
+ <Button
+ type="button"
+ variant="outline"
+ size="sm"
+ disabled={duplicating}
+ onClick={handleDuplicate}
+ className="h-11 min-h-11 px-3 rounded-lg text-xs gap-2 cursor-pointer"
+ >
+ <Copy className="size-3.5 text-primary" /> {duplicating ? "Copiando..." : "Duplicar"}
+ </Button>
+
+ {/* Prévia Cliente */}
+ <Button
+ type="button"
+ variant={previewClientMode ? "default" : "outline"}
+ size="sm"
+ onClick={() => setPreviewClientMode((v) => !v)}
+ className="h-11 min-h-11 px-3 rounded-lg text-xs gap-2 cursor-pointer"
+ >
+ <Eye className="size-3.5" /> {previewClientMode ? "Voltar ao Editor" : "Prévia Cliente"}
+ </Button>
+
  {/* Salvar */}
  <Button
  type="button"
@@ -407,14 +472,215 @@ function VehicleLayoutEditorPage() {
  </div>
  </div>
 
- {/* ── 2. Paleta de Ferramentas & Categorias de Assento ── */}
- <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+ {/* ── 2. Vínculo com Fornecedor & Personalização do Ônibus ── */}
+ <div className="p-4 rounded-xl bg-card border border-border grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+ <div className="space-y-2">
+ <label className="text-xs font-bold text-foreground block">Fornecedor / Transportadora</label>
+ <select
+ value={supplierId}
+ onChange={(e) => {
+ const id = e.target.value;
+ setSupplierId(id);
+ const found = (suppliers as any[]).find((s) => s.id === id);
+ if (found) setSupplierName(found.name || found.company_name || "");
+ }}
+ className="w-full h-11 px-3 rounded-lg border border-border bg-background text-xs font-semibold"
+ >
+ <option value="">Selecionar fornecedor cadastrado...</option>
+ {(suppliers as any[]).map((sup) => (
+ <option key={sup.id} value={sup.id}>
+ {sup.name || sup.company_name || sup.id}
+ </option>
+ ))}
+ </select>
+ <Input
+ value={supplierName}
+ onChange={(e) => setSupplierName(e.target.value)}
+ placeholder="Ou digite o nome da viação / transportadora"
+ className="h-11 text-xs rounded-lg"
+ />
+ </div>
+
+ <div className="space-y-2">
+ <label className="text-xs font-bold text-foreground block">Estilo Visual do Ônibus</label>
+ <select
+ value={coachTheme}
+ onChange={(e) => setCoachTheme(e.target.value as any)}
+ className="w-full h-11 px-3 rounded-lg border border-border bg-background text-xs font-semibold"
+ >
+ <option value="modern_light">Moderno Claro (Padrão)</option>
+ <option value="executive_dark">Executivo Escuro</option>
+ <option value="panoramic_vip">Panorâmico VIP (DD)</option>
+ </select>
+ </div>
+
+ <div className="space-y-2">
+ <label className="text-xs font-bold text-foreground block">Zoom do Canvas ({canvasZoom}%)</label>
+ <div className="flex items-center gap-2">
+ <Button
+ type="button"
+ variant="outline"
+ onClick={() => setCanvasZoom((z) => Math.max(75, z - 25))}
+ className="h-11 min-h-11 px-3 rounded-lg text-xs gap-1"
+ >
+ <ZoomOut className="size-4" />
+ </Button>
+ <Button
+ type="button"
+ variant="outline"
+ onClick={() => setCanvasZoom(100)}
+ className="h-11 min-h-11 px-3 rounded-lg text-xs font-mono"
+ >
+ {canvasZoom}%
+ </Button>
+ <Button
+ type="button"
+ variant="outline"
+ onClick={() => setCanvasZoom((z) => Math.min(125, z + 25))}
+ className="h-11 min-h-11 px-3 rounded-lg text-xs gap-1"
+ >
+ <ZoomIn className="size-4" />
+ </Button>
+ </div>
+ </div>
+
+ <div className="md:col-span-3 flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
+ <span className="text-xs font-bold text-muted-foreground mr-2">Comodidades visíveis ao cliente:</span>
+ {["Ar-condicionado", "Banheiro WC", "Wi-Fi a bordo", "Tomada USB", "Água / Frigobar", "Cafeteira", "Sala VIP", "Leito Total 180°"].map((item) => {
+ const active = amenitiesSummary.includes(item);
+ return (
+ <Button
+ key={item}
+ type="button"
+ variant={active ? "default" : "outline"}
+ onClick={() =>
+ setAmenitiesSummary((prev) =>
+ prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item],
+ )
+ }
+ className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold"
+ >
+ {item}
+ </Button>
+ );
+ })}
+ </div>
+ <div className="md:col-span-3 pt-2 border-t border-border/60">
+ <MediaGalleryField
+ label="Fotos & Vídeos Reais do Ônibus (Bucket · Visível ao Cliente na Reserva)"
+ items={coachPhotos}
+ onChange={setCoachPhotos}
+ />
+ </div>
+ </div>
+
+ {previewClientMode ? (
+ <div className="p-6 rounded-2xl border border-border bg-muted/20">
+ <BusSeatMap2D
+ layout={{
+ layout_id: layout.id,
+ name: name || layout.name,
+ vehicle_type: layout.vehicle_type || "bus",
+ supplier_name: supplierName || null,
+ coach_theme: coachTheme,
+ amenities_summary: amenitiesSummary,
+ coach_photos: coachPhotos,
+ rows,
+ cols,
+ is_double_decker: isDoubleDecker,
+ deck1_label: isDoubleDecker ? "Piso Inferior" : "Salão Principal",
+ deck2_label: isDoubleDecker ? "Piso Superior" : null,
+ seat_map: seatMap,
+ }}
+ reservations={[]}
+ mode="checkout"
+ viewerRole="public"
+ pricingPolicy={{ seat_selection_mode: "free", default_seat_fee_cents: 0, require_payment_to_select_seat: true, seat_hold_minutes: 15 }}
+ />
+ </div>
+ ) : null}
+
+ {/* ── 2. Studio 2-Pane: Painel Esquerdo (Elementos & Categorias) + Canvas Direito (Frame com Zoom) ── */}
+ <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+ <div className="lg:col-span-4 space-y-4">
  {/* Ferramentas de Pintura */}
  <div className="p-4 rounded-lg bg-card border border-border space-y-3">
- <div className="flex items-center justify-between">
+ <div className="flex flex-wrap items-center justify-between gap-2">
  <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider font-mono">
- Ferramenta de Pintura
+ Ferramenta de Pintura & Dimensões
  </span>
+ <div className="flex flex-wrap items-center gap-2">
+ <button
+ type="button"
+ onClick={() => setInspectMode((v) => !v)}
+ className={cn(
+ "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring h-11 min-h-11 px-3 rounded-lg text-xs font-bold border transition-colors cursor-pointer",
+ inspectMode
+ ? "border-primary bg-primary text-primary-foreground"
+ : "border-border bg-background text-foreground hover:bg-muted",
+ )}
+ >
+ {inspectMode ? "Modo: Editar Poltrona" : "Modo: Pintar Grade"}
+ </button>
+ <div className="flex items-center gap-1 bg-muted p-1 rounded-lg border border-border text-xs">
+ <span className="px-2 font-mono text-muted-foreground">Linhas:</span>
+ <button
+ type="button"
+ onClick={() => setRows((r: number) => Math.max(2, r - 1))}
+ className="h-11 min-h-11 w-11 rounded-md bg-background border border-border font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ aria-label="Remover linha"
+ >
+ -
+ </button>
+ <span className="px-2 font-mono font-bold">{rows}</span>
+ <button
+ type="button"
+ onClick={() => setRows((r: number) => Math.min(24, r + 1))}
+ className="h-11 min-h-11 w-11 rounded-md bg-background border border-border font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ aria-label="Adicionar linha"
+ >
+ +
+ </button>
+ </div>
+ <div className="flex items-center gap-1 bg-muted p-1 rounded-lg border border-border text-xs">
+ <span className="px-2 font-mono text-muted-foreground">Colunas:</span>
+ <button
+ type="button"
+ onClick={() => setCols((c: number) => Math.max(3, c - 1))}
+ className="h-11 min-h-11 w-11 rounded-md bg-background border border-border font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ aria-label="Remover coluna"
+ >
+ -
+ </button>
+ <span className="px-2 font-mono font-bold">{cols}</span>
+ <button
+ type="button"
+ onClick={() => setCols((c: number) => Math.min(6, c + 1))}
+ className="h-11 min-h-11 w-11 rounded-md bg-background border border-border font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ aria-label="Adicionar coluna"
+ >
+ +
+ </button>
+ </div>
+ <button
+ type="button"
+ onClick={() => {
+ setIsDoubleDecker((prev) => {
+ const next = !prev;
+ if (!next) setActiveDeck(1);
+ return next;
+ });
+ }}
+ className={cn(
+ "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring h-11 min-h-11 px-3 rounded-lg text-xs font-bold border transition-colors cursor-pointer",
+ isDoubleDecker
+ ? "border-primary bg-secondary text-foreground"
+ : "border-border bg-background text-muted-foreground hover:text-foreground",
+ )}
+ >
+ {isDoubleDecker ? "Double Decker (2 Pisos)" : "Piso Único"}
+ </button>
+ </div>
  {isDoubleDecker && (
  <div className="flex items-center gap-1 bg-muted p-1 rounded-lg border border-border">
  <button
@@ -470,6 +736,12 @@ function VehicleLayoutEditorPage() {
  tool.type === "driver" && "bg-indigo-600",
  tool.type === "guide" && "bg-violet-600",
  tool.type === "stairs" && "bg-slate-600",
+ tool.type === "frigobar" && "bg-sky-500",
+ tool.type === "geladeira" && "bg-cyan-500",
+ tool.type === "cafeteira" && "bg-warning",
+ tool.type === "kitchen" && "bg-warning",
+ tool.type === "vip_room" && "bg-purple-500",
+ tool.type === "hall" && "bg-muted-foreground",
  tool.type === "empty" && "border border-border"
  )}
  />
@@ -509,8 +781,13 @@ function VehicleLayoutEditorPage() {
  </div>
  </div>
 
- {/* ── 3. Chassi Virtual do Veículo 2D (Apple Grade) ── */}
+ {/* ── 3. Canvas Direito: Chassi Virtual do Veículo 2D em Frame com Zoom ── */}
+ <div className="lg:col-span-8">
  <div className="tab-list flex flex-col items-center justify-center p-6 sm:p-10 rounded-2xl bg-muted border border-border overflow-x-auto no-scrollbar">
+ <div
+   className="transition-transform duration-200 motion-reduce:transition-none"
+   style={{ transform: `scale(${canvasZoom / 100})`, transformOrigin: "top center" }}
+ >
  <div className="text-xs font-mono text-muted-foreground mb-4 flex items-center gap-2">
  <Info className="size-3.5" />
  <span>
@@ -608,6 +885,9 @@ function VehicleLayoutEditorPage() {
  </div>
  </div>
  </div>
+ </div>
+ </div>
+ </div>
 
  {/* ── Sheet de Detalhes da Poltrona (Shift+Clique) ── */}
  <Sheet open={!!selectedSeat} onOpenChange={(open) => !open && setSelectedSeat(null)}>
@@ -655,12 +935,22 @@ function VehicleLayoutEditorPage() {
  <select
  value={seatStatus}
  onChange={(e) => setSeatStatus(e.target.value as any)}
- className="w-full h-9 mt-1 px-3 rounded-lg border border-border bg-background text-xs font-semibold"
+ className="w-full h-11 mt-1 px-3 rounded-lg border border-border bg-background text-xs font-semibold"
  >
  <option value="available">Disponível para Venda</option>
  <option value="accessible">Acessível / PCD (Prioritário)</option>
  <option value="blocked">Bloqueado / Reservado para Staff</option>
  </select>
+ </div>
+
+ <div>
+ <label className="text-xs font-semibold text-foreground">Taxa Adicional desta Poltrona (R$)</label>
+ <Input
+ value={seatFeeReais}
+ onChange={(e) => setSeatFeeReais(e.target.value)}
+ className="mt-1 font-mono rounded-lg h-11"
+ placeholder="0.00 (opcional — sobrescreve taxa padrão)"
+ />
  </div>
  </div>
  </div>
@@ -676,69 +966,46 @@ function VehicleLayoutEditorPage() {
  </SheetContent>
  </Sheet>
 
- {/* ── Sheet de Presets Prontos de Ônibus ── */}
+ {/* ── Sheet de Presets Prontos de Ônibus (10 Modelos Brasileiros) ── */}
  <Sheet open={presetModalOpen} onOpenChange={setPresetModalOpen}>
  <SheetContent side="right" size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl p-6 flex flex-col justify-between overflow-y-auto">
  <div>
  <SheetHeader>
- <SheetTitle className="text-base font-bold">Modelos Prontos de Frota</SheetTitle>
+ <SheetTitle className="text-base font-bold">Modelos Prontos de Frota ({FLEET_MODEL_PRESETS.length})</SheetTitle>
  <SheetDescription className="text-xs text-muted-foreground">
- Selecione um layout padronizado de acordo com o chassi e carroceria do veículo.
+ Selecione um layout fiel com contagem exata de poltronas conforme chassi e carroceria.
  </SheetDescription>
  </SheetHeader>
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-4">
+ {FLEET_MODEL_PRESETS.map((preset) => (
  <button
+ key={preset.id}
  type="button"
- onClick={() => handleApplyPreset("exec_46")}
- className="p-4 rounded-lg border border-border hover:border-primary text-left transition-colors duration-200 hover:bg-muted/40 cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ onClick={() => handleApplyPreset(preset.id)}
+ className={cn(
+ "p-4 rounded-lg border text-left transition-colors duration-200 cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+ preset.id === "dd_43_leito"
+ ? "border-2 border-primary/50 bg-primary/5 hover:border-primary sm:col-span-2"
+ : "border-border hover:border-primary hover:bg-muted/40",
+ )}
  >
- <div className="font-bold text-sm text-foreground flex items-center gap-2">
- <Bus className="size-4 text-primary" /> 46L Executivo
+ <div className="font-bold text-sm text-foreground flex items-center justify-between gap-2">
+ <span className="inline-flex items-center gap-2">
+ {preset.isDoubleDecker ? (
+ <Layers className="size-4 text-primary shrink-0" />
+ ) : (
+ <Bus className="size-4 text-primary shrink-0" />
+ )}
+ <span>{preset.name}</span>
+ </span>
+ <Badge variant="outline" className="text-2xs font-mono shrink-0">
+ {preset.layoutRatio}
+ </Badge>
  </div>
- <p className="text-xs text-muted-foreground">
- Piso Único · 12 fileiras · WC traseiro e porta dianteira.
- </p>
+ <p className="text-xs text-muted-foreground">{preset.subtitle}</p>
  </button>
-
- <button
- type="button"
- onClick={() => handleApplyPreset("semi_42")}
- className="p-4 rounded-lg border border-border hover:border-primary text-left transition-colors duration-200 hover:bg-muted/40 cursor-pointer space-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- >
- <div className="font-bold text-sm text-foreground flex items-center gap-2">
- <Bus className="size-4 text-emerald-500" /> 42L Semi-Leito
- </div>
- <p className="text-xs text-muted-foreground">
- Piso Único · 11 fileiras com maior espaço entre poltronas.
- </p>
- </button>
-
- <button
- type="button"
- onClick={() => handleApplyPreset("dd_60")}
- className="p-4 rounded-lg border border-border hover:border-primary text-left transition-colors duration-200 hover:bg-muted/40 cursor-pointer space-y-1 sm:col-span-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- >
- <div className="font-bold text-sm text-foreground flex items-center gap-2">
- <Layers className="size-4 text-warning-strong" /> 60L Double Decker (G8 DD)
- </div>
- <p className="text-xs text-muted-foreground">
- 2 Pisos · Piso 1: 12 Leito Cama VIP + WC + Escada · Piso 2: 48 Semi-Leito Panorâmico.
- </p>
- </button>
-
- <button
- type="button"
- onClick={() => handleApplyPreset("micro_28")}
- className="p-4 rounded-lg border border-border hover:border-primary text-left transition-colors duration-200 hover:bg-muted/40 cursor-pointer space-y-1 sm:col-span-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- >
- <div className="font-bold text-sm text-foreground flex items-center gap-2">
- <Bus className="size-4 text-indigo-500" /> 28L Micro-ônibus
- </div>
- <p className="text-xs text-muted-foreground">
- Configuração compacta 8 fileiras x 4 colunas para transfers e passeios rápidos.
- </p>
- </button>
+ ))}
  </div>
  </div>
 

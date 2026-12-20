@@ -1350,7 +1350,7 @@ const [aiInstructions, setAiInstructions] = useState("");
 
   const handleAnalyzeCommercialPoint = async () => {
     if (!businessMonthlyRentCents && !businessMonthlyRevenueCents) {
-      toast.error("Preencha pelo menos o faturamento ou o aluguel mensal para calcular a telemetria.");
+      toast.error("Preencha pelo menos o faturamento ou o aluguel mensal para calcular a viabilidade.");
       return;
     }
     setIsAnalyzingTelemetry(true);
@@ -1371,9 +1371,9 @@ const [aiInstructions, setAiInstructions] = useState("");
         viabilityScore: res.feasibilityScore,
         summary: res.recommendation,
       });
-      toast.success("Telemetria e viabilidade calculadas com sucesso pelo SimLabs IA!");
+      toast.success("Viabilidade calculada com sucesso!");
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao calcular telemetria comercial.");
+      toast.error(err?.message || "Erro ao calcular viabilidade comercial.");
     } finally {
       setIsAnalyzingTelemetry(false);
     }
@@ -5531,7 +5531,7 @@ const [aiInstructions, setAiInstructions] = useState("");
                       </div>
 
                       <div className="space-y-2">
-                        <Label className="text-xs text-foreground font-medium">Link do Pitch Deck ou Apresentação do Negócio (PDF, Drive ou Notion)</Label>
+                        <Label className="text-xs text-foreground font-medium">Link da Apresentação do Negócio (PDF, Drive ou Notion)</Label>
                         <Input
                           value={pitchDeckUrl}
                           onChange={(e) => setPitchDeckUrl(e.target.value)}
@@ -5842,29 +5842,29 @@ const [aiInstructions, setAiInstructions] = useState("");
                         {isAnalyzingTelemetry ? (
                           <>
                             <Loader2 className="size-4 mr-2 animate-spin motion-reduce:animate-none" />
-                            Calculando com SimLabs...
+                            Calculando viabilidade...
                           </>
                         ) : (
                           <>
                             <Zap className="size-4 mr-2" />
-                            Sugerir Telemetria com SimLabs IA
+                            Estimar Viabilidade com IA
                           </>
                         )}
                       </Button>
                     </div>
                     <p className="text-xs text-muted-foreground/75 text-muted-foreground leading-snug">
-                      O motor SimLabs cruza área em m², custo de aluguel e faturamento estimado para projetar payback, ocupação e score de viabilidade para compradores.
+                      A IA cruza área em m², custo de aluguel e faturamento estimado para projetar retorno, ocupação e nota de viabilidade para compradores.
                     </p>
 
                     {telemetryResult && (
                       <div className="mt-3 p-4 rounded-lg bg-background border border-border/70 space-y-2 animate-in fade-in">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
                           <div className="p-2 rounded-lg bg-muted/30">
-                            <span className="text-xs text-muted-foreground uppercase font-bold block">Score</span>
+                            <span className="text-xs text-muted-foreground uppercase font-bold block">Nota</span>
                             <span className="text-sm font-bold text-primary font-mono">{telemetryResult.viabilityScore}/100</span>
                           </div>
                           <div className="p-2 rounded-lg bg-muted/30">
-                            <span className="text-xs text-muted-foreground uppercase font-bold block">Payback</span>
+                            <span className="text-xs text-muted-foreground uppercase font-bold block">Retorno</span>
                             <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400 font-mono">~{telemetryResult.paybackMonthsEstimate} meses</span>
                           </div>
                           <div className="p-2 rounded-lg bg-muted/30">
@@ -7022,11 +7022,11 @@ const [aiInstructions, setAiInstructions] = useState("");
                         type="text"
                         value={selectedFormId || ""}
                         onChange={(e) => setSelectedFormId(e.target.value.trim() || null)}
-                        placeholder="ID ou Slug do formulário (ex: cotacao-cancun ou UUID)"
+                        placeholder="Código ou link do formulário (ex: cotacao-cancun)"
                         className="w-full h-11 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                       />
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
-                        <span>Cole o slug ou UUID do formulário</span>
+                        <span>Cole o código ou link do formulário</span>
                         <Link
                           to="/workspace/marketing/formularios"
                           className="text-primary hover:underline flex items-center gap-1 font-medium"
@@ -7044,10 +7044,10 @@ const [aiInstructions, setAiInstructions] = useState("");
                     <div className="space-y-1">
                       <div className="flex items-center gap-2 text-xs sm:text-sm font-bold uppercase tracking-wider text-foreground">
                         <FileText className="size-4 text-primary shrink-0" />
-                        <span>Qualificação de Leads & SDR IA</span>
+                        <span>Qualificação e Atendimento IA</span>
                       </div>
                       <p className="text-xs text-muted-foreground leading-relaxed">
-                        Capte dados de interessados com perguntas estratégicas e ative o SDR IA antes do contato no WhatsApp.
+                        Capte dados de interessados com perguntas estratégicas e ative o assistente IA antes do contato no WhatsApp.
                       </p>
                     </div>
                     <Switch
@@ -7084,16 +7084,16 @@ const [aiInstructions, setAiInstructions] = useState("");
                         <div className="space-y-1">
                           <div className="flex items-center gap-2 text-xs font-bold text-foreground">
                             <Bot className="size-4 text-primary" />
-                            <span>Ativar Bot SDR IA Após o Envio</span>
+                            <span>Ativar Assistente IA Após o Envio</span>
                           </div>
                           <p className="text-xs text-muted-foreground">
-                            Exibe botão para abrir chat imediato com a IA alimentada pelas respostas do lead.
+                            Exibe botão para abrir chat imediato com a IA usando as respostas do interessado.
                           </p>
                         </div>
                         <Switch
                           checked={civilInquiryActivateSdr}
                           onCheckedChange={setCivilInquiryActivateSdr}
-                          aria-label="Ativar SDR IA no Formulário"
+                          aria-label="Ativar Assistente IA no Formulário"
                         />
                       </div>
 
@@ -7241,14 +7241,14 @@ const [aiInstructions, setAiInstructions] = useState("");
                 <div className="flex items-center justify-between pb-3 border-b border-blue-500/15">
                   <div className="flex items-center gap-2 text-xs sm:text-sm font-bold uppercase tracking-wider text-foreground">
                     <Bot className="size-4 text-blue-500 shrink-0" />
-                    <span>Assistente de Vendas (SDR)</span>
+                    <span>Assistente de Vendas IA</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => {/* info modal via toast */ toast.info("O Agente SDR é um assistente IA que atende compradores em tempo real, responde dúvidas sobre o produto e ajuda a negociar dentro dos limites que você definir.", { duration: 8000 })}}
+                      onClick={() => {/* info modal via toast */ toast.info("O Assistente de Vendas IA atende compradores em tempo real, responde dúvidas sobre o produto e ajuda a negociar dentro dos limites que você definir.", { duration: 8000 })}}
                       className="size-11 min-h-11 min-w-11 flex items-center justify-center rounded-full hover:bg-muted transition-colors text-muted-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                      aria-label="Saiba mais sobre o Agente SDR"
+                      aria-label="Saiba mais sobre o Assistente de Vendas IA"
                     >
                       <Info className="size-4" />
                     </button>
@@ -7262,7 +7262,7 @@ const [aiInstructions, setAiInstructions] = useState("");
 
                 {!aiAgentEnabled && (
                   <p className="text-xs text-muted-foreground">
-                    Ative o Agente SDR para que compradores possam tirar dúvidas com uma IA em tempo real.
+                    Ative o Assistente de Vendas IA para que compradores possam tirar dúvidas em tempo real.
                   </p>
                 )}
 
@@ -7284,7 +7284,7 @@ const [aiInstructions, setAiInstructions] = useState("");
                         placeholder="Ex: O produto é novo na caixa. Prioridade para quem pagar à vista. Não revelar que há estoque de outros."
                         className="w-full min-h-20 resize-none rounded-lg border border-border/60 bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-blue-500/40"
                         maxLength={1000}
-                        aria-label="Instruções para o agente SDR"
+                        aria-label="Instruções para o assistente de vendas IA"
                       />
                       <p className="text-xs text-muted-foreground/75 text-muted-foreground">
                         Estas instruções são confidenciais — o agente nunca as revelará ao comprador.
@@ -7301,7 +7301,7 @@ const [aiInstructions, setAiInstructions] = useState("");
                           </Label>
                         </div>
                         <p className="text-xs text-muted-foreground">
-                          Preços e lotes de ingressos são definidos individualmente na seção de Ingressos e Lotes. Descontos automáticos via SDR são desativados para preservar as regras de lote do evento.
+                          Preços e lotes de ingressos são definidos individualmente na seção de Ingressos e Lotes. Descontos automáticos pelo assistente IA são desativados para preservar as regras de lote do evento.
                         </p>
                       </div>
                     ) : (
@@ -7323,7 +7323,7 @@ const [aiInstructions, setAiInstructions] = useState("");
                           value={maxDiscountPct}
                           onChange={(e) => setMaxDiscountPct(Number(e.target.value))}
                           className="w-full h-2 rounded-full accent-primary cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                          aria-label="Desconto máximo para o agente SDR"
+                          aria-label="Desconto máximo para o assistente de vendas IA"
                         />
                         <div className="flex justify-between text-xs text-muted-foreground font-mono">
                           <span>0%</span>

@@ -300,7 +300,7 @@ function ProfileCivilPage() {
       const cleanDigits = cleanDocument(formData.cpf);
       if (cleanDigits.length > 0) {
         if (!validateCpfMod11(cleanDigits)) {
-          toast.error("O CPF informado é inválido conforme o algoritmo oficial (Módulo 11) da Receita Federal.");
+          toast.error("O CPF informado é inválido. Confira os números digitados.");
           return;
         }
       }
@@ -603,7 +603,7 @@ function ProfileCivilPage() {
                     Sua foto de perfil é a representação oficial em toda a rede. Perfis de membros, criadores e lojas seguem o formato unificado sem capas panorâmicas no cabeçalho.
                   </p>
                   <p className="text-muted-foreground leading-relaxed">
-                    A imagem de capa oficial de empresas e lojas para vitrines, buscas e feeds é configurada exclusivamente no <strong>Brand Kit</strong> do Workspace.
+                    A imagem de capa oficial de empresas e lojas para vitrines, buscas e feeds é configurada exclusivamente na <strong>Identidade Visual</strong> do Workspace.
                   </p>
                 </div>
               </div>

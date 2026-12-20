@@ -348,7 +348,7 @@ describe("Workspace Builder — Zero JSON Cru, Roteamento Inteligente & Catálog
 
     expect(html).not.toContain("<textarea");
     expect(html).not.toContain('data-testid="waesy-tiptap-editor"');
-    expect(html).toContain("Abrindo OmniBuilder");
+    expect(html).toContain("Abrindo Construtor de Páginas");
   });
 
   it("delega experiência Omni resolvida via fallback de experience_documents mesmo fora dos 50 primeiros itens do catálogo", () => {
@@ -367,7 +367,7 @@ describe("Workspace Builder — Zero JSON Cru, Roteamento Inteligente & Catálog
 
     expect(html).not.toContain("<textarea");
     expect(html).not.toContain("Projeto não encontrado");
-    expect(html).toContain("Abrindo OmniBuilder");
+    expect(html).toContain("Abrindo Construtor de Páginas");
   });
 
   it("hidrata artefato legado website do Copilot em blocos reais do OmniPageDocumentSchema sem descartar seções", () => {

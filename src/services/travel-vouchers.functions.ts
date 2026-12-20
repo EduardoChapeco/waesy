@@ -54,7 +54,7 @@ export const listTravelVouchers = createServerFn({ method: 'GET' })
     const identity = await getServerIdentity();
     const storeId = store_id || identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     let q = db
@@ -136,7 +136,7 @@ export const createTravelVoucher = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = store_id || identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const effectiveType = voucher_type || 'flight';
     const db = getServerClient();
@@ -255,7 +255,7 @@ export const updateTravelVoucher = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const updatePayload: Record<string, any> = {
@@ -344,7 +344,7 @@ export const duplicateTravelVoucher = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: src, error: fetchErr } = await db
@@ -451,7 +451,7 @@ export const deleteTravelVoucher = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: deletedLv, error: lvErr } = await db
@@ -491,7 +491,7 @@ export const enrichVoucherWithAgentPnrs = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const { data: voucher, error: fetchErr } = await db
@@ -523,12 +523,18 @@ export const enrichVoucherWithAgentPnrs = createServerFn({ method: 'POST' })
       ...(data.transferData || {}),
     };
 
+    const nextObservations =
+      typeof data.agentNotes === "string" && data.agentNotes.trim().length > 0
+        ? [voucher.observations, data.agentNotes.trim()].filter(Boolean).join("\n")
+        : voucher.observations ?? null;
+
     const { data: updated, error: updErr } = await db
       .from('travel_vouchers')
       .update({
         flight_data: updatedFlightData,
         hotel_data: updatedHotelData,
         transfer_data: updatedTransferData,
+        observations: nextObservations,
         status: 'agent_enriched',
         updated_at: new Date().toISOString(),
       })
@@ -556,16 +562,17 @@ export const releaseTripVouchersToTraveler = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não selecionada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
 
-    // Atualiza todos os vouchers da viagem para liberado
+    // Atualiza todos os vouchers da viagem para liberado (travel_vouchers + tourism_vouchers)
+    const nowIso = new Date().toISOString();
     const { data: releasedVouchers, error: relErr } = await db
       .from('travel_vouchers')
       .update({
         status: 'released_to_traveler',
-        updated_at: new Date().toISOString(),
+        updated_at: nowIso,
       })
       .eq('trip_id', data.tripId)
       .eq('store_id', storeId)
@@ -574,6 +581,13 @@ export const releaseTripVouchersToTraveler = createServerFn({ method: 'POST' })
     if (relErr) {
       throw new Error("Erro ao liberar vouchers para o viajante: " + relErr.message);
     }
+
+    // Mantém tourism_vouchers sincronizado sem quebrar caso não haja registro espelho
+    await db
+      .from('tourism_vouchers')
+      .update({ updated_at: nowIso })
+      .eq('trip_id', data.tripId)
+      .eq('store_id', storeId);
 
     // Registra evento canônico na timeline
     await db.from('travel_timeline_events').insert({
@@ -591,6 +605,36 @@ export const releaseTripVouchersToTraveler = createServerFn({ method: 'POST' })
         released_at: new Date().toISOString(),
       },
     });
+
+    // Sincroniza avanço automático no Kanban de Embarques -> vouchers_ready (não-bloqueante)
+    try {
+      const { data: tripRow } = await db
+        .from('tourism_trips')
+        .select('id, client_name, client_whatsapp, destination_city, title, travel_start_date, travel_end_date, adults_count, children_count, flights, hotels')
+        .eq('id', data.tripId)
+        .eq('store_id', storeId)
+        .maybeSingle();
+
+      if (tripRow?.travel_start_date) {
+        const { upsertDepartureCardForTripServer } = await import('./travel-departures-sync.server');
+        await upsertDepartureCardForTripServer(db, {
+          storeId,
+          tripId: tripRow.id,
+          clientName: tripRow.client_name || tripRow.title || 'Passageiro',
+          clientPhone: tripRow.client_whatsapp || null,
+          destination: tripRow.destination_city || tripRow.title || 'Destino',
+          departureDate: tripRow.travel_start_date,
+          returnDate: tripRow.travel_end_date || null,
+          passengersCount: Math.max(1, Number(tripRow.adults_count || 0) + Number(tripRow.children_count || 0)),
+          flights: tripRow.flights,
+          hotels: tripRow.hotels,
+          promoteToStage: 'vouchers_ready',
+          seedChecklistIfMissing: true,
+        });
+      }
+    } catch (depErr) {
+      console.warn('[releaseTripVouchersToTraveler] Aviso ao sincronizar Embarques:', depErr);
+    }
 
     return {
       success: true,
@@ -647,7 +691,7 @@ export const getVoucherStudioById = createServerFn({ method: 'GET' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error('Loja não selecionada.');
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
 
@@ -870,7 +914,7 @@ export const saveVoucherStudio = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error('Loja não selecionada.');
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const nowIso = new Date().toISOString();
@@ -1041,7 +1085,7 @@ export const createDraftVoucherForStudio = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = data?.store_id || identity.store_id;
     if (!storeId) throw new Error('Loja não selecionada.');
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const randomSuffix = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
@@ -1134,7 +1178,7 @@ export const createAndLinkTripForVoucher = createServerFn({ method: 'POST' })
     const identity = await getServerIdentity();
     const storeId = identity.store_id;
     if (!storeId) throw new Error('Loja não selecionada.');
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, undefined, storeId);
 
     const db = getServerClient();
     const randSuffix = randomUUID().replace(/-/g, '').slice(0, 4).toUpperCase();

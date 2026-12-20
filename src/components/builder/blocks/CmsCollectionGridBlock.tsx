@@ -41,27 +41,68 @@ export const CmsCollectionGridBlock: React.FC<CmsCollectionGridBlockProps> = ({
   const brandScope = useBrandedAppScope();
   const sectionStyle = getSectionStyle(styling, isMobile);
 
+  // V06 (O22): Vínculo explícito — nunca faz fallback implícito para cmsCollections[0].
+  const explicitKey = data?.collectionSlug?.trim() || "";
   const matchedCollection =
     activeCmsCollection ||
-    (data?.collectionSlug
+    (explicitKey
       ? (cmsCollections || []).find(
-          (c: any) => c.slug === data.collectionSlug || c.id === data.collectionSlug,
+          (c: any) => c?.slug === explicitKey || c?.id === explicitKey,
         )
-      : cmsCollections?.[0]) ||
+      : null) ||
     null;
 
   const items: any[] = React.useMemo(() => {
-    if (Array.isArray(cmsItems) && cmsItems.length > 0) return cmsItems;
-    if (Array.isArray(matchedCollection?.items)) {
-      return matchedCollection.items.map((it: any) => ({
+    if (!matchedCollection) return [];
+    const targetId = matchedCollection.id;
+    const rawItems =
+      Array.isArray(matchedCollection.items)
+        ? matchedCollection.items
+        : Array.isArray(cmsItems)
+          ? cmsItems.filter(
+              (it: any) => !it?.collection_id || !targetId || it.collection_id === targetId,
+            )
+          : [];
+
+    const visibleItems = isEditing
+      ? rawItems
+      : rawItems.filter((it: any) => !it?.status || it.status === "published");
+
+    return visibleItems.map((it: any) => {
+      const payload = it?.data && typeof it.data === "object" ? it.data : {};
+      const resolvedTitle =
+        it.title ||
+        payload.title ||
+        payload.titulo ||
+        payload.name ||
+        payload.nome ||
+        Object.values(payload).find((v) => typeof v === "string" && v.trim().length > 0) ||
+        "Item";
+      const resolvedSubtitle =
+        it.subtitle ||
+        payload.subtitle ||
+        payload.subtitulo ||
+        payload.description ||
+        payload.descricao;
+      const resolvedPrice = it.price ?? payload.price ?? payload.preco;
+      const resolvedImageUrl =
+        it.image_url ||
+        it.imageUrl ||
+        payload.image_url ||
+        payload.imageUrl ||
+        payload.imagem ||
+        payload.foto;
+      return {
         ...it,
-        ...(it.data && typeof it.data === "object" ? it.data : {}),
+        ...payload,
         id: it.id,
-        title: it.title || it.data?.title || "Item",
-      }));
-    }
-    return [];
-  }, [cmsItems, matchedCollection]);
+        title: resolvedTitle,
+        ...(resolvedSubtitle ? { subtitle: resolvedSubtitle } : {}),
+        ...(resolvedPrice !== undefined && resolvedPrice !== null ? { price: resolvedPrice } : {}),
+        ...(resolvedImageUrl ? { image_url: resolvedImageUrl } : {}),
+      };
+    });
+  }, [cmsItems, matchedCollection, isEditing]);
 
   if (items.length === 0 && !isEditing && data?.showEmptyState === false) {
     return null;

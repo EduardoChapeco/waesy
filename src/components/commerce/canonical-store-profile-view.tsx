@@ -40,6 +40,8 @@ import { useCartContext } from "@/lib/cart-context";
 import { SocialCardGeneratorModal } from "@/components/studio/SocialCardGeneratorModal";
 import { PromotionalFlyersRail } from "@/components/commerce/flyers/promotional-flyers-rail";
 import { listActiveStoreFlyers, type PromotionalFlyerDTO } from "@/services/store-flyers.functions";
+import { ServicePackagesRail } from "@/components/commerce/service-packages-rail";
+import { listPublicStorePackages } from "@/services/service-packages.functions";
 import { ClaimBusinessModal } from "@/components/commerce/claim-business-modal";
 import { ProductAiSdrChat } from "@/components/commerce/product-ai-sdr-chat";
 import { TetrisActionGrid } from "@/components/layout/tetris-action-grid";
@@ -138,8 +140,9 @@ export function CanonicalStoreProfileView({
   const [isSocialStudioOpen, setIsSocialStudioOpen] = useState(false);
   const [isClaimModalOpen, setIsClaimModalOpen] = useState(false);
 
-  // Encartes Promocionais da Semana / Mês
+  // Encartes Promocionais da Semana / Mês e Pacotes/Combos
   const [flyersList, setFlyersList] = useState<PromotionalFlyerDTO[]>(flyers || []);
+  const [storePackages, setStorePackages] = useState<any[]>([]);
 
   useEffect(() => {
     if (flyers && flyers.length > 0) {
@@ -148,6 +151,13 @@ export function CanonicalStoreProfileView({
       listActiveStoreFlyers({ data: { storeId: store.id } })
         .then((res) => {
           if (res && res.length > 0) setFlyersList(res);
+        })
+        .catch(() => {});
+    }
+    if (store?.id) {
+      listPublicStorePackages({ data: { store_id: store.id } })
+        .then((res) => {
+          if (Array.isArray(res) && res.length > 0) setStorePackages(res);
         })
         .catch(() => {});
     }
@@ -1359,6 +1369,12 @@ function cleanAddressSegment(text: string): string {
                     />
                   </div>
                 )}
+
+              {storePackages.length > 0 && (
+                <div className="space-y-2">
+                  <ServicePackagesRail packages={storePackages} />
+                </div>
+              )}
 
               {/* Renderização Dinâmica das Seções Configuradas */}
               {vitrineSections
@@ -2805,7 +2821,7 @@ function cleanAddressSegment(text: string): string {
                     href={companyLegalFicha.backlinks.canonicalStoreUrl}
                     className="inline-flex h-11 min-h-11 items-center justify-center rounded-lg border border-border bg-background px-4 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    URL Canônica da Vitrine
+                    Endereço Oficial da Vitrine
                   </a>
                   <a
                     href={companyLegalFicha.backlinks.canonicalDirectoryUrl}
@@ -3124,7 +3140,7 @@ function cleanAddressSegment(text: string): string {
               {/* Uploads de Capa (21:9) e Logo (1:1) */}
               <div className="space-y-3 p-4 rounded-lg bg-muted/20 border border-border/50">
                 <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider block">
-                  Identidade Visual Canônica
+                  Identidade Visual
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -3152,7 +3168,7 @@ function cleanAddressSegment(text: string): string {
                       className="w-full h-11 min-h-11 rounded-lg text-xs font-semibold gap-2"
                     >
                       <Link to="/workspace/marketing/brand-kit">
-                        <span>Gerenciar no Brand Kit</span>
+                        <span>Gerenciar Identidade Visual</span>
                         <ArrowRight className="size-4" />
                       </Link>
                     </Button>

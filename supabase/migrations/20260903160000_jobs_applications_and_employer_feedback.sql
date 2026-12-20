@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS public.job_applications (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-ALTER TABLE public.classified_applications
+ALTER TABLE IF EXISTS public.classified_applications
   ADD COLUMN IF NOT EXISTS last_salary_cents BIGINT,
   ADD COLUMN IF NOT EXISTS salary_expectation_cents BIGINT,
   ADD COLUMN IF NOT EXISTS previous_company_name TEXT,

@@ -2358,7 +2358,7 @@ export const Customer360Sidebar: React.FC<Customer360SidebarProps> = ({
               </span>
             )}
             <span className="text-xs font-mono font-bold text-emerald-600">
-              LTV: {formatBRL((metrics?.ltv_cents || 0) / 100)}
+              Total comprado: {formatBRL((metrics?.ltv_cents || 0) / 100)}
             </span>
           </div>
         </div>

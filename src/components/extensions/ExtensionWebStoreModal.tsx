@@ -121,7 +121,7 @@ const EXTENSION_CATALOG: Record<
     category: "Comunicação & Vendas",
     description:
       "Extrai participantes de grupos e conversas do WhatsApp Web incluindo listas longas virtualizadas no painel de membros e modal 'Ver todos', normalizando telefones brasileiros (+55) sem rebaixar clientes já cadastrados.",
-    badgeText: "Governança Zero-Trust",
+    badgeText: "Governança e Segurança",
     filename: "waesy-ingest-whatsapp-v2.2.zip",
     features: [
       {
@@ -371,15 +371,7 @@ export function ExtensionWebStoreModal({
         </DialogHeader>
 
         {/* Top Header / Web Store Hero */}
-        <div className="relative bg-muted/40 border-b border-border p-6 sm:p-8">
-          <button
-            type="button"
-            onClick={onClose}
-            className="absolute top-4 right-4 text-muted-foreground hover:text-foreground h-11 min-h-11 w-11 flex items-center justify-center rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label="Fechar Vitrine"
-          >
-            <X className="size-5" />
-          </button>
+        <div className="relative bg-muted/40 border-b border-border p-6 pr-16 sm:p-8 sm:pr-16">
 
           <div className="flex flex-col sm:flex-row items-start gap-5">
             <div className="size-16 sm:size-20 rounded-2xl bg-background border border-border flex items-center justify-center p-3 shrink-0">

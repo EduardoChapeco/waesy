@@ -69,8 +69,14 @@ export const Route = createFileRoute("/painel")({
       billing: typeof search.billing === "string" ? search.billing : undefined,
     };
   },
+  loaderDeps: ({ search }) => ({
+    returnUrl: search.returnUrl,
+    vertical: search.vertical,
+    niche: search.niche,
+    sku: search.sku,
+  }),
   loader: async (ctx: any) => {
-    const search = ctx?.search || ctx?.deps;
+    const search = ctx?.deps || ctx?.search;
     try {
       const session = await getUserSession();
       if (session?.id) {

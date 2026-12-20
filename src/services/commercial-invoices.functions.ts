@@ -198,9 +198,9 @@ export const getStoreCommercialPaymentConfig = createServerFn({ method: "POST" }
       ""
     ).trim();
 
-    const maxInstallments = Number(paySettings.max_installments ?? 12);
-    const interestFreeInstallments = Number(paySettings.interest_free_installments ?? 3);
-    const installmentInterestRate = Number(paySettings.installment_interest_rate ?? 2.99);
+    const maxInstallments = Number(paySettings.max_installments ?? 1);
+    const interestFreeInstallments = Number(paySettings.interest_free_installments ?? 0);
+    const installmentInterestRate = Number(paySettings.installment_interest_rate ?? 0);
     const pixDiscountPercentage = Number(paySettings.pix_discount_percentage ?? 0);
     const paymentInstructions = (store?.payment_instructions || paySettings.instructions || "").trim();
 

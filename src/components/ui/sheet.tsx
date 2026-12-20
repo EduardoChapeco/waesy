@@ -7,6 +7,8 @@ import { X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
+import { getOverlayHeaderClearanceClasses } from "@/components/ui/overlay-header-clearance";
+import { useAppThemeScope } from "@/features/branded-app/theme/AppThemeScope";
 
 const Sheet = SheetPrimitive.Root;
 
@@ -70,13 +72,15 @@ export interface SheetContentProps
     React.ComponentPropsWithoutRef<typeof SheetPrimitive.Content>,
     VariantProps<typeof sheetVariants> {
   windowVariant?: SheetWindowVariant;
+  hideCloseButton?: boolean;
 }
 
 const SheetContent = React.forwardRef<
   React.ElementRef<typeof SheetPrimitive.Content>,
   SheetContentProps
->(({ side, size = "default", windowVariant = "auto", className, children, ...props }, ref) => {
+>(({ side, size = "default", windowVariant = "auto", hideCloseButton = false, className, children, ...props }, ref) => {
   const { isCompact } = useWindowSizeClass();
+  const appThemeScope = useAppThemeScope();
 
   const resolvedSide =
     side ??
@@ -89,7 +93,7 @@ const SheetContent = React.forwardRef<
       : "right");
 
   return (
-    <SheetPortal>
+    <SheetPortal container={appThemeScope?.portalContainer ?? undefined}>
       <SheetOverlay />
       <SheetPrimitive.Content
         ref={ref}
@@ -105,10 +109,12 @@ const SheetContent = React.forwardRef<
         {resolvedSide === "bottom" && (
           <div className="mx-auto w-12 h-1 rounded-full bg-muted-foreground/30 mb-4 shrink-0" aria-hidden="true" />
         )}
-        <SheetPrimitive.Close className="absolute right-4 top-4 top-safe flex size-11 min-h-11 min-w-11 items-center justify-center rounded-lg ring-offset-background cursor-pointer transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none z-10 touch-manipulation">
-          <X className="size-4" />
-          <span className="sr-only">Fechar</span>
-        </SheetPrimitive.Close>
+        {!hideCloseButton && (
+          <SheetPrimitive.Close className="absolute right-4 top-4 top-safe flex size-11 min-h-11 min-w-11 items-center justify-center rounded-lg ring-offset-background cursor-pointer transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none z-10 touch-manipulation">
+            <X className="size-4" />
+            <span className="sr-only">Fechar</span>
+          </SheetPrimitive.Close>
+        )}
         {children}
       </SheetPrimitive.Content>
     </SheetPortal>
@@ -117,15 +123,25 @@ const SheetContent = React.forwardRef<
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
 const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col space-y-2 text-left pt-1 pr-8", className)} {...props} />
+  <div
+    className={cn(
+      "flex flex-col space-y-2 text-left pt-1",
+      className,
+      ...getOverlayHeaderClearanceClasses(className),
+    )}
+    {...props}
+  />
 );
 SheetHeader.displayName = "SheetHeader";
 
 const SheetFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
- <div
- className={cn("flex flex-col-reverse sm:flex-row sm:justify-end sm:space-x-2", className)}
- {...props}
- />
+  <div
+    className={cn(
+      "flex flex-col-reverse sm:flex-row sm:flex-wrap sm:justify-end gap-2",
+      className,
+    )}
+    {...props}
+  />
 );
 SheetFooter.displayName = "SheetFooter";
 

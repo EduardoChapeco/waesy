@@ -660,8 +660,19 @@ export function AppClientPortalTab({
             {data.trips.map((trip) => (
               <article
                 key={trip.id}
-                className="rounded-2xl border border-border bg-card p-4 flex flex-col justify-between gap-3"
+                className="rounded-2xl border border-border bg-card overflow-hidden flex flex-col justify-between"
               >
+                {trip.cover_image_url && (
+                  <div className="w-full h-32 sm:h-40 bg-muted overflow-hidden">
+                    <img
+                      src={trip.cover_image_url}
+                      alt={trip.title}
+                      className="size-full object-cover"
+                      loading="lazy"
+                    />
+                  </div>
+                )}
+                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-sm font-bold text-foreground truncate">{trip.title}</h4>
@@ -670,9 +681,14 @@ export function AppClientPortalTab({
                   {trip.destination && (
                     <p className="text-xs text-muted-foreground">{trip.destination}</p>
                   )}
-                  <div className="flex items-center gap-3 text-xs text-muted-foreground font-mono">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground font-mono">
                     {trip.locator_code && <span>LOC: {trip.locator_code}</span>}
                     {trip.departure_date && <span>Saída: {formatDate(trip.departure_date)}</span>}
+                    {(trip as any).boarding_card?.stage && (
+                      <Badge variant="secondary" className="text-2xs font-sans">
+                        Embarque: {(trip as any).boarding_card.stage}
+                      </Badge>
+                    )}
                   </div>
                 </div>
 
@@ -711,6 +727,7 @@ export function AppClientPortalTab({
                       </Button>
                     )}
                   </div>
+                </div>
                 </div>
               </article>
             ))}

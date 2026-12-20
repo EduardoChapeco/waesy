@@ -7,6 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { recordTimeClock, listEmployeeTimeEntries, listEmployeePayslips, acknowledgePayslip, createEmployeeRequest, getMyEmployeeRecord } from "@/services/hr.functions";
+import { getRevenueGoalsAndForecast } from "@/services/revenue-goals.functions";
+import { EmployeeCommercialProfilePanel } from "@/components/tourism/EmployeeCommercialProfilePanel";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatDateTime, formatTimeOnly } from "@/lib/datetime";
 import { EmployeeDocumentsPanel } from "@/components/employee/employee-documents-panel";
 import { SavedSignatureSettingsCard } from "@/components/contracts/saved-signature-settings";
@@ -51,6 +54,20 @@ function ColaboradorPortalPage() {
     enabled: !!employeeId,
   });
 
+  const [competenceMonth] = useState<string>(
+    `${new Date().getUTCFullYear()}-${String(new Date().getUTCMonth() + 1).padStart(2, "0")}`,
+  );
+
+  const [goalYear, goalMonth] = competenceMonth.split("-").map((n) => parseInt(n, 10));
+  const { data: myGoalsData } = useQuery({
+    queryKey: ["my-goals-portal", employeeId, competenceMonth],
+    queryFn: () =>
+      getRevenueGoalsAndForecast({
+        data: { year: goalYear || undefined, month: goalMonth || undefined },
+      }),
+    enabled: activeTab === "comissoes",
+  });
+
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000);
     if (navigator.geolocation) {
@@ -88,7 +105,7 @@ function ColaboradorPortalPage() {
           requestType: requestType as any,
           title: requestTitle,
           description: requestDesc,
-          amountCents: requestAmount ? Math.round(parseFloat(requestAmount) * 100) : undefined,
+          amountCents: requestAmount ? (parseReaisToCents(requestAmount) ?? undefined) : undefined,
         },
       }),
     onSuccess: () => {
@@ -165,6 +182,14 @@ function ColaboradorPortalPage() {
             </button>
             <button onClick={() => setActiveTab("documentos")} className={`min-h-11 px-4 rounded-lg text-xs font-semibold shrink-0 focus-visible:ring-2 focus-visible:ring-primary ${activeTab === "documentos" ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground"}`}>
               Documentos & Políticas
+            </button>
+            <button
+              onClick={() => setActiveTab("comissoes")}
+              className={`min-h-11 px-4 rounded-lg text-xs font-semibold shrink-0 focus-visible:ring-2 focus-visible:ring-primary ${
+                activeTab === "comissoes" ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Vendas & Comissões
             </button>
           </div>
         </div>
@@ -387,6 +412,63 @@ function ColaboradorPortalPage() {
               <EmployeeDocumentsPanel
                 employeeId={employeeId}
                 storeId={employee?.store_id}
+              />
+            </div>
+          </div>
+        )}
+
+        {activeTab === "comissoes" && (
+          <div className="space-y-6">
+            {myGoalsData && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-card border border-border rounded-lg p-4 space-y-1">
+                  <span className="text-xs text-muted-foreground block">Minha Meta Individual</span>
+                  <span className="text-lg font-bold tabular-nums text-foreground">
+                    {myGoalsData.monthly_goal_cents > 0
+                      ? formatMoney(myGoalsData.monthly_goal_cents)
+                      : "Sem meta"}
+                  </span>
+                  <span className="text-xs text-muted-foreground block">
+                    {myGoalsData.monthly_goal_cents > 0
+                      ? `${myGoalsData.percent_achieved}% atingido`
+                      : "Definida pela gestão"}
+                  </span>
+                </div>
+                <div className="bg-card border border-border rounded-lg p-4 space-y-1">
+                  <span className="text-xs text-muted-foreground block">Previsão do Mês</span>
+                  <span className="text-lg font-bold tabular-nums text-primary">
+                    {formatMoney(myGoalsData.projected_closing_cents || 0)}
+                  </span>
+                  <span className="text-xs text-muted-foreground block">
+                    {myGoalsData.projected_percent || 0}% estimado
+                  </span>
+                </div>
+                <div className="bg-card border border-border rounded-lg p-4 space-y-1">
+                  <span className="text-xs text-muted-foreground block">Ritmo Diário</span>
+                  <span className="text-lg font-bold tabular-nums text-foreground">
+                    {formatMoney(myGoalsData.daily_run_rate_cents || 0)}
+                  </span>
+                  <span className="text-xs text-muted-foreground block">
+                    Necessário: {formatMoney(myGoalsData.required_daily_run_rate_cents || 0)}
+                  </span>
+                </div>
+                <div className="bg-card border border-border rounded-lg p-4 space-y-1">
+                  <span className="text-xs text-muted-foreground block">Ticket Médio</span>
+                  <span className="text-lg font-bold tabular-nums text-foreground">
+                    {formatMoney(myGoalsData.average_ticket_cents || 0)}
+                  </span>
+                  <span className="text-xs text-muted-foreground block">
+                    {myGoalsData.orders_count || 0} venda(s)
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="bg-card border border-border rounded-lg p-4 sm:p-5">
+              <EmployeeCommercialProfilePanel
+                employeeId={employeeId}
+                profileId={(employee as any)?.profile_id || undefined}
+                competenceMonth={competenceMonth}
               />
             </div>
           </div>

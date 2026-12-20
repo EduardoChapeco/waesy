@@ -1,7 +1,7 @@
 import React from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { formatMoney } from "@/lib/money";
 import {
@@ -53,8 +53,8 @@ export function StudioSupplierInstallmentsCard({
             <option value="">Selecionar fornecedor para sincronizar...</option>
             {suppliers.map((sup) => (
               <option key={sup.id} value={sup.id}>
-                {sup.name} ({sup.max_card_installments ?? 12}x Cartão /{" "}
-                {sup.max_boleto_installments ?? 12}x Boleto)
+                {sup.name} ({sup.max_card_installments ?? 1}x Cartão /{" "}
+                {sup.max_boleto_installments ?? 1}x Boleto)
               </option>
             ))}
           </select>
@@ -66,16 +66,15 @@ export function StudioSupplierInstallmentsCard({
           <Label className="text-2xs text-muted-foreground font-semibold">
             Cartão (1 a 36x)
           </Label>
-          <Input
-            type="number"
+          <NumericField
             min={1}
             max={36}
+            fallbackValue={12}
             value={resolvedInstallments.maxCardInstallments}
-            onChange={(e) => {
-              const nextCard = clampInstallments(e.target.value, 12);
+            onChange={(nextCard) => {
               onApplyPolicy(
                 normalizeSupplierPaymentPolicy({
-                  maxCardInstallments: nextCard,
+                  maxCardInstallments: clampInstallments(nextCard, 12),
                   maxBoletoInstallments: resolvedInstallments.maxBoletoInstallments,
                   cardInterestFree: resolvedInstallments.cardInterestFree,
                   allowedPaymentMethods: ["pix", "credit_card", "boleto"],
@@ -89,17 +88,16 @@ export function StudioSupplierInstallmentsCard({
           <Label className="text-2xs text-muted-foreground font-semibold">
             Boleto (1 a 36x)
           </Label>
-          <Input
-            type="number"
+          <NumericField
             min={1}
             max={36}
+            fallbackValue={12}
             value={resolvedInstallments.maxBoletoInstallments}
-            onChange={(e) => {
-              const nextBoleto = clampInstallments(e.target.value, 12);
+            onChange={(nextBoleto) => {
               onApplyPolicy(
                 normalizeSupplierPaymentPolicy({
                   maxCardInstallments: resolvedInstallments.maxCardInstallments,
-                  maxBoletoInstallments: nextBoleto,
+                  maxBoletoInstallments: clampInstallments(nextBoleto, 12),
                   cardInterestFree: resolvedInstallments.cardInterestFree,
                   allowedPaymentMethods: ["pix", "credit_card", "boleto"],
                 }),

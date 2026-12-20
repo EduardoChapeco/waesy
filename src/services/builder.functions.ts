@@ -259,14 +259,25 @@ async function hydrateBindings(
       try {
         const { data: reviews } = await db
           .from("reviews")
-          .select("id, rating, comment, reviewer_name, profiles(full_name, avatar_url)")
+          .select("id, rating, comment, reviewer_name, user_id")
           .eq("status", "approved")
           .eq("store_id", store_id)
           .order("created_at", { ascending: false })
           .limit(maxReviewsLimit);
         if (reviews) {
+          const userIds = Array.from(new Set(reviews.map((r: any) => r.user_id).filter(Boolean)));
+          const profileMap = new Map<string, any>();
+          if (userIds.length > 0) {
+            const { data: profileRows } = await db
+              .from("profiles")
+              .select("id, full_name, avatar_url")
+              .in("id", userIds);
+            for (const p of profileRows || []) {
+              profileMap.set(p.id, p);
+            }
+          }
           cache.reviews = reviews.map((r: any) => {
-            const profile = (r.profiles as any) || {};
+            const profile = (r.user_id ? profileMap.get(r.user_id) : null) || {};
             const authorName = (r.reviewer_name as string | null) || profile.full_name || "Cliente";
             return {
               author: authorName,
@@ -345,7 +356,7 @@ async function hydrateBindings(
         const { data: classifieds } = await db
           .from("classifieds")
           .select(
-            "id, title, content, category, price_cents, created_at, profiles(full_name, avatar_url)",
+            "id, title, content, category, price_cents, created_at, profiles!author_profile_id(full_name, avatar_url)",
           )
           .eq("status", "active")
           .order("created_at", { ascending: false })
@@ -595,6 +606,7 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
   banners: Array<Record<string, any>>;
   hotpages: Array<Record<string, any>>;
   reviews: Array<Record<string, any>>;
+  cmsCollections: Array<Record<string, any>>;
 }> {
   const safeQuery = async (promise: PromiseLike<{ data?: any }>): Promise<Array<Record<string, any>>> => {
     try {
@@ -633,7 +645,7 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
             .from("store_promotional_flyers")
             .select("*")
             .eq("store_id", storeId)
-            .eq("is_active", true)
+            .eq("status", "active")
             .order("created_at", { ascending: false })
             .limit(16),
         )
@@ -687,7 +699,7 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
       ? safeQuery(
           db
             .from("reviews")
-            .select("id, rating, comment, reviewer_name, created_at, profiles(full_name, avatar_url)")
+            .select("id, rating, comment, reviewer_name, created_at, user_id")
             .eq("status", "approved")
             .eq("store_id", storeId)
             .order("created_at", { ascending: false })
@@ -696,8 +708,19 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
       : Promise.resolve([]),
   ]);
 
+  const reviewUserIds = Array.from(new Set(rawReviews.map((r: any) => r.user_id).filter(Boolean)));
+  const reviewProfileMap = new Map<string, any>();
+  if (reviewUserIds.length > 0) {
+    const profileRows = await safeQuery(
+      db.from("profiles").select("id, full_name, avatar_url").in("id", reviewUserIds),
+    );
+    for (const p of profileRows) {
+      reviewProfileMap.set(p.id, p);
+    }
+  }
+
   const reviews = rawReviews.map((r: any) => {
-    const profile = (r.profiles as any) || {};
+    const profile = (r.user_id ? reviewProfileMap.get(r.user_id) : null) || {};
     const authorName = (r.reviewer_name as string | null) || profile.full_name || "Cliente";
     return {
       id: r.id,
@@ -714,7 +737,12 @@ async function hydrateOmniVitrineCollections(db: any, storeId: string | null): P
     };
   });
 
-  return { classifieds, posts, flyers, events, jobs, stores, banners, hotpages, reviews };
+  const { loadPublicCmsCollectionsInternal } = await import("@/services/cms-collections.functions");
+  const cmsCollections = storeId
+    ? ((await loadPublicCmsCollectionsInternal(db, storeId)) as Array<Record<string, any>>)
+    : [];
+
+  return { classifieds, posts, flyers, events, jobs, stores, banners, hotpages, reviews, cmsCollections };
 }
 
 export const getExperienceDocument = createServerFn({ method: "GET" })
@@ -781,7 +809,7 @@ export const getExperienceDocument = createServerFn({ method: "GET" })
           ? Promise.resolve(
               db
                 .from("stores")
-                .select("id, name, slug, description, niche, segment, category, address, city, state, phone, email, cnpj, verified_badge_url, settings")
+                .select("id, name, slug, description, primary_niche_id, vertical_sku, address, city, state, phone, email, cnpj, verified_badge_url, settings")
                 .eq("id", storeId)
                 .maybeSingle(),
             ).then(
@@ -2806,7 +2834,7 @@ export const saveBuilderNodes = createServerFn({ method: "POST" })
       // 0. Validate ownership and get version info
       const { data: versionCheck, error: vErr } = await db
         .from("experience_versions")
-        .select("id, status, document_id, version_number, experience_documents!inner(store_id)")
+        .select("id, status, document_id, version_number, experience_documents!document_id!inner(store_id)")
         .eq("id", input.version_id)
         .maybeSingle();
 
@@ -2951,7 +2979,7 @@ export const publishBuilderVersion = createServerFn({ method: "POST" })
       // 1. Validação de posse do documento
       const { data: version, error: vErr } = await db
         .from("experience_versions")
-        .select("id, document_id, version_number, status, experience_documents!inner(store_id)")
+        .select("id, document_id, version_number, status, experience_documents!document_id!inner(store_id)")
         .eq("id", input.version_id)
         .maybeSingle();
 
@@ -3039,7 +3067,7 @@ export const publishBuilderVersion = createServerFn({ method: "POST" })
         input.version_id,
         { document_id: version.document_id, version_number: version.version_number, nodes_count: input.nodes.length },
         {
-          description: `Publicou versão v${version.version_number} no OmniBuilder (${input.nodes.length} blocos)`,
+          description: `Publicou versão v${version.version_number} no Construtor de Páginas (${input.nodes.length} blocos)`,
           route: "builder.publishBuilderVersion",
         },
       ).catch(() => {});
@@ -3111,7 +3139,7 @@ export const getBuilderReviews = createServerFn({ method: "GET" }).handler(async
     const db = getServerClient();
     const { data, error } = await db
       .from("reviews")
-      .select("id, rating, comment, user_id, profiles(full_name, avatar_url)")
+      .select("id, rating, comment, user_id")
       .eq("store_id", authCtx.storeId)
       .eq("status", "approved")
       .not("comment", "is", null)
@@ -3121,8 +3149,20 @@ export const getBuilderReviews = createServerFn({ method: "GET" }).handler(async
 
     if (error) throw error;
 
+    const userIds = Array.from(new Set((data || []).map((r) => r.user_id).filter(Boolean)));
+    const profileMap = new Map<string, any>();
+    if (userIds.length > 0) {
+      const { data: profileRows } = await db
+        .from("profiles")
+        .select("id, full_name, avatar_url")
+        .in("id", userIds);
+      for (const p of profileRows || []) {
+        profileMap.set(p.id, p);
+      }
+    }
+
     const formatted = (data || []).map((r) => {
-      const profile = (r.profiles as any) || {};
+      const profile = (r.user_id ? profileMap.get(r.user_id) : null) || {};
       return {
         author: profile.full_name || "Cliente",
         role: "Cliente Verificado",

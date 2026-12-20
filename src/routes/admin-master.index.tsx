@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
@@ -72,7 +73,7 @@ function AdminMasterDashboard() {
           sortOrder: taxonomies.length * 10 + 10,
         },
       });
-      toast.success("Taxonomia dinâmica registrada no núcleo da plataforma.");
+      toast.success("Categorias registradas com sucesso na plataforma.");
       setNewTaxSlug("");
       setNewTaxLabel("");
       router.invalidate();
@@ -83,20 +84,19 @@ function AdminMasterDashboard() {
     }
   };
 
-  const handleToggleStore = async (storeId: string, currentStatus: boolean) => {
-    if (!confirm(`Deseja realmente ${currentStatus ? "bloquear" : "desbloquear"} esta loja?`))
-      return;
-
-    setLoadingId(storeId);
-    try {
-      await toggleStoreStatus({ data: { storeId, isActive: !currentStatus } });
-      toast.success("Status da loja alterado com sucesso.");
-      router.invalidate();
-    } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoadingId(null);
-    }
+  const handleToggleStore = (storeId: string, currentStatus: boolean) => {
+    confirmActionToast(`Deseja realmente ${currentStatus ? "bloquear" : "desbloquear"} esta loja?`, async () => {
+      setLoadingId(storeId);
+      try {
+        await toggleStoreStatus({ data: { storeId, isActive: !currentStatus } });
+        toast.success("Status da loja alterado com sucesso.");
+        router.invalidate();
+      } catch (e: unknown) {
+        toast.error(e instanceof Error ? e.message : String(e));
+      } finally {
+        setLoadingId(null);
+      }
+    });
   };
 
   const METRIC_CARDS = [
@@ -157,7 +157,7 @@ function AdminMasterDashboard() {
           >
             <Link to="/admin-master/home-editor">
               <Layout className="size-4" />
-              <span>Abrir Omni Builder</span>
+              <span>Abrir Construtor de Páginas</span>
             </Link>
           </Button>
         </div>
@@ -245,7 +245,7 @@ function AdminMasterDashboard() {
                 <Lock className="size-4" />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-bold text-foreground truncate">Ledger Bacen</p>
+                <p className="text-xs font-bold text-foreground truncate">Auditoria Financeira</p>
                 <p className="text-3xs text-muted-foreground truncate">Conformidade e hash auditável</p>
               </div>
             </div>

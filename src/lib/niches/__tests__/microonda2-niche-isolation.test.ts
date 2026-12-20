@@ -20,9 +20,13 @@ import {
 } from "@/lib/architecture/vertical-entitlement";
 import { NicheSpecificationsDisplay } from "@/components/common/niche-specifications-display";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
+import { WorkspaceStoreProvider } from "@/components/workspace/workspace-store-context";
+
+let mockLoaderData: any = undefined;
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, ...rest }: any) => React.createElement("a", { href: to, ...rest }, children),
+  useLoaderData: () => mockLoaderData,
 }));
 
 describe("Onda 2 — Isolamento Multi-Nicho, Biblioteca Completa de Termos & Entitlement Estrito", () => {
@@ -113,6 +117,7 @@ describe("Onda 2 — Isolamento Multi-Nicho, Biblioteca Completa de Termos & Ent
   });
 
   it("2.3b: NicheOperationalGuard não exibe botão de bypass ('Acessar esta ferramenta mesmo assim') por padrão", () => {
+    mockLoaderData = undefined;
     const guardHtml = renderToStaticMarkup(
       React.createElement(
         NicheOperationalGuard,
@@ -127,6 +132,57 @@ describe("Onda 2 — Isolamento Multi-Nicho, Biblioteca Completa de Termos & Ent
 
     expect(guardHtml).not.toContain("CONTEUDO_SECRETO_COZINHA");
     expect(guardHtml).not.toContain("Acessar esta ferramenta mesmo assim");
+    expect(guardHtml).toContain("Agência Horizonte");
+  });
+
+  it("2.3c: NicheOperationalGuard resolve store de loaderData.store e WorkspaceStoreProvider quando prop store é omitida", () => {
+    mockLoaderData = { store: { primary_niche_id: "tourism", name: "EXCELENCIA TOUR" } };
+    const loaderResolvedHtml = renderToStaticMarkup(
+      React.createElement(
+        NicheOperationalGuard,
+        {
+          targetNiche: "tourism",
+          toolTitle: "Cockpit de Turismo",
+        },
+        React.createElement("div", null, "COCKPIT_TURISMO_LIBERADO"),
+      ),
+    );
+    expect(loaderResolvedHtml).toContain("COCKPIT_TURISMO_LIBERADO");
+
+    mockLoaderData = undefined;
+    const contextResolvedHtml = renderToStaticMarkup(
+      React.createElement(
+        WorkspaceStoreProvider,
+        { store: { primary_niche_id: "tourism", name: "EXCELENCIA TOUR" } },
+        React.createElement(
+          NicheOperationalGuard,
+          {
+            targetNiche: "tourism",
+            toolTitle: "Cockpit de Turismo",
+          },
+          React.createElement("div", null, "COCKPIT_CONTEXTO_LIBERADO"),
+        ),
+      ),
+    );
+    expect(contextResolvedHtml).toContain("COCKPIT_CONTEXTO_LIBERADO");
+
+    const blockedWithRealNameHtml = renderToStaticMarkup(
+      React.createElement(
+        WorkspaceStoreProvider,
+        { store: { primary_niche_id: "gastronomy", name: "Bistrô Central" } },
+        React.createElement(
+          NicheOperationalGuard,
+          {
+            targetNiche: "tourism",
+            toolTitle: "Cockpit de Turismo",
+          },
+          React.createElement("div", null, "COCKPIT_TURISMO_BLOQUEADO"),
+        ),
+      ),
+    );
+    expect(blockedWithRealNameHtml).not.toContain("COCKPIT_TURISMO_BLOQUEADO");
+    expect(blockedWithRealNameHtml).toContain("Bistrô Central");
+    expect(blockedWithRealNameHtml).not.toContain("sua conta");
   });
 
   it("2.4a: Matriz completa 33x31 de termos: nenhum nicho em NICHE_DICTIONARY_REGISTRY possui chave vazia ou ausente", () => {

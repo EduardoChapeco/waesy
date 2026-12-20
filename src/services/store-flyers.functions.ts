@@ -251,9 +251,9 @@ export const listStoreFlyersAdmin = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager"]);
-
     const targetStoreId = data?.storeId || identity.store_id;
+    if (!targetStoreId) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin", "manager"], targetStoreId);
 
     const { data: flyers, error } = await supabase
       .from("store_promotional_flyers")

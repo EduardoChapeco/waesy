@@ -386,7 +386,7 @@ export function CarouselStudioEditor({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-6xl! w-11/12 h-5/6 max-h-screen p-0 flex flex-col bg-background border-border overflow-hidden rounded-lg shadow-overlay">
         {/* TOPBAR DO STUDIO */}
-        <div className="h-14 border-b border-border px-4 flex items-center justify-between shrink-0 bg-card">
+        <div className="min-h-14 border-b border-border pl-4 pr-20 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-card">
           <div className="flex items-center gap-3 min-w-0">
             {project.brand.logoUrl ? (
               <img
@@ -788,7 +788,7 @@ export function CarouselStudioEditor({
                       Refinar Textos do Slide com IA
                     </DialogTitle>
                     <p className="text-xs text-muted-foreground">
-                      Modelos generativos do pool orquestrado (BYOK / Gemini / OpenAI / Groq)
+                      Modelos de IA conectados (Gemini, OpenAI ou Groq)
                     </p>
                   </div>
                 </div>

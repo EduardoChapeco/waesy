@@ -1,9 +1,9 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { CheckCircle, XCircle, Clock } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, ErrorState } from "@/components/state/states";
@@ -39,6 +39,31 @@ function CmsAvaliacoesPage() {
   const safeReviews = Array.isArray(reviews) ? reviews : [];
 
   const [filterStatus, setFilterStatus] = useState<string>("all");
+  const [search, setSearch] = useState("");
+
+  const counts = useMemo(() => {
+    const pending = safeReviews.filter((r: any) => r.status === "pending").length;
+    const approved = safeReviews.filter((r: any) => r.status === "approved").length;
+    const rejected = safeReviews.filter((r: any) => r.status === "rejected").length;
+    return {
+      all: safeReviews.length,
+      pending,
+      approved,
+      rejected,
+    };
+  }, [safeReviews]);
+
+  const filteredReviews = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return safeReviews.filter((r: any) => {
+      const matchesStatus = filterStatus === "all" ? true : r.status === filterStatus;
+      const matchesQuery =
+        !q ||
+        (r.products?.title || "").toLowerCase().includes(q) ||
+        (r.comment || "").toLowerCase().includes(q);
+      return matchesStatus && matchesQuery;
+    });
+  }, [safeReviews, filterStatus, search]);
 
   if (loadError) {
     return (
@@ -51,10 +76,6 @@ function CmsAvaliacoesPage() {
       </div>
     );
   }
-
-  const filteredReviews = safeReviews.filter((r: any) =>
-    filterStatus === "all" ? true : r.status === filterStatus,
-  );
 
   const handleUpdateStatus = async (id: string, status: "approved" | "rejected" | "pending") => {
     try {
@@ -90,32 +111,21 @@ function CmsAvaliacoesPage() {
   };
 
   return (
-    <div className="w-full space-y-6 pb-20 animate-in fade-in duration-200">
-      <PageHeader
-        eyebrow="CMS"
-        title="Moderação de Avaliações"
-        description={`${safeReviews.length} avaliação${safeReviews.length !== 1 ? "ões" : ""} • ${safeReviews.filter((r: any) => r.status === "pending").length} pendentes`}
+    <div className="w-full px-0 sm:px-4 space-y-6 pb-20 animate-in fade-in duration-200">
+      <WorkspaceCanonicalToolbar
+        title="Avaliações"
+        tabs={[
+          { id: "all", label: "Todas", count: counts.all },
+          { id: "pending", label: "Pendentes", icon: Clock, count: counts.pending },
+          { id: "approved", label: "Aprovadas", icon: CheckCircle, count: counts.approved },
+          { id: "rejected", label: "Rejeitadas", icon: XCircle, count: counts.rejected },
+        ]}
+        activeTab={filterStatus}
+        onTabChange={setFilterStatus}
+        searchPlaceholder="Buscar por produto ou comentário..."
+        searchValue={search}
+        onSearchChange={setSearch}
       />
-
-      <div className="flex gap-2 flex-wrap">
-        {[
-          { value: "all", label: "Todas", icon: null },
-          { value: "pending", label: "Pendentes", icon: Clock },
-          { value: "approved", label: "Aprovadas", icon: CheckCircle },
-          { value: "rejected", label: "Rejeitadas", icon: XCircle },
-        ].map(({ value, label, icon: Icon }) => (
-          <Button
-            key={value}
-            variant={filterStatus === value ? "default" : "outline"}
-            size="sm"
-            onClick={() => setFilterStatus(value)}
-            className="rounded-lg text-xs font-bold h-9 gap-2 min-h-11 sm:min-h-0"
-          >
-            {Icon && <Icon className="size-3.5" />}
-            {label}
-          </Button>
-        ))}
-      </div>
 
       {filteredReviews.length === 0 ? (
         <EmptyState title="Nenhuma avaliação encontrada" />

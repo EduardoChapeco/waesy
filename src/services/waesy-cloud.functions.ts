@@ -285,7 +285,7 @@ export const autoBindWaesyCloudDatabase = createServerFn({ method: "POST" })
 
     return {
       success: true,
-      message: "Waesy Cloud autovinculado com sucesso ao ecossistema soberano!",
+      message: "Waesy Cloud conectado com sucesso!",
       activeTarget: "waesy_cloud_sovereign" as const,
       baseUrl: rawUrl,
       anonKeyMasked: `${anonKey.slice(0, 14)}...${anonKey.slice(-6)}`,
@@ -420,6 +420,6 @@ export const switchDatabaseTarget = createServerFn({ method: "POST" })
     return {
       success: true,
       activeTarget: data.target,
-      message: `Alvo de banco de dados alternado para ${data.target === "waesy_cloud_sovereign" ? "Waesy Cloud Soberano" : "Supabase Cloud"} com sucesso!`,
+      message: `Banco de dados alternado para ${data.target === "waesy_cloud_sovereign" ? "Waesy Cloud" : "Supabase Cloud"} com sucesso!`,
     };
   });

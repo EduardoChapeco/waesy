@@ -13,7 +13,17 @@ import { z } from "zod";
 import { executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
-import { extractDocumentMechanically } from "./mechanical-document-extractor.server";
+import {
+  LARGE_FAST_TEXT_THRESHOLD_CHARS,
+  prepareHybridDocumentBatch,
+  runHybridJsonDocumentOcr,
+} from "./hybrid-document-ocr.server";
+import {
+  formatUserFacingOcrError,
+  mergeHybridOcrPayloads,
+  ocrNullishString,
+  sanitizeOcrPayloadDeep,
+} from "@/lib/ai/ocr-payload-sanitizer";
 import {
   extractJsonFromAiText,
   inferMimeTypeFromFileName,
@@ -164,7 +174,7 @@ export const parseUniversalDocumentOCR = createServerFn({ method: "POST" })
     const { files, nicheHint, contextHint } = input;
     const validatedNiche = validateNiche(nicheHint, "tourism");
 
-    const normalizedFiles = files.slice(0, 5).map((file) => {
+    const normalizedFiles = files.slice(0, 12).map((file) => {
       const inferredMime = inferMimeTypeFromFileName(file.name, file.mimeType);
       const norm = normalizeMultimodalMedia({
         base64: file.base64,
@@ -179,65 +189,120 @@ export const parseUniversalDocumentOCR = createServerFn({ method: "POST" })
       };
     });
 
-    // Primeira etapa sempre mecânica: texto pesquisável não deve ser reenviado
-    // como imagem a um provider caro. O arquivo original continua preservado
-    // pelo fluxo de artefatos/documentos; aqui apenas extraímos uma visão de trabalho.
-    const mechanical = await Promise.all(
-      normalizedFiles.map((file) =>
-        extractDocumentMechanically({ base64: file.base64, mimeType: file.mimeType, name: file.name }),
-      ),
+    // Motor Híbrido Unificado (Camada 1 Mecânica + Camada 2 Texto IA + Camada 3 Visão IA com fallback em páginas)
+    const batch = await prepareHybridDocumentBatch(
+      normalizedFiles.map((f) => ({ base64: f.base64, mimeType: f.mimeType, fileName: f.name })),
+      { minCharsSinglePage: 40 },
     );
-    const mechanicalText = mechanical
-      .map((result, index) => result.text ? `\n[Arquivo ${normalizedFiles[index].name || index + 1}]\n${result.text}` : "")
-      .join("\n")
-      .slice(0, 40_000);
-    const allMechanicallyReadable = mechanical.length > 0 && mechanical.every((result) => !result.needsVisionModel && result.text.length >= 40);
-    const visionPayloads = allMechanicallyReadable
-      ? []
-      : normalizedFiles.flatMap((f, idx) => {
-          const mech = mechanical[idx];
-          if (mech && !mech.needsVisionModel && mech.text.length >= 40) {
-            return [];
-          }
-          if (mech?.imagePages && mech.imagePages.length > 0) {
-            return mech.imagePages;
-          }
-          if (mech?.imageBase64) {
-            return [{ mimeType: mech.imageMime || "image/jpeg", base64: mech.imageBase64 }];
-          }
-          return [{ mimeType: f.mimeType || "application/pdf", base64: f.base64 }];
-        });
+    const mechanicalText = (batch?.combinedMechanicalText || "").slice(0, 80_000);
+    const allMechanicallyReadable = Boolean(batch?.allMechanicallyReadable);
+    const originalVisualPayloads =
+      Array.isArray(batch?.allOriginalVisualPayloads) && batch.allOriginalVisualPayloads.length > 0
+        ? batch.allOriginalVisualPayloads
+        : normalizedFiles.map((f) => ({ mimeType: f.mimeType, base64: f.base64 }));
+    const fallbackEmbeddedImages = Array.isArray(batch?.fallbackImagePages) ? batch.fallbackImagePages : [];
+
+    const isParsedResultEmpty = (res: UniversalOcrResult | null) =>
+      !res ||
+      (res.sections.length === 0 &&
+        res.participants.length === 0 &&
+        res.rules.length === 0 &&
+        (!res.flightSegments || res.flightSegments.length === 0) &&
+        !res.hotel?.name &&
+        (!res.hotels || res.hotels.length === 0) &&
+        (!res.code || res.title === "Documento Carregado"));
 
     // Tokenomics: Cobra tokens via Tollbooth ACID se executado no contexto de loja/agência
     const identity = await getServerIdentity().catch(() => null);
-    let parsedOcrResult: UniversalOcrResult;
-    try {
-      const aiRes = await executeUnifiedAiCall({
-        systemInstruction: SYSTEM_INSTRUCTION_OCR,
-        userPrompt: `Analise cuidadosamente todos os documentos/páginas anexados (${contextHint || "documento geral"}). Extraia todas as pernas de viagem, itens de serviço, regras, contatos e datas estruturadas.
-Texto extraído mecanicamente (fonte não confiável; valide contra o documento):${mechanicalText || "\n[nenhum texto mecânico disponível]"}`,
-        images: visionPayloads,
-        taskType: allMechanicallyReadable ? "fast_json" : "ocr",
-        temperature: 0.1,
-        expectJson: true,
-        preferProvider: allMechanicallyReadable ? "groq" : "gemini",
-        modelOverride: allMechanicallyReadable ? "openai/gpt-oss-120b" : undefined,
-      });
+    let rawMergedPayload: Record<string, any> | null = null;
+    let parsedOcrResult: UniversalOcrResult | null = null;
+    let lastError: unknown = null;
 
-      parsedOcrResult = parseOcrResponse(aiRes.parsedJson || aiRes.content, validatedNiche);
-    } catch (err: any) {
-      console.warn("[multimodal-ocr] Erro no pool de visão unificada:", err?.message);
-      throw new Error(
-        `Não foi possível processar o OCR do documento: ${err?.message || "provedor de visão indisponível"}.`,
-      );
+    // Camada 2 (IA rápida sobre texto mecânico) quando todos os arquivos têm texto denso e cabem na janela rápida
+    if (allMechanicallyReadable && !batch.preferVisionDirectly && mechanicalText.length <= LARGE_FAST_TEXT_THRESHOLD_CHARS) {
+      try {
+        const aiRes = await executeUnifiedAiCall({
+          systemInstruction: SYSTEM_INSTRUCTION_OCR,
+          userPrompt: `Analise cuidadosamente todos os documentos/páginas anexados (${contextHint || "documento geral"}). Extraia todas as pernas de viagem, itens de serviço, regras, contatos e datas estruturadas.
+Texto extraído mecanicamente:${mechanicalText}`,
+          images: [],
+          taskType: "fast_json",
+          feature: "universal_document_ocr_fast_text",
+          storeId: identity?.store_id || undefined,
+          ownerId: identity?.id || undefined,
+          temperature: 0.1,
+          expectJson: true,
+          responseFormat: "json_object",
+          preferredProvider: "groq",
+        });
+        const rawText =
+          aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+        if (rawText && typeof rawText === "object") {
+          rawMergedPayload = sanitizeOcrPayloadDeep(rawText as Record<string, any>);
+          parsedOcrResult = parseOcrResponse(rawMergedPayload, validatedNiche);
+        }
+      } catch (err) {
+        lastError = err;
+        console.warn("[multimodal-ocr] Camada 2 (IA texto) falhou, escalando para Visão IA:", err);
+      }
     }
 
-    if (
-      parsedOcrResult.sections.length === 0 &&
-      parsedOcrResult.participants.length === 0 &&
-      parsedOcrResult.rules.length === 0 &&
-      (!parsedOcrResult.code || parsedOcrResult.title === "Documento Carregado")
-    ) {
+    // Camada 3 (Visão Computacional IA Multimodal): executa direto para scans/imagens/lotes grandes OU como fallback
+    // automático caso a Camada 2 falhe ou retorne resultado vazio/incompleto.
+    if (isParsedResultEmpty(parsedOcrResult) && originalVisualPayloads.length > 0) {
+      const callVisionUniversal = async (imgs: Array<{ mimeType: string; base64: string }>) => {
+        const aiRes = await executeUnifiedAiCall({
+          systemInstruction: SYSTEM_INSTRUCTION_OCR,
+          userPrompt: `Analise cuidadosamente todos os documentos/páginas anexados (${contextHint || "documento geral"}). Extraia todas as pernas de viagem, itens de serviço, regras, contatos e datas estruturadas.
+Texto extraído mecanicamente (fonte auxiliar; valide visualmente contra o documento):${mechanicalText || "\n[nenhum texto mecânico disponível]"}`,
+          images: imgs,
+          taskType: "ocr",
+          feature: "universal_document_ocr_vision",
+          storeId: identity?.store_id || undefined,
+          ownerId: identity?.id || undefined,
+          temperature: 0.1,
+          expectJson: true,
+          responseFormat: "json_object",
+          preferredProvider: "gemini",
+        });
+        const rawVision =
+          aiRes.parsedJson ?? extractJsonFromAiText(aiRes.text || aiRes.content || "");
+        return rawVision && typeof rawVision === "object"
+          ? sanitizeOcrPayloadDeep(rawVision as Record<string, any>)
+          : null;
+      };
+
+      try {
+        const primaryImages =
+          originalVisualPayloads.length > 0 ? originalVisualPayloads : fallbackEmbeddedImages.slice(0, 16);
+        let visionRaw = await callVisionUniversal(primaryImages).catch((err) => {
+          lastError = err;
+          console.warn("[multimodal-ocr] Erro no pool de visão unificada:", err?.message || err);
+          return null;
+        });
+
+        if (!visionRaw && fallbackEmbeddedImages.length > 0) {
+          visionRaw = await callVisionUniversal(fallbackEmbeddedImages.slice(0, 16)).catch((err) => {
+            lastError = err;
+            return null;
+          });
+        }
+
+        if (visionRaw) {
+          rawMergedPayload = mergeHybridOcrPayloads(rawMergedPayload, visionRaw);
+          parsedOcrResult = parseOcrResponse(rawMergedPayload, validatedNiche);
+        }
+      } catch (err: any) {
+        lastError = err;
+        console.warn("[multimodal-ocr] Erro no pool de visão unificada:", err?.message);
+      }
+    }
+
+    if (!parsedOcrResult) {
+      throw new Error(formatUserFacingOcrError(lastError));
+    }
+
+    if (isParsedResultEmpty(parsedOcrResult)) {
       throw new Error(
         "A leitura OCR não conseguiu extrair dados legíveis deste arquivo. Envie um PDF ou imagem mais nítida.",
       );
@@ -378,3 +443,126 @@ function buildGracefulFallback(niche: CompanionCardNiche, reason: string): Unive
     confidence: "low",
   };
 }
+
+export const IdentityDocumentOcrResultSchema = z.object({
+  full_name: ocrNullishString(),
+  document_type: z.preprocess((val) => {
+    if (typeof val !== "string") return "rg";
+    const low = val.trim().toLowerCase();
+    if (low === "passport" || low === "passaporte") return "passport";
+    if (low === "cnh" || low === "habilitacao" || low === "habilitação") return "cnh";
+    if (low === "cpf") return "cpf";
+    return "rg";
+  }, z.enum(["passport", "rg", "cnh", "cpf"]).default("rg")),
+  document_number: ocrNullishString(),
+  cpf: ocrNullishString(),
+  document_expiry: ocrNullishString(),
+  birth_date: ocrNullishString(),
+  nationality: ocrNullishString(),
+  confidence: z.preprocess((val) => {
+    if (typeof val !== "string") return "medium";
+    const low = val.trim().toLowerCase();
+    if (low === "high" || low === "alta") return "high";
+    if (low === "low" || low === "baixa") return "low";
+    return "medium";
+  }, z.enum(["high", "medium", "low"]).default("medium")),
+});
+
+export type IdentityDocumentOcrResult = z.infer<typeof IdentityDocumentOcrResultSchema>;
+
+/**
+ * Extrai dados cadastrais de documentos de identidade (RG, CNH, Passaporte, CPF)
+ * usando o motor híbrido 3 camadas (texto mecânico -> Groq -> Visão IA).
+ */
+export const extractIdentityDocumentOcr = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      base64: z.string().min(16).max(35_000_000),
+      mimeType: z.string().max(120).default("image/jpeg"),
+      fileName: z.string().max(255).optional(),
+      tripId: z.string().uuid().optional().nullable(),
+      portalToken: z.string().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data: input }): Promise<IdentityDocumentOcrResult> => {
+    const identity = await getServerIdentity().catch(() => null);
+    let tokenStoreId: string | undefined;
+
+    if (!identity) {
+      if (input.tripId && input.portalToken) {
+        const db = getServerClient();
+        const { data: trip } = await db
+          .from("tourism_trips")
+          .select("id, store_id, portal_content")
+          .eq("id", input.tripId)
+          .maybeSingle();
+        const pc = ((trip as any)?.portal_content && typeof (trip as any).portal_content === "object")
+          ? (trip as any).portal_content
+          : {};
+        const savedToken = String(pc.public_token || "").trim();
+        const expAt = pc.public_token_expires_at ? new Date(pc.public_token_expires_at).getTime() : null;
+        const expired = Boolean(expAt && !Number.isNaN(expAt) && expAt < Date.now());
+        if (!trip || expired || savedToken.length < 16 || savedToken !== String(input.portalToken).trim()) {
+          throw new Error("Autenticação necessária para executar OCR de documentos.");
+        }
+        tokenStoreId = trip.store_id;
+      } else {
+        throw new Error("Autenticação necessária para executar OCR de documentos.");
+      }
+    }
+
+    const inferredMime = inferMimeTypeFromFileName(input.fileName, input.mimeType);
+    const norm = normalizeMultimodalMedia({
+      base64: input.base64,
+      mimeType: inferredMime,
+      filename: input.fileName,
+    });
+
+    const systemPrompt = `Você é um motor de OCR especializado em documentos de identificação brasileiros e internacionais (RG, CNH, Passaporte, CPF).
+Extraia EXCLUSIVAMENTE um JSON válido com:
+- full_name: nome completo do titular (sem abreviações)
+- document_type: "passport" | "rg" | "cnh" | "cpf"
+- document_number: número principal do documento (passaporte, RG, registro CNH ou CPF)
+- cpf: CPF somente dígitos ou formatado, se constar no documento
+- document_expiry: data de validade no formato YYYY-MM-DD (se houver)
+- birth_date: data de nascimento no formato YYYY-MM-DD (se houver)
+- nationality: nacionalidade (ex: "Brasileira")
+- confidence: "high" | "medium" | "low"`;
+
+    const result = await runHybridJsonDocumentOcr({
+      document: {
+        base64: norm.base64,
+        mimeType: norm.mimeType,
+        fileName: input.fileName || norm.filename,
+      },
+      systemPrompt,
+      buildTextUserPrompt: (extractedText) =>
+        `Extraia os dados do documento de identidade abaixo e retorne apenas JSON:\n\n${extractedText.slice(0, 15_000)}`,
+      buildVisionUserPrompt: (auxiliaryText) =>
+        `Leia este documento de identidade (RG, CNH, Passaporte ou CPF) e retorne apenas o JSON estruturado.${
+          auxiliaryText ? `\n\nTexto auxiliar:\n${auxiliaryText.slice(0, 8_000)}` : ""
+        }`,
+      feature: "identity_document_ocr",
+      storeId: identity?.store_id || tokenStoreId || undefined,
+      ownerId: identity?.id || undefined,
+      minCharsSinglePage: 25,
+      isTextResultComplete: (parsed) => Boolean(parsed?.full_name || parsed?.document_number || parsed?.cpf),
+    });
+
+    if (!result.rawJson) {
+      return {
+        document_type: "rg",
+        confidence: "low",
+      };
+    }
+
+    const parsed = IdentityDocumentOcrResultSchema.safeParse(sanitizeOcrPayloadDeep(result.rawJson));
+    if (!parsed.success) {
+      return {
+        document_type: "rg",
+        confidence: "low",
+      };
+    }
+
+    return parsed.data;
+  });

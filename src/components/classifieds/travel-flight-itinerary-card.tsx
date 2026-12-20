@@ -29,16 +29,22 @@ export interface FlightLegItem {
   from_iata: string;
   from_city?: string;
   from_airport_name?: string;
+  departure_date?: string;
   departure_time: string;
   to_iata: string;
   to_city?: string;
   to_airport_name?: string;
+  arrival_date?: string;
   arrival_time: string;
   duration_text?: string;
   airline?: string;
+  operating_airline?: string;
   flight_number?: string;
   cabin_class?: string;
   aircraft?: string;
+  terminal_from?: string;
+  terminal_to?: string;
+  baggage_rules?: string;
   layover_duration_after?: string;
   layover_notes?: string;
 }
@@ -206,9 +212,7 @@ export function TravelFlightItineraryCard({
   routeMapTone = "light",
   routeMapAccentColor,
 }: TravelFlightItineraryCardProps) {
-  const [expandedSegments, setExpandedSegments] = useState<Record<number, boolean>>({
-    0: true,
-  });
+  const [expandedSegments, setExpandedSegments] = useState<Record<number, boolean>>({});
 
   if (!flightDetails) return null;
 
@@ -488,7 +492,13 @@ export function TravelFlightItineraryCard({
                   onClick={() => toggleSegment(segIdx)}
                   className="h-11 min-h-11 px-3 rounded-lg border border-border/60 bg-muted/30 hover:bg-muted text-xs font-bold text-primary flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary self-start sm:self-auto"
                 >
-                  <span>{isExpanded ? "Ocultar detalhes" : "Detalhes do voo"}</span>
+                  <span>
+                    {isExpanded
+                      ? "Ocultar detalhes"
+                      : stopsCount > 0
+                        ? `Ver ${legs.length > 1 ? `${legs.length} voos` : "conexões"} (${stopsCount} ${stopsCount === 1 ? "parada" : "paradas"})`
+                        : "Detalhes do voo"}
+                  </span>
                   {isExpanded ? (
                     <ChevronUp className="size-4" />
                   ) : (
@@ -580,6 +590,11 @@ export function TravelFlightItineraryCard({
                     return (
                       <div key={legIdx} className="space-y-3">
                         <div className="relative pl-6 border-l-2 border-primary/40 space-y-3 py-1">
+                          {legs.length > 1 && (
+                            <div className="text-2xs font-mono font-bold uppercase tracking-wider text-primary">
+                              Voo {legIdx + 1} de {legs.length}
+                            </div>
+                          )}
                           {/* Nó de Partida do Trecho */}
                           <div className="relative">
                             <span className="absolute -left-8 top-1 size-3.5 rounded-full border-2 border-primary bg-background" />
@@ -587,9 +602,19 @@ export function TravelFlightItineraryCard({
                               <span className="text-xs font-bold font-mono text-foreground">
                                 {leg.departure_time}
                               </span>
+                              {leg.departure_date && (
+                                <span className="text-2xs font-mono text-muted-foreground">
+                                  {leg.departure_date.slice(0, 10).split("-").reverse().slice(0, 2).join("/")}
+                                </span>
+                              )}
                               <span className="text-xs sm:text-sm font-bold text-foreground">
                                 {fromInfo.name} ({fromInfo.code})
                               </span>
+                              {leg.terminal_from && (
+                                <span className="text-2xs font-medium text-muted-foreground">
+                                  Terminal {leg.terminal_from}
+                                </span>
+                              )}
                             </div>
                           </div>
 
@@ -604,6 +629,9 @@ export function TravelFlightItineraryCard({
                               </span>
                             )}
                             {leg.airline && <span>• {leg.airline}</span>}
+                            {leg.operating_airline && leg.operating_airline !== leg.airline && (
+                              <span>(Operado por {leg.operating_airline})</span>
+                            )}
                             {leg.flight_number && (
                               <span className="font-mono font-semibold text-foreground">
                                 Voo {leg.flight_number}
@@ -611,6 +639,7 @@ export function TravelFlightItineraryCard({
                             )}
                             {leg.cabin_class && <span>• {leg.cabin_class}</span>}
                             {leg.aircraft && <span>• {leg.aircraft}</span>}
+                            {leg.baggage_rules && <span>• {leg.baggage_rules}</span>}
                           </div>
 
                           {/* Nó de Chegada do Trecho */}
@@ -620,9 +649,19 @@ export function TravelFlightItineraryCard({
                               <span className="text-xs font-bold font-mono text-foreground">
                                 {leg.arrival_time}
                               </span>
+                              {leg.arrival_date && leg.arrival_date !== leg.departure_date && (
+                                <span className="text-2xs font-mono text-muted-foreground">
+                                  {leg.arrival_date.slice(0, 10).split("-").reverse().slice(0, 2).join("/")}
+                                </span>
+                              )}
                               <span className="text-xs sm:text-sm font-bold text-foreground">
                                 {toInfo.name} ({toInfo.code})
                               </span>
+                              {leg.terminal_to && (
+                                <span className="text-2xs font-medium text-muted-foreground">
+                                  Terminal {leg.terminal_to}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>

@@ -267,7 +267,7 @@ export default function TemplateDarkPremium({ proposal: p, agency }: TemplatePro
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-surface-subtle p-4 rounded-lg border p-border-subtle">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t p-border-subtle">
                       <div>
                         <div className="text-xs uppercase font-bold tracking-wider p-text-faint">
                           {nc.startDateLabel}
@@ -481,39 +481,41 @@ export default function TemplateDarkPremium({ proposal: p, agency }: TemplatePro
 
         {/* CONDIÇÕES GERAIS E REQUISITOS */}
         {theme.isSectionVisible("conditions") && hasConditions && (
-          <section className="p-6 rounded-xl border p-border-main p-surface-card space-y-4 break-inside-avoid">
+          <section className="pt-6 border-t p-border-main space-y-4 break-inside-avoid">
             <div className="flex items-center gap-2">
               <FileText className="size-4 p-text-brand" />
-              <h3 className="text-base font-bold p-text-ink">
-                Condições Comerciais & Informações Importantes
+              <h3 className="text-base font-bold p-text-ink p-heading-font">
+                Condições Comerciais &amp; Informações Importantes
               </h3>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs p-text-muted">
-              {raw.boarding_requirements && (
-                <div className="p-surface-subtle p-4 rounded-lg border p-border-subtle space-y-1">
-                  <div className="font-bold uppercase tracking-wider p-text-ink">
-                    Requisitos de Embarque
+            {(raw.boarding_requirements || raw.cancellation_policy) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 text-xs p-text-muted">
+                {raw.boarding_requirements && (
+                  <div className="pt-3 border-t p-border-subtle space-y-1">
+                    <div className="font-bold uppercase tracking-wider p-text-ink">
+                      Requisitos de Embarque
+                    </div>
+                    <p className="whitespace-pre-line leading-relaxed">{raw.boarding_requirements}</p>
                   </div>
-                  <p className="whitespace-pre-line">{raw.boarding_requirements}</p>
-                </div>
-              )}
-              {raw.cancellation_policy && (
-                <div className="p-surface-subtle p-4 rounded-lg border p-border-subtle space-y-1">
-                  <div className="font-bold uppercase tracking-wider p-text-ink">
-                    Política de Cancelamento e Reembolso
+                )}
+                {raw.cancellation_policy && (
+                  <div className="pt-3 border-t p-border-subtle space-y-1">
+                    <div className="font-bold uppercase tracking-wider p-text-ink">
+                      Política de Cancelamento e Reembolso
+                    </div>
+                    <p className="whitespace-pre-line leading-relaxed">{raw.cancellation_policy}</p>
                   </div>
-                  <p className="whitespace-pre-line">{raw.cancellation_policy}</p>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
             {customEntries.length > 0 && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
                 {customEntries.map((entry) => (
                   <div
                     key={entry.key}
-                    className="p-surface-subtle p-3 rounded-lg border p-border-subtle"
+                    className="pt-3 border-t p-border-subtle"
                   >
-                    <div className="text-xs uppercase font-bold p-text-faint">{entry.label}</div>
+                    <div className="text-2xs uppercase font-bold tracking-wider p-text-faint">{entry.label}</div>
                     <div className="text-xs font-semibold p-text-ink mt-1">{entry.value}</div>
                   </div>
                 ))}
@@ -529,67 +531,66 @@ export default function TemplateDarkPremium({ proposal: p, agency }: TemplatePro
 
         {/* FINANCEIRO */}
         {theme.isSectionVisible("financial") && (
-          <section className="break-inside-avoid">
-            <div className="p-surface-card rounded-2xl p-8 sm:p-10 border-2 p-border-brand space-y-8">
-              <div className="text-center space-y-2">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest p-surface-brand-soft">
-                  <ShieldCheck className="size-3.5" /> Proposta Garantida
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-bold p-text-ink p-heading-font">
-                  Resumo do Investimento
-                </h2>
-                <div className="text-xs uppercase font-bold tracking-widest p-text-faint pt-2">
-                  Total do Pacote
-                </div>
-                <div className="text-4xl sm:text-5xl font-bold p-text-ink tracking-tight">
-                  {formatCurrency(vm.totals.total, p.currency)}
-                </div>
+          <section className="pt-8 border-t-2 p-border-brand space-y-6 break-inside-avoid">
+            <div className="text-center space-y-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest p-surface-brand-soft">
+                <ShieldCheck className="size-3.5" /> Proposta Garantida
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-2xl mx-auto">
-                <div className="p-surface-subtle border p-border-main p-6 rounded-xl text-center space-y-2">
-                  <div className="text-xs uppercase font-bold tracking-widest p-text-faint">
-                    Parcelamento no Cartão
-                  </div>
-                  <div className="text-xl font-bold p-text-ink">
-                    {vm.totals.parcelasCartao}x de{" "}
-                    {formatCurrency(vm.totals.valorParcelaCartao, p.currency)}
-                  </div>
-                  <div className="text-xs p-text-muted">Consulte condições de entrada</div>
-                </div>
-
-                <div className="p-surface-brand-soft rounded-xl p-6 border p-border-brand text-center space-y-2">
-                  <div className="flex items-center justify-center gap-2">
-                    <span className="text-xs uppercase font-bold tracking-widest p-text-brand">
-                      À vista no PIX
-                    </span>
-                    {vm.totals.descontoPixPercentual > 0 && (
-                      <span className="p-badge-success text-xs font-bold px-2 py-1 rounded-full">
-                        -{vm.totals.descontoPixPercentual}%
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-2xl font-bold p-text-brand">
-                    {formatCurrency(vm.totals.totalPix, p.currency)}
-                  </div>
-                  <div className="text-xs p-text-muted">Liquidação imediata com desconto</div>
-                </div>
+              <h2 className="text-2xl sm:text-3xl font-bold p-text-ink p-heading-font">
+                Resumo do Investimento
+              </h2>
+              <div className="text-xs uppercase font-bold tracking-widest p-text-faint pt-2">
+                Total do Pacote
               </div>
-
-              <ProposalPricingBreakdownBlock
-                totals={vm.totals}
-                theme={theme}
-                formatCurrency={formatCurrency}
-                currency={p.currency}
-                raw={raw}
-              />
-              <ProposalExtraServicesCanvasBlock raw={raw} />
-              <ProposalPoliciesCanvasBlock
-                policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
-              />
+              <div className="text-4xl sm:text-5xl font-bold p-text-ink tracking-tight tabular-nums">
+                {formatCurrency(vm.totals.total, p.currency)}
+              </div>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 max-w-2xl mx-auto pt-4 border-t p-border-subtle">
+              <div className="text-center space-y-1 min-w-0">
+                <div className="text-xs uppercase font-bold tracking-widest p-text-faint">
+                  Parcelamento no Cartão
+                </div>
+                <div className="text-xl font-bold p-text-ink tabular-nums whitespace-nowrap">
+                  {vm.totals.parcelasCartao}x de{" "}
+                  {formatCurrency(vm.totals.valorParcelaCartao, p.currency)}
+                </div>
+                <div className="text-xs p-text-muted">Consulte condições de entrada</div>
+              </div>
+
+              <div className="text-center space-y-1 min-w-0 sm:border-l sm:pl-6 p-border-subtle">
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <span className="text-xs uppercase font-bold tracking-widest p-text-brand">
+                    À vista no PIX
+                  </span>
+                  {vm.totals.descontoPixPercentual > 0 && (
+                    <span className="p-badge-success text-xs font-bold px-2 py-1 rounded-full shrink-0 whitespace-nowrap">
+                      -{vm.totals.descontoPixPercentual}%
+                    </span>
+                  )}
+                </div>
+                <div className="text-2xl font-bold p-text-brand tabular-nums whitespace-nowrap">
+                  {formatCurrency(vm.totals.totalPix, p.currency)}
+                </div>
+                <div className="text-xs p-text-muted">Liquidação imediata com desconto</div>
+              </div>
+            </div>
+
+            <ProposalPricingBreakdownBlock
+              totals={vm.totals}
+              theme={theme}
+              formatCurrency={formatCurrency}
+              currency={p.currency}
+              raw={raw}
+            />
           </section>
         )}
+
+        <ProposalExtraServicesCanvasBlock raw={raw} />
+        <ProposalPoliciesCanvasBlock
+          policies={raw?.web_page?.policies_config || raw?.custom_fields?.policies_config}
+        />
       </div>
 
       {/* FOOTER */}

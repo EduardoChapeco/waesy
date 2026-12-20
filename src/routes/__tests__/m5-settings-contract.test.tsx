@@ -30,7 +30,13 @@ const { createSmartModuleMock } = vi.hoisted(() => ({
         if (prop === "default") return overrides.default ?? target;
         if (prop === "then" || typeof prop === "symbol") return undefined;
         if (prop in target) return target[prop as any];
-        return (props?: any) => React.createElement("div", null, props?.children);
+        return (props?: any) =>
+          React.createElement(
+            "div",
+            null,
+            props?.title ? React.createElement("h1", null, props.title) : null,
+            props?.children,
+          );
       },
       has(target, prop) {
         if (prop === "__esModule" || prop === "default" || prop in target) return true;
@@ -45,7 +51,13 @@ const { createSmartModuleMock } = vi.hoisted(() => ({
           value:
             prop in target
               ? target[prop as any]
-              : (props?: any) => React.createElement("div", null, props?.children),
+              : (props?: any) =>
+                  React.createElement(
+                    "div",
+                    null,
+                    props?.title ? React.createElement("h1", null, props.title) : null,
+                    props?.children,
+                  ),
         };
       },
     }),
@@ -121,6 +133,16 @@ vi.mock("@/services/audit.functions", () =>
 );
 vi.mock("@/lib/chat-client-cache", () => ({
   clearAllChatClientCache: vi.fn(),
+}));
+
+vi.mock("@/components/workspace/workspace-canonical-toolbar", () => ({
+  WorkspaceCanonicalToolbar: ({ title, children }: any) =>
+    React.createElement(
+      "header",
+      null,
+      React.createElement("h1", null, title),
+      children,
+    ),
 }));
 
 vi.mock("@/components/commerce/page-header", () => ({

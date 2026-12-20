@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { EntityFormBindingsSlot } from "@/components/leads/entity-form-bindings-slot";
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
@@ -207,6 +208,21 @@ export function AppItemDetailDrawer({
                 ))}
               </ul>
             </div>
+          )}
+          {item?.id && (
+            <EntityFormBindingsSlot
+              storeId={store.id}
+              entityKind={
+                kind === "tourism"
+                  ? "tourism_experience"
+                  : kind === "event"
+                    ? "event"
+                    : "classified"
+              }
+              entityId={String(item.id)}
+              entityTitle={item.title}
+              excludeFormIds={item.form_id ? [String(item.form_id)] : undefined}
+            />
           )}
         </div>
 

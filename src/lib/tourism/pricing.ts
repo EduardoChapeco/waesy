@@ -169,26 +169,25 @@ export function calculateQuoteTotals(state: Partial<Proposal>): QuoteTotals {
       ? dtoTotalCents / 100
       : Math.max(0, dtoSubtotalReais - dtoDiscountCents / 100);
 
-  const subtotal =
-    lineItemsSubtotal > 0
+  const subtotal = hasDtoPricing
+    ? dtoSubtotalReais
+    : lineItemsSubtotal > 0
       ? lineItemsSubtotal
-      : hasDtoPricing
-        ? dtoSubtotalReais
-        : Number(state.subtotal || state.total || 0);
+      : Number(state.subtotal || state.total || 0);
 
-  // Final Total
-  const flatDiscount =
-    lineItemsSubtotal > 0
-      ? Number(state.discount) || 0
-      : dtoDiscountCents > 0
-        ? dtoDiscountCents / 100
-        : Number(state.discount) || 0;
-  const total =
-    lineItemsSubtotal > 0
+  // Final Total — pricing.total_price_cents é sempre a SSOT quando presente;
+  // lineItemsSubtotal só entra como fallback se não houver pricing consolidado
+  // (evita mostrar subtotal parcial ex: hotel+transfer sem aéreo como preço total/PIX).
+  const flatDiscount = hasDtoPricing
+    ? dtoDiscountCents > 0
+      ? dtoDiscountCents / 100
+      : Number(state.discount) || 0
+    : Number(state.discount) || 0;
+  const total = hasDtoPricing
+    ? dtoTotalReais
+    : lineItemsSubtotal > 0
       ? Math.max(0, subtotal - flatDiscount)
-      : hasDtoPricing
-        ? dtoTotalReais
-        : Math.max(0, Number(state.total || state.subtotal || 0) - flatDiscount);
+      : Math.max(0, Number(state.total || state.subtotal || 0) - flatDiscount);
 
   const installmentOptions: Array<{
     installments_count: number;
@@ -216,11 +215,12 @@ export function calculateQuoteTotals(state: Partial<Proposal>): QuoteTotals {
 
   const pixOption = installmentOptions.find((opt) => opt.method === "pix");
 
-  // Pix Discount
-  let descontoPixPercentual = Number(state.pix_discount_percent) || 0;
-  if (descontoPixPercentual === 0 && subtotal > 0 && dtoDiscountCents > 0) {
-    descontoPixPercentual = Math.round(((dtoDiscountCents / 100) / subtotal) * 100);
-  } else if (
+  // Pix Discount (nunca inferir % PIX a partir de discount_cents já abatido de total — evita duplo desconto)
+  let descontoPixPercentual =
+    Number(state.pix_discount_percent ?? (state as any)?.pricing?.pix_discount_percent) || 0;
+  if (descontoPixPercentual < 0) descontoPixPercentual = 0;
+  if (descontoPixPercentual > 50) descontoPixPercentual = 50;
+  if (
     descontoPixPercentual === 0 &&
     total > 0 &&
     pixOption &&
@@ -241,7 +241,7 @@ export function calculateQuoteTotals(state: Partial<Proposal>): QuoteTotals {
   // Installments
   const parcelasCartao = bestCardOption
     ? Math.max(1, bestCardOption.installments_count)
-    : Math.max(1, Number(state.installments_card) || 10);
+    : Math.max(1, Number(state.installments_card) || 1);
   const valorParcelaCartao =
     bestCardOption && bestCardOption.installment_value_cents > 0
       ? bestCardOption.installment_value_cents / 100

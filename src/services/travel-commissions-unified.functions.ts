@@ -11,6 +11,7 @@ import {
   type TravelAgentCommissionRuleProfile,
   type TravelCommissionReleaseTrigger,
 } from "@/lib/travel/commission-engine";
+import { loadStoreCommercialPolicyServer } from "@/services/commercial-policies.functions";
 
 export async function loadAgentRuleProfileMap(
   supabase: ReturnType<typeof getServerClient>,
@@ -36,10 +37,17 @@ export async function loadAgentRuleProfileMap(
       profileId: row.profile_id || row.user_id || null,
       employeeId: row.employee_id || null,
       agentName: String(row.agent_name || "Consultor"),
+      isCommissionEnabled: row.is_commission_enabled !== false,
+      baseCommissionEnabled: row.base_commission_enabled !== false,
+      overCommissionEnabled: row.over_commission_enabled !== false,
+      tiersEnabled: row.tiers_enabled !== false,
+      bonusEnabled: row.bonus_enabled !== false,
+      includeInTeamGoals: row.include_in_team_goals !== false,
+      inheritAgencyDefaults: Boolean(row.inherit_agency_defaults),
       goalEvaluationBasis: (row.goal_evaluation_basis as any) || "gross_sale",
       commissionCalculationBasis: (row.commission_calculation_basis as any) || "net_sale_plus_over",
       baseCommissionPct: Number(row.base_commission_pct) || 0,
-      defaultOverCommissionPct: Number(row.default_over_commission_pct ?? 30),
+      defaultOverCommissionPct: Number(row.default_over_commission_pct ?? 0),
       tiers: Array.isArray(row.tiers) ? row.tiers : [],
       tierRetroactiveInMonth: row.tier_retroactive_in_month !== false,
       payoutMode: (row.payout_mode as any) || "off_payroll_award",
@@ -102,84 +110,106 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
   overPaymentMethod?: "pix_direto_agencia" | "operadora_financiado";
   settlementMethod?: string;
   bookingStatus?: "rascunho" | "confirmada" | "emitida" | "em_viagem" | "concluida" | "cancelada";
+  leadOriginChannel?: string | null;
 }) {
   const { supabase, storeId } = params;
   const saleDate = (params.saleDate || new Date().toISOString()).slice(0, 10);
   const competenceMonth = saleDate.slice(0, 7);
   const operatorName = String(params.primaryOperator || "Operadora").trim() || "Operadora";
 
-  // 1. Buscar regra unificada da operadora (travel_suppliers -> fallback agency_operator_rules)
-  const [{ data: supRule }, { data: legacyOpRule }, profileMaps] = await Promise.all([
+  // 1. Buscar regra unificada da operadora, perfil do vendedor (profiles/employees) e defaults da loja
+  const [
+    { data: supRule },
+    { data: legacyOpRule },
+    profileMaps,
+    { data: sellerProfileRow },
+    { data: sellerEmployeeRow },
+    { data: storeRow },
+  ] = await Promise.all([
     supabase
       .from("travel_suppliers")
-      .select("id, name, commission_rate, base_agency_commission_pct, over_retention_pct_when_financed, default_settlement_method")
+      .select("id, name, commission_rate, base_agency_commission_pct, over_retention_pct_when_financed, default_settlement_method, commission_enabled, over_enabled")
       .eq("store_id", storeId)
       .ilike("name", operatorName)
       .limit(1)
-      .maybeSingle(),
+      .maybeSingle()
+      .then((r) => (r.error ? { data: null as any } : r)),
     supabase
       .from("agency_operator_rules")
-      .select("operator_name, base_agency_commission_pct, over_retention_pct_when_financed")
+      .select("operator_name, base_agency_commission_pct, over_retention_pct_when_financed, commission_enabled, over_enabled")
       .eq("store_id", storeId)
       .ilike("operator_name", operatorName)
       .limit(1)
-      .maybeSingle(),
+      .maybeSingle()
+      .then((r) => (r.error ? { data: null as any } : r)),
     loadAgentRuleProfileMap(supabase, storeId),
+    params.sellerProfileId
+      ? supabase
+          .from("profiles")
+          .select("id, full_name, email")
+          .eq("id", params.sellerProfileId)
+          .maybeSingle()
+      : Promise.resolve({ data: null as any }),
+    params.sellerProfileId
+      ? supabase
+          .from("employees")
+          .select("id, profile_id, full_name")
+          .eq("store_id", storeId)
+          .eq("profile_id", params.sellerProfileId)
+          .maybeSingle()
+      : Promise.resolve({ data: null as any }),
+    supabase
+      .from("stores")
+      .select("settings")
+      .eq("id", storeId)
+      .maybeSingle(),
   ]);
+
+  const commercialPolicy = await loadStoreCommercialPolicyServer(
+    supabase,
+    storeId,
+    (storeRow?.settings as Record<string, any>) || null,
+  );
+  const storeDefaultAgencyPct = Number(
+    commercialPolicy.default_agency_commission_pct ||
+      (storeRow?.settings as any)?.tourism_commission_defaults?.default_agency_commission_pct ||
+      0,
+  );
+  const supplierCommissionEnabled =
+    (supRule as any)?.commission_enabled !== false &&
+    (legacyOpRule as any)?.commission_enabled !== false;
+  const supplierOverEnabled =
+    (supRule as any)?.over_enabled !== false && (legacyOpRule as any)?.over_enabled !== false;
 
   const baseAgencyPct =
     params.baseCommissionPct ??
-    (Number(supRule?.base_agency_commission_pct || supRule?.commission_rate || legacyOpRule?.base_agency_commission_pct) || 10);
+    (Number(supRule?.base_agency_commission_pct || supRule?.commission_rate || legacyOpRule?.base_agency_commission_pct) ||
+      storeDefaultAgencyPct);
   const overRetentionPct = Number(
     supRule?.over_retention_pct_when_financed ?? legacyOpRule?.over_retention_pct_when_financed ?? 0,
   );
   const resolvedProfile =
-    (params.sellerProfileId ? profileMaps.byProfileId.get(params.sellerProfileId) : null) ||
-    profileMaps.defaultProfile;
+    params.sellerProfileId
+      ? profileMaps.byProfileId.get(params.sellerProfileId) || null
+      : null;
+  const resolvedSellerName = (
+    params.sellerName ||
+    sellerEmployeeRow?.full_name ||
+    sellerProfileRow?.full_name ||
+    (params.sellerProfileId && resolvedProfile?.profileId === params.sellerProfileId
+      ? resolvedProfile?.agentName
+      : null) ||
+    (sellerProfileRow?.email ? String(sellerProfileRow.email).split("@")[0] : "") ||
+    "Consultor"
+  ).trim();
+  const resolvedEmployeeId =
+    (params.sellerProfileId && resolvedProfile?.profileId === params.sellerProfileId
+      ? resolvedProfile?.employeeId
+      : null) ||
+    sellerEmployeeRow?.id ||
+    null;
 
-  // 2. Somar volume acumulado mensal real do consultor no banco
-  let monthlyQuery = supabase
-    .from("travel_sale_financial_sheets")
-    .select("id, gross_sale_cents, net_sale_cents, agency_revenue_cents")
-    .eq("store_id", storeId)
-    .eq("competence_month", competenceMonth)
-    .neq("booking_status", "cancelada");
-
-  if (params.sellerProfileId) {
-    monthlyQuery = monthlyQuery.eq("seller_profile_id", params.sellerProfileId);
-  }
-  const { data: existingMonthRows } = await monthlyQuery;
-  const existingGrossSum = (existingMonthRows || []).reduce(
-    (sum: number, r: any) => sum + Number(r.gross_sale_cents || 0),
-    0,
-  );
-  const cumulativeVolume = existingGrossSum + Math.max(0, Math.round(params.grossSaleCents || 0));
-
-  const calc = calculateTravelSaleCommissionBreakdown({
-    grossSaleCents: params.grossSaleCents,
-    operatorTablePriceCents: params.operatorTablePriceCents,
-    taxesAndFeesCents: params.taxesAndFeesCents || 0,
-    baseCommissionPct: baseAgencyPct,
-    overPaymentMethod: params.overPaymentMethod || "operadora_financiado",
-    settlementMethod: params.settlementMethod || supRule?.default_settlement_method || "fatura_abatida",
-    overRetentionFeePct: overRetentionPct,
-    bookingStatus: params.bookingStatus || "confirmada",
-    supplierFundedDiscountCents: params.supplierFundedDiscountCents,
-    agencyFundedDiscountCents: params.agencyFundedDiscountCents,
-    agentFundedDiscountCents: params.agentFundedDiscountCents,
-    farePricingMode:
-      params.farePricingMode === "net" ||
-      params.farePricingMode === "gross" ||
-      params.farePricingMode === "gross_plus_over"
-        ? params.farePricingMode
-        : null,
-    supplierNetCents: params.supplierNetCents ?? null,
-    agencyServiceFeeCents: params.agencyServiceFeeCents ?? null,
-    cumulativeMonthlyGoalVolumeCents: cumulativeVolume,
-    agentProfile: resolvedProfile,
-  });
-
-  // Verificar se já existe ficha vinculada a esta trip/proposal/contract para upsert idempotente
+  // 1b. Resolver existingSheetId ANTES da soma mensal para impedir contagem dupla da própria venda (M2-10)
   let existingSheetId: string | null = null;
   if (params.tripId) {
     const { data: byTrip } = await supabase
@@ -209,6 +239,52 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
     if (byContract?.id) existingSheetId = byContract.id;
   }
 
+  // 2. Somar volume acumulado mensal real do consultor no banco (excluindo a própria ficha em updates)
+  let monthlyQuery = supabase
+    .from("travel_sale_financial_sheets")
+    .select("id, gross_sale_cents, net_sale_cents, agency_revenue_cents")
+    .eq("store_id", storeId)
+    .eq("competence_month", competenceMonth)
+    .neq("booking_status", "cancelada");
+
+  if (params.sellerProfileId) {
+    monthlyQuery = monthlyQuery.eq("seller_profile_id", params.sellerProfileId);
+  }
+  const { data: existingMonthRows } = await monthlyQuery;
+  const existingGrossSum = (existingMonthRows || [])
+    .filter((r: any) => !existingSheetId || r.id !== existingSheetId)
+    .reduce((sum: number, r: any) => sum + Number(r.gross_sale_cents || 0), 0);
+  const cumulativeVolume = existingGrossSum + Math.max(0, Math.round(params.grossSaleCents || 0));
+
+  const calc = calculateTravelSaleCommissionBreakdown({
+    grossSaleCents: params.grossSaleCents,
+    operatorTablePriceCents: params.operatorTablePriceCents,
+    taxesAndFeesCents: params.taxesAndFeesCents || 0,
+    baseCommissionPct: baseAgencyPct,
+    overPaymentMethod: params.overPaymentMethod || "operadora_financiado",
+    settlementMethod: params.settlementMethod || supRule?.default_settlement_method || "fatura_abatida",
+    overRetentionFeePct: overRetentionPct,
+    bookingStatus: params.bookingStatus || "confirmada",
+    supplierFundedDiscountCents: params.supplierFundedDiscountCents,
+    agencyFundedDiscountCents: params.agencyFundedDiscountCents,
+    agentFundedDiscountCents: params.agentFundedDiscountCents,
+    farePricingMode:
+      params.farePricingMode === "net" ||
+      params.farePricingMode === "gross" ||
+      params.farePricingMode === "gross_plus_over"
+        ? params.farePricingMode
+        : null,
+    supplierNetCents: params.supplierNetCents ?? null,
+    agencyServiceFeeCents: params.agencyServiceFeeCents ?? null,
+    cumulativeMonthlyGoalVolumeCents: cumulativeVolume,
+    agentProfile: resolvedProfile,
+    commissionsEnabled: commercialPolicy.commissions_enabled,
+    agencyCommissionEnabled: commercialPolicy.agency_commission_enabled && supplierCommissionEnabled,
+    sellerCommissionEnabled: commercialPolicy.seller_commission_enabled,
+    overEnabled: commercialPolicy.over_commission_enabled && supplierOverEnabled,
+    tiersEnabled: commercialPolicy.tiered_goals_enabled,
+  });
+
   const releaseStatus = resolveCommissionReleaseEligibility({
     releaseTrigger: resolvedProfile?.releaseTrigger || "no_recebimento_operadora",
     bookingStatus: params.bookingStatus || "confirmada",
@@ -224,15 +300,16 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
     contract_id: params.contractId || null,
     operator_supplier_id: supRule?.id || null,
     seller_profile_id: params.sellerProfileId || null,
-    employee_id: resolvedProfile?.employeeId || null,
+    employee_id: resolvedEmployeeId,
     competence_month: competenceMonth,
     internal_code: (params.internalCode || `OP-${Date.now().toString().slice(-6)}`).toUpperCase(),
     client_name: params.clientName.trim(),
     client_document: params.clientDocument || null,
-    seller_name: (params.sellerName || resolvedProfile?.agentName || "Consultor").trim(),
+    seller_name: resolvedSellerName,
     primary_operator: operatorName,
     locator_code: (params.locatorCode || `LOC-${Date.now().toString().slice(-5)}`).toUpperCase(),
     destination: params.destination || "Pacote Turístico",
+    lead_origin_channel: params.leadOriginChannel || null,
     sale_date: saleDate,
     departure_date: params.departureDate || null,
     return_date: params.returnDate || null,
@@ -300,7 +377,7 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
     .select("*")
     .single();
 
-  if (error && /pricing_source|fare_pricing_mode|discount_from_table_cents|commercial_policy_status|discount_breakdown/i.test(error.message)) {
+  if (error && /pricing_source|fare_pricing_mode|discount_from_table_cents|commercial_policy_status|discount_breakdown|lead_origin_channel/i.test(error.message)) {
     const {
       pricing_source: _ps,
       fare_pricing_mode: _fm,
@@ -312,6 +389,7 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
       agent_funded_discount_cents: _agd,
       commercial_policy_status: _cps,
       discount_breakdown: _db,
+      lead_origin_channel: _loc,
       ...legacyPayload
     } = payload;
     const retry = await supabase
@@ -523,7 +601,7 @@ export const getAgencySalesAnalyticsDashboardFn = createServerFn({ method: "GET"
         loadAgentRuleProfileMap(supabase, storeId),
         supabase
           .from("workspace_members")
-          .select("profile_id, role, profiles(id, full_name, avatar_url, email)")
+          .select("profile_id, role, profiles(id, full_name, avatar_url)")
           .eq("store_id", storeId)
           .eq("is_active", true),
         supabase
@@ -591,7 +669,10 @@ export const getAgencySalesAnalyticsDashboardFn = createServerFn({ method: "GET"
       agentMap.set(pid, {
         profileId: pid,
         employeeId: emp?.id || null,
-        agentName: emp?.full_name || prof.full_name || "Consultor",
+        agentName:
+          emp?.full_name ||
+          prof.full_name ||
+          (prof.email ? String(prof.email).split("@")[0] : "Consultor"),
         avatarUrl: prof.avatar_url || null,
         role: normalizeWorkspaceRole(m.role),
         employmentType: emp?.employment_type || "clt",
@@ -868,8 +949,9 @@ export const recalculateMonthCommissionsFn = createServerFn({ method: "POST" })
     const storeId = identity.store_id;
     const supabase = getServerClient();
 
-    const [profileMaps, { data: sheets, error }] = await Promise.all([
+    const [profileMaps, commercialPolicy, { data: sheets, error }] = await Promise.all([
       loadAgentRuleProfileMap(supabase, storeId),
+      loadStoreCommercialPolicyServer(supabase, storeId),
       supabase
         .from("travel_sale_financial_sheets")
         .select("*")
@@ -916,6 +998,15 @@ export const recalculateMonthCommissionsFn = createServerFn({ method: "POST" })
         agentFundedDiscountCents: Number((sheet as any).agent_funded_discount_cents || 0) || undefined,
         cumulativeMonthlyGoalVolumeCents: accumulatedVolume,
         agentProfile: ruleProfile,
+        commissionsEnabled:
+          commercialPolicy.commissions_enabled && (sheet as any).commission_enabled !== false,
+        agencyCommissionEnabled:
+          commercialPolicy.agency_commission_enabled && (sheet as any).commission_enabled !== false,
+        sellerCommissionEnabled:
+          commercialPolicy.seller_commission_enabled &&
+          (sheet as any).seller_commission_enabled !== false,
+        overEnabled: commercialPolicy.over_commission_enabled && (sheet as any).over_enabled !== false,
+        tiersEnabled: commercialPolicy.tiered_goals_enabled,
       });
 
       const releaseStatus = resolveCommissionReleaseEligibility({
@@ -934,6 +1025,7 @@ export const recalculateMonthCommissionsFn = createServerFn({ method: "POST" })
           agent_base_commission_cents: calc.agentBaseCommissionCents,
           agent_over_commission_cents: calc.agentOverCommissionCents,
           agent_commission_total_cents: calc.agentCommissionTotalCents,
+          net_result_cents: calc.agencyNetProfitCents,
           agent_commission_status: releaseStatus,
           updated_at: new Date().toISOString(),
         })
@@ -948,4 +1040,274 @@ export const recalculateMonthCommissionsFn = createServerFn({ method: "POST" })
       competenceMonth: data.competenceMonth,
       recalculatedCount: updatedCount,
     };
+  });
+
+// ─── Listagem de Consultores & Gestão Editável de Regras de Comissão (SSOT) ─
+
+export const listStoreSalesAgentsFn = createServerFn({ method: "GET" })
+  .validator(z.object({ storeId: z.string().uuid().optional() }).optional())
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, undefined, data?.storeId);
+    const storeId = identity.store_id;
+    const supabase = getServerClient();
+
+    const [profileMaps, { data: members }, { data: employees }] = await Promise.all([
+      loadAgentRuleProfileMap(supabase, storeId),
+      supabase
+        .from("workspace_members")
+        .select("profile_id, role, profiles(id, full_name, avatar_url)")
+        .eq("store_id", storeId)
+        .eq("is_active", true),
+      supabase
+        .from("employees")
+        .select("id, profile_id, full_name, job_title, employment_type")
+        .eq("store_id", storeId),
+    ]);
+
+    const empByProfile = new Map<string, any>();
+    for (const emp of employees || []) {
+      if (emp.profile_id) empByProfile.set(emp.profile_id, emp);
+    }
+
+    const agents = (members || []).map((m: any) => {
+      const pid = String(m.profile_id);
+      const prof = m.profiles || {};
+      const emp = empByProfile.get(pid);
+      const rule = profileMaps.byProfileId.get(pid) || null;
+      const resolvedName =
+        emp?.full_name ||
+        prof.full_name ||
+        rule?.agentName ||
+        (prof.email ? String(prof.email).split("@")[0] : "Consultor");
+      return {
+        profileId: pid,
+        employeeId: emp?.id || rule?.employeeId || null,
+        name: String(resolvedName),
+        email: prof.email || null,
+        avatarUrl: prof.avatar_url || null,
+        role: normalizeWorkspaceRole(m.role),
+        jobTitle: emp?.job_title || null,
+        employmentType: emp?.employment_type || "clt",
+        isCurrentUser: pid === identity.id,
+        ruleProfile: rule,
+      };
+    });
+
+    return {
+      currentUserId: identity.id,
+      canManageRules: isManagerialRole(identity.role),
+      agents,
+    };
+  });
+
+export const UpsertAgentCommissionRuleSchema = z.object({
+  storeId: z.string().uuid().optional(),
+  profileId: z.string().uuid(),
+  employeeId: z.string().uuid().nullable().optional(),
+  agentName: z.string().min(1),
+  isCommissionEnabled: z.boolean().default(true),
+  baseCommissionEnabled: z.boolean().default(true),
+  overCommissionEnabled: z.boolean().default(true),
+  tiersEnabled: z.boolean().default(true),
+  bonusEnabled: z.boolean().default(true),
+  includeInTeamGoals: z.boolean().default(true),
+  inheritAgencyDefaults: z.boolean().default(false),
+  goalEvaluationBasis: z.enum(["gross_sale", "net_sale", "agency_revenue"]).default("gross_sale"),
+  commissionCalculationBasis: z.enum(["net_sale_plus_over", "agency_commission_share"]).default("agency_commission_share"),
+  baseCommissionPct: z.number().min(0).max(100),
+  defaultOverCommissionPct: z.number().min(0).max(100).default(0),
+  payoutMode: z.enum(["off_payroll_award", "pj_repasse"]).default("off_payroll_award"),
+  releaseTrigger: z
+    .enum(["na_emissao", "na_liquidacao_cliente", "no_recebimento_operadora", "pos_embarque"])
+    .default("no_recebimento_operadora"),
+  hideAgencyNetFromSeller: z.boolean().default(true),
+  tierRetroactiveInMonth: z.boolean().default(true),
+  pixKey: z.string().nullable().optional(),
+  tiers: z
+    .array(
+      z.object({
+        tierName: z.string().min(1),
+        minMonthlyRevenueCents: z.number().int().nonnegative(),
+        maxMonthlyRevenueCents: z.number().int().nonnegative().nullable(),
+        commissionPct: z.number().min(0).max(100),
+        overCommissionPct: z.number().min(0).max(100),
+        bonusFixedCents: z.number().int().nonnegative().optional(),
+        isActive: z.boolean().optional(),
+      }),
+    )
+    .default([]),
+});
+
+export const upsertAgentCommissionRuleProfileFn = createServerFn({ method: "POST" })
+  .validator(UpsertAgentCommissionRuleSchema)
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "gerente", "diretor"], data.storeId);
+    const storeId = identity.store_id;
+    const supabase = getServerClient();
+
+    const { data: existing } = await supabase
+      .from("agency_agent_commission_profiles")
+      .select("id")
+      .eq("store_id", storeId)
+      .eq("profile_id", data.profileId)
+      .maybeSingle();
+
+    const payload: Record<string, any> = {
+      ...(existing?.id ? { id: existing.id } : {}),
+      store_id: storeId,
+      profile_id: data.profileId,
+      user_id: data.profileId,
+      employee_id: data.employeeId || null,
+      agent_identifier: data.profileId,
+      agent_name: data.agentName.trim(),
+      is_commission_enabled: data.isCommissionEnabled,
+      base_commission_enabled: data.baseCommissionEnabled,
+      over_commission_enabled: data.overCommissionEnabled,
+      tiers_enabled: data.tiersEnabled,
+      bonus_enabled: data.bonusEnabled,
+      include_in_team_goals: data.includeInTeamGoals,
+      inherit_agency_defaults: data.inheritAgencyDefaults,
+      goal_evaluation_basis: data.goalEvaluationBasis,
+      commission_calculation_basis: data.commissionCalculationBasis,
+      base_commission_pct: data.baseCommissionPct,
+      default_over_commission_pct: data.defaultOverCommissionPct,
+      payout_mode: data.payoutMode,
+      release_trigger: data.releaseTrigger,
+      hide_agency_net_from_seller: data.hideAgencyNetFromSeller,
+      tier_retroactive_in_month: data.tierRetroactiveInMonth,
+      pix_key: data.pixKey || null,
+      tiers: data.tiers,
+      updated_at: new Date().toISOString(),
+    };
+
+    let { data: saved, error } = await supabase
+      .from("agency_agent_commission_profiles")
+      .upsert(payload)
+      .select("*")
+      .single();
+
+    if (
+      error &&
+      /is_commission_enabled|base_commission_enabled|over_commission_enabled|tiers_enabled|bonus_enabled|include_in_team_goals|inherit_agency_defaults/i.test(
+        error.message,
+      )
+    ) {
+      const {
+        is_commission_enabled: _ic,
+        base_commission_enabled: _bc,
+        over_commission_enabled: _oc,
+        tiers_enabled: _te,
+        bonus_enabled: _be,
+        include_in_team_goals: _ig,
+        inherit_agency_defaults: _id,
+        ...legacyPayload
+      } = payload;
+      const retry = await supabase
+        .from("agency_agent_commission_profiles")
+        .upsert(legacyPayload)
+        .select("*")
+        .single();
+      saved = retry.data;
+      error = retry.error;
+    }
+
+    if (error) {
+      throw new Error(`Erro ao salvar regra de comissão do consultor: ${error.message}`);
+    }
+    return saved;
+  });
+
+export const reassignTravelSaleSellerFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      sheetId: z.string().uuid(),
+      sellerProfileId: z.string().uuid(),
+      storeId: z.string().uuid().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "gerente", "diretor"], data.storeId);
+    const storeId = identity.store_id;
+    const supabase = getServerClient();
+
+    const [{ data: sheet }, { data: prof }, { data: emp }, profileMaps] = await Promise.all([
+      supabase
+        .from("travel_sale_financial_sheets")
+        .select("*")
+        .eq("id", data.sheetId)
+        .eq("store_id", storeId)
+        .single(),
+      supabase.from("profiles").select("id, full_name, email").eq("id", data.sellerProfileId).maybeSingle(),
+      supabase
+        .from("employees")
+        .select("id, full_name")
+        .eq("store_id", storeId)
+        .eq("profile_id", data.sellerProfileId)
+        .maybeSingle(),
+      loadAgentRuleProfileMap(supabase, storeId),
+    ]);
+
+    if (!sheet) throw new Error("Ficha financeira não encontrada.");
+    const ruleProfile = profileMaps.byProfileId.get(data.sellerProfileId) || null;
+    const sellerName = (
+      emp?.full_name ||
+      prof?.full_name ||
+      (ruleProfile?.profileId === data.sellerProfileId ? ruleProfile.agentName : null) ||
+      (prof?.email ? String(prof.email).split("@")[0] : "") ||
+      "Consultor"
+    ).trim();
+
+    const { data: sellerMonthSheets } = await supabase
+      .from("travel_sale_financial_sheets")
+      .select("id, gross_sale_cents")
+      .eq("store_id", storeId)
+      .eq("competence_month", sheet.competence_month)
+      .eq("seller_profile_id", data.sellerProfileId)
+      .neq("booking_status", "cancelada");
+
+    const accumulatedForSeller =
+      (sellerMonthSheets || [])
+        .filter((r: any) => r.id !== sheet.id)
+        .reduce((sum: number, r: any) => sum + Number(r.gross_sale_cents || 0), 0) +
+      (sheet.booking_status !== "cancelada" ? Number(sheet.gross_sale_cents || 0) : 0);
+
+    const calc = calculateTravelSaleCommissionBreakdown({
+      grossSaleCents: Number(sheet.gross_sale_cents || 0),
+      operatorTablePriceCents: Number(sheet.operator_table_price_cents || 0) || undefined,
+      taxesAndFeesCents: Number(sheet.non_commissionable_cents || 0),
+      baseCommissionPct: Number(sheet.commission_percentage || 0),
+      overPaymentMethod: (sheet.over_payment_method as any) || "operadora_financiado",
+      settlementMethod: sheet.settlement_method || "fatura_abatida",
+      overRetentionFeePct: Number(sheet.over_retention_fee_pct || 0),
+      bookingStatus: sheet.booking_status,
+      cumulativeMonthlyGoalVolumeCents: accumulatedForSeller,
+      agentProfile: ruleProfile,
+    });
+
+    const { data: updated, error } = await supabase
+      .from("travel_sale_financial_sheets")
+      .update({
+        seller_profile_id: data.sellerProfileId,
+        employee_id: emp?.id || null,
+        seller_name: sellerName,
+        agent_tier_name: calc.appliedTierName,
+        agent_base_commission_pct: calc.appliedCommissionPct,
+        agent_over_commission_pct: calc.appliedOverCommissionPct,
+        agent_base_commission_cents: calc.agentBaseCommissionCents,
+        agent_over_commission_cents: calc.agentOverCommissionCents,
+        agent_commission_total_cents: calc.agentCommissionTotalCents,
+        net_result_cents: calc.agencyNetProfitCents,
+        updated_by: identity.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.sheetId)
+      .eq("store_id", storeId)
+      .select("*")
+      .single();
+
+    if (error) throw new Error(`Erro ao reatribuir vendedor: ${error.message}`);
+    return updated;
   });

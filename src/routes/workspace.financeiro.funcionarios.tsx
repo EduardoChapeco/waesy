@@ -2,6 +2,7 @@ import { createFileRoute, useRouter, Link } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -11,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 import { EmptyState } from "@/components/state/states";
 import {
@@ -62,6 +63,7 @@ import {
   Kanban,
   Stethoscope,
   DollarSign,
+  BarChart3,
 } from "lucide-react";
 import { playCashRegisterSound, playWarningAlert } from "@/lib/audio-chimes";
 
@@ -115,8 +117,8 @@ function HrFinancePage() {
   const { balances: staffBalances, employees: storeEmployees, store } = loaderData;
   const router = useRouter();
 
-  // Aba ativa: Folha Mensal, Dossiês de Colaboradores ou Simulador CLT
-  const [activeTab, setActiveTab] = useState<"folha" | "colaboradores" | "simulador">("folha");
+  // Aba ativa: Folha Mensal, Dossiês de Colaboradores, Simulador CLT ou Dashboard
+  const [activeTab, setActiveTab] = useState<"folha" | "colaboradores" | "simulador" | "dashboard">("folha");
 
   // Competência selecionada (ex: 2026-11)
   const currentMonthPeriod = useMemo(() => {
@@ -383,13 +385,13 @@ function HrFinancePage() {
     setIsSavingBatchDept(true);
     try {
       const vtCents = batchDeptForm.transportVoucherCostReais
-        ? Math.round(parseFloat(batchDeptForm.transportVoucherCostReais.replace(",", ".")) * 100)
+        ? (parseReaisToCents(batchDeptForm.transportVoucherCostReais, true) ?? undefined)
         : undefined;
       const vrCents = batchDeptForm.mealVoucherCopayReais
-        ? Math.round(parseFloat(batchDeptForm.mealVoucherCopayReais.replace(",", ".")) * 100)
+        ? (parseReaisToCents(batchDeptForm.mealVoucherCopayReais, true) ?? undefined)
         : undefined;
       const healthCents = batchDeptForm.healthPlanCopayReais
-        ? Math.round(parseFloat(batchDeptForm.healthPlanCopayReais.replace(",", ".")) * 100)
+        ? (parseReaisToCents(batchDeptForm.healthPlanCopayReais, true) ?? undefined)
         : undefined;
       const percent = batchDeptForm.baseSalaryIncreasePercent
         ? parseFloat(batchDeptForm.baseSalaryIncreasePercent.replace(",", "."))
@@ -515,10 +517,10 @@ function HrFinancePage() {
       return;
     }
 
-    const salaryCents = Math.round(parseFloat(employeeFormData.baseSalaryReais.replace(",", ".")) * 100) || 0;
-    const vtCents = Math.round(parseFloat(employeeFormData.transportVoucherCostReais.replace(",", ".")) * 100) || 0;
-    const vrCents = Math.round(parseFloat(employeeFormData.mealVoucherCopayReais.replace(",", ".")) * 100) || 0;
-    const healthCents = Math.round(parseFloat(employeeFormData.healthPlanCopayReais.replace(",", ".")) * 100) || 0;
+    const salaryCents = parseReaisToCents(employeeFormData.baseSalaryReais, true) ?? 0;
+    const vtCents = parseReaisToCents(employeeFormData.transportVoucherCostReais, true) ?? 0;
+    const vrCents = parseReaisToCents(employeeFormData.mealVoucherCopayReais, true) ?? 0;
+    const healthCents = parseReaisToCents(employeeFormData.healthPlanCopayReais, true) ?? 0;
 
     setIsSavingEmployee(true);
     try {
@@ -593,7 +595,7 @@ function HrFinancePage() {
   };
 
   const handleSubmitManual = async () => {
-    const amountCents = Math.round(parseFloat(manualFormData.amount.replace(",", ".")) * 100);
+    const amountCents = parseReaisToCents(manualFormData.amount) ?? NaN;
     if (isNaN(amountCents) || amountCents <= 0) {
       toast.error("Insira um valor válido maior que zero.");
       return;
@@ -650,7 +652,7 @@ function HrFinancePage() {
 
   const severanceResult = useMemo(() => {
     if (!selectedSimEmployee) return null;
-    const fgtsCents = Math.round(parseFloat(rescisaoForm.fgtsBalanceReais.replace(",", ".")) * 100) || 0;
+    const fgtsCents = parseReaisToCents(rescisaoForm.fgtsBalanceReais, true) ?? 0;
     return calculateTerminationSeverance({
       baseSalaryCents: selectedSimEmployee.base_salary_cents,
       hireDate: selectedSimEmployee.hire_date,
@@ -717,206 +719,128 @@ function HrFinancePage() {
 
   return (
     <div className="w-full max-w-7xl mx-auto px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="RH & Departamento Pessoal"
+      <WorkspaceCanonicalToolbar
         title="Folha de Pagamento"
-        description="Gestão contábil oficial CLT e PJ, apuração progressiva de INSS/IRRF 2026, emissão de holerites em PDF, espelhos de ponto e integração automática com Contas a Pagar."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              onClick={handleOpenNewEmployee}
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer"
-            >
-              <UserPlus className="size-3.5 text-primary" />
-              <span>+ Novo Colaborador</span>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={() => setIsMedicalModalOpen(true)}
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <Stethoscope className="size-3.5 text-primary" />
-              <span>+ Atestado Médico</span>
-            </Button>
-
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer border-border"
-            >
-              <Link to="/workspace/rh/ponto">
-                <Clock className="size-3.5 text-primary" />
-                <span>Ponto Eletrônico</span>
-              </Link>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={handleExportCsv}
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer"
-            >
-              <FileSpreadsheet className="size-3.5 text-emerald-600" />
-              <span>Exportar CSV</span>
-            </Button>
-
-            <Button
-              type="button"
-              onClick={handleClosePayroll}
-              disabled={isClosingPayroll}
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 cursor-pointer bg-primary text-primary-foreground shadow-2xs"
-            >
-              {isClosingPayroll ? (
-                <>
-                  <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
-                  <span>Fechando...</span>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck className="size-3.5" />
-                  <span>Fechar Competência & Lançar no Financeiro</span>
-                </>
-              )}
-            </Button>
+        tabs={[
+          { id: "folha", label: "Folha Mensal", icon: FileSpreadsheet },
+          { id: "colaboradores", label: "Dossiês & Fichas", icon: Users, count: storeEmployees.length },
+          { id: "simulador", label: "Simulador CLT", icon: Calculator },
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(id) => setActiveTab(id as "folha" | "colaboradores" | "simulador" | "dashboard")}
+        searchPlaceholder="Buscar por colaborador ou cargo..."
+        searchValue={activeTab === "folha" ? searchTerm : undefined}
+        onSearchChange={activeTab === "folha" ? setSearchTerm : undefined}
+        filterSlot={
+          <div className="flex items-center gap-2 shrink-0">
+            <Calendar className="size-4 text-primary shrink-0" />
+            <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
+              <SelectTrigger className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-40 rounded-lg text-xs font-mono font-bold bg-background">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent className="rounded-lg">
+                <SelectItem value="2026-11">11/2026 (Novembro)</SelectItem>
+                <SelectItem value="2026-10">10/2026 (Outubro)</SelectItem>
+                <SelectItem value="2026-09">09/2026 (Setembro)</SelectItem>
+                <SelectItem value="2026-08">08/2026 (Agosto)</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         }
+        secondaryActions={[
+          {
+            label: "+ Novo Colaborador",
+            icon: UserPlus,
+            onClick: handleOpenNewEmployee,
+          },
+          {
+            label: "+ Atestado Médico",
+            icon: Stethoscope,
+            onClick: () => setIsMedicalModalOpen(true),
+          },
+          {
+            label: "Ponto Eletrônico",
+            icon: Clock,
+            onClick: () => router.navigate({ to: "/workspace/rh/ponto" }),
+          },
+          {
+            label: "Exportar CSV",
+            icon: FileSpreadsheet,
+            onClick: handleExportCsv,
+          },
+        ]}
+        primaryAction={{
+          label: isClosingPayroll ? "Fechando..." : "Fechar Competência",
+          icon: ShieldCheck,
+          onClick: handleClosePayroll,
+          disabled: isClosingPayroll,
+          loading: isClosingPayroll,
+        }}
       />
 
-      {/* ── BARRA DE SELEÇÃO DE COMPETÊNCIA & ABAS SOBERANAS ── */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-card p-3 rounded-lg border border-border min-w-0">
-        {/* Seletor de Competência */}
-        <div className="flex items-center gap-2 shrink-0">
-          <Calendar className="size-4 text-primary shrink-0" />
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Competência:</span>
-          <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
-            <SelectTrigger className="h-11 min-h-11 sm:h-9 sm:min-h-9 w-40 rounded-lg text-xs font-mono font-bold bg-background">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent className="rounded-lg">
-              <SelectItem value="2026-11">11/2026 (Novembro)</SelectItem>
-              <SelectItem value="2026-10">10/2026 (Outubro)</SelectItem>
-              <SelectItem value="2026-09">09/2026 (Setembro)</SelectItem>
-              <SelectItem value="2026-08">08/2026 (Agosto)</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+      {/* ── CONTEÚDO DA ABA DASHBOARD: KPIS CONSOLIDADOS DE FOLHA ── */}
+      {activeTab === "dashboard" && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <Wallet className="size-3.5 text-primary" />
+              Total Líquido a Pagar
+            </span>
+            <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
+              {formatMoney(kpis.totalToPayCents)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Valor líquido transferido aos colaboradores
+            </p>
+          </div>
 
-        {/* Abas com scroll horizontal interno */}
-        <div className="waesy-tab-strip items-center gap-1 bg-muted/60 p-1 rounded-lg border border-border/60 min-w-0 max-w-full">
-          <button
-            type="button"
-            onClick={() => setActiveTab("folha")}
-            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
-              activeTab === "folha"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Folha Mensal & Edição Rápida
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("colaboradores")}
-            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
-              activeTab === "colaboradores"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Dossiês & Fichas ({storeEmployees.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("simulador")}
-            className={`px-3 py-2 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
-              activeTab === "simulador"
-                ? "bg-background text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground"
-            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-          >
-            Simulador CLT (Rescisão & Férias)
-          </button>
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <TrendingUp className="size-3.5 text-foreground" />
+              Total Bruto de Proventos
+            </span>
+            <div className="text-2xl font-mono font-bold text-foreground">
+              {formatMoney(kpis.totalGrossCents)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Salários base + Horas extras + Bônus
+            </p>
+          </div>
+
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <ShieldCheck className="size-3.5 text-blue-600" />
+              Total Encargos (INSS + FGTS)
+            </span>
+            <div className="text-2xl font-mono font-bold text-blue-600 dark:text-blue-400">
+              {formatMoney(kpis.totalEncargosCents)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Guias previdenciárias e depósito FGTS 8%
+            </p>
+          </div>
+
+          <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
+            <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
+              <ArrowDownRight className="size-3.5 text-rose-600" />
+              Vales & Adiantamentos (-)
+            </span>
+            <div className="text-2xl font-mono font-bold text-rose-600 dark:text-rose-400">
+              -{formatMoney(kpis.totalAdvancesCents)}
+            </div>
+            <p className="text-xs text-muted-foreground font-mono">
+              Descontos de adiantamentos salariais
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ── CONTEÚDO DA ABA 1: FOLHA MENSAL & EDIÇÃO RÁPIDA ── */}
       {activeTab === "folha" && (
         <div className="space-y-6">
-          {/* KPIS CONSOLIDADOS DE FOLHA */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-                <Wallet className="size-3.5 text-primary" />
-                Total Líquido a Pagar
-              </span>
-              <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                {formatMoney(kpis.totalToPayCents)}
-              </div>
-              <p className="text-xs text-muted-foreground font-mono">
-                Valor líquido transferido aos colaboradores
-              </p>
-            </div>
-
-            <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-                <TrendingUp className="size-3.5 text-foreground" />
-                Total Bruto de Proventos
-              </span>
-              <div className="text-2xl font-mono font-bold text-foreground">
-                {formatMoney(kpis.totalGrossCents)}
-              </div>
-              <p className="text-xs text-muted-foreground font-mono">
-                Salários base + Horas extras + Bônus
-              </p>
-            </div>
-
-            <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-                <ShieldCheck className="size-3.5 text-blue-600" />
-                Total Encargos (INSS + FGTS)
-              </span>
-              <div className="text-2xl font-mono font-bold text-blue-600 dark:text-blue-400">
-                {formatMoney(kpis.totalEncargosCents)}
-              </div>
-              <p className="text-xs text-muted-foreground font-mono">
-                Guias previdenciárias e depósito FGTS 8%
-              </p>
-            </div>
-
-            <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
-              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-                <ArrowDownRight className="size-3.5 text-rose-600" />
-                Vales & Adiantamentos (-)
-              </span>
-              <div className="text-2xl font-mono font-bold text-rose-600 dark:text-rose-400">
-                -{formatMoney(kpis.totalAdvancesCents)}
-              </div>
-              <p className="text-xs text-muted-foreground font-mono">
-                Descontos de adiantamentos salariais
-              </p>
-            </div>
-          </div>
-
           {/* BARRA DE CONTROLE & ALTERNADOR DE MODO PLANILHA */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-lg border border-border">
-            <div className="relative flex-1 max-w-sm">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-              <Input
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Buscar por colaborador ou cargo..."
-                className="pl-10 h-10 rounded-lg text-xs bg-background"
-              />
-            </div>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-3 bg-card p-3 rounded-lg border border-border">
 
             <div className="flex items-center gap-2">
               <span className="text-xs text-muted-foreground font-bold">Modo de Visualização:</span>

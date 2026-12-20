@@ -35,6 +35,7 @@ import { EventHorizontalCard } from "@/components/events/EventHorizontalCard";
 import { LeadFormRenderer } from "@/components/leads/lead-form-renderer";
 import { CvcNavigationDock } from "@/components/tourism/cvc-navigation-dock";
 import { TourismDynamicSearchPanel } from "@/components/tourism/tourism-dynamic-search-panel";
+import { TourismAiCopilotSheet } from "@/components/tourism/tourism-ai-copilot-sheet";
 import { CorporateVollConciergeView } from "@/components/tourism/corporate-voll-concierge-view";
 import { AppCompanyInfoTab } from "@/components/branded-app/app-company-info-tab";
 import { NewsPaywallCard } from "@/components/news/news-paywall-card";
@@ -63,7 +64,9 @@ import {
   isBrandedAppSectionVisibleNow,
 } from "@/lib/branded-app-sections-registry";
 import { renderNativeAppSectionView } from "@/components/branded-app/native-section-views";
+import { renderExtendedNativeSection } from "@/components/branded-app/native-extended-sections";
 import { BlocksLayoutWrapper } from "@/components/branded-app/renderers/BlocksLayoutWrapper";
+import { AppServiceDock, ServiceTileView } from "@/features/branded-app/runtime/primitives/AppPrimitives";
 import { addToCart } from "@/services/cart.functions";
 import { useCartContext } from "@/lib/cart-context";
 import { formatMoney } from "@/lib/money";
@@ -1400,6 +1403,8 @@ export function AppSectionsRenderer({
   onOpenDirectChat,
   onEscalateToStoreChat,
 }: AppSectionsRendererProps) {
+  const [copilotQuoteOpen, setCopilotQuoteOpen] = useState(false);
+  const [mobileQuoteFormExpanded, setMobileQuoteFormExpanded] = useState(false);
   const taxonomy = useMemo(
     () =>
       resolveBrandedAppNicheTaxonomy(
@@ -1482,6 +1487,68 @@ export function AppSectionsRenderer({
   );
 
   if (visibleSections.length === 0) {
+    if (isPreview && builderMode) {
+      return (
+        <BrandedAppScopeProvider value={scopeValue}>
+          <div
+            data-canvas-starter="true"
+            className="rounded-2xl border border-border bg-card p-6 text-center space-y-4"
+          >
+            <div className="space-y-1">
+              <h2 className="text-base font-extrabold text-foreground">
+                Comece a montar esta tela
+              </h2>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Aplique um modelo completo do seu segmento ou insira sua primeira seção visual.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2">
+              <button
+                type="button"
+                data-builder-action="apply_recommended_template"
+                data-builder-section-id={activeTabId || "home"}
+                onClick={() => {
+                  if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+                    window.parent.postMessage(
+                      {
+                        type: "WAESY_APP_PREVIEW_SECTION_ACTION",
+                        action: "apply_recommended_template",
+                        sectionId: activeTabId || "home",
+                      },
+                      window.location.origin,
+                    );
+                  }
+                }}
+                className="w-full sm:w-auto h-11 min-h-11 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Montar App Recomendado
+              </button>
+              <button
+                type="button"
+                data-builder-action="open_section_picker"
+                data-builder-section-id={activeTabId || "home"}
+                onClick={() => {
+                  if (typeof window !== "undefined" && window.parent && window.parent !== window) {
+                    window.parent.postMessage(
+                      {
+                        type: "WAESY_APP_PREVIEW_SECTION_ACTION",
+                        action: "open_section_picker",
+                        sectionId: activeTabId || "home",
+                      },
+                      window.location.origin,
+                    );
+                  }
+                }}
+                className="w-full sm:w-auto h-11 min-h-11 px-4 rounded-xl border border-border bg-background text-foreground text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Adicionar Seção
+              </button>
+            </div>
+          </div>
+        </BrandedAppScopeProvider>
+      );
+    }
+
     return (
       <BrandedAppScopeProvider value={scopeValue}>
         <EmptyState
@@ -1510,8 +1577,130 @@ export function AppSectionsRenderer({
           return nativeView;
         }
 
-        // 1. Turismo: Dock Estilo CVC
+        // 1. Turismo: Dock Estilo CVC (com suporte completo a ServiceTile editável + imagem própria por item)
         if (section.section_type === "tourism_cvc_dock") {
+          const customCards = Array.isArray(section.config?.cards) ? section.config.cards : [];
+          if (customCards.length > 0) {
+            const handleDockTileAction = (card: any, label: string) => {
+              const normalizedChannel = label
+                .toLowerCase()
+                .normalize("NFD")
+                .replace(/[\u0300-\u036f]/g, "");
+              if (normalizedChannel.includes("corporativ") && onNavigateTab) {
+                onTourismChannelChange?.("corporativo");
+                const corpTab = bundle.appConfig.navigation_tabs.find(
+                  (t) => t.kind === "corporate" && t.enabled,
+                );
+                if (corpTab) onNavigateTab(corpTab.id);
+                return;
+              }
+              if (card.linkUrl) {
+                const rawUrl = String(card.linkUrl).trim();
+                if (rawUrl.startsWith("#")) {
+                  const targetId = rawUrl.slice(1);
+                  const foundTab = bundle.appConfig.navigation_tabs.find(
+                    (t) => t.id === targetId || t.kind === targetId,
+                  );
+                  if (foundTab && onNavigateTab) {
+                    onNavigateTab(foundTab.id);
+                    return;
+                  }
+                }
+                const safeHref = sanitizeBrandedAppHref(rawUrl, {
+                  storeSlug: bundle.store.slug,
+                });
+                if (safeHref && typeof window !== "undefined") {
+                  window.open(safeHref, "_blank", "noopener,noreferrer");
+                  return;
+                }
+              }
+              if (normalizedChannel.includes("hotel") || normalizedChannel.includes("hoteis")) {
+                onTourismChannelChange?.("hoteis");
+              } else if (normalizedChannel.includes("passag") || normalizedChannel.includes("voo") || normalizedChannel.includes("aereo")) {
+                onTourismChannelChange?.("aereo");
+              } else if (normalizedChannel.includes("cruzeir")) {
+                onTourismChannelChange?.("cruzeiros");
+              } else if (normalizedChannel.includes("circuit") || normalizedChannel.includes("rodovi")) {
+                onTourismChannelChange?.("rodoviario");
+              } else {
+                onTourismChannelChange?.("pacotes");
+              }
+            };
+
+            return (
+              <section key={section.id} aria-label={section.title || "Serviços de viagem"} className="space-y-3">
+                {section.title && (
+                  <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+                    {section.title}
+                  </h2>
+                )}
+                <AppServiceDock
+                  layout={section.layout_mode === "grid" ? "grid" : "rail"}
+                  columnsMobile={2}
+                  columnsDesktop={Math.min(5, Math.max(2, customCards.length))}
+                >
+                  {customCards.map((card: any, idx: number) => {
+                    const tileId = String(card.id || `${section.id}-dock-${idx}`);
+                    const label = String(card.title || `Serviço ${idx + 1}`);
+                    const surfaceStyle =
+                      card.surfaceStyle === "flat" ||
+                      card.surfaceStyle === "outlined" ||
+                      card.surfaceStyle === "soft_pill" ||
+                      card.surfaceStyle === "filled"
+                        ? card.surfaceStyle
+                        : "squircle";
+                    const presentation =
+                      card.presentation === "text_only" ||
+                      card.presentation === "icon_text" ||
+                      card.presentation === "image_text" ||
+                      card.presentation === "image_only" ||
+                      card.presentation === "thumbnail_card" ||
+                      card.presentation === "background_overlay"
+                        ? card.presentation
+                        : card.imageUrl
+                          ? "image_text"
+                          : "icon_text";
+                    const orientation =
+                      card.orientation === "bottom" ||
+                      card.orientation === "left" ||
+                      card.orientation === "right"
+                        ? card.orientation
+                        : "top";
+                    const imageSize =
+                      card.imageSize === "sm" ||
+                      card.imageSize === "lg" ||
+                      card.imageSize === "full"
+                        ? card.imageSize
+                        : "md";
+                    return (
+                      <ServiceTileView
+                        key={tileId}
+                        nodeId={tileId}
+                        assets={{}}
+                        props={{
+                          label,
+                          subtitle: card.subtitle ? String(card.subtitle) : undefined,
+                          badgeText: card.tag ? String(card.tag) : undefined,
+                          presentation,
+                          imageUrl: card.imageUrl ? String(card.imageUrl) : null,
+                          imageFit: card.imageFit === "cover" ? "cover" : "contain",
+                          imageSize,
+                          aspectRatio: "1/1",
+                          iconName: card.icon ? String(card.icon) : "Compass",
+                          surfaceStyle,
+                          orientation,
+                          disabled: false,
+                          action: { type: "none" },
+                        }}
+                        onAction={() => handleDockTileAction(card, label)}
+                      />
+                    );
+                  })}
+                </AppServiceDock>
+              </section>
+            );
+          }
+
           return (
             <section key={section.id} aria-label={section.title || "Serviços de viagem"} className="space-y-3">
               {section.title && (
@@ -1544,24 +1733,60 @@ export function AppSectionsRenderer({
                   {section.title}
                 </h2>
               )}
-              <TourismDynamicSearchPanel
-                activeChannel={activeTourismChannel === "todos" ? "pacotes" : activeTourismChannel}
-                onChannelChange={(ch) => onTourismChannelChange?.(ch)}
-                onOpenQuote={(dest, prefill) => onOpenQuote?.(dest, prefill)}
-                storeId={bundle.store.id}
+
+              {/* Toggle unificado Busca por IA | Formulário (mobile minimalista + desktop rápido) */}
+              <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    onClick={() => setCopilotQuoteOpen(true)}
+                    className="flex-1 md:flex-none h-11 min-h-11 px-4 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>Cotar com Assistente</span>
+                    <ArrowRight className="size-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setMobileQuoteFormExpanded((v) => !v)}
+                    className="md:hidden h-11 min-h-11 px-4 rounded-xl text-xs font-semibold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {mobileQuoteFormExpanded ? "Ocultar" : "Formulário"}
+                  </Button>
+                </div>
+                <p className="text-2xs text-muted-foreground leading-snug">
+                  Escreva destino, data e pessoas em uma frase — o assistente organiza o pedido e busca opções reais do catálogo.
+                </p>
+              </div>
+
+              <div className={cn(mobileQuoteFormExpanded ? "block" : "hidden md:block")}>
+                <TourismDynamicSearchPanel
+                  activeChannel={activeTourismChannel === "todos" ? "pacotes" : activeTourismChannel}
+                  onChannelChange={(ch) => onTourismChannelChange?.(ch)}
+                  onOpenQuote={(dest, prefill) => onOpenQuote?.(dest, prefill)}
+                  storeId={bundle.store.id}
+                  agencyName={bundle.store.name}
+                  agencyCatalogItems={bundle.tourismItems || []}
+                  whatsappNumber={bundle.store.whatsapp || bundle.store.phone || null}
+                  hideChannelTabs={hasTourismDockAbove}
+                  showCorporateTab={
+                    bundle.appConfig.niche_features.enableCorporateTravel !== false &&
+                    corporateAgencyApproved
+                  }
+                  onCorporateAction={() => {
+                    onTourismChannelChange?.("corporativo");
+                    const corpTab = bundle.appConfig.navigation_tabs.find((t) => t.kind === "corporate" && t.enabled);
+                    if (corpTab && onNavigateTab) onNavigateTab(corpTab.id);
+                  }}
+                />
+              </div>
+
+              <TourismAiCopilotSheet
+                open={copilotQuoteOpen}
+                onOpenChange={setCopilotQuoteOpen}
                 agencyName={bundle.store.name}
                 agencyCatalogItems={bundle.tourismItems || []}
-                whatsappNumber={bundle.store.whatsapp || bundle.store.phone || null}
-                hideChannelTabs={hasTourismDockAbove}
-                showCorporateTab={
-                  bundle.appConfig.niche_features.enableCorporateTravel !== false &&
-                  corporateAgencyApproved
-                }
-                onCorporateAction={() => {
-                  onTourismChannelChange?.("corporativo");
-                  const corpTab = bundle.appConfig.navigation_tabs.find((t) => t.kind === "corporate" && t.enabled);
-                  if (corpTab && onNavigateTab) onNavigateTab(corpTab.id);
-                }}
+                onConfirmQuote={(dest, prefill) => onOpenQuote?.(dest, prefill)}
               />
 
               {/* Faixa de Atendimento Direto & Benefícios da Agência */}
@@ -2203,20 +2428,22 @@ export function AppSectionsRenderer({
           const reviews = (bundle.reviews || []).slice(0, section.items_limit || 12);
           if (reviews.length === 0) return null;
           return (
-            <section key={section.id} aria-label={section.title || "Avaliações verificadas"} className="space-y-3">
+            <section key={section.id} aria-label={section.title || "Avaliações"} className="space-y-3">
               <h2 className="text-lg font-extrabold text-foreground tracking-tight">
-                {section.title || "Avaliações Verificadas"}
+                {section.title || "Avaliações"}
               </h2>
               {renderItemsCollection(reviews, section.layout_mode, (rev) => (
                 <article className="rounded-2xl border border-border bg-card p-4 space-y-2 h-full">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-extrabold text-foreground truncate">
-                      {rev.reviewer_name || "Cliente verificado"}
+                      {rev.reviewer_name || "Cliente"}
                     </span>
-                    <div className="flex items-center gap-1 text-primary font-mono text-xs font-bold">
-                      <Star className="size-3.5" weight="fill" />
-                      <span>{Number(rev.rating || 5).toFixed(1)}</span>
-                    </div>
+                    {Number(rev.rating) > 0 && (
+                      <div className="flex items-center gap-1 text-primary font-mono text-xs font-bold">
+                        <Star className="size-3.5" weight="fill" />
+                        <span>{Number(rev.rating).toFixed(1)}</span>
+                      </div>
+                    )}
                   </div>
                   {rev.verified_purchase && (
                     <Badge variant="outline" className="gap-1 text-xs">
@@ -2695,6 +2922,25 @@ export function AppSectionsRenderer({
               )}
             </section>
           );
+        }
+
+        // 10.95 Renderizadores estendidos das Ondas 2 e 7–14 (18 seções dedicadas, zero catch-all silencioso)
+        const extendedNode = renderExtendedNativeSection({
+          section,
+          bundle,
+          isPreview,
+          onInspectProduct,
+          onInspectClassifiedItem,
+          onInspectTourismItem,
+          onOpenBooking: onBookService,
+          onOpenQuote: onOpenQuote ? () => onOpenQuote() : undefined,
+          onQuickAddProduct: onSelectProductForModifiers,
+          onOpenAiCopilot: onOpenDirectChat
+            ? () => onOpenDirectChat()
+            : () => setCopilotQuoteOpen(true),
+        });
+        if (extendedNode !== undefined) {
+          return extendedNode;
         }
 
         // 11. Trilhos e Grades de Pacotes Turísticos, Cardápio Delivery ou Produtos por Categoria/Coleção

@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
@@ -1064,7 +1065,10 @@ export const listSuppliers = createServerFn({ method: "GET" })
       .order("trade_name", { ascending: true });
 
     if (data.search?.trim()) {
-      query = query.or(`trade_name.ilike.%${data.search.trim()}%,corporate_name.ilike.%${data.search.trim()}%`);
+      const safeSearch = sanitizePostgrestFilterValue(data.search);
+      if (safeSearch) {
+        query = query.or(`trade_name.ilike.%${safeSearch}%,corporate_name.ilike.%${safeSearch}%`);
+      }
     }
 
     const { data: suppliers, error } = await query;

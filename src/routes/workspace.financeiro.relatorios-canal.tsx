@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from "@/components/ui/table";
 import { PageHeader } from "@/components/commerce/page-header";
-import { EmptyState } from "@/components/state/states";
+import { EmptyState, ErrorState } from "@/components/state/states";
 import { getChannelDRE, exportChannelDRECsv } from "@/services/channel-reports.functions";
 import { cn } from "@/lib/utils";
 import { formatMoney } from "@/lib/money";
@@ -98,7 +98,7 @@ function ChannelDREPage() {
     };
   };
 
-  const { data: dreRows = initialDre, isLoading } = useQuery({
+  const { data: dreRows = initialDre, isLoading, isError: isDreError, error: dreError, refetch: refetchDre } = useQuery({
     queryKey: ["channel-dre", period],
     queryFn: () => getChannelDRE({ data: getDateRange() }),
     initialData: initialDre,
@@ -190,6 +190,15 @@ function ChannelDREPage() {
           </div>
         }
       />
+
+      {/* ── ERRO DE CARREGAMENTO ── */}
+      {isDreError && (
+        <ErrorState
+          title="Falha ao carregar DRE por canal"
+          description={dreError instanceof Error ? dreError.message : "Não foi possível consultar os dados financeiros."}
+          onRetry={() => void refetchDre()}
+        />
+      )}
 
       {/* ── KPIS RESUMO CONSOLIDADOS ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -342,11 +351,11 @@ function ChannelDREPage() {
       ) : sortedAndFilteredRows.length === 0 ? (
         <EmptyState
           title="Nenhum canal no período"
-          description="Nenhum pedido ou transação foi registrado para os canais selecionados. Conecte marketplaces em Integrações para acompanhar."
+          description="Nenhuma venda ou transação foi registrada para os canais selecionados no período."
           action={
             <Button asChild size="sm" className="rounded-lg text-xs font-bold h-11 px-4 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary">
-              <Link to="/workspace/integracoes/marketplaces">
-                Ver Integrações
+              <Link to="/workspace/relatorios/metas">
+                Ver Metas por Canal
               </Link>
             </Button>
           }

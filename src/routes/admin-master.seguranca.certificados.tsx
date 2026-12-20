@@ -131,7 +131,7 @@ function TransactionCertificatesPage() {
  </div>
  <div>
  <h1 className="text-base font-semibold tracking-tight">Certificados de Transação</h1>
- <p className="text-xs text-muted-foreground">Ledger criptográfico imutável de todas as transações da plataforma</p>
+ <p className="text-xs text-muted-foreground">Registro imutável de todas as transações e comprovantes da plataforma</p>
  </div>
  <div className="ml-auto flex items-center gap-2">
  {flaggedCount > 0 && (
@@ -330,7 +330,7 @@ function TransactionCertificatesPage() {
 
  <p className="text-xs text-muted-foreground text-center">
  Todos os certificados são imutáveis — nenhum UPDATE ou DELETE é possível após geração.
- Encadeamento SHA-256 garante integridade forense.
+ Assinatura encadeada garante integridade dos registros.
  </p>
  </div>
  </div>

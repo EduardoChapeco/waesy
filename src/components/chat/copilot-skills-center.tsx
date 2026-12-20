@@ -63,7 +63,7 @@ const CORE_CUSTOM_TOOL_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "crm_create_lead", label: "Registrar Lead CRM" },
   { value: "mining_run_local_places_harvest", label: "Mineração Territorial" },
   { value: "browser_navigate_url", label: "Navegador Web ao Vivo" },
-  { value: "simlab_run_batch_simulation", label: "SimLabs (Auditório)" },
+  { value: "simlab_run_batch_simulation", label: "Simulador de Mercado" },
   { value: "simlab_generate_seven_sins_copy", label: "Matriz 7 Pecados" },
 ];
 

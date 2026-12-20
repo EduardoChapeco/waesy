@@ -177,7 +177,7 @@ export const adminUpdateEcosystemFlagsFn = createServerFn({ method: "POST" })
         action: "update_ecosystem_flags",
         payload_snapshot: payload,
       });
-    } catch {}
+    } catch (err) { console.warn("[vertical-subsystems.functions] non-blocking operation failed:", err); }
 
     return { success: true, ...data };
   });
@@ -235,7 +235,7 @@ export const adminUpdateVerticalSubsystemFn = createServerFn({ method: "POST" })
         action: data.isActive ? "subsystem_enabled" : "subsystem_disabled",
         payload_snapshot: data,
       });
-    } catch {}
+    } catch (err) { console.warn("[vertical-subsystems.functions] non-blocking operation failed:", err); }
 
     return { success: true, subsystem: mapDbRowToSubsystem(saved) };
   });
@@ -286,7 +286,7 @@ export const adminSetCompanyApprovalFn = createServerFn({ method: "POST" })
         action: `company_approval_${data.approvalStatus}`,
         payload_snapshot: { approvalStatus: data.approvalStatus, isActive, notes: data.notes || null },
       });
-    } catch {}
+    } catch (err) { console.warn("[vertical-subsystems.functions] non-blocking operation failed:", err); }
 
     return { success: true, approvalStatus: data.approvalStatus, isActive };
   });
@@ -296,7 +296,16 @@ export const adminUpdateUserGovernanceFn = createServerFn({ method: "POST" })
     z.object({
       userId: z.string().uuid(),
       approvalStatus: z.enum(["pending", "approved", "rejected", "suspended"]),
-      userPlanTier: z.enum(["free", "starter", "professional", "enterprise", "WAESY_MAX"]),
+      userPlanTier: z.enum([
+        "free",
+        "basic",
+        "ultra_basic",
+        "starter",
+        "professional",
+        "enterprise",
+        "master_full",
+        "WAESY_MAX",
+      ]),
       enabledModules: z.array(z.string()).default([]),
       disabledModules: z.array(z.string()).default([]),
       notes: z.string().max(400).optional(),
@@ -321,6 +330,8 @@ export const adminUpdateUserGovernanceFn = createServerFn({ method: "POST" })
 
     if (error) throw new Error("Erro ao salvar governança do usuário: " + error.message);
 
+    await import("@/lib/server-access").then((m) => m.clearIdentityCache?.()).catch(() => undefined);
+
     try {
       await db.from("forensic_audit_events").insert({
         actor_id: admin.id,
@@ -330,7 +341,7 @@ export const adminUpdateUserGovernanceFn = createServerFn({ method: "POST" })
         action: "admin_update_user_governance",
         payload_snapshot: data,
       });
-    } catch {}
+    } catch (err) { console.warn("[vertical-subsystems.functions] non-blocking operation failed:", err); }
 
     return { success: true };
   });

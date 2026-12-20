@@ -4,6 +4,9 @@
 
 BEGIN;
 
+ALTER TABLE IF EXISTS public.stores
+  ADD COLUMN IF NOT EXISTS owner_id UUID REFERENCES auth.users(id) ON DELETE SET NULL;
+
 -- 1. market_viability_studies: permitir SELECT/INSERT/UPDATE/DELETE por dono ou staff da loja
 DROP POLICY IF EXISTS "Users can update own viability studies" ON public.market_viability_studies;
 CREATE POLICY "Users can update own viability studies"
@@ -14,14 +17,14 @@ CREATE POLICY "Users can update own viability studies"
     auth.uid() = user_id
     OR store_id IN (
       SELECT wm.store_id FROM public.workspace_members wm
-      WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+      WHERE wm.profile_id = auth.uid()
     )
   )
   WITH CHECK (
     auth.uid() = user_id
     OR store_id IN (
       SELECT wm.store_id FROM public.workspace_members wm
-      WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+      WHERE wm.profile_id = auth.uid()
     )
   );
 
@@ -34,7 +37,7 @@ CREATE POLICY "Users can delete own viability studies"
     auth.uid() = user_id
     OR store_id IN (
       SELECT wm.store_id FROM public.workspace_members wm
-      WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+      WHERE wm.profile_id = auth.uid()
     )
   );
 
@@ -48,7 +51,7 @@ CREATE POLICY "store_viability_studies_delete_own"
     user_id = auth.uid()
     OR store_id IN (
       SELECT wm.store_id FROM public.workspace_members wm
-      WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+      WHERE wm.profile_id = auth.uid()
     )
   );
 
@@ -71,7 +74,7 @@ CREATE POLICY "viability_reports_public_read"
       )
       OR (storage.foldername(name))[1] IN (
         SELECT wm.store_id::text FROM public.workspace_members wm
-        WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+        WHERE wm.profile_id = auth.uid()
       )
     )
   );
@@ -90,7 +93,7 @@ CREATE POLICY "viability_reports_auth_insert"
       )
       OR (storage.foldername(name))[1] IN (
         SELECT wm.store_id::text FROM public.workspace_members wm
-        WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+        WHERE wm.profile_id = auth.uid()
       )
     )
   );
@@ -109,7 +112,7 @@ CREATE POLICY "viability_reports_auth_update"
       )
       OR (storage.foldername(name))[1] IN (
         SELECT wm.store_id::text FROM public.workspace_members wm
-        WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+        WHERE wm.profile_id = auth.uid()
       )
     )
   );
@@ -128,7 +131,7 @@ CREATE POLICY "viability_reports_auth_delete"
       )
       OR (storage.foldername(name))[1] IN (
         SELECT wm.store_id::text FROM public.workspace_members wm
-        WHERE wm.user_id = auth.uid() OR wm.profile_id = auth.uid()
+        WHERE wm.profile_id = auth.uid()
       )
     )
   );

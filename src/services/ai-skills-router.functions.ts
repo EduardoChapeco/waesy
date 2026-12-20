@@ -134,7 +134,7 @@ export const CANONICAL_SKILLS_DEFINITIONS: Record<string, {
   },
   ad_copywriter: {
     task: "geracao_texto",
-    systemPrompt: "Você é um copywriter de tráfego pago focado em alta taxa de clique (CTR) e conversão (ROAS). Escreva variações de anúncios com ganchos emocionais fortes, quebra de objeções e ofertas irresistíveis.",
+    systemPrompt: "Você é um redator de anúncios focado em alta taxa de clique e conversão em vendas. Escreva variações de anúncios com ganchos emocionais fortes, quebra de objeções e ofertas claras.",
     numberedProcedure: [
       "1. Formule 3 opções de ganchos iniciais (Hooks).",
       "2. Desenvolva o corpo do anúncio com a proposta única de valor.",
@@ -412,9 +412,9 @@ export const resolveSkillIntent = createServerFn({ method: "POST" })
 export const executeSkill = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      skillSlug: z.string(),
-      userPrompt: z.string().min(1),
-      inputs: z.record(z.any()).optional(),
+      skillSlug: z.string().min(1).max(120),
+      userPrompt: z.string().min(1).max(12000),
+      inputs: z.record(z.unknown()).optional(),
     })
   )
   .handler(async ({ data: input }) => {
@@ -423,6 +423,8 @@ export const executeSkill = createServerFn({ method: "POST" })
     if (!identity?.id) {
       throw new Error("Autenticação obrigatória para executar skills de IA.");
     }
+    const { enforceRateLimit } = await import("@/lib/rate-limiter");
+    enforceRateLimit(identity.id, "ai_generation");
     if (identity.store_id) {
       assertStoreAccess(identity);
     }

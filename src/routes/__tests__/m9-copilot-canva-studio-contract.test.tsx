@@ -280,7 +280,7 @@ describe("M9 — Waesy Copilot Estúdio Canva, Dual-Sidebar & E2E Intent/Money C
     );
 
     expect(shellHtml).toContain('aria-label="Módulos principais do Copilot"');
-    expect(shellHtml).toContain("Canva");
+    expect(shellHtml).toContain("Estúdio Criativo");
     expect(shellHtml).toContain("Builders");
     expect(shellHtml).toContain("Skills");
     expect(shellHtml).toContain("Tarefas");

@@ -2393,7 +2393,7 @@ function buildOnboardingStepsForNiche(nicheId: UnifiedNicheId): NicheOnboardingS
         id: "branded_app",
         category: "divulgacao",
         label: "App Oficial de Eventos & Bilheteria",
-        description: "Publique o app modelo Sympla com carteira de ingressos.",
+        description: "Publique o app de eventos com carteira de ingressos.",
         iconKey: "Smartphone",
         checkKey: "branded_app",
         targetRoute: "/workspace/configuracoes/pwa",

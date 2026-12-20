@@ -44,7 +44,7 @@ describe("Master Revisional E2E Closure (Fases A–G)", () => {
       });
 
       const iaPillar = pillars.find((p) => p.id === "inteligencia");
-      expect(iaPillar?.label).toBe("IA & Copilot");
+      expect(iaPillar?.label).toBe("Assistente IA");
       expect(iaPillar?.label).not.toBe("Radar");
       expect(iaPillar?.items.some((i) => i.path === "/workspace/copilot" && i.label === "Copilot")).toBe(true);
 

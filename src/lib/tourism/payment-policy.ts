@@ -29,7 +29,7 @@ export interface SupplierPaymentPolicy {
 
 export const MAX_SUPPORTED_INSTALLMENTS = 36;
 
-export function clampInstallments(value: unknown, fallback = 12): number {
+export function clampInstallments(value: unknown, fallback = 1): number {
   const n = Math.floor(Number(value));
   if (!Number.isFinite(n) || n < 1) return fallback;
   return Math.min(MAX_SUPPORTED_INSTALLMENTS, Math.max(1, n));
@@ -37,12 +37,12 @@ export function clampInstallments(value: unknown, fallback = 12): number {
 
 export function normalizeSupplierPaymentPolicy(raw: any): SupplierPaymentPolicy {
   const maxCard = clampInstallments(
-    raw?.max_card_installments ?? raw?.maxCardInstallments ?? 12,
-    12,
+    raw?.max_card_installments ?? raw?.maxCardInstallments ?? 1,
+    1,
   );
   const maxBoleto = clampInstallments(
-    raw?.max_boleto_installments ?? raw?.maxBoletoInstallments ?? 12,
-    12,
+    raw?.max_boleto_installments ?? raw?.maxBoletoInstallments ?? 1,
+    1,
   );
   const allowedMethods = Array.isArray(raw?.allowed_payment_methods ?? raw?.allowedPaymentMethods)
     ? (raw.allowed_payment_methods ?? raw.allowedPaymentMethods).filter(
@@ -101,7 +101,7 @@ export function buildInstallmentOptionsFromPolicy(
   }
 
   if (allowed.has("credit_card") || allowed.has("card")) {
-    const count = clampInstallments(policy.maxCardInstallments, 12);
+    const count = clampInstallments(policy.maxCardInstallments, 1);
     options.push({
       installments_count: count,
       installment_value_cents: count > 0 ? Math.round(safeTotal / count) : safeTotal,
@@ -111,7 +111,7 @@ export function buildInstallmentOptionsFromPolicy(
   }
 
   if (allowed.has("boleto")) {
-    const count = clampInstallments(policy.maxBoletoInstallments, 12);
+    const count = clampInstallments(policy.maxBoletoInstallments, 1);
     const remainingAfterDownpayment = policy.boletoRequiresDownpayment
       ? safeTotal * (1 - policy.boletoDownpaymentPct / 100)
       : safeTotal;
@@ -136,7 +136,7 @@ export function buildInstallmentOptionsFromPolicy(
  */
 export function resolveMaxInstallmentsFromOptions(
   installmentOptions: unknown,
-  fallback = 12,
+  fallback = 1,
 ): { maxInstallments: number; maxCardInstallments: number; maxBoletoInstallments: number; cardInterestFree: boolean } {
   const list: InstallmentOptionDTO[] = Array.isArray(installmentOptions)
     ? installmentOptions.filter((o: any) => o && typeof o === "object")
@@ -178,8 +178,8 @@ export function resolveMaxInstallmentsFromOptions(
 
   const overallMax = Math.max(maxCard, maxBoleto, 0);
   return {
-    maxInstallments: overallMax > 0 ? overallMax : clampInstallments(fallback, 12),
-    maxCardInstallments: maxCard > 0 ? maxCard : clampInstallments(fallback, 12),
+    maxInstallments: overallMax > 0 ? overallMax : clampInstallments(fallback, 1),
+    maxCardInstallments: maxCard > 0 ? maxCard : clampInstallments(fallback, 1),
     maxBoletoInstallments: maxBoleto > 0 ? maxBoleto : 1,
     cardInterestFree,
   };
@@ -204,14 +204,14 @@ export function buildPaymentTermsSummaryFromPolicy(
     );
   }
   if (allowed.has("credit_card") || allowed.has("card")) {
-    const count = clampInstallments(policy.maxCardInstallments, 12);
+    const count = clampInstallments(policy.maxCardInstallments, 1);
     const perInstallment = Math.round(totalPriceCents / count);
     parts.push(
       `Cartão em até ${count}x de ${formatMoneyFn(perInstallment)} ${policy.cardInterestFree ? "sem juros" : "com encargos"}`,
     );
   }
   if (allowed.has("boleto")) {
-    const count = clampInstallments(policy.maxBoletoInstallments, 12);
+    const count = clampInstallments(policy.maxBoletoInstallments, 1);
     if (policy.boletoRequiresDownpayment && policy.boletoDownpaymentPct > 0) {
       const downCents = Math.round(totalPriceCents * (policy.boletoDownpaymentPct / 100));
       const remCount = Math.max(1, count - 1);

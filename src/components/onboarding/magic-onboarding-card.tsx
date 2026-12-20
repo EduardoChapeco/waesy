@@ -286,7 +286,7 @@ export function MagicOnboardingCard({ storeId, onSuccess }: MagicOnboardingCardP
             <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2 justify-start">
               <Link to="/workspace/marketing/brand-kit">
                 <Palette className="size-4 text-primary" />
-                <span>Brand Kit</span>
+                <span>Identidade Visual</span>
               </Link>
             </Button>
             <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2 justify-start">

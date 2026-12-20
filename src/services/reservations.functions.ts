@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, requireStaff, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
+import { getServerIdentity, requireStaff, assertStoreAccess, STAFF_ROLES, requireStoreVerticalAccess } from "@/lib/server-access";
 import { z } from "zod";
 
 export interface StoreTableReservation {
@@ -32,6 +32,7 @@ export const listStoreReservations = createServerFn({ method: "GET" })
  if (!identity.store_id) {
  throw new Error("Nenhuma loja ativa selecionada.");
  }
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  const filter = input?.filter || "upcoming";
  const todayStr = new Date().toISOString().split("T")[0];
@@ -139,6 +140,7 @@ export const updateReservationStatus = createServerFn({ method: "POST" })
  if (!identity.store_id) {
  throw new Error("Nenhuma loja ativa selecionada.");
  }
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  const db = getServerClient();
 
@@ -179,6 +181,7 @@ export const deleteStoreReservation = createServerFn({ method: "POST" })
  if (!identity.store_id) {
  throw new Error("Nenhuma loja ativa selecionada.");
  }
+ await requireStoreVerticalAccess("gastronomy", identity.store_id);
 
  const db = getServerClient();
 

@@ -17,6 +17,7 @@ import {
 } from "@/components/classifieds/detail";
 import { ActionAuthGuardModal } from "@/components/common/action-auth-guard-modal";
 import { useActionAuthGuard } from "@/hooks/use-action-auth-guard";
+import { EntityFormBindingsSlot } from "@/components/leads/entity-form-bindings-slot";
 
 export const Route = createFileRoute("/_store/classificados/$id")({
   head: buildClassifiedHead,
@@ -200,6 +201,15 @@ function ClassifiedDetailPage() {
             });
           }}
         />
+        {!isPreviewMode && effectiveClassified?.id && (
+          <EntityFormBindingsSlot
+            storeId={effectiveClassified.store_id || effectiveClassified.storeId || undefined}
+            entityKind="classified"
+            entityId={String(effectiveClassified.id)}
+            entityTitle={effectiveClassified.title}
+            excludeFormIds={effectiveClassified.form_id ? [String(effectiveClassified.form_id)] : undefined}
+          />
+        )}
         {dialogs}
         {classified?.ai_agent_enabled && (
           <AiSdrChat
@@ -280,6 +290,15 @@ function ClassifiedDetailPage() {
         isBuyingDirect={detail.isBuyingDirect}
         isDownloadingDigital={detail.isDownloadingDigital}
       />
+      {!isPreviewMode && effectiveClassified?.id && (
+        <EntityFormBindingsSlot
+          storeId={effectiveClassified.store_id || effectiveClassified.storeId || undefined}
+          entityKind="classified"
+          entityId={String(effectiveClassified.id)}
+          entityTitle={effectiveClassified.title}
+          excludeFormIds={effectiveClassified.form_id ? [String(effectiveClassified.form_id)] : undefined}
+        />
+      )}
       {dialogs}
       <ActionAuthGuardModal {...modalProps} />
       <ClassifiedSimilarAdsGrid similarAds={similarAds} />

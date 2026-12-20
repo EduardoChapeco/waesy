@@ -97,7 +97,7 @@ export const listStoreProductWaitlist = createServerFn({ method: "GET" })
  status,
  notified_at,
  created_at,
- products:product_id (title, slug, cover_image_url),
+ products:product_id (title, slug, product_media(url, sort_order)),
  product_variants:variant_id (sku, attributes)
  `)
  .eq("store_id", targetStoreId)
@@ -120,7 +120,20 @@ export const listStoreProductWaitlist = createServerFn({ method: "GET" })
  throw new Error("Falha ao listar fila de espera.");
  }
 
- return data || [];
+ return (data || []).map((row: any) => {
+   if (!row.products) return row;
+   const media = Array.isArray(row.products.product_media)
+     ? [...row.products.product_media].sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+     : [];
+   const { product_media: _pm, ...restProd } = row.products;
+   return {
+     ...row,
+     products: {
+       ...restProd,
+       cover_image_url: media[0]?.url ?? null,
+     },
+   };
+ });
  });
 
 /**

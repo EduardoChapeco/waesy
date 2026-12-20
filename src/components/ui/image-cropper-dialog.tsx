@@ -43,7 +43,7 @@ export interface ImageCropperDialogProps {
 
 const ASPECT_PRESETS: Array<{ label: string; value: number | undefined }> = [
   { label: "28:9 (Desktop Fino)", value: 28 / 9 },
-  { label: "21:9 (iFood/Banner)", value: 21 / 9 },
+  { label: "21:9 (Banner Panorâmico)", value: 21 / 9 },
   { label: "16:9 (Widescreen)", value: 16 / 9 },
   { label: "3:1 (Capa Loja/Perfil)", value: 3 / 1 },
   { label: "4:5 (Post Threads)", value: 4 / 5 },
@@ -266,7 +266,7 @@ export function ImageCropperDialog({
             <div className="flex items-center justify-between px-1 flex-wrap gap-2">
               <span className="text-xs font-semibold text-muted-foreground flex items-center gap-2">
                 <Crop className="size-3.5 text-primary" />
-                Máscara Canônica:
+                Formato do Recorte:
                 <strong className="text-foreground ml-1 font-mono">
                   {getAspectLabel(selectedAspect, isRound)}
                 </strong>

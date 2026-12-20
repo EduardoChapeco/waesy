@@ -9,12 +9,19 @@ import {
   createNativeAppSection,
   resolveNativeSectionType,
 } from "@/lib/branded-app-sections-registry";
+import {
+  CANONICAL_STARTER_LIBRARY,
+  materializeCanonicalStarter,
+  type CanonicalStarterId,
+} from "@/features/branded-app/templates/canonical-starters";
+import { projectAppDocumentToLegacySections } from "@/features/branded-app/model/app-document.adapter";
 import type {
   AppSectionLayoutMode,
   AppSectionSourceType,
   BrandedAppReusableVitrineTemplateDTO,
   BrandedAppSectionDTO,
   BrandedAppSectionType,
+  BrandedAppTemplateId,
 } from "@/types/branded-app";
 
 type TemplateSectionBlueprint = Omit<
@@ -51,7 +58,100 @@ function makeBlueprint(
   };
 }
 
+function buildTemplateFromCanonicalStarter(
+  starterId: CanonicalStarterId,
+  baseTemplateId: BrandedAppTemplateId,
+  badge: string,
+  tags: string[],
+): BrandedAppReusableVitrineTemplateDTO {
+  const meta = CANONICAL_STARTER_LIBRARY[starterId];
+  const doc = materializeCanonicalStarter(starterId, {
+    appId: `starter_${starterId}`,
+    appName: meta.name,
+  });
+  const projected = projectAppDocumentToLegacySections(doc, `starter_${starterId}`).map((sec) => {
+    const childNodes = Array.isArray((sec.config as any)?.__childNodes)
+      ? ((sec.config as any).__childNodes as any[])
+      : [];
+    const cardsFromTiles =
+      childNodes.length > 0
+        ? childNodes.map((n: any, idx: number) => ({
+            id: n.id || `tile-${idx}`,
+            title: n.props?.label || `Item ${idx + 1}`,
+            subtitle: n.props?.subtitle || null,
+            tag: n.props?.badgeText || null,
+            imageUrl: n.props?.imageUrl || null,
+            icon: n.props?.iconName || "Compass",
+            imageFit: n.props?.imageFit || "contain",
+            surfaceStyle: n.props?.surfaceStyle || "squircle",
+          }))
+        : undefined;
+    return {
+      section_type: sec.section_type,
+      title: sec.title,
+      is_active: sec.is_active,
+      layout_mode: sec.layout_mode,
+      source_type: sec.source_type,
+      source_id: sec.source_id ?? null,
+      city_filter: sec.city_filter ?? null,
+      items_limit: sec.items_limit,
+      config: {
+        ...(sec.config || {}),
+        ...(cardsFromTiles ? { cards: cardsFromTiles } : {}),
+      },
+    };
+  });
+
+  return {
+    id: `starter_${starterId}`,
+    slug: starterId.replace(/_/g, "-"),
+    title: meta.name,
+    description: meta.summary,
+    source: "vertical_preset",
+    badge,
+    niche: meta.vertical,
+    baseTemplateId,
+    headerStyle: doc.chrome.variant as BrandedAppReusableVitrineTemplateDTO["headerStyle"],
+    bottomNavStyle: doc.navigation.bottomStyle as BrandedAppReusableVitrineTemplateDTO["bottomNavStyle"],
+    tags,
+    theme: {
+      primaryColor: doc.theme.primaryColor,
+      backgroundColor: doc.theme.backgroundColor,
+      textColor: doc.theme.textColor,
+      headingFont: doc.theme.headingFont,
+      bodyFont: doc.theme.bodyFont,
+      borderRadius: doc.theme.borderRadius,
+      surfaceStyle: doc.theme.surfaceStyle,
+    },
+    sections: projected,
+  };
+}
+
 export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[] = [
+  buildTemplateFromCanonicalStarter(
+    "tourism_discovery_cvc",
+    "tourism_cvc",
+    "Descoberta",
+    ["Turismo", "Dock Custom", "Explore", "OTA", "Minhas Viagens"],
+  ),
+  buildTemplateFromCanonicalStarter(
+    "wix_profile_community",
+    "services_agenda",
+    "Capa + Abas",
+    ["Perfil", "Comunidade", "Agenda", "Logo Sobreposto"],
+  ),
+  buildTemplateFromCanonicalStarter(
+    "service_flow_uber",
+    "services_agenda",
+    "Fluxo de Serviços",
+    ["Serviços", "Mobilidade", "Mapa", "Tabela"],
+  ),
+  buildTemplateFromCanonicalStarter(
+    "portal_dashboard_passhub",
+    "tourism_cvc",
+    "Portal Cliente",
+    ["Portal", "Vouchers", "Benefícios", "Atalhos"],
+  ),
   {
     id: "tpl_tourism_ota_pro",
     slug: "turismo-ota-pro",
@@ -61,18 +161,25 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
     source: "vertical_preset",
     badge: "Turismo Pro",
     niche: "tourism",
+    baseTemplateId: "tourism_cvc",
+    headerStyle: "immersive",
+    bottomNavStyle: "floating_pill",
     tags: ["turismo", "viagens", "ota", "pacotes", "cruzeiros", "corporativo"],
     theme: {
-      primaryColor: TOKEN_HEX.accentDefault,
+      primaryColor: TOKEN_HEX.blue700,
       backgroundColor: TOKEN_HEX.white,
-      textColor: TOKEN_HEX.neutral900,
+      textColor: TOKEN_HEX.neutral950,
       fontFamily: "Plus Jakarta Sans",
+      headingFont: "Plus Jakarta Sans, sans-serif",
+      bodyFont: "Inter, sans-serif",
+      borderRadius: "1rem",
+      surfaceStyle: "elevated",
     },
     sections: [
       makeBlueprint("tourism_quote_hero", {
         title: "Sua Próxima Viagem Começa Aqui",
         config: {
-          badge: "Agência Oficial",
+          badge: "Atendimento Direto",
           subtitle:
             "Pacotes nacionais e internacionais, cruzeiros, vistos e atendimento consultivo direto no app.",
           ctaLabel: "Solicitar Cotação",
@@ -104,18 +211,25 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
   {
     id: "tpl_delivery_ifood_pro",
     slug: "delivery-gastronomia-pro",
-    title: "Delivery & Gastronomia (Estilo iFood)",
+    title: "Delivery & Gastronomia",
     description:
       "Vitrine rápida para restaurantes, hamburguerias e pizzarias com aviso no topo, atalhos 4x2, sugestão do chef, cupons e cardápio.",
     source: "vertical_preset",
     badge: "Delivery",
     niche: "food",
-    tags: ["ifood", "delivery", "restaurante", "cardapio", "cupons", "gastronomia"],
+    baseTemplateId: "delivery_ifood",
+    headerStyle: "superapp",
+    bottomNavStyle: "solid",
+    tags: ["delivery", "restaurante", "cardapio", "cupons", "gastronomia"],
     theme: {
       primaryColor: TOKEN_HEX.red600,
       backgroundColor: TOKEN_HEX.white,
-      textColor: TOKEN_HEX.neutral900,
-      fontFamily: "Plus Jakarta Sans",
+      textColor: TOKEN_HEX.neutral950,
+      fontFamily: "Outfit",
+      headingFont: "Outfit, sans-serif",
+      bodyFont: "Plus Jakarta Sans, sans-serif",
+      borderRadius: "1rem",
+      surfaceStyle: "clean",
     },
     sections: [
       makeBlueprint("announcement_bar", {
@@ -163,12 +277,19 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
     source: "home_template",
     badge: "Super Vitrine",
     niche: "commerce",
+    baseTemplateId: "ecommerce_retail",
+    headerStyle: "superapp",
+    bottomNavStyle: "floating_pill",
     tags: ["vitrine", "varejo", "mercado", "bento", "ofertas", "catalogo"],
     theme: {
       primaryColor: TOKEN_HEX.accentDefault,
       backgroundColor: TOKEN_HEX.white,
-      textColor: TOKEN_HEX.neutral900,
+      textColor: TOKEN_HEX.neutral950,
       fontFamily: "Inter",
+      headingFont: "Plus Jakarta Sans, sans-serif",
+      bodyFont: "Inter, sans-serif",
+      borderRadius: "0.75rem",
+      surfaceStyle: "clean",
     },
     sections: [
       makeBlueprint("search_explore_bar", {
@@ -210,12 +331,19 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
     source: "home_template",
     badge: "Moda",
     niche: "commerce",
+    baseTemplateId: "ecommerce_retail",
+    headerStyle: "editorial",
+    bottomNavStyle: "minimal",
     tags: ["moda", "fashion", "lookbook", "vitrine", "colecao"],
     theme: {
       primaryColor: TOKEN_HEX.neutral900,
-      backgroundColor: TOKEN_HEX.white,
+      backgroundColor: TOKEN_HEX.neutral50,
       textColor: TOKEN_HEX.neutral900,
       fontFamily: "Playfair Display",
+      headingFont: "Playfair Display, serif",
+      bodyFont: "DM Sans, sans-serif",
+      borderRadius: "0.5rem",
+      surfaceStyle: "flat",
     },
     sections: [
       makeBlueprint("split_banner", {
@@ -252,12 +380,19 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
     source: "vertical_preset",
     badge: "Serviços",
     niche: "services",
+    baseTemplateId: "services_agenda",
+    headerStyle: "editorial",
+    bottomNavStyle: "floating_pill",
     tags: ["clinica", "salao", "estetica", "agendamento", "servicos", "beleza"],
     theme: {
-      primaryColor: TOKEN_HEX.green600,
+      primaryColor: TOKEN_HEX.green700,
       backgroundColor: TOKEN_HEX.white,
       textColor: TOKEN_HEX.neutral900,
       fontFamily: "Plus Jakarta Sans",
+      headingFont: "Plus Jakarta Sans, sans-serif",
+      bodyFont: "DM Sans, sans-serif",
+      borderRadius: "1rem",
+      surfaceStyle: "clean",
     },
     sections: [
       makeBlueprint("landing_hero_immersive", {
@@ -297,12 +432,19 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
     source: "vertical_preset",
     badge: "Imóveis & Autos",
     niche: "real_estate",
+    baseTemplateId: "standard_catalog",
+    headerStyle: "superapp",
+    bottomNavStyle: "solid",
     tags: ["imoveis", "veiculos", "classificados", "corretor", "portal"],
     theme: {
       primaryColor: TOKEN_HEX.neutral900,
       backgroundColor: TOKEN_HEX.white,
       textColor: TOKEN_HEX.neutral900,
       fontFamily: "Inter",
+      headingFont: "Plus Jakarta Sans, sans-serif",
+      bodyFont: "Inter, sans-serif",
+      borderRadius: "0.75rem",
+      surfaceStyle: "clean",
     },
     sections: [
       makeBlueprint("search_explore_bar", {
@@ -334,12 +476,19 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
     source: "vertical_preset",
     badge: "Editorial",
     niche: "creator",
+    baseTemplateId: "news_portal",
+    headerStyle: "editorial",
+    bottomNavStyle: "minimal",
     tags: ["editorial", "noticias", "revista", "jornal", "assinatura"],
     theme: {
       primaryColor: TOKEN_HEX.neutral900,
       backgroundColor: TOKEN_HEX.white,
       textColor: TOKEN_HEX.neutral900,
-      fontFamily: "Merriweather",
+      fontFamily: "Playfair Display",
+      headingFont: "Playfair Display, serif",
+      bodyFont: "Lora, serif",
+      borderRadius: "0.5rem",
+      surfaceStyle: "clean",
     },
     sections: [
       makeBlueprint("announcement_bar", {
@@ -371,12 +520,19 @@ export const BRANDED_APP_NATIVE_TEMPLATES: BrandedAppReusableVitrineTemplateDTO[
     source: "home_template",
     badge: "Creator",
     niche: "creator",
+    baseTemplateId: "standard_catalog",
+    headerStyle: "immersive",
+    bottomNavStyle: "floating_pill",
     tags: ["creator", "biolink", "social", "stories", "comunidade"],
     theme: {
-      primaryColor: TOKEN_HEX.accentDefault,
-      backgroundColor: TOKEN_HEX.white,
-      textColor: TOKEN_HEX.neutral900,
+      primaryColor: TOKEN_HEX.amber500,
+      backgroundColor: TOKEN_HEX.neutral950,
+      textColor: TOKEN_HEX.neutral50,
       fontFamily: "Space Grotesk",
+      headingFont: "Space Grotesk, sans-serif",
+      bodyFont: "Inter, sans-serif",
+      borderRadius: "1rem",
+      surfaceStyle: "elevated",
     },
     sections: [
       makeBlueprint("stories_ring", {
@@ -444,10 +600,19 @@ function mapMarketplaceLayoutVariant(rawVariant?: string | null): AppSectionLayo
 
 function mapMarketplaceDataSource(rawSource?: string | null): AppSectionSourceType {
   const clean = String(rawSource || "").trim().toLowerCase();
-  if (clean === "flash_deals" || clean === "discount") return "offers";
+  if (clean === "flash_deals" || clean === "discount" || clean === "offers") return "offers";
   if (clean === "top_sellers" || clean === "featured") return "featured";
   if (clean === "category") return "category";
   if (clean === "collection") return "collection";
+  if (clean === "cms_collection") return "cms_collection";
+  if (clean === "services") return "services";
+  if (clean === "events") return "events";
+  if (clean === "tourism") return "tourism";
+  if (clean === "classifieds") return "classifieds";
+  if (clean === "jobs") return "jobs";
+  if (clean === "news") return "news";
+  if (clean === "magazine") return "magazine";
+  if (clean === "reviews") return "reviews";
   return "all";
 }
 
@@ -519,17 +684,68 @@ export function convertMarketplaceSurfaceToVitrineTemplate(
  * Materializa qualquer template da biblioteca (nativo ou Vitrine CMS) em `BrandedAppSectionDTO[]`
  * prontas para inserção na aba escolhida do App Próprio.
  */
+export function resolveBaseTemplateIdForTemplate(
+  tpl: Pick<BrandedAppReusableVitrineTemplateDTO, "baseTemplateId" | "niche" | "slug" | "tags">,
+): BrandedAppTemplateId {
+  if (tpl.baseTemplateId) return tpl.baseTemplateId;
+  const hay = `${tpl.niche || ""} ${tpl.slug || ""} ${(tpl.tags || []).join(" ")}`.toLowerCase();
+  if (/turis|viag|ota|excurs|hotel/.test(hay)) return "tourism_cvc";
+  if (/food|delivery|ifood|gastro|restaur|pizza|burger/.test(hay)) return "delivery_ifood";
+  if (/servic|clinic|salao|estetic|agenda|saude|odont/.test(hay)) return "services_agenda";
+  if (/event|ingresso|sympla|show/.test(hay)) return "events_sympla";
+  if (/revista|magazine/.test(hay)) return "digital_magazine";
+  if (/notic|editorial|jornal/.test(hay)) return "news_portal";
+  if (/varejo|comerc|moda|vitrine|mercado/.test(hay)) return "ecommerce_retail";
+  return "standard_catalog";
+}
+
+export function resolveRecommendedTemplateForNiche(
+  nicheOrTemplate?: string | null,
+): BrandedAppReusableVitrineTemplateDTO {
+  const byId = (id: string) =>
+    BRANDED_APP_NATIVE_TEMPLATES.find((t) => t.id === id) || BRANDED_APP_NATIVE_TEMPLATES[0];
+  const clean = String(nicheOrTemplate || "").toLowerCase();
+  if (/turis|viag|travel|agenc|hotel|ota/.test(clean)) {
+    return byId("tpl_tourism_ota_pro");
+  }
+  if (/food|restaur|delivery|gastro|burger|pizza|cafe/.test(clean)) {
+    return byId("tpl_delivery_ifood_pro");
+  }
+  if (/moda|fashion|roupa|calcad|boutique/.test(clean)) {
+    return byId("tpl_fashion_editorial");
+  }
+  if (/academ|fitness|treino|pilates|crossfit|yoga|clinic|saude|estetic|salao|belez|servic|agenda|odont|barbear/.test(clean)) {
+    return byId("tpl_beauty_clinic_pro");
+  }
+  if (/imob|imove|auto|veic|classif|corret/.test(clean)) {
+    return byId("tpl_classifieds_real_estate");
+  }
+  if (/notic|jornal|revista|editorial|midia/.test(clean)) {
+    return byId("tpl_editorial_magazine_pro");
+  }
+  if (/creator|social|influenc|biolink/.test(clean)) {
+    return byId("tpl_creator_biolink_pro");
+  }
+  return byId("tpl_waesy_super_vitrine");
+}
+
 export function materializeTemplateSectionsForApp(
   template: BrandedAppReusableVitrineTemplateDTO,
   ctx: {
     storeId: string;
     tabId: string;
     startingOrder?: number;
+    /** Mapa explícito de source_id de origem -> destino dentro do mesmo tenant (V05/O19) */
+    sourceIdMap?: Record<string, string>;
   },
 ): BrandedAppSectionDTO[] {
   const baseOrder = ctx.startingOrder ?? 0;
-  return (template.sections || []).map((bp, idx) =>
-    createNativeAppSection(bp.section_type, {
+  return (template.sections || []).map((bp, idx) => {
+    const mappedSourceId =
+      bp.source_id && ctx.sourceIdMap?.[bp.source_id]
+        ? ctx.sourceIdMap[bp.source_id]
+        : null;
+    const section = createNativeAppSection(bp.section_type, {
       storeId: ctx.storeId,
       tabId: ctx.tabId,
       sectionOrder: baseOrder + idx,
@@ -540,6 +756,14 @@ export function materializeTemplateSectionsForApp(
         ...(bp.config || {}),
         preset_key: bp.config?.preset_key || template.id,
       },
-    }),
-  );
+    });
+    return {
+      ...section,
+      source_id: mappedSourceId,
+      items_limit:
+        typeof bp.items_limit === "number" && Number.isFinite(bp.items_limit)
+          ? Math.min(36, Math.max(1, Math.floor(bp.items_limit)))
+          : section.items_limit,
+    };
+  });
 }

@@ -174,7 +174,7 @@ function PublicSponsorReportPage() {
         {/* Card: Taxa de Conversão (CTR) */}
         <div className="p-4 sm:p-5 rounded-lg bg-card border space-y-2">
           <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-bold">Taxa de Cliques (CTR)</span>
+            <span className="text-xs font-bold">Taxa de Cliques</span>
             <TrendingUp className="size-4 text-emerald-500" />
           </div>
           <p className="text-xl sm:text-2xl lg:text-3xl font-black text-foreground font-mono tracking-tight truncate">

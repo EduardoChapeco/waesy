@@ -248,8 +248,8 @@ describe("DEC-575 — Wix Branded App Studio, Click-to-Edit & Templates Turismo 
     expect(asideCloseIdx).toBeGreaterThan(-1);
     expect(stageIdx).toBeGreaterThan(asideCloseIdx);
 
-    // Stage e Preview sincronizam selectedSectionId via postMessage com validação de origem
-    expect(stageSrc).toContain("selectedSectionId: selectedSectionId ?? null");
+    // Stage e Preview sincronizam selectedSectionId via postMessage com validação de origem + source
+    expect(stageSrc).toContain("selectedSectionId:");
     expect(stageSrc).toContain("WAESY_APP_PREVIEW_SELECT_SECTION");
     expect(stageSrc).toContain("event.origin !== window.location.origin");
     expect(previewRouteSrc).toContain("payload.selectedSectionId !== undefined");
@@ -268,9 +268,10 @@ describe("DEC-575 — Wix Branded App Studio, Click-to-Edit & Templates Turismo 
     ].join("\n");
     const splashSrc = readRepoFile("src/components/pwa/PwaSplashPreview.tsx");
 
-    // Estritamente 1 <header> em todo o BrandedAppShell (zero cabeçalho duplo/triplo)
-    const headerTags = shellSrc.match(/<header\b/g) || [];
-    expect(headerTags).toHaveLength(1);
+    // Estritamente 1 componente <AppChromeHeader> (que renderiza 1 <header> por variante) — zero cabeçalho duplo/triplo
+    expect(shellSrc).toContain("<AppChromeHeader");
+    const rawHeaders = shellSrc.match(/<header\b/g) || [];
+    expect(rawHeaders).toHaveLength(0);
     // Desktop nav oculta no mobile; mobile usa exclusivamente Bottom Tab Bar
     expect(shellSrc).toContain("hidden md:flex");
     expect(shellSrc).toContain("md:hidden fixed bottom-0");

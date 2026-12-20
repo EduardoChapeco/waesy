@@ -115,7 +115,7 @@ export const NICHE_SEMANTICS_REGISTRY: Record<string, NicheSemantics> = {
  priceLabel: "Preço de Venda",
  skuLabel: "Código do Item / PDV",
  preparationOrDurationLabel: "Tempo Estimado de Preparo (minutos)",
- primaryQuickAction: { label: "Gestor de Pedidos (KDS)", path: "/workspace/pedidos/gestor" },
+ primaryQuickAction: { label: "Cozinha & KDS", path: "/workspace/pdv/cozinha" },
  secondaryQuickAction: { label: "Frente de Caixa (PDV)", path: "/workspace/pdv" },
  posServiceModes: [
  { id: "counter", label: "Balcão (Takeout)", placeholder: "Nome do Cliente" },
@@ -393,7 +393,7 @@ export const NICHE_SEMANTICS_REGISTRY: Record<string, NicheSemantics> = {
  priceLabel: "Valor da Peça / Mão de Obra",
  skuLabel: "Código da Peça / SKU",
  preparationOrDurationLabel: "Tempo de Execução do Reparo (horas)",
- primaryQuickAction: { label: "Ordens de Serviço (OS)", path: "/workspace/pedidos/gestor" },
+ primaryQuickAction: { label: "Ordens de Serviço (OS)", path: "/workspace/ordens-servico" },
  secondaryQuickAction: { label: "Frente de Caixa (PDV)", path: "/workspace/pdv" },
  posServiceModes: [
  { id: "os", label: "Ordem de Serviço (OS)", placeholder: "Aparelho / IMEI / Senha" },
@@ -533,7 +533,7 @@ export const NICHE_SEMANTICS_REGISTRY: Record<string, NicheSemantics> = {
  priceLabel: "Preço de Venda (R$)",
  skuLabel: "Código EAN / Registro MS",
  primaryQuickAction: { label: "Frente de Caixa (PDV)", path: "/workspace/pdv" },
- secondaryQuickAction: { label: "Receituários e Balcão", path: "/workspace/pedidos/gestor" },
+ secondaryQuickAction: { label: "Receituários e Balcão", path: "/workspace/pedidos" },
  posServiceModes: [
  { id: "counter", label: "Balcão / Caixa", placeholder: "Nome do Paciente" },
  { id: "delivery", label: "Tele-Entrega Express", placeholder: "Endereço de Entrega" },
@@ -1674,6 +1674,68 @@ export function getNicheSemantics(storeData: any): NicheSemantics {
  }
 
  return enrichNicheSemantics(base, unifiedNicheId);
+}
+
+const SERVICES_LIKE_NICHE_IDS = new Set([
+  "services",
+  "beauty_salon",
+  "barbershop",
+  "aesthetics_clinic",
+  "healthcare",
+  "dental",
+  "psychology",
+  "vet_petshop",
+  "pet",
+  "education",
+  "legal",
+  "law_firm",
+  "accounting",
+  "organizations",
+  "creator",
+]);
+
+const FOOD_DELIVERY_NICHE_IDS = new Set([
+  "gastronomy",
+]);
+
+const PHYSICAL_LOGISTICS_NICHE_IDS = new Set([
+  "gastronomy",
+  "retail",
+  "supermarket",
+  "market_perishables",
+  "pharmacy",
+  "wholesale",
+]);
+
+function extractNicheIdString(input: string | NicheSemantics | null | undefined): string {
+  if (!input) return "";
+  if (typeof input === "string") return input.trim().toLowerCase();
+  return String(input.unifiedNicheId || input.nicheId || "").trim().toLowerCase();
+}
+
+export function isServicesLikeNiche(input: string | NicheSemantics | null | undefined): boolean {
+  const id = extractNicheIdString(input);
+  if (typeof input === "object" && input?.capabilities?.hasAgenda) return true;
+  return SERVICES_LIKE_NICHE_IDS.has(id);
+}
+
+export function isFoodDeliveryNiche(input: string | NicheSemantics | null | undefined): boolean {
+  const id = extractNicheIdString(input);
+  if (typeof input === "object" && (input?.isFoodBusiness || input?.capabilities?.hasKitchenKds)) {
+    return true;
+  }
+  return FOOD_DELIVERY_NICHE_IDS.has(id);
+}
+
+export function isPhysicalLogisticsNiche(input: string | NicheSemantics | null | undefined): boolean {
+  const id = extractNicheIdString(input);
+  return PHYSICAL_LOGISTICS_NICHE_IDS.has(id);
+}
+
+export function isTourismNiche(input: string | NicheSemantics | null | undefined): boolean {
+  const id = extractNicheIdString(input);
+  if (typeof input === "object" && input?.capabilities?.hasTravelItinerary) return true;
+  return id === "tourism";
 }
 
 const PARTNER_LAW_ELIGIBLE_NICHE_IDS = new Set([

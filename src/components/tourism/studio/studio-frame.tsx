@@ -137,11 +137,62 @@ export function StudioFrame({
           data-builder-canvas-isolated={isolatedCanvasTheme.isolationScheme}
           data-canvas-bg={canvasBgColor || ""}
           style={artboardStyle}
-          className="p-canvas-root rounded-lg overflow-hidden border border-border/80 ring-1 ring-border/40 transition-transform duration-200"
+          className="p-canvas-root @container rounded-lg overflow-hidden border border-border/80 ring-1 ring-border/40 transition-transform duration-200"
         >
           {children}
         </div>
       </div>
+    </div>
+  );
+}
+
+interface CanvasArtboardProps {
+  format?: CanvasFormat | string | null;
+  id?: string;
+  offscreen?: boolean;
+  className?: string;
+  children: React.ReactNode;
+}
+
+/**
+ * Artboard canônico sem zoom para visualização pública, pré-visualização embutida
+ * e exportação PDF/PNG na largura exata definida por `CANVAS_DIMENSIONS`.
+ */
+export function CanvasArtboard({
+  format,
+  id,
+  offscreen = false,
+  className,
+  children,
+}: CanvasArtboardProps) {
+  const formatKey = (format || "a4-portrait") as CanvasFormat;
+  const dims = CANVAS_DIMENSIONS[formatKey] || CANVAS_DIMENSIONS["a4-portrait"];
+  const frameStyle: React.CSSProperties = offscreen
+    ? {
+        width: dims.width,
+        minHeight: dims.minHeight,
+        left: "-10000px",
+        opacity: 1,
+        zIndex: -50,
+      }
+    : {
+        width: dims.width,
+        minHeight: dims.minHeight,
+      };
+
+  return (
+    <div
+      id={id}
+      aria-hidden={offscreen ? true : undefined}
+      data-canvas-format={formatKey}
+      className={
+        offscreen
+          ? `fixed top-0 pointer-events-none @container ${className || ""}`.trim()
+          : `mx-auto @container shrink-0 ${className || ""}`.trim()
+      }
+      style={frameStyle}
+    >
+      {children}
     </div>
   );
 }

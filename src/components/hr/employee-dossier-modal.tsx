@@ -1,7 +1,9 @@
 import React, { useState } from "react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -611,17 +613,17 @@ export function EmployeeDossierModal({
                       onCheckedChange={(c) => setBenefits((p) => ({ ...p, vtEnabled: c }))}
                     />
                     {benefits.vtEnabled && (
-                      <Input
-                        type="number"
-                        placeholder="R$ / mês"
-                        value={benefits.vtMonthlyCents ? benefits.vtMonthlyCents / 100 : ""}
-                        onChange={(e) =>
+                      <CurrencyField
+                        entryMode="free"
+                        placeholder="0,00"
+                        value={benefits.vtMonthlyCents || undefined}
+                        onChange={(val) =>
                           setBenefits((p) => ({
                             ...p,
-                            vtMonthlyCents: Math.round((parseFloat(e.target.value) || 0) * 100),
+                            vtMonthlyCents: val ?? 0,
                           }))
                         }
-                        className="h-11 w-32 rounded-lg text-xs font-mono"
+                        className="h-11 w-36 rounded-lg text-xs font-mono"
                       />
                     )}
                   </div>
@@ -641,17 +643,17 @@ export function EmployeeDossierModal({
                       onCheckedChange={(c) => setBenefits((p) => ({ ...p, vrEnabled: c }))}
                     />
                     {benefits.vrEnabled && (
-                      <Input
-                        type="number"
-                        placeholder="R$ / dia"
-                        value={benefits.vrDailyCents ? benefits.vrDailyCents / 100 : ""}
-                        onChange={(e) =>
+                      <CurrencyField
+                        entryMode="free"
+                        placeholder="0,00"
+                        value={benefits.vrDailyCents || undefined}
+                        onChange={(val) =>
                           setBenefits((p) => ({
                             ...p,
-                            vrDailyCents: Math.round((parseFloat(e.target.value) || 0) * 100),
+                            vrDailyCents: val ?? 0,
                           }))
                         }
-                        className="h-11 w-32 rounded-lg text-xs font-mono"
+                        className="h-11 w-36 rounded-lg text-xs font-mono"
                       />
                     )}
                   </div>
@@ -671,17 +673,17 @@ export function EmployeeDossierModal({
                       onCheckedChange={(c) => setBenefits((p) => ({ ...p, healthPlanEnabled: c }))}
                     />
                     {benefits.healthPlanEnabled && (
-                      <Input
-                        type="number"
-                        placeholder="R$ / mês"
-                        value={benefits.healthPlanCents ? benefits.healthPlanCents / 100 : ""}
-                        onChange={(e) =>
+                      <CurrencyField
+                        entryMode="free"
+                        placeholder="0,00"
+                        value={benefits.healthPlanCents || undefined}
+                        onChange={(val) =>
                           setBenefits((p) => ({
                             ...p,
-                            healthPlanCents: Math.round((parseFloat(e.target.value) || 0) * 100),
+                            healthPlanCents: val ?? 0,
                           }))
                         }
-                        className="h-11 w-32 rounded-lg text-xs font-mono"
+                        className="h-11 w-36 rounded-lg text-xs font-mono"
                       />
                     )}
                   </div>
@@ -735,19 +737,17 @@ export function EmployeeDossierModal({
                       onCheckedChange={(c) => setPosPerms((p) => ({ ...p, canGiveDiscountWithoutPin: c }))}
                     />
                     {posPerms.canGiveDiscountWithoutPin && (
-                      <div className="flex items-center gap-1">
-                        <Input
-                          type="number"
-                          min="1"
-                          max="100"
-                          value={posPerms.maxDiscountPct}
-                          onChange={(e) =>
-                            setPosPerms((p) => ({ ...p, maxDiscountPct: parseInt(e.target.value, 10) || 5 }))
-                          }
-                          className="h-11 w-20 rounded-lg text-xs font-mono"
-                        />
-                        <span className="text-xs text-muted-foreground font-bold">%</span>
-                      </div>
+                      <NumericField
+                        min={1}
+                        max={100}
+                        fallbackValue={5}
+                        suffix="%"
+                        value={posPerms.maxDiscountPct}
+                        onChange={(val) =>
+                          setPosPerms((p) => ({ ...p, maxDiscountPct: val }))
+                        }
+                        className="h-11 w-24 rounded-lg text-xs font-mono"
+                      />
                     )}
                   </div>
                 </div>

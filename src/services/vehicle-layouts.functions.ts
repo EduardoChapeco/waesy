@@ -16,7 +16,12 @@ export type SeatElementType =
  | "stairs"
  | "empty"
  | "kitchen"
- | "guide";
+ | "guide"
+ | "frigobar"
+ | "cafeteira"
+ | "vip_room"
+ | "hall"
+ | "geladeira";
 
 export type SeatCategory =
  | "convencional"
@@ -33,16 +38,33 @@ export interface SeatCell {
  deck: number;
  category?: SeatCategory;
  status?: "available" | "blocked" | "accessible";
+ fee_cents?: number;
 }
 
 export const SeatCellSchema = z.object({
  r: z.number().int().min(0),
  c: z.number().int().min(0),
- type: z.enum(["seat", "aisle", "wc", "door", "driver", "stairs", "empty", "kitchen", "guide"]),
+ type: z.enum([
+   "seat",
+   "aisle",
+   "wc",
+   "door",
+   "driver",
+   "stairs",
+   "empty",
+   "kitchen",
+   "guide",
+   "frigobar",
+   "cafeteira",
+   "vip_room",
+   "hall",
+   "geladeira",
+ ]),
  label: z.string(),
  deck: z.number().int().min(1).default(1),
  category: z.enum(["convencional", "executivo", "semi_leito", "leito", "leito_cama"]).optional(),
  status: z.enum(["available", "blocked", "accessible"]).optional(),
+ fee_cents: z.number().int().min(0).optional(),
 });
 
 export const CreateVehicleLayoutSchema = z.object({
@@ -67,6 +89,12 @@ export const UpdateVehicleLayoutSchema = z.object({
  is_double_decker: z.boolean().optional(),
  deck1_label: z.string().optional(),
  deck2_label: z.string().optional().nullable(),
+ supplier_id: z.string().uuid().optional().nullable(),
+ supplier_name: z.string().max(120).optional().nullable(),
+ coach_theme: z.enum(["modern_light", "executive_dark", "panoramic_vip"]).optional(),
+ amenities_summary: z.array(z.string()).optional(),
+ coach_photos: z.array(z.any()).optional(),
+ description: z.string().max(500).optional().nullable(),
  seat_map: z.array(SeatCellSchema).optional(),
 });
 
@@ -186,8 +214,8 @@ export const listVehicleLayouts = createServerFn({ method: "GET" })
  const db = getServerClient();
  const { data: layouts, error } = await db
  .from("vehicle_layouts")
- .select("id, store_id, name, vehicle_type, total_capacity, rows, cols, is_double_decker, created_at, updated_at")
- .eq("store_id", identity.store_id)
+ .select("id, store_id, name, vehicle_type, total_capacity, rows, cols, is_double_decker, deck1_label, deck2_label, supplier_id, supplier_name, coach_theme, amenities_summary, coach_photos, seat_map, created_at, updated_at")
+ .eq("store_id", targetStoreId)
  .order("created_at", { ascending: false });
 
  if (error) throw error;
@@ -198,7 +226,7 @@ export const getVehicleLayout = createServerFn({ method: "GET" })
  .validator(z.object({ store_id: z.string().uuid(), layout_id: z.string().uuid() }))
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
- assertStoreAccess(identity);
+ assertStoreAccess(identity, STAFF_ROLES, data.store_id);
 
  const db = getServerClient();
  const { data: layout, error } = await db
@@ -216,10 +244,10 @@ export const createVehicleLayout = createServerFn({ method: "POST" })
  .validator(CreateVehicleLayoutSchema)
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
- assertStoreAccess(identity);
+ const targetStoreId = data.store_id || identity.store_id;
+ assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
 
  const db = getServerClient();
- const targetStoreId = data.store_id || identity.store_id;
  const seatMap =
  data.seat_map && data.seat_map.length > 0
  ? data.seat_map
@@ -252,7 +280,7 @@ export const updateVehicleLayout = createServerFn({ method: "POST" })
  .validator(UpdateVehicleLayoutSchema)
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
- assertStoreAccess(identity);
+ assertStoreAccess(identity, STAFF_ROLES, data.store_id);
 
  const db = getServerClient();
  const updatePayload: Record<string, any> = {
@@ -266,6 +294,12 @@ export const updateVehicleLayout = createServerFn({ method: "POST" })
  if (data.is_double_decker !== undefined) updatePayload.is_double_decker = data.is_double_decker;
  if (data.deck1_label !== undefined) updatePayload.deck1_label = data.deck1_label;
  if (data.deck2_label !== undefined) updatePayload.deck2_label = data.deck2_label;
+ if (data.supplier_id !== undefined) updatePayload.supplier_id = data.supplier_id;
+ if (data.supplier_name !== undefined) updatePayload.supplier_name = data.supplier_name;
+ if (data.coach_theme !== undefined) updatePayload.coach_theme = data.coach_theme;
+ if (data.amenities_summary !== undefined) updatePayload.amenities_summary = data.amenities_summary;
+ if (data.coach_photos !== undefined) updatePayload.coach_photos = data.coach_photos;
+ if (data.description !== undefined) updatePayload.description = data.description;
 
  if (data.seat_map !== undefined) {
  updatePayload.seat_map = data.seat_map;
@@ -289,7 +323,7 @@ export const duplicateVehicleLayout = createServerFn({ method: "POST" })
  .validator(z.object({ store_id: z.string().uuid(), layout_id: z.string().uuid(), new_name: z.string().min(1) }))
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
- assertStoreAccess(identity);
+ assertStoreAccess(identity, STAFF_ROLES, data.store_id);
 
  const db = getServerClient();
  const { data: original, error: fetchErr } = await db
@@ -314,6 +348,12 @@ export const duplicateVehicleLayout = createServerFn({ method: "POST" })
  is_double_decker: original.is_double_decker,
  deck1_label: original.deck1_label,
  deck2_label: original.deck2_label,
+ supplier_id: original.supplier_id ?? null,
+ supplier_name: original.supplier_name ?? null,
+ coach_theme: original.coach_theme ?? "modern_light",
+ amenities_summary: Array.isArray(original.amenities_summary) ? original.amenities_summary : [],
+ coach_photos: Array.isArray(original.coach_photos) ? original.coach_photos : [],
+ description: original.description ?? null,
  seat_map: original.seat_map,
  })
  .select()
@@ -327,7 +367,7 @@ export const deleteVehicleLayout = createServerFn({ method: "POST" })
  .validator(z.object({ store_id: z.string().uuid(), layout_id: z.string().uuid() }))
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
- assertStoreAccess(identity);
+ assertStoreAccess(identity, STAFF_ROLES, data.store_id);
 
  const db = getServerClient();
  const { error } = await db

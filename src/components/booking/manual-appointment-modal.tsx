@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
-  listBookingServices,
+  listWorkspaceBookingServices,
   listResources,
   getAvailableSlots,
   createManualAppointment,
@@ -45,7 +45,7 @@ export function ManualAppointmentModal({
   // 1. Carregar serviços ativos da loja
   const { data: servicesRes } = useQuery({
     queryKey: ["booking-services-store"],
-    queryFn: () => listBookingServices(),
+    queryFn: () => listWorkspaceBookingServices({ data: { status: "active" } }),
     enabled: isOpen,
   });
   const services = servicesRes?.data || [];

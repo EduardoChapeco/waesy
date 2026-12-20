@@ -57,86 +57,58 @@ export const Route = createFileRoute("/_store/")({
       }
     }
   },
-  head: () => ({
-    meta: [
-      {
-        title:
-          "Waesy Local Marketplace — Vitrine da Cidade, Comércio, Serviços, Notícias e Agentes IA",
-      },
-      {
-        name: "description",
-        content:
-          "Waesy Local Marketplace: ecossistema integrado de comércio local, empresas verificadas com CNPJ, portal de notícias, classificados, vagas de emprego, eventos, receitas e protocolo WebMCP.",
-      },
-      {
-        property: "og:title",
-        content:
-          "Waesy Local Marketplace — Vitrine da Cidade, Comércio, Serviços, Notícias e Agentes IA",
-      },
-      {
-        property: "og:description",
-        content:
-          "Encontre empresas verificadas, ofertas locais, notícias da região, classificados, receitas, eventos e APIs abertas WebMCP no Waesy Local Marketplace.",
-      },
-      { property: "og:type", content: "website" },
-      { property: "og:url", content: "https://waesy.com.br/" },
-      { property: "og:image", content: "https://waesy.com.br/pwa-512x512.png" },
-      { name: "geo.region", content: "BR-SC" },
-      { name: "geo.placename", content: "São Miguel do Oeste, Chapecó e Região" },
-      { name: "robots", content: "index, follow, max-image-preview:large, max-snippet:-1" },
-    ],
-    links: [
-      { rel: "canonical", href: "https://waesy.com.br/" },
-      { rel: "alternate", type: "text/markdown", href: "https://waesy.com.br/llms.txt" },
-    ],
-  }),
+  head: ({ loaderData }) => {
+    const hv = (loaderData as any)?.hostVertical;
+    const hvLanding = hv?.landing;
+    const hvSub = hv?.subsystemId ? resolveSubsystemBySlug(hv.subsystemId) : null;
+    const isVerticalHost = Boolean(hvLanding && hvSub && hvSub.id !== "waesy");
+
+    const title = isVerticalHost
+      ? `${hvLanding.display_name || hvSub!.name} — ${hvLanding.hero_title || hvSub!.shortName}`
+      : "Waesy Local Marketplace — Vitrine da Cidade, Comércio, Serviços, Notícias e Agentes IA";
+    const description = isVerticalHost
+      ? hvLanding.hero_subtitle || hvSub!.description
+      : "Waesy Local Marketplace: ecossistema integrado de comércio local, empresas verificadas com CNPJ, portal de notícias, classificados, vagas de emprego, eventos, receitas e protocolo WebMCP.";
+    const canonicalUrl = isVerticalHost
+      ? `https://${hvSub!.canonicalDomain}/`
+      : "https://waesy.com.br/";
+
+    return {
+      meta: [
+        { title },
+        { name: "description", content: description },
+        { property: "og:title", content: title },
+        { property: "og:description", content: description },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: canonicalUrl },
+        { property: "og:image", content: "https://waesy.com.br/pwa-512x512.png" },
+        { name: "geo.region", content: "BR-SC" },
+        { name: "geo.placename", content: "São Miguel do Oeste, Chapecó e Região" },
+        { name: "robots", content: "index, follow, max-image-preview:large, max-snippet:-1" },
+      ],
+      links: [
+        { rel: "canonical", href: canonicalUrl },
+        { rel: "alternate", type: "text/markdown", href: "https://waesy.com.br/llms.txt" },
+      ],
+    };
+  },
   loader: async ({ location }) => {
     const loaderErrors: Array<{ contract: string; message: string }> = [];
     try {
       const filteredCity = resolveActiveCity(location.search as any);
+      const forceVitrineMode = Boolean(
+        (location.search as any)?.vitrine === "1" ||
+          (location.search as any)?.vitrine === "true",
+      );
 
+      // Fase 1 (Fast Path): resolve contexto de host/vertical antes de disparar queries pesadas de vitrine
       const [
-        banners,
-        middleBanners,
-        footerBanners,
-        editorialHotpages,
-        marketplaceFeed,
-        placesListings,
-        classifieds,
-        jobs,
-        events,
-        newsArticles,
-        feedResponse,
-        concursos,
-        workspaceListings,
-        homeSections,
-        showcasePosts,
         session,
         surfaceExperience,
         ecosystemConfig,
         rootLanding,
         hostVertical,
       ] = await Promise.all([
-        traceHomeQuery("banner.home", listActiveBanners({ data: { placement: "home", city: filteredCity } }), [], loaderErrors),
-        traceHomeQuery("banner.home_middle", listActiveBanners({ data: { placement: "home_middle", city: filteredCity } }), [], loaderErrors),
-        traceHomeQuery("banner.home_footer", listActiveBanners({ data: { placement: "home_footer", city: filteredCity } }), [], loaderErrors),
-        traceHomeQuery("hotpage.editorial", listEditorialHotpages({ data: { module: "home" } }), [], loaderErrors),
-        traceHomeQuery("marketplace.getMarketplaceFeed", getMarketplaceFeed(), { sections: [], allProducts: [] }, loaderErrors),
-        traceHomeQuery("directory.getPublicDirectory", getPublicDirectory({ data: { limit: 12, city: filteredCity } }), [], loaderErrors),
-        traceHomeQuery("classifieds.getPublicClassifieds", getPublicClassifieds({ data: { limit: 12, city: filteredCity } }), [], loaderErrors),
-        traceHomeQuery("jobs.listPublicJobs", listPublicJobs({ data: { limit: 8, city: filteredCity } }), [], loaderErrors),
-        traceHomeQuery("events.getPublicEvents", getPublicEvents({ data: { limit: 8, city: filteredCity } }), [], loaderErrors),
-        traceHomeQuery("news.listPublicArticles", listPublicArticles({ data: { limit: 6, city: filteredCity } }), [], loaderErrors),
-        traceHomeQuery(
-          "social.getMuralFeed",
-          getMuralFeed({ data: { limit: 8 } }),
-          { items: [], hasMore: false, nextCursor: null },
-          loaderErrors,
-        ),
-        traceHomeQuery("invite.getAllPublicConcursos", getAllPublicConcursos({ data: { filter: "all" } }), [], loaderErrors),
-        traceHomeQuery("unifiedListing.workspace", listUnifiedListings({ data: { origin: "workspace", limit: 36 } }), [], loaderErrors),
-        traceHomeQuery("cms.listPublicHomePageSections", listPublicHomePageSections({ data: { city: filteredCity } }), [], loaderErrors),
-        traceHomeQuery("surfaceCms.getUnifiedShowcasePosts", getUnifiedShowcasePosts({ data: { limit: 12, city: filteredCity } }), [], loaderErrors),
         traceHomeQuery("auth.getUserSession", getUserSession(), null, loaderErrors),
         traceHomeQuery(
           "surfaceCms.resolveSurfacePageExperienceDocument",
@@ -148,6 +120,112 @@ export const Route = createFileRoute("/_store/")({
         traceHomeQuery("vertical.getPublicVerticalLandingFn", getPublicVerticalLandingFn({ data: { slug: "waesy" } }), null, loaderErrors),
         traceHomeQuery("vertical.getHostVerticalSubsystemLandingFn", getHostVerticalSubsystemLandingFn(), null, loaderErrors),
       ]);
+
+      // Short-circuit total para subdomínios de apps verticais (turis, wider, eventio, juris, etc.)
+      if (hostVertical?.landing && !forceVitrineMode) {
+        return {
+          banners: [],
+          middleBanners: [],
+          footerBanners: [],
+          editorialHotpages: [],
+          marketplaceProducts: [] as FlashOfferDTO[],
+          placesListings: [],
+          classifieds: [],
+          jobs: [],
+          events: [],
+          newsArticles: [],
+          feedPosts: [],
+          concursos: [],
+          homeSections: [],
+          showcasePosts: [],
+          session: session || null,
+          surfaceExperience: surfaceExperience || null,
+          ecosystemConfig: ecosystemConfig || null,
+          rootLanding: rootLanding || null,
+          hostVertical,
+          forceVitrineMode,
+          activeCity: filteredCity,
+          loaderErrors,
+        };
+      }
+
+      const willShowSalesLanding =
+        surfaceExperience?.mode !== "omni_published" &&
+        !forceVitrineMode &&
+        (ecosystemConfig?.rootExperienceMode || "landing_vendas") === "landing_vendas";
+
+      let banners: any[] = [];
+      let middleBanners: any[] = [];
+      let footerBanners: any[] = [];
+      let editorialHotpages: any[] = [];
+      let marketplaceFeed: any = { sections: [], allProducts: [] };
+      let placesListings: any[] = [];
+      let classifieds: any[] = [];
+      let jobs: any[] = [];
+      let events: any[] = [];
+      let newsArticles: any[] = [];
+      let feedResponse: MuralFeedResponse = { items: [], hasMore: false, nextCursor: null };
+      let concursos: any[] = [];
+      let workspaceListings: UnifiedListing[] = [];
+      let homeSections: any[] = [];
+      let showcasePosts: any[] = [];
+
+      if (willShowSalesLanding) {
+        // Landing comercial raiz: carrega apenas as coleções realmente exibidas nos previews
+        [
+          marketplaceFeed,
+          placesListings,
+          classifieds,
+          newsArticles,
+          workspaceListings,
+        ] = await Promise.all([
+          traceHomeQuery("marketplace.getMarketplaceFeed", getMarketplaceFeed(), { sections: [], allProducts: [] }, loaderErrors),
+          traceHomeQuery("directory.getPublicDirectory", getPublicDirectory({ data: { limit: 12, city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery("classifieds.getPublicClassifieds", getPublicClassifieds({ data: { limit: 12, city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery("news.listPublicArticles", listPublicArticles({ data: { limit: 6, city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery("unifiedListing.workspace", listUnifiedListings({ data: { origin: "workspace", limit: 36 } }), [], loaderErrors),
+        ]);
+      } else {
+        // Modo Vitrine completa: carrega 100% das coleções comunitárias e CMS
+        [
+          banners,
+          middleBanners,
+          footerBanners,
+          editorialHotpages,
+          marketplaceFeed,
+          placesListings,
+          classifieds,
+          jobs,
+          events,
+          newsArticles,
+          feedResponse,
+          concursos,
+          workspaceListings,
+          homeSections,
+          showcasePosts,
+        ] = await Promise.all([
+          traceHomeQuery("banner.home", listActiveBanners({ data: { placement: "home", city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery("banner.home_middle", listActiveBanners({ data: { placement: "home_middle", city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery("banner.home_footer", listActiveBanners({ data: { placement: "home_footer", city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery("hotpage.editorial", listEditorialHotpages({ data: { module: "home" } }), [], loaderErrors),
+          traceHomeQuery("marketplace.getMarketplaceFeed", getMarketplaceFeed(), { sections: [], allProducts: [] }, loaderErrors),
+          traceHomeQuery("directory.getPublicDirectory", getPublicDirectory({ data: { limit: 12, city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery("classifieds.getPublicClassifieds", getPublicClassifieds({ data: { limit: 12, city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery("jobs.listPublicJobs", listPublicJobs({ data: { limit: 8, city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery("events.getPublicEvents", getPublicEvents({ data: { limit: 8, city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery("news.listPublicArticles", listPublicArticles({ data: { limit: 6, city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery(
+            "social.getMuralFeed",
+            getMuralFeed({ data: { limit: 8 } }),
+            { items: [], hasMore: false, nextCursor: null },
+            loaderErrors,
+          ),
+          traceHomeQuery("invite.getAllPublicConcursos", getAllPublicConcursos({ data: { filter: "all" } }), [], loaderErrors),
+          traceHomeQuery("unifiedListing.workspace", listUnifiedListings({ data: { origin: "workspace", limit: 36 } }), [], loaderErrors),
+          traceHomeQuery("cms.listPublicHomePageSections", listPublicHomePageSections({ data: { city: filteredCity } }), [], loaderErrors),
+          traceHomeQuery("surfaceCms.getUnifiedShowcasePosts", getUnifiedShowcasePosts({ data: { limit: 12, city: filteredCity } }), [], loaderErrors),
+        ]);
+      }
       if (loaderErrors.length > 0) {
         logSystemError({
           data: {

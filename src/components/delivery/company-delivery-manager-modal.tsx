@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { parseReaisToCents } from "@/lib/money";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -68,7 +69,7 @@ export function CompanyDeliveryManagerModal({
 
   const handleAddNeighborhood = () => {
     if (!newNeighborhood.trim()) return;
-    const cents = Math.round(parseFloat(newNeighborhoodFee.replace(",", ".")) * 100) || 1000;
+    const cents = parseReaisToCents(newNeighborhoodFee) || 1000;
     setNeighborhoods((prev) => [
       ...prev,
       { neighborhood: newNeighborhood.trim(), fee_cents: cents, active: true },
@@ -84,9 +85,9 @@ export function CompanyDeliveryManagerModal({
   const handleSave = async () => {
     setSaving(true);
     try {
-      const fixedCents = Math.round(parseFloat(fixedFeeReais.replace(",", ".")) * 100) || 0;
+      const fixedCents = parseReaisToCents(fixedFeeReais, true) ?? 0;
       const freeAboveCents = freeAboveReais.trim()
-        ? Math.round(parseFloat(freeAboveReais.replace(",", ".")) * 100)
+        ? (parseReaisToCents(freeAboveReais, true) ?? 0)
         : null;
 
       await saveCompanyDeliverySettings({

@@ -39,6 +39,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -367,34 +368,34 @@ export function ClassifiedTravelSection({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border/40">
           <div className="space-y-1">
             <Label className="text-xs text-foreground font-medium">Qtd. Adultos no Pacote</Label>
-            <Input
-              type="number"
+            <NumericField
               min={1}
               max={20}
+              fallbackValue={1}
               value={travelAdultsCount}
-              onChange={(e) => onTravelAdultsCountChange(Math.max(1, Number(e.target.value) || 1))}
+              onChange={onTravelAdultsCountChange}
               className="h-11 rounded-lg text-xs bg-background font-mono"
             />
           </div>
           <div className="space-y-1">
             <Label className="text-xs text-foreground font-medium">Qtd. Crianças no Pacote</Label>
-            <Input
-              type="number"
+            <NumericField
               min={0}
               max={10}
+              fallbackValue={0}
               value={travelChildrenCount}
-              onChange={(e) => onTravelChildrenCountChange(Math.max(0, Number(e.target.value) || 0))}
+              onChange={onTravelChildrenCountChange}
               className="h-11 rounded-lg text-xs bg-background font-mono"
             />
           </div>
           <div className="space-y-1">
             <Label className="text-xs text-foreground font-medium">Idade Máx. Criança (Anos)</Label>
-            <Input
-              type="number"
+            <NumericField
               min={1}
               max={17}
+              fallbackValue={12}
               value={travelChildrenMaxAge}
-              onChange={(e) => onTravelChildrenMaxAgeChange(Math.max(1, Number(e.target.value) || 12))}
+              onChange={onTravelChildrenMaxAgeChange}
               className="h-11 rounded-lg text-xs bg-background font-mono"
             />
           </div>

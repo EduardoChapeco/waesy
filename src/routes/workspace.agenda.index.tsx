@@ -17,16 +17,26 @@ import { ManualAppointmentModal } from "@/components/booking/manual-appointment-
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { ErrorState } from "@/components/state/states";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { AgendaHeatmap } from "@/components/workspace/AgendaHeatmap";
 import { useNicheTranslation } from "@/hooks/use-niche-translation";
+import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/agenda/")({
   head: () => ({ meta: [{ title: "Agenda | Workspace Waesy" }] }),
-  component: AdminAppointmentsPage,
+  component: () => (
+    <NicheOperationalGuard
+      requiredNiches={["services", "beauty_salon", "barbershop", "aesthetics_clinic", "healthcare", "dental", "psychology", "vet_petshop", "pet", "education", "law_firm", "legal", "accounting", "automotive", "real_estate", "rental", "events", "gastronomy"]}
+      toolTitle="Agenda & Agendamentos"
+      toolDescription="O módulo de agendamentos e grade de horários é destinado a serviços, clínicas, barbearias, salões e atendimentos agendados."
+    >
+      <AdminAppointmentsPage />
+    </NicheOperationalGuard>
+  ),
 });
 
 function ClinicalRecordDrawer({
@@ -191,7 +201,7 @@ function AdminAppointmentsPage() {
  setCompanionCardOpen(true);
  };
 
- const { data: appointmentsRes, isLoading } = useQuery({
+ const { data: appointmentsRes, isLoading, isError: isAppointmentsError, error: appointmentsError, refetch: refetchAppointments } = useQuery({
  queryKey: ["admin-appointments"],
  queryFn: () => listAppointments(),
  });
@@ -331,6 +341,13 @@ function AdminAppointmentsPage() {
 
  return (
  <div className="space-y-6 h-full flex flex-col">
+ {isAppointmentsError && (
+  <ErrorState
+   title="Falha ao carregar agendamentos"
+   description={appointmentsError instanceof Error ? appointmentsError.message : "Não foi possível consultar a agenda."}
+   onRetry={() => void refetchAppointments()}
+  />
+ )}
  {/* ── Toolbar Canônica do Workspace (AGENTS.md B.26 & NC-002) ── */}
  <WorkspaceCanonicalToolbar
   title="Agenda"

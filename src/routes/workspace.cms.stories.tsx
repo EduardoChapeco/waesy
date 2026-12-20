@@ -1,9 +1,9 @@
 import { createFileRoute, useRouter } from "@tanstack/react-router";
-import { Plus, Trash2, Edit3, Image as ImageIcon, Link as LinkIcon, Video, ShoppingBag, Eye, Clock, CheckCircle, XCircle, Share2 } from "lucide-react";
-import { useState } from "react";
+import { Plus, Trash2, Edit3, Image as ImageIcon, Link as LinkIcon, Video, ShoppingBag, Eye, Clock, CheckCircle, XCircle, Share2, BarChart3 } from "lucide-react";
+import { useState, useMemo } from "react";
 import { toast } from "sonner";
 
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { Input } from "@/components/ui/input";
@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Card, CardContent } from "@/components/ui/card";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 
 export const Route = createFileRoute("/workspace/cms/stories")({
  head: () => ({ meta: [{ title: "Stories | Workspace Waesy" }] }),
@@ -56,7 +56,26 @@ function CmsStoriesPage() {
  const loadError = loaderData?.loadError || null;
 
  const [activeTab, setActiveTab] = useState("stories");
+ const [searchTerm, setSearchTerm] = useState("");
  const [isModalOpen, setIsModalOpen] = useState(false);
+
+ const filteredStories = useMemo(() => {
+   const q = searchTerm.trim().toLowerCase();
+   if (!q) return stories;
+   return stories.filter((s: any) =>
+     (s.niche || "").toLowerCase().includes(q) ||
+     (s.link_url || "").toLowerCase().includes(q) ||
+     (s.title || "").toLowerCase().includes(q)
+   );
+ }, [stories, searchTerm]);
+
+ const storyKpis = useMemo(() => {
+   const activeCount = stories.filter((s: any) => s.status === "active").length;
+   const inactiveCount = stories.length - activeCount;
+   const pendingCollabs = collabs.filter((c) => c.status === "pending").length;
+   const approvedCollabs = collabs.filter((c) => c.status === "approved").length;
+   return { activeCount, inactiveCount, pendingCollabs, approvedCollabs };
+ }, [stories, collabs]);
  const [isSubmitting, setIsSubmitting] = useState(false);
  const [collabActionId, setCollabActionId] = useState<string | null>(null);
 
@@ -165,32 +184,55 @@ function CmsStoriesPage() {
  };
 
  return (
- <div className="p-6 w-full space-y-6">
- <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
- eyebrow="CMS"
- title="Stories"
- actions={
- <Button onClick={handleOpenNew} className="h-11 min-h-11 rounded-lg font-semibold gap-2">
- <Plus className="size-4" />
- <span>Novo Story</span>
- </Button>
- }
+ <div className="w-full px-0 sm:px-4 space-y-6 pb-20">
+ <WorkspaceCanonicalToolbar
+   title="Stories"
+   tabs={[
+     { id: "stories", label: "Stories Ativos", icon: Video, count: stories.length },
+     { id: "collabs", label: "Co-Publicações", icon: Share2, count: collabs.length },
+     { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+   ]}
+   activeTab={activeTab}
+   onTabChange={setActiveTab}
+   searchPlaceholder="Buscar por nicho ou link..."
+   searchValue={activeTab === "stories" ? searchTerm : undefined}
+   onSearchChange={activeTab === "stories" ? setSearchTerm : undefined}
+   primaryAction={{
+     label: "Novo Story",
+     icon: Plus,
+     onClick: handleOpenNew,
+   }}
  />
 
  <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
- <TabsList className="waesy-tab-strip items-center justify-start gap-1 bg-muted/50 p-1 rounded-lg w-full sm:w-auto max-w-full min-w-0 h-11 min-h-11 sm:h-10 sm:min-h-10">
- <TabsTrigger value="stories" className="rounded-lg font-semibold text-xs gap-2 shrink-0 whitespace-nowrap">
- <Video className="size-4 shrink-0" />
- <span>Stories Ativos ({stories.length})</span>
- </TabsTrigger>
- <TabsTrigger value="collabs" className="rounded-lg font-semibold text-xs gap-2 shrink-0 whitespace-nowrap">
- <Share2 className="size-4 text-primary shrink-0" />
- <span>Co-Publicações & Influencers ({collabs.length})</span>
- </TabsTrigger>
- </TabsList>
+
+ <TabsContent value="dashboard" className="space-y-4">
+   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+     <Card className="p-4 rounded-lg border-border/70 bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Total de Stories</span>
+       <p className="text-2xl font-bold text-foreground">{stories.length}</p>
+       <p className="text-xs text-muted-foreground">Publicados na vitrine</p>
+     </Card>
+     <Card className="p-4 rounded-lg border-border/70 bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Stories Ativos</span>
+       <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{storyKpis.activeCount}</p>
+       <p className="text-xs text-muted-foreground">{storyKpis.inactiveCount} inativos ou arquivados</p>
+     </Card>
+     <Card className="p-4 rounded-lg border-border/70 bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Collabs Pendentes</span>
+       <p className="text-2xl font-bold text-warning-strong">{storyKpis.pendingCollabs}</p>
+       <p className="text-xs text-muted-foreground">Aguardando aprovação</p>
+     </Card>
+     <Card className="p-4 rounded-lg border-border/70 bg-card space-y-1">
+       <span className="text-xs font-semibold text-muted-foreground">Collabs Aprovados</span>
+       <p className="text-2xl font-bold text-primary">{storyKpis.approvedCollabs}</p>
+       <p className="text-xs text-muted-foreground">Co-publicações ativas</p>
+     </Card>
+   </div>
+ </TabsContent>
 
  <TabsContent value="stories" className="space-y-4">
- {stories.length === 0 ? (
+ {filteredStories.length === 0 ? (
  <EmptyState /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
  title="Nenhum story ativo"
  description="Publique vídeos ou fotos de até 60s com links para seus produtos e alcance clientes no topo da vitrine."
@@ -203,7 +245,7 @@ function CmsStoriesPage() {
  />
  ) : (
  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
- {stories.map((story: any) => {
+ {filteredStories.map((story: any) => {
  const isVid =
  story.media_url?.includes(".mp4") ||
  story.media_url?.includes(".webm") ||
@@ -227,7 +269,7 @@ function CmsStoriesPage() {
  />
  )}
 
- <div className="absolute top-2.5 left-2.5">
+ <div className="absolute top-2 left-2">
  <Badge
  variant={story.status === "active" ? "default" : "secondary"}
  className="text-xs font-bold"
@@ -236,7 +278,7 @@ function CmsStoriesPage() {
  </Badge>
  </div>
 
- <div className="absolute top-2.5 right-2.5 flex items-center gap-2 bg-foreground/60 px-2 py-1 rounded-md text-foreground text-xs font-mono">
+ <div className="absolute top-2 right-2 flex items-center gap-2 bg-foreground/60 px-2 py-1 rounded-md text-foreground text-xs font-mono">
  <Clock className="size-3" />
  <span>{story.duration_seconds || 15}s</span>
  </div>

@@ -17,11 +17,13 @@ import {
   type ProposalStatus,
 } from "@/services/travel-proposal.functions";
 import { ProposalCanvasRenderer } from "@/components/tourism/studio/proposal-canvas-renderer";
+import { CanvasArtboard } from "@/components/tourism/studio/studio-frame";
 import { ProposalWebShowcase } from "@/components/tourism/studio/proposal-web-showcase";
 import { TravelProposalCheckoutModal } from "@/components/tourism/studio/travel-proposal-checkout-modal";
 import { TourismProposalAiDrawer } from "@/components/tourism/shared/TourismProposalAiDrawer";
 import type { CommercialPaymentPreference } from "@/components/tourism/shared/ProposalCommercialPanel";
 import { normalizeProposalOptionsAndHotels } from "@/lib/tourism/proposal-normalization";
+import { resolveMaxInstallmentsFromOptions } from "@/lib/tourism/payment-policy";
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { forceLoadElementImages } from "@/lib/canvas/cors-safe-image";
 import { sanitizeProposalFilename } from "@/lib/tourism/proposal-export";
@@ -401,7 +403,11 @@ function PublicTravelProposalPage() {
     }
   };
 
-  const whatsappDigits = (proposal.agency_whatsapp || "").replace(/\D/g, "");
+  const rawWhatsapp =
+    proposal.web_page?.whatsapp_button_enabled === false
+      ? ""
+      : proposal.web_page?.whatsapp_phone || proposal.agent_whatsapp || proposal.agency_whatsapp || "";
+  const whatsappDigits = rawWhatsapp.replace(/\D/g, "");
   const cleanWhatsapp = whatsappDigits ? (whatsappDigits.startsWith("55") ? whatsappDigits : `55${whatsappDigits}`) : "";
   const effectiveValidUntil = localValidUntil ?? proposal.valid_until;
   const effectiveSnapshotHash = localSnapshotHash ?? proposal.snapshot_hash;
@@ -465,8 +471,18 @@ function PublicTravelProposalPage() {
             {options.map((opt, idx) => {
               const isSelected = selectedOptionIndex === idx;
               const optPrice = opt.pricing?.total_price_cents || 0;
-              const installmentsCount = opt.pricing?.installments_options?.[1]?.installments_count || 10;
-              const installmentVal = opt.pricing?.installments_options?.[1]?.installment_value_cents || (optPrice > 0 ? Math.round(optPrice / installmentsCount) : 0);
+              const optCardInstallments = resolveMaxInstallmentsFromOptions(opt.pricing?.installments_options, 1).maxCardInstallments;
+              const optCardOption = (opt.pricing?.installments_options || []).find((item) => {
+                const method = String(item?.method || "").toLowerCase();
+                return method === "credit_card" || method === "card" || method.includes("cart");
+              });
+              const installmentsCount = Math.max(1, optCardInstallments);
+              const installmentVal =
+                optCardOption && Number(optCardOption.installment_value_cents) > 0
+                  ? Number(optCardOption.installment_value_cents)
+                  : optPrice > 0
+                    ? Math.round(optPrice / installmentsCount)
+                    : 0;
 
               return (
                 <button
@@ -510,26 +526,24 @@ function PublicTravelProposalPage() {
         </div>
       )}
 
-      {/* ── 2. HEADER MINIMALISTA (DESKTOP E TABLET) ── */}
-      <header className="sticky top-0 z-30 -mx-3 sm:-mx-4 px-3 sm:px-4 py-3 bg-background/85 backdrop-blur-md border-b border-border/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className={`size-2 rounded-full shrink-0 ${
-                isAccepted
-                  ? "bg-success"
-                  : isProposalExpired || currentStatus !== "sent" || !proposal.snapshot_hash
-                    ? "bg-warning"
-                    : "bg-primary"
-              }`}
-              aria-hidden="true"
-            />
-            <span className="text-sm font-semibold text-foreground truncate">
-              {activeOption ? `${activeOption.name} · ${proposal.destination_city}` : proposal.title}
-            </span>
-          </div>
-          <span className="text-xs text-muted-foreground">
-            {proposal.agency_name} ·{" "}
+      {/* ── 2. HEADER MINIMALISTA (LINHA ÚNICA ALINHADA) ── */}
+      <header className="sticky top-0 z-30 -mx-3 sm:-mx-4 px-3 sm:px-4 py-2 bg-background/85 backdrop-blur-md border-b border-border/50 flex flex-col lg:flex-row lg:items-center lg:flex-nowrap justify-between gap-2">
+        <div className="min-w-0 flex-1 flex items-center gap-2 overflow-hidden">
+          <span
+            className={`size-2 rounded-full shrink-0 ${
+              isAccepted
+                ? "bg-success"
+                : isProposalExpired || currentStatus !== "sent" || !proposal.snapshot_hash
+                  ? "bg-warning"
+                  : "bg-primary"
+            }`}
+            aria-hidden="true"
+          />
+          <span className="text-sm font-semibold text-foreground truncate">
+            {activeOption ? `${activeOption.name} · ${proposal.destination_city}` : proposal.title}
+          </span>
+          <span className="hidden xl:inline text-xs text-muted-foreground shrink-0 whitespace-nowrap">
+            · {proposal.agency_name} ·{" "}
             {isAccepted
               ? "Aceite registrado"
               : isProposalExpired
@@ -542,28 +556,28 @@ function PublicTravelProposalPage() {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Alternador Página Web vs Lâmina PDF */}
-          <div className="inline-flex items-center rounded-full bg-muted/60 p-1 gap-1">
+        <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
+          {/* Alternador Página Web vs Lâmina (visualização) */}
+          <div className="inline-flex items-center rounded-full bg-muted/60 p-1 gap-1 shrink-0">
             <Button
               type="button"
               size="sm"
               variant={viewMode === "web" ? "secondary" : "ghost"}
               onClick={() => setViewMode("web")}
-              className="h-11 min-h-11 px-4 rounded-full text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-full text-xs font-semibold gap-1 whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Globe className="size-3.5" />
-              <span>Página Web</span>
+              <Globe className="size-3.5 shrink-0" />
+              <span>Web</span>
             </Button>
             <Button
               type="button"
               size="sm"
               variant={viewMode === "studio" ? "secondary" : "ghost"}
               onClick={() => setViewMode("studio")}
-              className="h-11 min-h-11 px-4 rounded-full text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-3 rounded-full text-xs font-semibold gap-1 whitespace-nowrap cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <FileText className="size-3.5" />
-              <span>Lâmina PDF</span>
+              <FileText className="size-3.5 shrink-0" />
+              <span>Lâmina</span>
             </Button>
           </div>
 
@@ -572,9 +586,9 @@ function PublicTravelProposalPage() {
             size="sm"
             variant="ghost"
             onClick={() => setIsAdvisorOpen(true)}
-            className="rounded-full text-xs font-semibold gap-2 h-11 min-h-11 px-3 text-warning-strong hover:bg-warning/15 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-full text-xs font-semibold gap-1 h-11 min-h-11 px-3 text-warning-strong hover:bg-warning/15 whitespace-nowrap shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Star className="size-3.5 text-warning-strong" />
+            <Star className="size-3.5 text-warning-strong shrink-0" />
             <span>Consultor IA</span>
           </Button>
 
@@ -584,9 +598,9 @@ function PublicTravelProposalPage() {
             variant="ghost"
             disabled={isExportingPdf}
             onClick={handleExportPdf}
-            className="rounded-full text-xs font-semibold gap-2 h-11 min-h-11 px-3 text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-full text-xs font-semibold gap-1 h-11 min-h-11 px-3 text-muted-foreground hover:text-foreground whitespace-nowrap shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Download className="size-3.5" />
+            <Download className="size-3.5 shrink-0" />
             <span>{isExportingPdf ? "Gerando..." : "Baixar PDF"}</span>
           </Button>
 
@@ -595,14 +609,14 @@ function PublicTravelProposalPage() {
               asChild
               size="sm"
               variant="ghost"
-              className="rounded-full text-xs font-semibold gap-2 h-11 min-h-11 px-3 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="rounded-full text-xs font-semibold gap-1 h-11 min-h-11 px-3 text-emerald-700 hover:bg-emerald-500/10 dark:text-emerald-400 whitespace-nowrap shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
             >
               <a
                 href={`https://wa.me/${cleanWhatsapp}?text=${waConfirmMessage}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <MessageCircle className="size-4 text-emerald-600" />
+                <MessageCircle className="size-4 text-emerald-600 shrink-0" />
                 <span>WhatsApp</span>
               </a>
             </Button>
@@ -613,9 +627,9 @@ function PublicTravelProposalPage() {
             size="sm"
             onClick={() => setIsCheckoutModalOpen(true)}
             disabled={cannotAccept}
-            className="rounded-full text-xs font-bold gap-2 min-h-11 h-11 px-4 bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            className="rounded-full text-xs font-bold gap-2 min-h-11 h-11 px-4 bg-primary text-primary-foreground hover:bg-primary/90 whitespace-nowrap shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <ShieldCheck className="size-4" />
+            <ShieldCheck className="size-4 shrink-0" />
             <span>{isAccepted ? "Aceite registrado" : "Registrar aceite"}</span>
           </Button>
         </div>
@@ -662,19 +676,26 @@ function PublicTravelProposalPage() {
         />
       ) : null}
 
-      {/* Mantém a lâmina A4 sempre montada para visualização Studio ou exportação PDF em alta fidelidade */}
-      <div
-        id="public-proposal-canvas"
-        aria-hidden={viewMode === "web" ? true : undefined}
-        className={
-          viewMode === "studio"
-            ? "max-w-4xl mx-auto rounded-lg border border-border overflow-hidden bg-card"
-            : "fixed top-0 pointer-events-none w-full max-w-4xl"
-        }
-        style={viewMode === "web" ? { left: "-10000px", opacity: 1, zIndex: -50 } : undefined}
-      >
-        <ProposalCanvasRenderer proposal={effectiveProposal} />
-      </div>
+      {/* Mantém a lâmina A4 sempre montada na largura canônica do formato para visualização Studio ou exportação PDF em alta fidelidade */}
+      {viewMode === "studio" ? (
+        <div className="w-full overflow-auto px-2 sm:px-4">
+          <CanvasArtboard
+            id="public-proposal-canvas"
+            format={effectiveProposal.canvas_format || "a4-portrait"}
+            className="rounded-lg border border-border overflow-hidden bg-card"
+          >
+            <ProposalCanvasRenderer proposal={effectiveProposal} />
+          </CanvasArtboard>
+        </div>
+      ) : (
+        <CanvasArtboard
+          id="public-proposal-canvas"
+          format={effectiveProposal.canvas_format || "a4-portrait"}
+          offscreen
+        >
+          <ProposalCanvasRenderer proposal={effectiveProposal} />
+        </CanvasArtboard>
+      )}
 
       {/* ── 4. BARRA FIXA MOBILE (Z-30 ABAIXO DOS MODAIS Z-50) ── */}
       <div className="sm:hidden fixed bottom-0 left-0 right-0 p-3 pb-safe bg-background border-t border-border/70 z-30 flex items-center gap-2">

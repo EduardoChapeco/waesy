@@ -175,9 +175,9 @@ export function CompanyAiContextBar({
             </p>
             <p className="text-xs text-muted-foreground">
               {[
-                summary.hasBrandDna ? "Brand DNA" : null,
+                summary.hasBrandDna ? "Perfil da Marca" : null,
                 summary.hasBriefing ? "Briefing" : null,
-                summary.hasBmc ? "BMC" : null,
+                summary.hasBmc ? "Plano de Negócio" : null,
                 summary.hasViabilityStudy ? "Viabilidade" : null,
               ]
                 .filter(Boolean)

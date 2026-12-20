@@ -1,12 +1,15 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
-import { Calculator, DollarSign, Percent, CreditCard, CheckCircle2, TrendingUp, FileCheck, Building, User, X } from "lucide-react";
+import { Calculator, FileCheck, Building, User } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import { updateLeadDetails } from "@/services/crm.functions";
+import { getCommercialGovernanceConfigFn } from "@/services/commercial-policies.functions";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 
 interface LeadCommissionCalculatorSheetProps {
   isOpen: boolean;
@@ -26,52 +29,79 @@ export function LeadCommissionCalculatorSheet({
   lead,
   onSuccess,
 }: LeadCommissionCalculatorSheetProps) {
-  const initialGross = (lead?.estimated_value_cents || 0) / 100 || 5000;
-  const [grossSale, setGrossSale] = useState<number>(initialGross);
-  const [operatorCost, setOperatorCost] = useState<number>(Math.round(initialGross * 0.82));
+  const initialGrossCents = Math.max(0, Math.round(lead?.estimated_value_cents || 0));
+  const [grossSaleInput, setGrossSaleInput] = useState<string>(
+    initialGrossCents > 0 ? (initialGrossCents / 100).toFixed(2) : "",
+  );
+  const [operatorCostInput, setOperatorCostInput] = useState<string>("");
   const [paymentMethod, setPaymentMethod] = useState<"pix" | "credit_1x" | "credit_12x">("pix");
   const [commissionType, setCommissionType] = useState<"margin" | "gross">("margin");
-  const [commissionPercent, setCommissionPercent] = useState<number>(20); // 20% da margem ou 3% da venda
+  const [commissionPercent, setCommissionPercent] = useState<number>(0);
+  const [policyCommissionsEnabled, setPolicyCommissionsEnabled] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState(false);
 
-  // Taxas de Meios de Pagamento
-  const GATEWAY_RATES: Record<string, { label: string; rate: number }> = {
-    pix: { label: "Pix Instantâneo (0.99%)", rate: 0.0099 },
-    credit_1x: { label: "Cartão à Vista (2.99%)", rate: 0.0299 },
-    credit_12x: { label: "Cartão 12x Sem Juros (5.40%)", rate: 0.054 },
+  // Hidrata valores reais do lead e taxa padrão da política comercial SSOT ao abrir
+  useEffect(() => {
+    if (!isOpen) return;
+    const leadCents = Math.max(0, Math.round(lead?.estimated_value_cents || 0));
+    setGrossSaleInput(leadCents > 0 ? (leadCents / 100).toFixed(2) : "");
+    setOperatorCostInput("");
+    let cancelled = false;
+    getCommercialGovernanceConfigFn({ data: {} })
+      .then((cfg) => {
+        if (cancelled || !cfg?.policy) return;
+        const enabled = cfg.policy.commissions_enabled && cfg.policy.seller_commission_enabled;
+        setPolicyCommissionsEnabled(enabled);
+        setCommissionPercent(enabled ? Number(cfg.policy.default_seller_commission_pct || 0) : 0);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, lead?.id, lead?.estimated_value_cents]);
+
+  // Taxas de Meios de Pagamento (referência operacional)
+  const GATEWAY_RATES: Record<string, { label: string; bps: number }> = {
+    pix: { label: "Pix Instantâneo (0.99%)", bps: 99 },
+    credit_1x: { label: "Cartão à Vista (2.99%)", bps: 299 },
+    credit_12x: { label: "Cartão 12x Sem Juros (5.40%)", bps: 540 },
   };
 
+  const grossSaleCents = useMemo(() => parseReaisToCents(grossSaleInput) ?? 0, [grossSaleInput]);
+  const operatorCostCents = useMemo(() => parseReaisToCents(operatorCostInput) ?? 0, [operatorCostInput]);
+
   const calculations = useMemo(() => {
-    const gatewayFee = grossSale * GATEWAY_RATES[paymentMethod].rate;
-    const grossMargin = Math.max(0, grossSale - operatorCost - gatewayFee);
-    const sellerCommission =
+    const gatewayFeeCents = Math.round((grossSaleCents * GATEWAY_RATES[paymentMethod].bps) / 10000);
+    const grossMarginCents = Math.max(0, grossSaleCents - operatorCostCents - gatewayFeeCents);
+    const effectivePct = policyCommissionsEnabled ? Math.max(0, Math.min(100, commissionPercent)) : 0;
+    const sellerCommissionCents =
       commissionType === "margin"
-        ? (grossMargin * commissionPercent) / 100
-        : (grossSale * commissionPercent) / 100;
-    const agencyNetProfit = grossMargin - sellerCommission;
-    const marginPercent = grossSale > 0 ? (grossMargin / grossSale) * 100 : 0;
+        ? Math.round((grossMarginCents * effectivePct) / 100)
+        : Math.round((grossSaleCents * effectivePct) / 100);
+    const agencyNetProfitCents = grossMarginCents - sellerCommissionCents;
+    const marginPercent = grossSaleCents > 0 ? (grossMarginCents / grossSaleCents) * 100 : 0;
 
     return {
-      gatewayFee,
-      grossMargin,
-      sellerCommission,
-      agencyNetProfit,
+      gatewayFeeCents,
+      grossMarginCents,
+      sellerCommissionCents,
+      agencyNetProfitCents,
       marginPercent,
     };
-  }, [grossSale, operatorCost, paymentMethod, commissionType, commissionPercent]);
+  }, [grossSaleCents, operatorCostCents, paymentMethod, commissionType, commissionPercent, policyCommissionsEnabled]);
 
   const handleSaveToLead = async () => {
     if (!lead?.id) return;
     setIsSaving(true);
     try {
-      const summaryNote = `\n[Cálculo Comercial] Venda: R$ ${grossSale.toFixed(2)} | Custo Op: R$ ${operatorCost.toFixed(2)} | Taxa Gateway: R$ ${calculations.gatewayFee.toFixed(2)} | Comissão Vendedor: R$ ${calculations.sellerCommission.toFixed(2)} | Lucro Agência: R$ ${calculations.agencyNetProfit.toFixed(2)} (${calculations.marginPercent.toFixed(1)}%)`;
+      const summaryNote = `\n[Cálculo Comercial] Venda: ${formatMoney(grossSaleCents)} | Custo Op: ${formatMoney(operatorCostCents)} | Taxa Gateway: ${formatMoney(calculations.gatewayFeeCents)} | Comissão Vendedor: ${formatMoney(calculations.sellerCommissionCents)} | Lucro Agência: ${formatMoney(calculations.agencyNetProfitCents)} (${calculations.marginPercent.toFixed(1)}%)`;
       const currentNotes = lead.notes || "";
       const updatedNotes = currentNotes + summaryNote;
 
       await updateLeadDetails({
         data: {
           leadId: lead.id,
-          estimated_value_cents: Math.round(grossSale * 100),
+          estimated_value_cents: grossSaleCents,
           notes: updatedNotes,
         },
       });
@@ -106,9 +136,11 @@ export function LeadCommissionCalculatorSheet({
           <div className="space-y-2">
             <Label className="text-xs font-semibold text-foreground">Preço Total de Venda (R$)</Label>
             <Input
-              type="number"
-              value={grossSale}
-              onChange={(e) => setGrossSale(parseFloat(e.target.value) || 0)}
+              type="text"
+              inputMode="decimal"
+              placeholder="0,00"
+              value={grossSaleInput}
+              onChange={(e) => setGrossSaleInput(e.target.value)}
               className="h-11 rounded-lg font-mono text-base sm:text-sm font-bold min-h-11"
             />
           </div>
@@ -116,9 +148,11 @@ export function LeadCommissionCalculatorSheet({
           <div className="space-y-2">
             <Label className="text-xs font-semibold text-foreground">Custo Fornecedor / Operadora (R$)</Label>
             <Input
-              type="number"
-              value={operatorCost}
-              onChange={(e) => setOperatorCost(parseFloat(e.target.value) || 0)}
+              type="text"
+              inputMode="decimal"
+              placeholder="0,00"
+              value={operatorCostInput}
+              onChange={(e) => setOperatorCostInput(e.target.value)}
               className="h-11 rounded-lg font-mono text-base sm:text-sm min-h-11"
             />
           </div>
@@ -140,23 +174,29 @@ export function LeadCommissionCalculatorSheet({
                 } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
               >
                 <span className="block capitalize">{m.replace("_", " ")}</span>
-                <span className="text-xs opacity-70">{(GATEWAY_RATES[m].rate * 100).toFixed(2)}% taxa</span>
+                <span className="text-xs opacity-70">{(GATEWAY_RATES[m].bps / 100).toFixed(2)}% taxa</span>
               </button>
             ))}
           </div>
         </div>
 
         {/* ── Regra de Comissão do Consultor/Vendedor ── */}
-        <div className="space-y-2 p-4 rounded-lg bg-muted/30 border border-border">
-          <div className="flex items-center justify-between">
-            <Label className="text-xs font-bold text-foreground">Comissão do Consultor</Label>
+        <div className="space-y-3 p-4 rounded-lg bg-muted/30 border border-border">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Switch
+                id="lead-calc-comm-enabled"
+                checked={policyCommissionsEnabled}
+                onCheckedChange={setPolicyCommissionsEnabled}
+              />
+              <Label htmlFor="lead-calc-comm-enabled" className="text-xs font-bold text-foreground cursor-pointer">
+                Comissão do Consultor {policyCommissionsEnabled ? "Ativa" : "Desativada"}
+              </Label>
+            </div>
             <div className="flex items-center gap-1 text-xs">
               <button
                 type="button"
-                onClick={() => {
-                  setCommissionType("margin");
-                  setCommissionPercent(20);
-                }}
+                onClick={() => setCommissionType("margin")}
                 className={`px-3 py-1 rounded-md font-bold min-h-11 h-11 inline-flex items-center justify-center ${
                   commissionType === "margin" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
                 } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
@@ -165,10 +205,7 @@ export function LeadCommissionCalculatorSheet({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setCommissionType("gross");
-                  setCommissionPercent(3);
-                }}
+                onClick={() => setCommissionType("gross")}
                 className={`px-3 py-1 rounded-md font-bold min-h-11 h-11 inline-flex items-center justify-center ${
                   commissionType === "gross" ? "bg-primary text-primary-foreground" : "text-muted-foreground"
                 } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
@@ -181,8 +218,15 @@ export function LeadCommissionCalculatorSheet({
           <div className="flex items-center gap-3">
             <Input
               type="number"
+              min={0}
+              max={100}
+              step="0.5"
+              disabled={!policyCommissionsEnabled}
               value={commissionPercent}
-              onChange={(e) => setCommissionPercent(parseFloat(e.target.value) || 0)}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setCommissionPercent(Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 0);
+              }}
               className="h-11 rounded-lg font-mono text-base sm:text-sm font-bold w-24 min-h-11"
             />
             <span className="text-xs text-muted-foreground">
@@ -203,14 +247,14 @@ export function LeadCommissionCalculatorSheet({
               </Badge>
             </div>
             <p className="text-base font-black font-mono text-foreground">
-              R$ {calculations.grossMargin.toFixed(2)}
+              {formatMoney(calculations.grossMarginCents)}
             </p>
           </div>
 
           <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
             <span className="text-xs text-muted-foreground">Taxa do Gateway</span>
             <p className="text-base font-black font-mono text-muted-foreground">
-              R$ {calculations.gatewayFee.toFixed(2)}
+              {formatMoney(calculations.gatewayFeeCents)}
             </p>
           </div>
 
@@ -220,7 +264,7 @@ export function LeadCommissionCalculatorSheet({
               <span>Comissão Consultor</span>
             </div>
             <p className="text-base font-black font-mono text-warning-strong ">
-              R$ {calculations.sellerCommission.toFixed(2)}
+              {formatMoney(calculations.sellerCommissionCents)}
             </p>
           </div>
 
@@ -230,7 +274,7 @@ export function LeadCommissionCalculatorSheet({
               <span>Lucro Líquido Loja</span>
             </div>
             <p className="text-base font-black font-mono text-emerald-700 dark:text-emerald-300">
-              R$ {calculations.agencyNetProfit.toFixed(2)}
+              {formatMoney(calculations.agencyNetProfitCents)}
             </p>
           </div>
         </div>

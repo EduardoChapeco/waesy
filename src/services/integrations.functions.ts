@@ -121,7 +121,9 @@ export const getPublicPixels = createServerFn({ method: "GET" }).handler(async (
             if (cleanConversionId.startsWith("{")) {
               cleanConversionId = JSON.parse(cleanConversionId).conversion_id || "";
             }
-          } catch {}
+          } catch (err) {
+      console.warn("[integrations.functions] non-blocking operation failed:", err);
+    }
           if (cleanConversionId) {
             results.push({
               provider: "google_ads",

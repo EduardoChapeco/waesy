@@ -93,6 +93,10 @@ CREATE POLICY "chat_messages_wave2_select"
   );
 
 -- 4. Higienização retroativa de LIDs numéricos puros (>= 14 dígitos) em chat_threads
+ALTER TABLE IF EXISTS public.chat_threads
+  ADD COLUMN IF NOT EXISTS primary_phone_e164 TEXT,
+  ADD COLUMN IF NOT EXISTS thread_type TEXT;
+
 UPDATE public.chat_threads
 SET
   guest_name = COALESCE(

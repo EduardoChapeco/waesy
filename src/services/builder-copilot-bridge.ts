@@ -282,7 +282,7 @@ export function buildSocialPostPayload(title: string, userPrompt: string): {
     copyFeed: generatedCaption,
     copyStory: `ATENÇÃO • ${spec.badge}: ${spec.headline}\n${spec.subheadline}\n${spec.ctaText}`,
     hashtags: spec.hashtags,
-    visualPrompt: "Design moderno, tipografia limpa estilo Apple, foco na proposta de valor, paleta editorial sem poluição visual.",
+    visualPrompt: "Design moderno, tipografia limpa minimalista, foco na proposta de valor, paleta editorial sem poluição visual.",
     callToAction: spec.ctaText,
     theme,
   };
@@ -571,7 +571,7 @@ export async function createBuilderArtifactFromCopilot(params: {
     }
     case "presentation": {
       payload = buildPresentationPayload(title, params.userPrompt);
-      summaryMessage = `Preparei os slides da apresentação "${title}" no padrão Apple Minimal. A prévia está disponível no painel ao lado.`;
+      summaryMessage = `Preparei os slides da apresentação "${title}" no padrão Minimalista. A prévia está disponível no painel ao lado.`;
       break;
     }
     case "website": {
@@ -672,13 +672,16 @@ export async function createBuilderArtifactFromCopilot(params: {
         };
       } else if (docType === "travel_itinerary" && Array.isArray(parsed.days) && parsed.days.length > 0) {
         const amount = typeof parsed.totalAmountBrl === "number" && parsed.totalAmountBrl > 0 ? parsed.totalAmountBrl : payload.totalAmountBrl;
-        const pixCode = generatePixBrCode({
-          pixKey: payload.pixKey || "reservas@waesy.com.br",
-          merchantName: "WAESY VIAGENS",
-          merchantCity: "SAO MIGUEL",
-          amountCents: Math.round(Number(amount || 0) * 100),
-          txId: `TRV${Date.now().toString().slice(-7)}`,
-        } as any);
+        const pixCode =
+          payload.pixKey && typeof payload.pixKey === "string" && payload.pixKey.trim()
+            ? generatePixBrCode({
+                pixKey: payload.pixKey.trim(),
+                merchantName: String(payload.merchantName || title || "WAESY").slice(0, 25),
+                merchantCity: String(payload.merchantCity || "BRASIL").slice(0, 15),
+                amountCents: Math.round(Number(amount || 0) * 100),
+                txId: `TRV${Date.now().toString().slice(-7)}`,
+              } as any)
+            : undefined;
         payload = {
           ...payload,
           title,

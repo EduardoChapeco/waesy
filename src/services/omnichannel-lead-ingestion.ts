@@ -14,6 +14,7 @@ import { resolveContactCaptureSuppression } from "@/lib/whatsapp-contact-suppres
 import { isSyntheticPlaceholderEmail } from "@/lib/contact-sanitize";
 import { sanitizeTripRange } from "@/lib/travel/trip-dates";
 import { mergeTouchpointWithFrequency } from "@/lib/attribution-journey";
+import { normalizeOmnichannelChannelBucket } from "@/services/omnichannel-lead-merge.server";
 
 export interface OmnichannelLeadInput {
   storeId: string;
@@ -39,6 +40,7 @@ export interface OmnichannelLeadInput {
   message?: string | null;
   notes?: string | null;
   status?: string;
+  assignedTo?: string | null;
   sourceListingId?: string | null;
   sourceListingOrigin?: "product" | "classified" | "experience" | "builder" | "form" | null;
   sourceListingTitle?: string | null;
@@ -380,23 +382,43 @@ export async function ingestOmnichannelLead(
     ];
   };
 
-  // 3. Deduplicacao blindada: busca lead ativo existente via variantes BR de telefone e/ou e-mail real
+  // 3. Deduplicacao blindada: busca lead ativo existente via variantes BR de telefone, e-mail real ou IDs de canal (IG/Messenger/LID)
   //    independente de slug customizado de Kanban ou hifens/espacos/9o digito
+  const sanitizeSocialId = (raw: unknown): string | null => {
+    const val = String(raw || "").trim().replace(/[^a-zA-Z0-9._:@-]/g, "");
+    return val.length >= 2 ? val : null;
+  };
+  const igScopedId = sanitizeSocialId(
+    (input.customFields as any)?.instagram_scoped_id ?? (mergedCustomFields as any)?.instagram_scoped_id,
+  );
+  const igUsername = sanitizeSocialId(
+    String((input.customFields as any)?.instagram_username ?? (mergedCustomFields as any)?.instagram_username ?? "")
+      .replace(/^@+/, "")
+      .toLowerCase(),
+  );
+  const messengerPsid = sanitizeSocialId(
+    (input.customFields as any)?.messenger_psid ?? (mergedCustomFields as any)?.messenger_psid,
+  );
+  const lidJid = sanitizeSocialId(
+    (input.customFields as any)?.lid_jid ?? (mergedCustomFields as any)?.lid_jid,
+  );
+
   let existingLead: any = null;
   if (input.leadId && UUID_RE.test(input.leadId)) {
     const { data } = await db
       .from("leads_crm")
-      .select("id, customer_id, custom_fields, notes, message, status, full_name, phone, email, lead_source_detail, sondagem_checklist")
+      .select("id, customer_id, custom_fields, notes, message, status, source, full_name, phone, email, lead_source_detail, sondagem_checklist")
       .eq("id", input.leadId)
       .eq("store_id", input.storeId)
       .maybeSingle();
     if (data?.id) existingLead = data;
   }
 
-  if (!existingLead && (phoneDigitVariants.length > 0 || cleanEmail)) {
+  if (!existingLead && (phoneDigitVariants.length > 0 || cleanEmail || igScopedId || igUsername || messengerPsid || lidJid)) {
     try {
       const orParts: string[] = [];
       for (const dv of phoneDigitVariants.slice(0, 6)) {
+        orParts.push(`canonical_phone_key.eq.${dv}`);
         orParts.push(`phone_normalized_digits.eq.${dv}`);
       }
       if (cleanPhone.length >= 8) {
@@ -407,11 +429,15 @@ export async function ingestOmnichannelLead(
       if (cleanEmail) {
         orParts.push(`email.eq.${cleanEmail}`);
       }
+      if (igScopedId) orParts.push(`custom_fields->>instagram_scoped_id.eq.${igScopedId}`);
+      if (igUsername) orParts.push(`custom_fields->>instagram_username.eq.${igUsername}`);
+      if (messengerPsid) orParts.push(`custom_fields->>messenger_psid.eq.${messengerPsid}`);
+      if (lidJid) orParts.push(`custom_fields->>lid_jid.eq.${lidJid}`);
 
       let candidates: any[] | null = null;
       const primaryRes = await db
         .from("leads_crm")
-        .select("id, customer_id, custom_fields, notes, message, status, phone, email, phone_normalized_digits, full_name, lead_source_detail, sondagem_checklist, created_at")
+        .select("id, customer_id, custom_fields, notes, message, status, source, phone, email, phone_normalized_digits, full_name, lead_source_detail, sondagem_checklist, created_at")
         .eq("store_id", input.storeId)
         .or(orParts.join(","))
         .order("created_at", { ascending: false })
@@ -473,6 +499,11 @@ export async function ingestOmnichannelLead(
           if (cleanEmail && candEmail && !isSyntheticPlaceholderEmail(candEmail) && candEmail === cleanEmail) {
             return true;
           }
+          const candCf = (c.custom_fields && typeof c.custom_fields === "object" ? c.custom_fields : {}) as Record<string, any>;
+          if (igScopedId && String(candCf.instagram_scoped_id || "").trim() === igScopedId) return true;
+          if (igUsername && String(candCf.instagram_username || "").replace(/^@+/, "").trim().toLowerCase() === igUsername) return true;
+          if (messengerPsid && String(candCf.messenger_psid || "").trim() === messengerPsid) return true;
+          if (lidJid && String(candCf.lid_jid || "").trim() === lidJid) return true;
           // Tolerancia para mocks/projecoes parciais onde o .or() retornou registro ativo sem colunas phone/email materializadas
           if (!candDigits && !candEmail && candidates.length === 1) {
             return true;
@@ -480,8 +511,8 @@ export async function ingestOmnichannelLead(
           return false;
         }) || null;
       }
-    } catch {
-      // Fallback para insercao de novo card apenas quando nenhum lead ativo existir
+    } catch (dedupeErr: any) {
+      console.warn("[omnichannel-lead-ingestion] Aviso na busca de deduplicação:", dedupeErr?.message || dedupeErr);
     }
   }
 
@@ -514,10 +545,23 @@ export async function ingestOmnichannelLead(
       delete (mergedForExistingLead as Record<string, any>).kanban_stage_purpose;
     }
 
+    const mergedChannelsLinked = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(existingCf.channels_linked) ? existingCf.channels_linked : []),
+          existingLead.source,
+          input.source,
+        ]
+          .map((ch) => normalizeOmnichannelChannelBucket(ch))
+          .filter(Boolean),
+      ),
+    );
+
     const nextCf = mergeCustomFieldMaps(existingCf, {
       ...mergedForExistingLead,
       ...(!hasExplicitIncomingStage && existingStageKey ? { kanban_stage_key: existingStageKey } : {}),
       ...(!hasExplicitIncomingStage && existingStagePurpose ? { kanban_stage_purpose: existingStagePurpose } : {}),
+      ...(mergedChannelsLinked.length > 0 ? { channels_linked: mergedChannelsLinked } : {}),
       ...(Object.keys(mergedAttr).length > 0 ? { attribution: mergedAttr } : {}),
       ...(updatedInterests.length > 0 ? { interests: updatedInterests } : {}),
       ...(existingTouchpoints.length > 0 ? { ad_attribution_touchpoints: existingTouchpoints } : {}),
@@ -560,7 +604,12 @@ export async function ingestOmnichannelLead(
     const updatePatch: Record<string, unknown> = {
       ...(!existingNameStr || !nextNameIsOnlyDigits ? { full_name: cleanName } : {}),
       phone: rawPhoneDisplay || undefined,
-      ...(normalizedPrimaryDigits ? { phone_normalized_digits: normalizedPrimaryDigits } : {}),
+      ...(normalizedPrimaryDigits
+        ? {
+            phone_normalized_digits: normalizedPrimaryDigits,
+            canonical_phone_key: canonicalDigits || normalizedPrimaryDigits,
+          }
+        : {}),
       email: cleanEmail || undefined,
       ...(shouldUpgradeDetail ? { lead_source_detail: incomingDetail } : {}),
       destination: resolvedDestination || undefined,
@@ -606,11 +655,25 @@ export async function ingestOmnichannelLead(
       delete updatePatch.sondagem_checklist;
       delete updatePatch.children_ages;
       delete updatePatch.pax_ages;
-      await db
+      const { error: fallbackUpdErr } = await db
         .from("leads_crm")
         .update(updatePatch)
         .eq("id", existingLead.id)
         .eq("store_id", input.storeId);
+      if (fallbackUpdErr) {
+        console.warn("[omnichannel-lead-ingestion] Falha ao atualizar lead existente:", {
+          storeId: input.storeId,
+          leadId: existingLead.id,
+          error: fallbackUpdErr.message,
+        });
+        return {
+          success: false,
+          leadId: existingLead.id,
+          customerId: existingLead.customer_id || null,
+          createdNewLead: false,
+          reason: fallbackUpdErr.message || "update_failed",
+        };
+      }
     }
   } else {
     const safeFallbackEmail =
@@ -618,7 +681,11 @@ export async function ingestOmnichannelLead(
       `atendimento+${cleanPhone || crypto.randomUUID().slice(0, 8)}@sem-email.waesy.local`;
 
     const initialInterests = buildUpdatedInterestsArray([], input, attrSnapshot, now);
+    const initialChannelsLinked = Array.from(
+      new Set([normalizeOmnichannelChannelBucket(input.source)].filter(Boolean)),
+    );
     const enrichedInitialCustomFields = mergeCustomFieldMaps(mergedCustomFields, {
+      ...(initialChannelsLinked.length > 0 ? { channels_linked: initialChannelsLinked } : {}),
       ...(Object.keys(attrSnapshot).length > 0
         ? {
             attribution: attrSnapshot,
@@ -672,6 +739,7 @@ export async function ingestOmnichannelLead(
       lead_source_detail: input.sourceDetail || input.sourceListingTitle || null,
       status: resolvedStage.matchedStageKey,
       pipeline_stage: resolvedStage.matchedStageKey,
+      ...(input.assignedTo ? { assigned_to: input.assignedTo } : {}),
       ...(normalizedPrimaryDigits ? { canonical_phone_key: canonicalizeWhatsAppPhoneDigits(normalizedPrimaryDigits) || normalizedPrimaryDigits } : {}),
       custom_fields: enrichedInitialCustomFields,
       last_contacted_at: now,
@@ -681,14 +749,8 @@ export async function ingestOmnichannelLead(
       ...(input.paxList && input.paxList.length > 0 ? { pax_list: input.paxList } : {}),
     };
 
-    let insertRes = await db
-      .from("leads_crm")
-      .insert(insertPayload)
-      .select("id")
-      .single();
-
-    if (insertRes.error && String((insertRes.error as any).code || "") === "23505" && phoneDigitVariants.length > 0) {
-      // Recuperação atômica em corrida concorrente contra uq_leads_crm_active_store_phone
+    const recoverActiveLeadOnCollision = async () => {
+      if (phoneDigitVariants.length === 0) return null;
       const canonicalCandidate = normalizedPrimaryDigits
         ? canonicalizeWhatsAppPhoneDigits(normalizedPrimaryDigits) || normalizedPrimaryDigits
         : null;
@@ -699,13 +761,63 @@ export async function ingestOmnichannelLead(
       ];
       const { data: winner } = await db
         .from("leads_crm")
-        .select("id, customer_id")
+        .select("id, customer_id, custom_fields, notes, message, source, full_name")
         .eq("store_id", input.storeId)
         .not("status", "in", "(won,converted,closed,lost,archived,ignored,disqualified)")
         .or(recoveryOr.join(","))
         .order("created_at", { ascending: true })
         .limit(1)
         .maybeSingle();
+      if (!winner?.id) return null;
+
+      // Enriquece o lead vencedor com o canal/mensagem da requisicao concorrente para nao perder dados
+      const winnerCf = (
+        winner.custom_fields && typeof winner.custom_fields === "object" ? winner.custom_fields : {}
+      ) as Record<string, unknown>;
+      const winnerChannels = Array.from(
+        new Set(
+          [
+            ...(Array.isArray(winnerCf.channels_linked) ? winnerCf.channels_linked : []),
+            winner.source,
+            input.source,
+          ]
+            .map((ch) => String(ch || "").trim().toLowerCase())
+            .filter(Boolean),
+        ),
+      );
+      const winnerNotes = String(winner.notes || "").trim();
+      const mergedWinnerNotes =
+        combinedNotes && !winnerNotes.includes(combinedNotes)
+          ? [winnerNotes, combinedNotes].filter(Boolean).join("\n\n---\n\n")
+          : winnerNotes || undefined;
+
+      await db
+        .from("leads_crm")
+        .update({
+          ...(mergedWinnerNotes ? { notes: mergedWinnerNotes } : {}),
+          ...(input.message?.trim() ? { message: input.message.trim() } : {}),
+          custom_fields: mergeCustomFieldMaps(winnerCf, {
+            ...mergedCustomFields,
+            ...(winnerChannels.length > 0 ? { channels_linked: winnerChannels } : {}),
+          }),
+          last_contacted_at: now,
+          updated_at: now,
+        })
+        .eq("id", winner.id)
+        .eq("store_id", input.storeId);
+
+      return winner;
+    };
+
+    let insertRes = await db
+      .from("leads_crm")
+      .insert(insertPayload)
+      .select("id")
+      .single();
+
+    if (insertRes.error && String((insertRes.error as any).code || "") === "23505") {
+      // Recuperação atômica em corrida concorrente contra uq_leads_crm_active_store_phone
+      const winner = await recoverActiveLeadOnCollision();
       if (winner?.id) {
         leadId = winner.id;
         customerId = winner.customer_id || null;
@@ -734,6 +846,16 @@ export async function ingestOmnichannelLead(
         .insert(minimalPayload)
         .select("id")
         .single();
+
+      if (insertRes.error && String((insertRes.error as any).code || "") === "23505") {
+        const winner = await recoverActiveLeadOnCollision();
+        if (winner?.id) {
+          leadId = winner.id;
+          customerId = winner.customer_id || null;
+          createdNewLead = false;
+          insertRes = { data: { id: winner.id }, error: null } as any;
+        }
+      }
     }
 
     if (insertRes.error || !insertRes.data?.id) {
@@ -812,7 +934,7 @@ export async function ingestOmnichannelLead(
               updated_at: now,
             })
             .eq("id", custRow.id);
-        } else {
+        } else if (canonicalLeadPhone || cleanPhone || cleanEmail) {
           const { data: insertedCust, error: insCustErr } = await db
             .from("customers_crm")
             .insert({
@@ -922,7 +1044,9 @@ export async function ingestOmnichannelLead(
           package_url: typeof cf.package_url === "string" ? cf.package_url : null,
         },
       });
-    } catch {}
+    } catch (cadenceErr: any) {
+      console.warn("[omnichannel-lead-ingestion] Aviso ao inscrever em cadência:", cadenceErr?.message || cadenceErr);
+    }
 
     try {
       const { maybeTriggerAutoQuoteWhatsAppOnLeadCreated } = await import("./travel-auto-quote-whatsapp.server");
@@ -942,7 +1066,9 @@ export async function ingestOmnichannelLead(
         sourceListingTitle: input.sourceListingTitle || null,
         customFields: cf,
       });
-    } catch {}
+    } catch (quoteErr: any) {
+      console.warn("[omnichannel-lead-ingestion] Aviso ao disparar auto-cotação WhatsApp:", quoteErr?.message || quoteErr);
+    }
   }
 
   if (leadId && resolvedDestination) {

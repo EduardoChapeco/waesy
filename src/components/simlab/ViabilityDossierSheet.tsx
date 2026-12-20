@@ -374,7 +374,7 @@ export function ViabilityDossierSheet({
                         </div>
                         <div className="p-3 rounded-xl bg-muted/40 space-y-1">
                           <span className="text-xs text-muted-foreground block">
-                            Payback & LTV/CAC
+                            Retorno do Investimento
                           </span>
                           <span className="text-sm font-semibold font-mono tabular-nums text-foreground">
                             {study.financial_viability.paybackMonths !== null
@@ -638,7 +638,7 @@ export function ViabilityDossierSheet({
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-border/60">
                   <div>
                     <h3 className="text-sm font-semibold text-foreground">
-                      Simulação Exploratória (SimLab)
+                      Simulação de Mercado
                     </h3>
                     <p className="text-xs text-muted-foreground">
                       Arquétipos comportamentais simulados ({study.simlab_synthesis.sampleSize} perfis) calibrados sobre a renda de {study.simlab_synthesis.municipalityPreset}.
@@ -910,7 +910,7 @@ export function ViabilityDossierSheet({
                           </td>
                         </tr>
                         <tr>
-                          <td className="py-2 pr-3 font-sans text-muted-foreground">Payback</td>
+                          <td className="py-2 pr-3 font-sans text-muted-foreground">Retorno do Investimento</td>
                           <td className="py-2 px-3 text-foreground">
                             {study.financial_viability?.paybackMonths !== null &&
                             study.financial_viability?.paybackMonths !== undefined
@@ -947,7 +947,7 @@ export function ViabilityDossierSheet({
                           </td>
                         </tr>
                         <tr>
-                          <td className="py-2 pr-3 font-sans text-muted-foreground">Captura Huff</td>
+                          <td className="py-2 pr-3 font-sans text-muted-foreground">Participação Estimada</td>
                           <td className="py-2 px-3 text-foreground">
                             {study.huff_capture
                               ? `${study.huff_capture.huffCaptureProbabilityPct}%`

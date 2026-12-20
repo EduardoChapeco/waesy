@@ -1,0 +1,431 @@
+import {
+  CheckCircle2,
+  Clock,
+  Compass,
+  ExternalLink,
+  MapPin,
+  Sparkles,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ProposalItineraryMediaGrid } from "@/components/tourism/proposals/templates/blocks/UI";
+import { TravelerAgencyCurationAndMapSection } from "@/components/turismo/traveler-reaccommodation-and-curation";
+import { InteractiveDestinationMapPanel } from "@/components/tourism/traveler/interactive-destination-map-panel";
+import {
+  formatPortalDateBr,
+  type NormalizedPortalTip,
+} from "@/lib/tourism/traveler-portal-normalization";
+
+interface TravelerItineraryTabProps {
+  trip: any;
+  destination: string;
+  agencyPhone: string | null | undefined;
+  portalTips: NormalizedPortalTip[];
+  roadStops: any[];
+  itineraryDays: any[];
+}
+
+export function TravelerItineraryTab({
+  trip,
+  destination,
+  agencyPhone,
+  portalTips,
+  roadStops,
+  itineraryDays,
+}: TravelerItineraryTabProps) {
+  const tours = Array.isArray(trip?.tours) ? trip.tours : [];
+  const includes = Array.isArray(trip?.includes) ? trip.includes : [];
+  const excludes = Array.isArray(trip?.excludes) ? trip.excludes : [];
+
+  return (
+    <div className="space-y-6">
+      {/* 1. CABEÇALHO EDITORIAL DO DESTINO */}
+      <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Compass className="size-5" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-base font-bold text-foreground">
+              O que fazer em {destination}
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Dicas curadas pela agência, passeios do pacote, mapa interativo e roteiro dia a dia.
+            </p>
+          </div>
+        </div>
+
+        <Button
+          asChild
+          variant="outline"
+          className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 shrink-0"
+        >
+          <a
+            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+              `O que fazer em ${destination}`,
+            )}`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <ExternalLink className="size-3.5 text-primary" />
+            <span>Explorar no Mapa</span>
+          </a>
+        </Button>
+      </section>
+
+      {/* 2. DICAS PRÁTICAS DO DESTINO (NORMALIZADAS STRING/OBJETO) */}
+      {portalTips.length > 0 && (
+        <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <Sparkles className="size-4 text-primary shrink-0" />
+            <h3 className="text-sm font-bold text-foreground">
+              Dicas e Recomendações do Destino
+            </h3>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            {portalTips.map((tip) => (
+              <div key={tip.id} className="p-4 rounded-xl bg-muted/40 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-foreground flex items-center gap-2">
+                    <CheckCircle2 className="size-3.5 text-primary shrink-0" />
+                    <span>{tip.title}</span>
+                  </span>
+                  {tip.category && (
+                    <Badge variant="outline" className="text-2xs uppercase">
+                      {tip.category}
+                    </Badge>
+                  )}
+                </div>
+                {tip.description && (
+                  <p className="text-muted-foreground leading-relaxed whitespace-pre-line break-words">
+                    {tip.description}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 3. PASSEIOS & EXPERIÊNCIAS (ÚNICA SEÇÃO DEDUPLICADA) */}
+      {tours.length > 0 && (
+        <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4">
+          <h3 className="text-sm font-bold text-foreground">
+            Passeios & Experiências do Pacote ({tours.length})
+          </h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            {tours.map((t: any, idx: number) => (
+              <div key={t.id || idx} className="p-4 rounded-xl bg-muted/40 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-foreground break-words">
+                    {t.title || t.name || `Passeio #${idx + 1}`}
+                  </span>
+                  <Badge variant="secondary" className="text-2xs shrink-0">
+                    {t.included === false ? "Opcional" : "Incluso"}
+                  </Badge>
+                </div>
+                {(t.tour_date || t.date || t.duration || t.location || t.meeting_point) && (
+                  <p className="text-muted-foreground font-mono">
+                    {[
+                      t.tour_date || t.date ? formatPortalDateBr(t.tour_date || t.date) : null,
+                      t.duration,
+                      t.location || t.meeting_point,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                )}
+                {(t.description || t.notes) && (
+                  <p className="text-muted-foreground leading-relaxed whitespace-pre-line break-words">
+                    {t.description || t.notes}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* 4. CURADORIA DA AGÊNCIA + MAPA INTERATIVO */}
+      <TravelerAgencyCurationAndMapSection
+        destination={destination}
+        portalContent={trip?.portal_content}
+        agencyWhatsapp={agencyPhone}
+      />
+
+      {destination && (
+        <section className="rounded-2xl border border-border bg-card p-4 sm:p-5">
+          <InteractiveDestinationMapPanel
+            city={destination}
+            storeId={trip?.store_id || null}
+            transportMode={
+              roadStops.length > 0
+                ? "bus"
+                : Array.isArray(trip?.cruises) && trip.cruises.length > 0
+                  ? "cruise"
+                  : "flight"
+            }
+          />
+        </section>
+      )}
+
+      {/* 5. PARADAS TÉCNICAS & PONTOS DE EMBARQUE RODOVIÁRIOS */}
+      {roadStops.length > 0 && (
+        <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
+            <div className="flex items-center gap-3">
+              <div className="size-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <MapPin className="size-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-foreground">
+                  Paradas Técnicas e Pontos de Encontro
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Rotas diretas para GPS nos pontos de embarque e apoio.
+                </p>
+              </div>
+            </div>
+            <Badge variant="secondary" className="text-xs font-mono">
+              {roadStops.length} parada(s)
+            </Badge>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {roadStops.map((stop: any, sIdx: number) => {
+              const locQuery = encodeURIComponent(
+                stop.location || stop.address || stop.name || "Ponto de Parada",
+              );
+              return (
+                <div key={sIdx} className="p-4 rounded-xl bg-muted/40 space-y-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-foreground flex items-center gap-2 font-mono">
+                      <Clock className="size-3.5 text-primary shrink-0" />
+                      <span>{stop.time}</span>
+                    </span>
+                    <Badge variant="outline" className="text-2xs font-mono">
+                      {stop.durationText || "Parada programada"}
+                    </Badge>
+                  </div>
+                  <p className="text-sm font-bold text-foreground break-words">
+                    {stop.location || stop.address || stop.name}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2 flex-1"
+                    >
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${locQuery}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <ExternalLink className="size-3.5 text-primary" />
+                        <span>Google Maps</span>
+                      </a>
+                    </Button>
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2 flex-1"
+                    >
+                      <a
+                        href={`https://waze.com/ul?q=${locQuery}`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <Compass className="size-3.5 text-primary" />
+                        <span>Waze</span>
+                      </a>
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 6. ROTEIRO DIA A DIA EDITORIAL */}
+      {itineraryDays.length === 0 ? (
+        <section className="rounded-2xl border border-dashed border-border bg-muted/20 p-8 text-center space-y-1 text-xs">
+          <p className="text-sm font-semibold text-foreground">
+            Roteiro dia a dia ainda não publicado
+          </p>
+          <p className="text-muted-foreground">
+            Explore o mapa interativo acima ou consulte a agência para sugestões personalizadas.
+          </p>
+        </section>
+      ) : (
+        <div className="space-y-4">
+          {itineraryDays.map((day: any) => (
+            <section
+              key={day.dayIndex}
+              className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="h-8 px-3 rounded-lg bg-primary text-primary-foreground text-xs font-bold inline-flex items-center font-mono">
+                    Dia {day.dayIndex}
+                  </span>
+                  <h3 className="text-base font-bold text-foreground break-words">
+                    {day.title}
+                  </h3>
+                  {day.location && (
+                    <Badge variant="secondary" className="text-xs">
+                      {day.location}
+                    </Badge>
+                  )}
+                </div>
+                <Badge variant="outline" className="text-xs font-mono">
+                  {day.dateFormatted}
+                </Badge>
+              </div>
+
+              {day.summary && (
+                <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line break-words">
+                  {day.summary}
+                </p>
+              )}
+
+              {Array.isArray(day.images) && day.images.length > 0 && (
+                <ProposalItineraryMediaGrid
+                  images={day.images}
+                  title={day.title}
+                  objectPosition={day.object_position}
+                  scale={day.image_scale}
+                />
+              )}
+
+              {day.video_url && (
+                <video
+                  src={day.video_url}
+                  controls
+                  preload="metadata"
+                  className="w-full max-w-xl rounded-xl aspect-video bg-muted"
+                />
+              )}
+
+              {Array.isArray(day.meals) && day.meals.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {day.meals.map((meal: string, mIdx: number) => (
+                    <Badge key={mIdx} variant="outline" className="text-xs">
+                      {meal}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+
+              {day.timeline && day.timeline.length > 0 && (
+                <div className="divide-y divide-border/50 pt-1">
+                  {day.timeline.map((act: any, aIdx: number) => {
+                    const actLocation =
+                      act.location || (act.category === "stop" ? act.title : null);
+                    const actLocQuery = actLocation ? encodeURIComponent(actLocation) : null;
+                    return (
+                      <div
+                        key={aIdx}
+                        className="py-3 first:pt-1 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                      >
+                        <div className="flex items-start gap-3 min-w-0">
+                          <span className="font-mono text-primary font-bold shrink-0 tabular-nums">
+                            {act.time}
+                          </span>
+                          <div className="space-y-1 min-w-0">
+                            <p className="text-sm font-bold text-foreground">{act.title}</p>
+                            {act.description && (
+                              <p className="text-muted-foreground break-words">
+                                {act.description}
+                              </p>
+                            )}
+                            {actLocation && (
+                              <p className="text-xs text-muted-foreground flex items-center gap-1 font-mono">
+                                <MapPin className="size-3 text-primary shrink-0" />
+                                <span>{actLocation}</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {actLocQuery && (
+                          <div className="flex items-center gap-2 shrink-0">
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2"
+                            >
+                              <a
+                                href={`https://www.google.com/maps/search/?api=1&query=${actLocQuery}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <ExternalLink className="size-3.5 text-primary" />
+                                <span>Maps</span>
+                              </a>
+                            </Button>
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2"
+                            >
+                              <a
+                                href={`https://waze.com/ul?q=${actLocQuery}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <Compass className="size-3.5 text-primary" />
+                                <span>Waze</span>
+                              </a>
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          ))}
+        </div>
+      )}
+
+      {/* 7. INCLUSO / NÃO INCLUSO */}
+      {(includes.length > 0 || excludes.length > 0) && (
+        <section className="rounded-2xl border border-border bg-card p-5 sm:p-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
+            {includes.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-sm font-bold text-foreground">Incluso no Pacote</h3>
+                <ul className="space-y-2 text-muted-foreground">
+                  {includes.map((inc: string, iIdx: number) => (
+                    <li key={iIdx} className="flex items-start gap-2">
+                      <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0 mt-1" />
+                      <span className="break-words">{inc}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {excludes.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-sm font-bold text-foreground">Não Incluso</h3>
+                <ul className="list-disc pl-4 space-y-2 text-muted-foreground">
+                  {excludes.map((exc: string, eIdx: number) => (
+                    <li key={eIdx} className="break-words">
+                      {exc}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

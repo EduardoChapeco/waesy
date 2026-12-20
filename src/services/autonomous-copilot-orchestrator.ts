@@ -768,15 +768,15 @@ export async function executeAutonomousCopilotTask(
     const freshSince = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const { data: cacheRow } = await supabase
       .from("scraper_audit_log")
-      .select("status, metadata")
+      .select("action, result_summary")
       .eq("scraper_name", `copilot_cache_${queryHash}`)
-      .eq("status", "cached")
+      .eq("action", "cached")
       .gte("created_at", freshSince)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
 
-    const payload = (cacheRow?.metadata as any)?.payload;
+    const payload = (cacheRow?.result_summary as any)?.payload;
     if (payload?.artifact) {
       cachedData = payload;
       isCacheHit = true;

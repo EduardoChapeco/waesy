@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
 import { verifyMetaWebhookSignature } from "@/lib/webhook-signature";
-import { decryptSecret } from "@/lib/crypto-vault.server";
+import { decryptSecret, timingSafeCompare } from "@/lib/crypto-vault.server";
 import { encryptConversationMessageForThread, redactWhatsAppWebhookPayload } from "@/lib/conversation-crypto.server";
 import { dispatchWhatsAppInboundFlows, resolveWhatsAppIdentity } from "@/services/whatsapp-automation-runtime.server";
 import { WHATSAPP_CREDENTIAL_PROVIDER, WHATSAPP_META_CHANNEL_PROVIDER } from "@/services/whatsapp-provider-contract";
@@ -145,7 +145,7 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
           }
 
           const globalVerifyToken = envValue("WHATSAPP_WEBHOOK_VERIFY_TOKEN");
-          if (globalVerifyToken && token === globalVerifyToken) {
+          if (globalVerifyToken && timingSafeCompare(token, globalVerifyToken)) {
             return new Response(challenge, {
               status: 200,
               headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" },
@@ -166,7 +166,7 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
 
           const matchesStore = (storeCreds as IntegrationCredential[] | null)?.some((credential) => {
             const configuredToken = payloadValue(connectionSecrets(credential), "webhook_verify_token");
-            return configuredToken === token;
+            return Boolean(configuredToken && timingSafeCompare(configuredToken, token));
           });
 
           if (matchesStore) {
@@ -231,10 +231,11 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
             return Boolean(phoneNumberId && phoneNumberIds.has(phoneNumberId));
           });
 
+          const fallbackPlatformSecret = envValue("WHATSAPP_META_APP_SECRET", "META_APP_SECRET");
           const appSecret =
             matchingCredentials
               .map((credential) => payloadValue(connectionSecrets(credential), "app_secret", "meta_app_secret"))
-              .find(Boolean) || envValue("WHATSAPP_META_APP_SECRET", "META_APP_SECRET");
+              .find(Boolean) || fallbackPlatformSecret;
 
           const verification = verifyMetaWebhookSignature(rawBody, request.headers, appSecret);
           if (!verification.ok) {
@@ -249,6 +250,11 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
           const storeByPhoneNumberId = new Map<string, string>();
           const tokenByPhoneNumberId = new Map<string, string>();
           for (const credential of matchingCredentials) {
+            const credSecret =
+              payloadValue(connectionSecrets(credential), "app_secret", "meta_app_secret") || fallbackPlatformSecret;
+            if (!credSecret || !appSecret || !timingSafeCompare(credSecret, appSecret)) {
+              continue;
+            }
             const phoneNumberId = payloadValue(credential.public_metadata || credential.token_payload, "phone_number_id");
             if (phoneNumberId && !storeByPhoneNumberId.has(phoneNumberId)) {
               storeByPhoneNumberId.set(phoneNumberId, credential.store_id);
@@ -605,6 +611,43 @@ export const Route = createFileRoute("/api/webhooks/whatsapp")({
                 }
 
                 if (!threadId) continue;
+
+                // Propagação E2E (M1-12): garante ingestão canônica de lead no Kanban CRM para WhatsApp Cloud API
+                try {
+                  const { data: threadLinkCheck } = await supabase
+                    .from("chat_threads")
+                    .select("lead_id, crm_customer_id")
+                    .eq("id", threadId)
+                    .maybeSingle();
+                  if (!threadLinkCheck?.lead_id) {
+                    const { ingestOmnichannelLead } = await import("@/services/omnichannel-lead-ingestion");
+                    const ingested = await ingestOmnichannelLead(supabase, {
+                      storeId: targetStoreId,
+                      fullName: customerName,
+                      phone: canonicalMetaPhone,
+                      source: "whatsapp",
+                      sourceDetail: "WhatsApp Cloud API",
+                      notes: messageText.slice(0, 500),
+                      customFields: {
+                        thread_id: threadId,
+                        whatsapp_jid: String(message.from),
+                      },
+                    });
+                    if (ingested?.leadId) {
+                      await supabase
+                        .from("chat_threads")
+                        .update({
+                          lead_id: ingested.leadId,
+                          ...(ingested.customerId && !threadLinkCheck?.crm_customer_id
+                            ? { crm_customer_id: ingested.customerId }
+                            : {}),
+                        })
+                        .eq("id", threadId);
+                    }
+                  }
+                } catch (ingestErr) {
+                  console.warn("[api.webhooks.whatsapp] Aviso ingestão lead Cloud API:", ingestErr);
+                }
 
                 const { data: duplicateMessage } = await supabase
                   .from("chat_messages")

@@ -234,7 +234,7 @@ BEGIN
         OR EXISTS (
           SELECT 1 FROM public.workspace_members wm
           WHERE wm.store_id = employee_financial_records.store_id
-            AND wm.user_id = auth.uid()
+            AND wm.profile_id = auth.uid()
             AND wm.role IN ('owner', 'admin', 'finance', 'manager')
         )
         OR EXISTS (
@@ -251,7 +251,7 @@ BEGIN
         EXISTS (
           SELECT 1 FROM public.workspace_members wm
           WHERE wm.store_id = employee_financial_records.store_id
-            AND wm.user_id = auth.uid()
+            AND wm.profile_id = auth.uid()
             AND wm.role IN ('owner', 'admin', 'finance')
         )
         OR EXISTS (
@@ -272,7 +272,7 @@ BEGIN
         EXISTS (
           SELECT 1 FROM public.workspace_members wm
           WHERE (wm.store_id = corporate_clients.agency_id OR wm.store_id = corporate_clients.organization_id)
-            AND wm.user_id = auth.uid()
+            AND wm.profile_id = auth.uid()
         )
         OR EXISTS (
           SELECT 1 FROM public.profiles p
@@ -296,7 +296,7 @@ BEGIN
               tp.created_by_profile_id = auth.uid()
               OR EXISTS (
                 SELECT 1 FROM public.workspace_members wm
-                WHERE wm.store_id = tp.store_id AND wm.user_id = auth.uid()
+                WHERE wm.store_id = tp.store_id AND wm.profile_id = auth.uid()
               )
               OR EXISTS (
                 SELECT 1 FROM public.profiles p
@@ -321,7 +321,7 @@ BEGIN
           JOIN public.classifieds c ON c.id = ap.classified_id
           LEFT JOIN public.workspace_members wm ON wm.store_id = c.store_id
           WHERE ap.id = rental_applications.property_id
-            AND (c.author_profile_id = auth.uid() OR wm.user_id = auth.uid())
+            AND (c.author_profile_id = auth.uid() OR wm.profile_id = auth.uid())
         )
         OR EXISTS (
           SELECT 1 FROM public.profiles prof

@@ -9,7 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatMoney } from "@/lib/money";
-import { cn } from "@/lib/utils";
+import { cn, formatWhatsappUrl } from "@/lib/utils";
 import {
   sanitizeVisualInternalHref,
   sanitizeVisualMediaUrl,
@@ -32,14 +32,6 @@ const KIND_LABELS: Record<string, string> = {
   travel: "Viagem",
   news: "Noticia",
 };
-
-function resolveWhatsappUrl(raw?: string | null): string | null {
-  if (!raw) return null;
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length < 8) return null;
-  const full = digits.startsWith("55") ? digits : `55${digits}`;
-  return `https://wa.me/${full}`;
-}
 
 export function VisualBentoGridBlock({
   data,
@@ -73,7 +65,7 @@ export function VisualBentoGridBlock({
 
   const renderActionRow = (item: VisualBentoCardItem) => {
     const safeHref = sanitizeVisualInternalHref(item.href || item.action?.payload?.href);
-    const waUrl = resolveWhatsappUrl(item.whatsapp);
+    const waUrl = formatWhatsappUrl(item.whatsapp);
 
     return (
       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/50 mt-auto">

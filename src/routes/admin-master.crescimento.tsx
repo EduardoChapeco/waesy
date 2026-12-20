@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
+import { confirmActionToast } from "@/lib/ui/confirm-action";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/admin-master/crescimento")({
@@ -130,15 +131,16 @@ function GrowthValuationDashboard() {
     }
   };
 
-  const handleDeleteRecord = async (id: string) => {
-    if (!confirm("Deseja realmente estornar este lançamento financeiro?")) return;
-    try {
-      await deleteFinancialEntry({ data: { id } });
-      toast.success("Lançamento estornado.");
-      router.invalidate();
-    } catch (err: any) {
-      toast.error(err.message || "Erro ao estornar.");
-    }
+  const handleDeleteRecord = (id: string) => {
+    confirmActionToast("Deseja realmente estornar este lançamento financeiro?", async () => {
+      try {
+        await deleteFinancialEntry({ data: { id } });
+        toast.success("Lançamento estornado.");
+        router.invalidate();
+      } catch (err: any) {
+        toast.error(err.message || "Erro ao estornar.");
+      }
+    });
   };
 
   return (
@@ -264,7 +266,7 @@ function GrowthValuationDashboard() {
             {/* Faturamento Direto / MRR */}
             <Card className="border-border/50 bg-card/40">
               <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Receita Direta (MRR)</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Receita Mensal Recorrente</CardTitle>
                 <DollarSign className="w-4 h-4 text-emerald-500" />
               </CardHeader>
               <CardContent className="space-y-3">
@@ -283,7 +285,7 @@ function GrowthValuationDashboard() {
             {/* GMV Transacionado */}
             <Card className="border-border/50 bg-card/40">
               <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
-                <CardTitle className="text-sm font-medium text-muted-foreground">GMV Acumulado</CardTitle>
+                <CardTitle className="text-sm font-medium text-muted-foreground">Volume Total Transacionado</CardTitle>
                 <TrendingUp className="w-4 h-4 text-warning-strong" />
               </CardHeader>
               <CardContent className="space-y-3">
@@ -378,7 +380,7 @@ function GrowthValuationDashboard() {
                       <td className="py-3 px-4 font-bold text-emerald-600">R$ 945.000,00 / mês</td>
                     </tr>
                     <tr>
-                      <td className="py-3 px-4 font-sans font-medium text-foreground">Take-rate Transações (1,5% GMV)</td>
+                      <td className="py-3 px-4 font-sans font-medium text-foreground">Taxa sobre Transações (1,5%)</td>
                       <td className="py-3 px-4">R$ 22.500,00 / mês</td>
                       <td className="py-3 px-4">R$ 45.000,00 / mês</td>
                       <td className="py-3 px-4 text-emerald-600">R$ 225.000,00 / mês</td>
@@ -390,7 +392,7 @@ function GrowthValuationDashboard() {
                       <td className="py-3 px-4 text-emerald-600">R$ 80.000,00 / mês</td>
                     </tr>
                     <tr className="bg-muted/30 font-semibold">
-                      <td className="py-3 px-4 font-sans text-foreground">FATURAMENTO MENSAL (MRR)</td>
+                      <td className="py-3 px-4 font-sans text-foreground">FATURAMENTO MENSAL RECORRENTE</td>
                       <td className="py-3 px-4">R$ 125.500,00</td>
                       <td className="py-3 px-4">R$ 252.000,00</td>
                       <td className="py-3 px-4 text-emerald-600 font-bold">R$ 1.250.000,00</td>
