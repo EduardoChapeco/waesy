@@ -13301,6 +13301,21 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
 - **Fundamentação Teórica:** `docs/specs/SPEC-20261220-AVIATION-LOCATOR-ETICKET-OCR-E2E.md`, `AGENTS.md` (B.1–B.11).
 - **Consequências:** Preservação integral de campos complementares entre camada texto e Visão IA, além de conciliação automática de código de barras Febraban.
 
+---
+
+### DEC-670: Viajantes por Quarto/Família, Papéis (`Titular`/`Acompanhante`/`Criança`/`Bebê`/`Pet`), Modo Card/Lista & Escopo de Serviços
+- **Data (ISO):** `2026-12-20`
+- **ID da Decisão:** DEC-670
+- **Contexto:** `VoucherWebShowcase.tsx` exibia todos os passageiros sob o título `"Viajantes Titulares"` sem distinção de papel, sem agrupamento por quarto/família, sem vínculo de criança/pet ao responsável, sem dados completos (e-ticket, nascimento, idade, contato) e sem modo Card vs Lista. Além disso, `getTravelerTripPortalDossier` exibia passeios/traslados de um quarto para viajantes de outro quarto.
+- **Decisão Adotada:**
+  1. Criado motor puro `src/lib/travel/traveler-family-scoping.ts` (`inferTravelerRole`, `groupTravelersByFamilyOrRoom`, `resolveViewerFamilyScope`, `filterScopedTravelServices`) garantindo no máximo 1 `Titular` por quarto/família, vinculação automática de crianças/bebês/pets ao responsável e filtragem de serviços por quarto/passageiro.
+  2. Criada migration aditiva `supabase/migrations/20270911000000_trip_passengers_family_room_scoping.sql` (`room_number`, `family_group`, `traveler_role`, `guardian_name`).
+  3. Atualizados `parseOperatorVoucherAI`, `applyParsedVoucherToTrip` e `getTravelerTripPortalDossier` em `src/services/travel-lifecycle.functions.ts` para extrair, persistir e escopar serviços por família/quarto.
+  4. Refatorados `VoucherWebShowcase.tsx` e `TravelerOverviewTab.tsx` para `"Viajantes & Grupos Familiares"` com alternador acessível `Cards` / `Lista`, cabeçalhos por quarto/família e metadados completos do viajante.
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261220-TRAVELER-FAMILY-ROOM-SCOPING-E2E.md`, `AGENTS.md` (B.4–B.11).
+- **Consequências:** Isolamento por quarto/família no Portal do Viajante e visualização fiel no Voucher Digital com zero violações de Design Lint (`DL-03` 4px).
+
+
 
 
 

@@ -1766,6 +1766,11 @@ export interface OperatorParsedVoucherDTO {
     age?: number | null;
     age_category?: string | null; // 'Adulto' | 'Criança' | 'Infantil'
     is_lead?: boolean;
+    room_number?: number | null;
+    room_label?: string | null;
+    family_group?: string | null;
+    traveler_role?: "titular" | "acompanhante" | "crianca" | "bebe" | "pet" | null;
+    guardian_name?: string | null;
     crm_customer_id?: string | null;
     enrichment_sources?: string[] | null;
   }>;
@@ -2028,6 +2033,10 @@ DIRETRIZES FUNDAMENTAIS DE EXTRAÇÃO (ZERO ALUCINAÇÃO, ZERO PERDA DE DADOS):
    - COMPLETUDE OBRIGATÓRIA EM "contractors[]": Para CADA contratante identificado em "contractors[]", preencha TODOS os dados encontrados em QUALQUER arquivo do lote: "name", "cpf" (formatado 000.000.000-00), "rg", "birth_date" (YYYY-MM-DD), "phone", "email", "address", "payment_share_cents" (valor da cota paga por essa pessoa), "payment_method" e "linked_passenger_names".
    - ESPELHAMENTO BIDIRECIONAL OBRIGATÓRIO: Se uma pessoa aparece TANTO em "contractors[]" quanto em "passengers[]" (ou em "payment_splits[]" / "receipt"), COPIE integralmente CPF, RG, Data de Nascimento, Telefone, E-mail e Endereço para AMBOS ("contractors[]" e "passengers[]"). NUNCA deixe "contractors[i].cpf" vazio quando o CPF dessa mesma pessoa aparece em "passengers[]", em um bilhete, em uma ficha cadastral, em um RG/CNH/Passaporte ou em um comprovante de pagamento do lote!
    - Para cada passageiro, extraia nome completo, "document_type" ('cpf' | 'rg' | 'cnh' | 'passport'), "document", "cpf" (quando possuir passaporte E CPF no lote), "rg", "birth_date" ('YYYY-MM-DD'), "phone", "email", idade ("age"), faixa etária ("age_category": 'Adulto'/'Criança'/'Infantil') e número de bilhete/ETK ("ticket_number", ex: '9572315171486').
+   - QUARTOS, FAMÍLIAS, PAPÉIS & ESCOPO DE SERVIÇOS (CRÍTICO):
+     * Nem todos os viajantes são titulares! Defina "traveler_role": 'titular' (SOMENTE 1 titular principal por quarto/família ou o pagador principal), 'acompanhante' (demais adultos do quarto), 'crianca' (menores de 12 anos), 'bebe' (0-1 ano) ou 'pet'. Defina "is_lead": true SOMENTE para os titulares (1 por quarto/família).
+     * Preencha "room_number" (1, 2, 3...) e "family_group" (ex: "Família Bazzo") agrupando quem divide o mesmo apartamento/quarto no hotel, e vincule crianças/bebês/pets ao responsável via "guardian_name". Em "rooms[]", liste "passenger_names" e "family_group".
+     * Se algum passeio ("tours[]") ou traslado ("transfers[]") tiver sido comprado apenas por um quarto/casal/passageiro específico, preencha "assigned_room_numbers" (ex: [1]) e "assigned_passenger_names" (ex: ["JOCIANE...", "GELSON..."]) nesse item; se for de toda a reserva, omita ou deixe vazio.
    - NUNCA coloque código de bilhete/ETK (13 dígitos) em "document" ou "cpf", e NUNCA invente datas fictícias como '2030-01-01' ou '1970-01-01'. Só deixe null se não constar em NENHUM dos arquivos enviados.
    - Em voos, se houver Localizador GDS (código de 6 letras/dígitos da reserva aérea) ou Localizador da Cia Aérea, extraia em "gds_locator", "airline_locator" e "locator", e preencha "direction": "ida" | "volta". NUNCA invente localizadores ou códigos fictícios; se não constar explicitamente no documento, retorne null. Diferencie estritamente o Localizador Global da operadora ("general_locator", ex: nº do pedido/reserva na operadora) do PNR aéreo de cada trecho ("flights[i].locator") e do e-ticket de 13 dígitos ("ticket_number").
 7. FINANCEIRO, RATEIO POR PAGADOR/CASAL & RECIBO DE PAGAMENTO ESTRUTURADO (CRÍTICO):
@@ -2552,6 +2561,28 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
             excludedStore,
           });
           dto = reconciled;
+
+          const { groupTravelersByFamilyOrRoom } = await import("@/lib/travel/traveler-family-scoping");
+          const grouped = groupTravelersByFamilyOrRoom(dto.passengers || [], (dto as any).rooms || []);
+          const enrichedByNorm = new Map<string, any>();
+          for (const g of grouped) {
+            for (const m of g.members) {
+              enrichedByNorm.set(m.name.trim().toLowerCase(), { m, g });
+            }
+          }
+          dto.passengers = (dto.passengers || []).map((p) => {
+            const hit = enrichedByNorm.get(String(p.name || "").trim().toLowerCase());
+            if (!hit) return p;
+            return {
+              ...p,
+              is_lead: hit.m.isLead,
+              room_number: p.room_number ?? hit.m.roomNumber,
+              room_label: p.room_label ?? hit.m.roomLabel,
+              family_group: p.family_group ?? hit.g.title,
+              traveler_role: p.traveler_role ?? hit.m.role,
+              guardian_name: p.guardian_name ?? hit.m.guardianName,
+            };
+          });
         } catch (reconcileErr) {
           console.warn("[parseOperatorVoucherAI] Aviso na reconciliação de contratantes/passageiros:", reconcileErr);
         }
@@ -2844,12 +2875,21 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
               ...(pax.ticket_number ? { ticket_number: pax.ticket_number } : {}),
               ...(pax.age != null ? { age: pax.age } : {}),
               ...(pax.age_category ? { age_category: pax.age_category } : {}),
+              ...(pax.room_number != null ? { room_number: pax.room_number } : {}),
+              ...(pax.family_group ? { family_group: pax.family_group } : {}),
+              ...(pax.traveler_role ? { traveler_role: pax.traveler_role } : {}),
+              ...(pax.guardian_name ? { guardian_name: pax.guardian_name } : {}),
               ...(pax.address ? { address: pax.address } : {}),
               ...(pax.crm_customer_id ? { customer_id: pax.crm_customer_id } : {}),
             };
 
             const paxPatch: Record<string, unknown> = {
               documents_metadata: nextMeta,
+              ...(typeof pax.is_lead === "boolean" ? { is_lead_passenger: pax.is_lead } : {}),
+              ...(pax.room_number != null ? { room_number: pax.room_number } : {}),
+              ...(pax.family_group ? { family_group: pax.family_group } : {}),
+              ...(pax.traveler_role ? { traveler_role: pax.traveler_role } : {}),
+              ...(pax.guardian_name ? { guardian_name: pax.guardian_name } : {}),
               updated_at: new Date().toISOString(),
             };
             if (pax.phone && !existingRow.phone) paxPatch.phone = pax.phone;
@@ -4785,6 +4825,33 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
       docsRes.data || [],
     );
 
+    const { resolveViewerFamilyScope, filterScopedTravelServices } = await import(
+      "@/lib/travel/traveler-family-scoping"
+    );
+    const viewerScope = !access.isStaff
+      ? resolveViewerFamilyScope({
+          passengers: paxRes.data || [],
+          rooms: (reconciledPortalTrip as any).rooms || [],
+          viewerEmail: identity?.email || null,
+          viewerName: identity?.full_name || null,
+        })
+      : null;
+
+    if (viewerScope) {
+      if (Array.isArray((reconciledPortalTrip as any).tours)) {
+        (reconciledPortalTrip as any).tours = filterScopedTravelServices(
+          (reconciledPortalTrip as any).tours,
+          viewerScope,
+        );
+      }
+      if (Array.isArray((reconciledPortalTrip as any).transfers)) {
+        (reconciledPortalTrip as any).transfers = filterScopedTravelServices(
+          (reconciledPortalTrip as any).transfers,
+          viewerScope,
+        );
+      }
+    }
+
     const rawSupportTickets = supportTicketsRes?.data || [];
     let enrichedSupportTickets = rawSupportTickets;
     const ticketIds = rawSupportTickets.map((t: any) => t.id).filter(Boolean);
@@ -4810,6 +4877,7 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
     return {
       trip: reconciledPortalTrip,
       passengers: paxRes.data || [],
+      viewerFamilyScope: viewerScope,
       confirmationItems: (confRes.data || []).filter((item: any) => {
         const code = String(item?.locator_code || "").trim().toUpperCase();
         return code !== "" && code !== "ABC123" && code !== "HTL-9988" && code !== "TRF-123" && code !== "LA3042" && code !== "SWBDQT";

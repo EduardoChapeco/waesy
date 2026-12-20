@@ -1,3 +1,4 @@
+import { useState, useMemo } from "react";
 import {
   Car,
   Compass,
@@ -6,6 +7,8 @@ import {
   ExternalLink,
   FileText,
   Hotel,
+  LayoutGrid,
+  List,
   Luggage,
   MapPin,
   Plane,
@@ -15,6 +18,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
+import { groupTravelersByFamilyOrRoom } from "@/lib/travel/traveler-family-scoping";
 import { FlightRouteMap } from "@/components/tourism/shared/FlightRouteMap";
 import { ProposalHotelMediaGallery } from "@/components/tourism/proposals/templates/blocks/UI";
 import { PaxAnamnesisCard } from "@/components/turismo/pax-anamnesis-card";
@@ -110,7 +114,13 @@ export function TravelerOverviewTab({
         ? "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30"
         : "bg-warning/15 text-warning-strong border-warning/30";
 
-    return (
+    const [paxViewMode, setPaxViewMode] = useState<"card" | "list">("card");
+  const travelerGroups = useMemo(
+    () => groupTravelersByFamilyOrRoom(passengers || [], trip?.rooms || []),
+    [passengers, trip?.rooms],
+  );
+
+  return (
       <div
         key={fl.id}
         className="py-5 first:pt-2 last:pb-1 space-y-4"
@@ -220,6 +230,12 @@ export function TravelerOverviewTab({
       </div>
     );
   };
+
+  const [paxViewMode, setPaxViewMode] = useState<"card" | "list">("card");
+  const travelerGroups = useMemo(
+    () => groupTravelersByFamilyOrRoom(passengers || [], trip?.rooms || []),
+    [passengers, trip?.rooms],
+  );
 
   return (
     <div className="space-y-8">
@@ -370,7 +386,13 @@ export function TravelerOverviewTab({
               const mapQuery = encodeURIComponent(
                 [h.name, h.address, h.city || destination].filter(Boolean).join(", "),
               );
-              return (
+              const [paxViewMode, setPaxViewMode] = useState<"card" | "list">("card");
+  const travelerGroups = useMemo(
+    () => groupTravelersByFamilyOrRoom(passengers || [], trip?.rooms || []),
+    [passengers, trip?.rooms],
+  );
+
+  return (
                 <div key={h.id} className="py-5 first:pt-1 last:pb-1 space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0">
@@ -486,48 +508,114 @@ export function TravelerOverviewTab({
         </section>
       )}
 
-      {/* 3. VIAJANTES CONFIRMADOS */}
+      {/* 3. VIAJANTES & GRUPOS FAMILIARES */}
       {Array.isArray(passengers) && passengers.length > 0 && (
         <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3">
               <div className="size-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
                 <Users className="size-4" />
               </div>
               <h2 className="text-base font-bold text-foreground">
-                Viajantes Confirmados ({passengers.length})
+                Viajantes &amp; Grupos Familiares ({passengers.length})
               </h2>
+            </div>
+            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-1" role="group" aria-label="Modo de visualização dos viajantes">
+              <button
+                type="button"
+                onClick={() => setPaxViewMode("card")}
+                aria-pressed={paxViewMode === "card"}
+                className={`h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-md inline-flex items-center gap-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  paxViewMode === "card" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"
+                }`}
+              >
+                <LayoutGrid className="size-4" aria-hidden="true" />
+                <span>Cards</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaxViewMode("list")}
+                aria-pressed={paxViewMode === "list"}
+                className={`h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-md inline-flex items-center gap-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  paxViewMode === "list" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"
+                }`}
+              >
+                <List className="size-4" aria-hidden="true" />
+                <span>Lista</span>
+              </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            {passengers.map((pax: any, idx: number) => (
-              <div
-                key={pax.id || idx}
-                className="p-4 rounded-xl bg-muted/40 flex items-center justify-between gap-3"
-              >
-                <div className="min-w-0 space-y-1">
-                  <p className="text-sm font-bold text-foreground break-words">
-                    {pax.full_name || pax.name || `Passageiro ${idx + 1}`}
-                  </p>
-                  {pax.birth_date && (
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      Nasc.: {formatPortalDateBr(pax.birth_date)}
-                    </p>
-                  )}
+          <div className="space-y-4">
+            {travelerGroups.map((grp) => (
+              <div key={grp.groupKey} className="space-y-2">
+                <div className="flex items-center justify-between border-b border-border/60 pb-1">
+                  <span className="text-xs font-bold uppercase tracking-wider text-primary">
+                    {grp.title}
+                  </span>
+                  <span className="text-xs font-mono text-muted-foreground">
+                    {grp.members.length} {grp.members.length === 1 ? "viajante" : "viajantes"}
+                  </span>
                 </div>
-                <div className="flex flex-col items-end gap-1 shrink-0">
-                  {pax.is_lead_passenger && (
-                    <Badge variant="secondary" className="text-2xs">
-                      Titular
-                    </Badge>
-                  )}
-                  {pax.seat_number && (
-                    <Badge variant="outline" className="text-2xs font-mono">
-                      Assento {pax.seat_number}
-                    </Badge>
-                  )}
-                </div>
+
+                {paxViewMode === "card" ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {grp.members.map((m, idx) => (
+                      <div
+                        key={m.id || `${grp.groupKey}-${idx}`}
+                        className="p-4 rounded-xl bg-muted/40 flex items-start justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-bold text-foreground break-words">{m.name}</p>
+                            <Badge variant={m.isLead ? "default" : "secondary"} className="text-2xs">
+                              {m.roleLabel}
+                            </Badge>
+                          </div>
+                          {m.document && (
+                            <p className="text-xs font-mono text-muted-foreground">Doc: {m.document}</p>
+                          )}
+                          {m.birth_date && (
+                            <p className="text-xs text-muted-foreground tabular-nums">
+                              Nasc.: {formatPortalDateBr(m.birth_date)}
+                            </p>
+                          )}
+                          {m.ticket_number && (
+                            <p className="text-xs font-mono text-muted-foreground">Bilhete: {m.ticket_number}</p>
+                          )}
+                          {m.guardianName && (
+                            <p className="text-xs text-muted-foreground">Resp.: {m.guardianName}</p>
+                          )}
+                        </div>
+                        {m.seat && (
+                          <Badge variant="outline" className="text-2xs font-mono shrink-0">
+                            Assento {m.seat}
+                          </Badge>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-border/60 rounded-xl border border-border/60 overflow-hidden">
+                    {grp.members.map((m, idx) => (
+                      <div key={m.id || `${grp.groupKey}-l-${idx}`} className="px-4 py-3 bg-muted/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={m.isLead ? "default" : "secondary"} className="text-2xs">
+                            {m.roleLabel}
+                          </Badge>
+                          <span className="font-bold text-foreground">{m.name}</span>
+                          {m.guardianName && <span className="text-muted-foreground">· Resp.: {m.guardianName}</span>}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 font-mono text-muted-foreground">
+                          {m.document && <span>Doc: {m.document}</span>}
+                          {m.birth_date && <span>Nasc.: {formatPortalDateBr(m.birth_date)}</span>}
+                          {m.ticket_number && <span>ETK: {m.ticket_number}</span>}
+                          {m.seat && <span>Assento {m.seat}</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -671,7 +759,13 @@ export function TravelerOverviewTab({
                       : tu.image_url
                         ? [tu.image_url]
                         : [];
-                  return (
+                  const [paxViewMode, setPaxViewMode] = useState<"card" | "list">("card");
+  const travelerGroups = useMemo(
+    () => groupTravelersByFamilyOrRoom(passengers || [], trip?.rooms || []),
+    [passengers, trip?.rooms],
+  );
+
+  return (
                     <div key={tu.id || tuIdx} className="p-4 rounded-xl bg-muted/40 space-y-2 text-xs">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-sm text-foreground break-words">
@@ -821,7 +915,13 @@ export function TravelerOverviewTab({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {documentsList.map((docItem) => {
               const safeDocHref = toSafePortalHref(docItem.fileUrl);
-              return (
+              const [paxViewMode, setPaxViewMode] = useState<"card" | "list">("card");
+  const travelerGroups = useMemo(
+    () => groupTravelersByFamilyOrRoom(passengers || [], trip?.rooms || []),
+    [passengers, trip?.rooms],
+  );
+
+  return (
                 <div
                   key={docItem.id}
                   className="p-4 rounded-xl bg-muted/40 flex flex-col justify-between gap-3 text-xs"
