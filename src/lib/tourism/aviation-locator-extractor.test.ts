@@ -6,6 +6,7 @@ import {
   isValidAirPnrCode,
 } from "./aviation-locator-extractor";
 import { normalizeExtractedQuoteResult } from "./quote-ocr-normalizer";
+import { mergeHybridOcrPayloads } from "@/lib/ai/ocr-payload-sanitizer";
 
 describe("Aviation Locator (PNR/GDS) & E-Ticket OCR Extractor", () => {
   it("extrai localizadores distintos por companhia aérea e código GDS de confirmação de reserva", () => {
@@ -84,5 +85,34 @@ describe("Aviation Locator (PNR/GDS) & E-Ticket OCR Extractor", () => {
     expect(normalized.flights[0]?.locator).toBe("Z9K4M2");
     expect(normalized.flights[0]?.airline_locator).toBe("Z9K4M2");
     expect(normalized.flights[0]?.gds_locator).toBe("H8J3P1");
+  });
+
+  it("preserva campos complementares de flights[] e passengers[] no mergeHybridOcrPayloads", () => {
+    const baseTextLayer = {
+      flights: [
+        { airline: "LATAM", flight_number: "LA3042", departure_time: "08:30" },
+        { airline: "GOL", flight_number: "G31420", departure_time: "16:00" },
+      ],
+      passengers: [
+        { name: "JOAO CARLOS SILVA", cpf: "123.456.789-00" },
+      ],
+    };
+    const visionLayer = {
+      flights: [
+        { airline: "LATAM", locator: "XK9P2M", airline_locator: "XK9P2M", gds_locator: "QW8R4T" },
+      ],
+      passengers: [
+        { name: "JOAO CARLOS SILVA", ticket_number: "9572315171486" },
+      ],
+    };
+
+    const merged = mergeHybridOcrPayloads(baseTextLayer, visionLayer);
+    expect(merged.flights).toHaveLength(2);
+    expect(merged.flights[0].departure_time).toBe("08:30");
+    expect(merged.flights[0].locator).toBe("XK9P2M");
+    expect(merged.flights[0].gds_locator).toBe("QW8R4T");
+    expect(merged.flights[1].flight_number).toBe("G31420");
+    expect(merged.passengers[0].cpf).toBe("123.456.789-00");
+    expect(merged.passengers[0].ticket_number).toBe("9572315171486");
   });
 });

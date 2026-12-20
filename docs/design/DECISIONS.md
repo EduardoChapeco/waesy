@@ -13288,6 +13288,20 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
 - **Fundamentação Teórica:** `docs/specs/SPEC-20261220-AVIATION-LOCATOR-ETICKET-OCR-E2E.md`, `AGENTS.md` (B.1–B.11).
 - **Consequências:** Cobertura completa de extração, normalização, revisão UI e persistência de localizadores por companhia aérea e bilhetes IATA sem regressões nos gates estáticos.
 
+---
+
+### DEC-669: Merge Híbrido Element-Wise de Voos/Passageiros, Backfill Febraban em Boletos & Escalonamento em Flyers
+- **Data (ISO):** `2026-12-20`
+- **ID da Decisão:** DEC-669
+- **Contexto:** Na revisão contínua dos motores OCR, identificamos que `mergeHybridOcrPayloads` substituía arrays inteiros (`flights[]`, `passengers[]`) quando Camada 2 e Camada 3 tinham tamanhos iguais ou menores; `processBoletoOcr` não reconstruía `barcode` (44 dígitos) a partir de `digitable_line` (47 dígitos); e `parseTravelMediaAI` não escalava para Visão quando apenas `destination_city` era extraído sem hotel nem preço.
+- **Decisão Adotada:**
+  1. Atualizado `mergeHybridOcrPayloads` (`src/lib/ai/ocr-payload-sanitizer.ts`) com merge elemento-a-elemento de `flights`, `transfers`, `tours` e `passengers` (por nome normalizado).
+  2. Adicionado extrator determinístico de linha digitável Febraban e conversão 47 → 44 dígitos em `processBoletoOcr` (`src/services/travel-operator-ocr.functions.ts`).
+  3. Endurecido `flyerTextIncomplete` em `parseTravelMediaAI` (`src/services/travel-ai-extractor.functions.ts`).
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261220-AVIATION-LOCATOR-ETICKET-OCR-E2E.md`, `AGENTS.md` (B.1–B.11).
+- **Consequências:** Preservação integral de campos complementares entre camada texto e Visão IA, além de conciliação automática de código de barras Febraban.
+
+
 
 
 

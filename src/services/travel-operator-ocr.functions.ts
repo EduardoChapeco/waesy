@@ -1390,13 +1390,47 @@ Retorne ESTRITAMENTE um JSON compatível com o schema BoletoExtractionResult:
     } catch (parseErr) {
       throw new Error(formatUserFacingOcrError(parseErr, "Não foi possível validar os dados do boleto."));
     }
+    const detDigitableLines: string[] = [];
+    if (extractedBoletoText) {
+      const boletoLineRegex =
+        /(?<!\d)(\d{5})[.\s]?(\d{5})\s+(\d{5})[.\s]?(\d{6})\s+(\d{5})[.\s]?(\d{6})\s+(\d)\s+(\d{14})(?!\d)/g;
+      let bm: RegExpExecArray | null;
+      while ((bm = boletoLineRegex.exec(extractedBoletoText)) !== null) {
+        const line47 = `${bm[1]}${bm[2]}${bm[3]}${bm[4]}${bm[5]}${bm[6]}${bm[7]}${bm[8]}`;
+        if (line47.length === 47 && !detDigitableLines.includes(line47)) {
+          detDigitableLines.push(line47);
+        }
+      }
+    }
+
+    const toFebrabanBarcode44 = (line47: string): string | undefined => {
+      const d = line47.replace(/\D/g, "");
+      if (d.length !== 47) return undefined;
+      // Febraban 47 -> 44: Banco(3) + Moeda(1) + DV(1) + Fator/Valor(14) + CampoLivre(25)
+      return `${d.slice(0, 4)}${d.slice(32, 47)}${d.slice(4, 9)}${d.slice(10, 20)}${d.slice(21, 31)}`;
+    };
+
     const sanitizedData: BoletoExtractionResult = {
       ...validated,
-      installments: (validated.installments || []).map((inst) => ({
-        ...inst,
-        digitable_line: inst.digitable_line ? inst.digitable_line.replace(/\D/g, "") : undefined,
-        barcode: inst.barcode ? inst.barcode.replace(/\D/g, "") : undefined,
-      })),
+      installments: (validated.installments || []).map((inst, idx) => {
+        const rawLine = inst.digitable_line ? inst.digitable_line.replace(/\D/g, "") : "";
+        const resolvedLine =
+          rawLine.length === 47 || rawLine.length === 48
+            ? rawLine
+            : detDigitableLines[idx] || rawLine || undefined;
+        const rawBarcode = inst.barcode ? inst.barcode.replace(/\D/g, "") : "";
+        const resolvedBarcode =
+          rawBarcode.length === 44
+            ? rawBarcode
+            : resolvedLine && resolvedLine.length === 47
+              ? toFebrabanBarcode44(resolvedLine)
+              : rawBarcode || undefined;
+        return {
+          ...inst,
+          digitable_line: resolvedLine,
+          barcode: resolvedBarcode,
+        };
+      }),
     };
 
     return {
