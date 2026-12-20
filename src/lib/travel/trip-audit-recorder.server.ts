@@ -70,10 +70,9 @@ export async function recordTripVersionAndTelemetry({
       .eq("id", tripId)
       .eq("store_id", storeId);
 
-    // Telemetria centralizada para administradores (best-effort)
-    await supabase
-      .from("audit_logs")
-      .insert({
+    // Telemetria centralizada para administradores (best-effort, sem depender de .catch no builder)
+    try {
+      await supabase.from("audit_logs").insert({
         store_id: storeId,
         actor_id: actorId,
         action: `trip.${source}`,
@@ -86,9 +85,10 @@ export async function recordTripVersionAndTelemetry({
           changes: computedChanges.slice(0, 25),
           ...(metadata ? { metadata } : {}),
         },
-      })
-      .then(() => undefined)
-      .catch(() => undefined);
+      });
+    } catch {
+      // falha best-effort em audit_logs não deve abortar a operação da viagem
+    }
   } catch (err) {
     console.warn("[trip-audit-recorder] Aviso ao gravar telemetria de versão:", err);
   }

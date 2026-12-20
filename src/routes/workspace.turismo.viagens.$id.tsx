@@ -154,6 +154,8 @@ function WorkspaceTripDetailPage() {
   const [isInfotravelDialogOpen, setIsInfotravelDialogOpen] = useState(false);
   const [infotravelBookingInput, setInfotravelBookingInput] = useState("");
   const [isPenaltyCalculatorOpen, setIsPenaltyCalculatorOpen] = useState(false);
+  const [auditSearch, setAuditSearch] = useState("");
+  const [auditSourceFilter, setAuditSourceFilter] = useState("all");
 
   // ── Estados Financeiros & Boletos 3-em-1 ──
   const tripFinancialDetails = (aggregate?.trip?.financial_details || {}) as any;
@@ -857,29 +859,113 @@ function WorkspaceTripDetailPage() {
           passenger_edit: "Viajantes & Quartos",
           voucher_delete: "Exclusão de Voucher",
         };
+        const filteredHistory = versionHistory.filter((entry: any) => {
+          if (auditSourceFilter !== "all" && entry.source !== auditSourceFilter) return false;
+          if (!auditSearch.trim()) return true;
+          const q = auditSearch.trim().toLowerCase();
+          const inSummary = String(entry.summary || "").toLowerCase().includes(q);
+          const inActor = String(entry.actor_name || "").toLowerCase().includes(q);
+          const inChanges = Array.isArray(entry.changes)
+            ? entry.changes.some((c: any) =>
+                `${c.label || ""} ${c.field || ""} ${c.before || ""} ${c.after || ""}`.toLowerCase().includes(q),
+              )
+            : false;
+          return inSummary || inActor || inChanges;
+        });
+
+        const exportLogsJson = () => {
+          const blob = new Blob([JSON.stringify(filteredHistory, null, 2)], { type: "application/json;charset=utf-8;" });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = `viagem-${trip.trip_number || trip.id}-logs.json`;
+          link.click();
+          URL.revokeObjectURL(url);
+        };
+
+        const exportLogsCsv = () => {
+          const header = ["Versao", "Data", "Origem", "Autor", "Resumo", "Alteracoes"];
+          const rows = filteredHistory.map((e: any) => [
+            e.version || "",
+            e.timestamp || "",
+            e.source || "",
+            `"${String(e.actor_name || "").replace(/"/g, '""')}"`,
+            `"${String(e.summary || "").replace(/"/g, '""')}"`,
+            `"${(Array.isArray(e.changes) ? e.changes.map((c: any) => `${c.label}: ${c.before} -> ${c.after}`).join(" | ") : "").replace(/"/g, '""')}"`,
+          ].join(";"));
+          const blob = new Blob([[header.join(";"), ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = `viagem-${trip.trip_number || trip.id}-logs.csv`;
+          link.click();
+          URL.revokeObjectURL(url);
+        };
+
         return (
           <div className="space-y-4">
-            <div className="p-4 rounded-lg bg-card border border-border/80 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                  Histórico de Versões & Telemetria
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Registro granular de todas as alterações manuais, reacomodações, OCR e sincronizações de API.
-                </p>
+            <div className="p-4 rounded-lg bg-card border border-border/80 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
+                    Histórico de Versões & Telemetria
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Registro granular de todas as alterações manuais, reacomodações, OCR e sincronizações de API.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="secondary" className="text-xs font-mono">
+                    {filteredHistory.length} / {versionHistory.length} versão(ões)
+                  </Badge>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={exportLogsCsv}
+                    disabled={filteredHistory.length === 0}
+                    className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+                  >
+                    <Download className="size-3.5" /> CSV
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={exportLogsJson}
+                    disabled={filteredHistory.length === 0}
+                    className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+                  >
+                    <Download className="size-3.5" /> JSON
+                  </Button>
+                </div>
               </div>
-              <Badge variant="secondary" className="text-xs font-mono">
-                {versionHistory.length} versão(ões)
-              </Badge>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <Input
+                  placeholder="Buscar por campo, PNR, ator ou resumo..."
+                  value={auditSearch}
+                  onChange={(e) => setAuditSearch(e.target.value)}
+                  className="h-11 text-xs sm:col-span-2"
+                />
+                <select
+                  aria-label="Filtrar origem do log"
+                  value={auditSourceFilter}
+                  onChange={(e) => setAuditSourceFilter(e.target.value)}
+                  className="h-11 rounded-md border border-input bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="all">Todas as origens</option>
+                  {Object.entries(sourceLabels).map(([k, v]) => (
+                    <option key={k} value={k}>{v}</option>
+                  ))}
+                </select>
+              </div>
             </div>
 
-            {versionHistory.length === 0 ? (
+            {filteredHistory.length === 0 ? (
               <div className="py-12 text-center text-xs text-muted-foreground rounded-lg border border-dashed border-border">
-                Nenhuma alteração registrada após a criação inicial. Qualquer edição, reacomodação ou sync InfoTravel gerará um log aqui.
+                Nenhum registro encontrado para o filtro selecionado.
               </div>
             ) : (
               <div className="space-y-3">
-                {versionHistory.map((entry: any) => (
+                {filteredHistory.map((entry: any) => (
                   <div key={entry.id || entry.version} className="p-4 rounded-lg bg-card border border-border/80 space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">

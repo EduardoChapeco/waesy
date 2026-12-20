@@ -3231,6 +3231,30 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
       }
     }
 
+    const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+    await recordTripVersionAndTelemetry({
+      supabase,
+      tripId: resolvedTripId,
+      storeId: identity.store_id,
+      actorId: identity.id,
+      actorName: identity.full_name || "Equipe",
+      source: "ocr_import",
+      summary: `Importação OCR aplicada (${parsed.operator_name || "Operadora"} · ${parsed.general_locator || "sem loc."})`,
+      explicitChanges: [
+        {
+          field: "ocr_import",
+          label: "Importação de Voucher (OCR)",
+          before: "Estado anterior",
+          after: `${Array.isArray(parsed.flights) ? parsed.flights.length : 0} voo(s), ${Array.isArray(parsed.hotels) ? parsed.hotels.length : 0} hotel(is), ${Array.isArray(parsed.passengers) ? parsed.passengers.length : 0} viajante(s)`,
+        },
+      ],
+      metadata: {
+        replayed: result.replayed === true,
+        voucher_id: result.voucher_id || null,
+        operator: parsed.operator_name || null,
+      },
+    });
+
     return {
       success: result.success === true,
       replayed: result.replayed === true,
@@ -3629,7 +3653,7 @@ export const deleteTripPassenger = createServerFn({ method: "POST" })
 
     const { data: pax, error: findErr } = await supabase
       .from("trip_passengers")
-      .select("id, store_id")
+      .select("id, store_id, trip_id, full_name")
       .eq("id", data.passengerId)
       .maybeSingle();
     if (findErr || !pax) {
@@ -3645,6 +3669,27 @@ export const deleteTripPassenger = createServerFn({ method: "POST" })
       .eq("id", data.passengerId)
       .eq("store_id", pax.store_id);
     if (error) throw new Error("Erro ao excluir passageiro: " + error.message);
+
+    if (pax.trip_id) {
+      const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+      await recordTripVersionAndTelemetry({
+        supabase,
+        tripId: pax.trip_id,
+        storeId: pax.store_id,
+        actorId: identity.id,
+        actorName: identity.full_name || "Equipe",
+        source: "passenger_edit",
+        summary: `Viajante removido: ${pax.full_name || pax.id}`,
+        explicitChanges: [
+          {
+            field: `passengers[${pax.id}]`,
+            label: "Viajante Removido",
+            before: pax.full_name || pax.id,
+            after: "Removido",
+          },
+        ],
+      });
+    }
     return { success: true };
   });
 

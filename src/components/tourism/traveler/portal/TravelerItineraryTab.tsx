@@ -306,34 +306,71 @@ export function TravelerItineraryTab({
             Passeios & Experiências do Pacote ({tours.length})
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            {tours.map((t: any, idx: number) => (
-              <div key={t.id || idx} className="p-4 rounded-xl bg-muted/40 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-foreground break-words">
-                    {t.title || t.name || `Passeio #${idx + 1}`}
-                  </span>
-                  <Badge variant="secondary" className="text-2xs shrink-0">
-                    {t.included === false ? "Opcional" : "Incluso"}
-                  </Badge>
+            {tours.map((t: any, idx: number) => {
+              const incList: string[] = Array.isArray(t.inclusions)
+                ? t.inclusions
+                : Array.isArray(t.included)
+                  ? t.included
+                  : [];
+              const tipList: string[] = Array.isArray(t.recommendations)
+                ? t.recommendations
+                : Array.isArray(t.what_to_bring)
+                  ? t.what_to_bring
+                  : [];
+              return (
+                <div key={t.id || idx} className="p-4 rounded-xl bg-muted/40 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-foreground break-words">
+                      {t.title || t.name || `Passeio #${idx + 1}`}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {t.confirmation_code && (
+                        <Badge variant="outline" className="text-2xs font-mono">
+                          #{t.confirmation_code}
+                        </Badge>
+                      )}
+                      <Badge variant="secondary" className="text-2xs">
+                        {t.included === false ? "Opcional" : "Incluso"}
+                      </Badge>
+                    </div>
+                  </div>
+                  {(t.tour_date || t.date || t.pickup_time || t.start_time || t.end_time || t.duration) && (
+                    <p className="text-muted-foreground font-mono">
+                      {[
+                        t.tour_date || t.date ? formatPortalDateBr(t.tour_date || t.date) : null,
+                        t.pickup_time ? `Busca ${t.pickup_time}` : null,
+                        t.start_time ? `Início ${t.start_time}` : null,
+                        t.end_time ? `Fim ${t.end_time}` : null,
+                        t.duration,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                  {(t.meeting_point || t.address || t.location || t.city) && (
+                    <p className="text-muted-foreground break-words">
+                      Local: <strong className="text-foreground">{[t.meeting_point, t.address || t.location, t.city].filter(Boolean).join(" — ")}</strong>
+                    </p>
+                  )}
+                  {(t.supplier || t.contact_name || t.contact_phone) && (
+                    <p className="text-muted-foreground break-words">
+                      Contato: {[t.supplier, t.contact_name, t.contact_phone].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
+                  {(t.full_itinerary || t.description || t.notes) && (
+                    <p className="text-muted-foreground leading-relaxed whitespace-pre-line break-words">
+                      {t.full_itinerary || t.description || t.notes}
+                    </p>
+                  )}
+                  {incList.length > 0 && (
+                    <p className="text-muted-foreground">Incluso: {incList.join(" · ")}</p>
+                  )}
+                  {tipList.length > 0 && (
+                    <p className="text-muted-foreground">O que levar: {tipList.join(" · ")}</p>
+                  )}
                 </div>
-                {(t.tour_date || t.date || t.duration || t.location || t.meeting_point) && (
-                  <p className="text-muted-foreground font-mono">
-                    {[
-                      t.tour_date || t.date ? formatPortalDateBr(t.tour_date || t.date) : null,
-                      t.duration,
-                      t.location || t.meeting_point,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                )}
-                {(t.description || t.notes) && (
-                  <p className="text-muted-foreground leading-relaxed whitespace-pre-line break-words">
-                    {t.description || t.notes}
-                  </p>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

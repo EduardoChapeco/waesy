@@ -348,10 +348,41 @@ export function TripOperationalStructureEditor({
                 className="h-11 text-xs"
               />
               <Input
-                placeholder="Terminal / Portão / Classe"
-                value={[fl.terminal, fl.gate, fl.cabin_class || fl.class].filter(Boolean).join(" · ")}
+                type="date"
+                aria-label="Data de chegada"
+                value={fl.arrival_date || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, arrival_date: e.target.value } : it)))}
+                className="h-11 text-xs"
+              />
+              <Input
+                placeholder="Terminal"
+                value={fl.terminal || ""}
                 onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, terminal: e.target.value } : it)))}
                 className="h-11 text-xs"
+              />
+              <Input
+                placeholder="Portão"
+                value={fl.gate || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, gate: e.target.value } : it)))}
+                className="h-11 text-xs font-mono"
+              />
+              <Input
+                placeholder="Classe (ex: Econômica)"
+                value={fl.cabin_class || fl.class || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, cabin_class: e.target.value, class: e.target.value } : it)))}
+                className="h-11 text-xs"
+              />
+              <Input
+                placeholder="Bilhete / E-Ticket"
+                value={fl.ticket_number || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, ticket_number: e.target.value } : it)))}
+                className="h-11 text-xs font-mono"
+              />
+              <Input
+                placeholder="Assento"
+                value={fl.seat || ""}
+                onChange={(e) => setFlights((prev) => prev.map((it, i) => (i === idx ? { ...it, seat: e.target.value.toUpperCase() } : it)))}
+                className="h-11 text-xs font-mono uppercase"
               />
             </div>
           </div>
@@ -414,6 +445,18 @@ export function TripOperationalStructureEditor({
               value={ht.room_type || ""}
               onChange={(e) => setHotels((prev) => prev.map((it, i) => (i === idx ? { ...it, room_type: e.target.value } : it)))}
               className="h-11 text-xs"
+            />
+            <Input
+              type="number"
+              min={1}
+              placeholder="Diárias / Noites"
+              value={ht.nights ?? ""}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                const parsed = raw ? Math.max(1, parseInt(raw, 10) || 1) : undefined;
+                setHotels((prev) => prev.map((it, i) => (i === idx ? { ...it, nights: parsed } : it)));
+              }}
+              className="h-11 text-xs font-mono"
             />
             <Input
               placeholder="Endereço do Hotel"
@@ -517,6 +560,58 @@ export function TripOperationalStructureEditor({
                 >
                   <Trash2 className="size-4" />
                 </Button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <Input
+                  placeholder="Origem"
+                  value={tr.origin || tr.pickupLocation || ""}
+                  onChange={(e) => setTransfers((prev) => prev.map((it, i) => (i === idx ? { ...it, origin: e.target.value, pickupLocation: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
+                  placeholder="Destino"
+                  value={tr.destination || tr.dropoffLocation || ""}
+                  onChange={(e) => setTransfers((prev) => prev.map((it, i) => (i === idx ? { ...it, destination: e.target.value, dropoffLocation: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
+                  placeholder="Horário Pick-up"
+                  value={tr.pickup_time || tr.pickupTime || ""}
+                  onChange={(e) => setTransfers((prev) => prev.map((it, i) => (i === idx ? { ...it, pickup_time: e.target.value, pickupTime: e.target.value } : it)))}
+                  className="h-11 text-xs font-mono"
+                />
+                <Input
+                  placeholder="Fornecedor / Receptivo"
+                  value={tr.supplier || ""}
+                  onChange={(e) => setTransfers((prev) => prev.map((it, i) => (i === idx ? { ...it, supplier: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
+                  placeholder="Veículo (ex: Van)"
+                  value={tr.vehicle_type || tr.vehicleType || ""}
+                  onChange={(e) => setTransfers((prev) => prev.map((it, i) => (i === idx ? { ...it, vehicle_type: e.target.value, vehicleType: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
+                  placeholder="Confirmação / Loc"
+                  value={tr.confirmation || tr.confirmationCode || ""}
+                  onChange={(e) => setTransfers((prev) => prev.map((it, i) => (i === idx ? { ...it, confirmation: e.target.value, confirmationCode: e.target.value } : it)))}
+                  className="h-11 text-xs font-mono"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <Input
+                  placeholder="Plantão / WhatsApp"
+                  value={tr.emergency_phone || tr.driverPhone || ""}
+                  onChange={(e) => setTransfers((prev) => prev.map((it, i) => (i === idx ? { ...it, emergency_phone: e.target.value, driverPhone: e.target.value } : it)))}
+                  className="h-11 text-xs font-mono"
+                />
+                <Input
+                  placeholder="Observações do transfer"
+                  value={tr.observations || ""}
+                  onChange={(e) => setTransfers((prev) => prev.map((it, i) => (i === idx ? { ...it, observations: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
               </div>
               {aggregate.passengers.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -638,9 +733,45 @@ export function TripOperationalStructureEditor({
                   className="h-11 text-xs"
                 />
                 <Input
+                  placeholder="Término previsto"
+                  value={to.end_time || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, end_time: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
+                  placeholder="Duração (ex: 6h)"
+                  value={to.duration || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, duration: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
                   placeholder="Ponto de Encontro"
                   value={to.meeting_point || to.location || ""}
                   onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, meeting_point: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
+                  placeholder="Endereço / Local"
+                  value={to.address || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, address: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
+                  placeholder="Cidade"
+                  value={to.city || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, city: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
+                  placeholder="Fornecedor / Operadora"
+                  value={to.supplier || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, supplier: e.target.value } : it)))}
+                  className="h-11 text-xs"
+                />
+                <Input
+                  placeholder="Nome do Guia / Contato"
+                  value={to.contact_name || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, contact_name: e.target.value } : it)))}
                   className="h-11 text-xs"
                 />
                 <Input
@@ -648,6 +779,44 @@ export function TripOperationalStructureEditor({
                   value={to.contact_phone || ""}
                   onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, contact_phone: e.target.value } : it)))}
                   className="h-11 text-xs font-mono"
+                />
+                <Input
+                  placeholder="Localizador / Ingresso"
+                  value={to.confirmation_code || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, confirmation_code: e.target.value } : it)))}
+                  className="h-11 text-xs font-mono sm:col-span-3"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <Textarea
+                  rows={2}
+                  placeholder="Incluso (1 item por linha)"
+                  value={Array.isArray(to.inclusions || to.included) ? (to.inclusions || to.included).join("\n") : ""}
+                  onChange={(e) => {
+                    const list = e.target.value.split("\n").map((s) => s.trim()).filter(Boolean);
+                    setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, inclusions: list, included: list } : it)));
+                  }}
+                  className="text-xs"
+                />
+                <Textarea
+                  rows={2}
+                  placeholder="Não incluso (1 item por linha)"
+                  value={Array.isArray(to.exclusions || to.not_included) ? (to.exclusions || to.not_included).join("\n") : ""}
+                  onChange={(e) => {
+                    const list = e.target.value.split("\n").map((s) => s.trim()).filter(Boolean);
+                    setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, exclusions: list, not_included: list } : it)));
+                  }}
+                  className="text-xs"
+                />
+                <Textarea
+                  rows={2}
+                  placeholder="O que levar (1 item por linha)"
+                  value={Array.isArray(to.recommendations || to.what_to_bring) ? (to.recommendations || to.what_to_bring).join("\n") : ""}
+                  onChange={(e) => {
+                    const list = e.target.value.split("\n").map((s) => s.trim()).filter(Boolean);
+                    setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, recommendations: list, what_to_bring: list } : it)));
+                  }}
+                  className="text-xs"
                 />
               </div>
               <Textarea

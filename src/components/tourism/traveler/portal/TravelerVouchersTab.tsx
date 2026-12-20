@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { generateQrCodeDataUri } from "@/lib/qr-code";
+import { filterScopedTravelServices } from "@/lib/travel/traveler-family-scoping";
 import type { NormalizedPortalHotel } from "@/lib/tourism/traveler-portal-normalization";
 
 interface TravelerVouchersTabProps {
@@ -10,6 +11,7 @@ interface TravelerVouchersTabProps {
   reservationCode: string;
   primaryPnr: string;
   primaryHotel: NormalizedPortalHotel | null;
+  viewerScope?: { roomNumber?: string | null; passengerName?: string | null; isFullAccess?: boolean } | null;
 }
 
 export function TravelerVouchersTab({
@@ -17,7 +19,18 @@ export function TravelerVouchersTab({
   reservationCode,
   primaryPnr,
   primaryHotel,
+  viewerScope,
 }: TravelerVouchersTabProps) {
+  const visibleVouchers = Array.isArray(vouchers)
+    ? vouchers.filter((v: any) => {
+        if (!viewerScope || viewerScope.isFullAccess) return true;
+        const isExtraTour = v.voucher_type === "tour" || v.voucher_type === "activity";
+        if (!isExtraTour) return true;
+        const scopedTours = Array.isArray(v.tours) ? v.tours : [];
+        if (scopedTours.length === 0) return true;
+        return filterScopedTravelServices(scopedTours, viewerScope as any).length > 0;
+      })
+    : [];
   const copyCode = (value: string, label: string) => {
     navigator.clipboard.writeText(value);
     toast.success(`${label} copiado.`);
@@ -110,9 +123,9 @@ export function TravelerVouchersTab({
         )}
 
         {/* Lista de Vouchers Emitidos */}
-        {Array.isArray(vouchers) && vouchers.length > 0 ? (
+        {visibleVouchers.length > 0 ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
-            {vouchers.map((v: any, vIdx: number) => {
+            {visibleVouchers.map((v: any, vIdx: number) => {
               const code = v.voucher_code || v.voucher_number || reservationCode;
               const qrUri = code ? generateQrCodeDataUri(String(code)) : "";
               const vHref = v.public_token ? `/voucher/${v.public_token}` : null;

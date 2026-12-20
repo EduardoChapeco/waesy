@@ -135,7 +135,7 @@ Extraia e retorne EXCLUSIVAMENTE um JSON estruturado com as propriedades:
 - niche: "tourism" | "real_estate" | "service" | "auto" | "retail" | "health"
 - title: string
 - subtitle?: string
-- code?: string (localizador, PNR ou código do documento)
+- code?: string (localizador, PNR ou código do documento; em voos com conexão na mesma data/jornada, ex: XAP->GRU->SSA, mantenha a mesma direção "ida" para todos os trechos da ida; em vouchers de passeios extras, capture horários, ponto de encontro, endereço, contatos/WhatsApp, localizador, inclusões e roteiro completo em details/rawText)
 - companyName: string (companhia aérea, agência, hotel ou emissora)
 - clientName?: string (nome do passageiro principal/titular)
 - clientPhone?: string (telefone ou WhatsApp)

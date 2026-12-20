@@ -622,23 +622,30 @@ async function applyInfotravelSnapshot(
       (f, i) => `${f.flight_number || i}::${f.origin_iata || f.origin || ""}`,
       ["baggage", "terminal", "gate", "airline_locator", "gds_locator"],
     );
+    const mergedHotels = mergeNonDestructiveCollection<Record<string, any>>(
+      beforeTrip.hotels as any[],
+      afterTrip.hotels as any[],
+      (h, i) => `${String(h.hotel_name || h.name || i).toLowerCase()}::${h.checkin_date || h.checkin || ""}`,
+      ["room_type", "address", "phone", "nights", "meal_plan"],
+    );
     const mergedTours = mergeNonDestructiveCollection<Record<string, any>>(
       beforeTrip.tours as any[],
       afterTrip.tours as any[],
       (t, i) => `${String(t.title || t.name || i).toLowerCase()}::${t.date || ""}`,
-      ["assigned_room_numbers", "assigned_passenger_names", "contact_phone", "meeting_point", "full_itinerary"],
+      ["assigned_room_numbers", "assigned_passenger_names", "contact_phone", "meeting_point", "full_itinerary", "inclusions", "recommendations"],
     );
     const mergedTransfers = mergeNonDestructiveCollection<Record<string, any>>(
       beforeTrip.transfers as any[],
       afterTrip.transfers as any[],
       (tr, i) => `${String(tr.title || tr.name || i).toLowerCase()}::${tr.date || ""}`,
-      ["assigned_room_numbers", "assigned_passenger_names", "emergency_phone"],
+      ["assigned_room_numbers", "assigned_passenger_names", "emergency_phone", "observations"],
     );
 
     await supabase
       .from("tourism_trips")
       .update({
         flights: mergedFlights,
+        hotels: mergedHotels,
         tours: mergedTours,
         transfers: mergedTransfers,
         portal_content: beforeTrip.portal_content || afterTrip.portal_content || {},
@@ -658,6 +665,7 @@ async function applyInfotravelSnapshot(
       afterSnapshot: {
         ...afterTrip,
         flights: mergedFlights,
+        hotels: mergedHotels,
         tours: mergedTours,
         transfers: mergedTransfers,
       },

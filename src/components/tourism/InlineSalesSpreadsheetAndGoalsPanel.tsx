@@ -782,16 +782,12 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                       />
                       <div className="flex items-center gap-1 text-muted-foreground">
                         <span>Viajantes:</span>
-                        <Input
-                          type="number"
+                        <NumericField
                           min={1}
+                          fallbackValue={1}
                           value={row.passengersCount}
-                          onChange={(e) =>
-                            updateRowField(
-                              row.id,
-                              "passengersCount",
-                              Math.max(1, parseInt(e.target.value, 10) || 1),
-                            )
+                          onChange={(val) =>
+                            updateRowField(row.id, "passengersCount", val)
                           }
                           className="h-11 w-16 text-xs font-mono rounded-md px-2"
                         />
