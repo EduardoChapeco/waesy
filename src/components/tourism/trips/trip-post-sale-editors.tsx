@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -446,16 +447,14 @@ export function TripOperationalStructureEditor({
               onChange={(e) => setHotels((prev) => prev.map((it, i) => (i === idx ? { ...it, room_type: e.target.value } : it)))}
               className="h-11 text-xs"
             />
-            <Input
-              type="number"
+            <NumericField
               min={1}
+              fallbackValue={1}
               placeholder="Diárias / Noites"
-              value={ht.nights ?? ""}
-              onChange={(e) => {
-                const raw = e.target.value.trim();
-                const parsed = raw ? Math.max(1, parseInt(raw, 10) || 1) : undefined;
-                setHotels((prev) => prev.map((it, i) => (i === idx ? { ...it, nights: parsed } : it)));
-              }}
+              value={ht.nights}
+              onChange={(val) =>
+                setHotels((prev) => prev.map((it, i) => (i === idx ? { ...it, nights: val } : it)))
+              }
               className="h-11 text-xs font-mono"
             />
             <Input

@@ -1071,6 +1071,27 @@ export const saveConfirmationItem = createServerFn({ method: "POST" })
 
  if (error || !created) throw new Error("Erro ao criar localizador: " + (error?.message || ""));
 
+ if (effectiveStoreId) {
+   const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+   await recordTripVersionAndTelemetry({
+     supabase,
+     tripId: data.tripId,
+     storeId: effectiveStoreId,
+     actorId: identity.id,
+     actorName: identity.full_name || "Equipe",
+     source: "manual_edit",
+     summary: `Localizador ${data.itemType}: ${data.providerName} (${data.locatorCode})`,
+     explicitChanges: [
+       {
+         field: `confirmation_items.${created.id}`,
+         label: `Localizador (${data.itemType})`,
+         before: "—",
+         after: `${data.providerName} · ${data.locatorCode}`,
+       },
+     ],
+   });
+ }
+
  // Sincroniza PNR aéreo ou hotel com Kanban de Embarques (não-bloqueante)
  if (effectiveStoreId && (data.itemType === "flight" || data.itemType === "hotel") && data.status !== "cancelled") {
    try {

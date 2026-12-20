@@ -1,5 +1,16 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-681: Auditoria Integral dos 5 Quality Gates (CI), Remoção de Clamp em `nights` e Telemetria em `saveConfirmationItem`
+- **Data (ISO):** 2026-12-20
+- **ID da Decisão:** DEC-681
+- **Contexto:** Verificação completa contra `.github/workflows/ci.yml` (`5 Quality Gates`): Gates `0a`, `0c`, `0f`, `0d`, `0`, `0e`, `0b`, `1`, `2`, `3`, `4` e `5`. Além disso, `trip-post-sale-editors.tsx` ainda mantinha `Math.max(1, parseInt(...))` em `nights` e `saveConfirmationItem` não registrava telemetria de versão.
+- **Decisão Adotada:**
+  1. Migrado campo `nights` em `src/components/tourism/trips/trip-post-sale-editors.tsx` para `<NumericField min={1} fallbackValue={1} />`.
+  2. Adicionado `recordTripVersionAndTelemetry` em `saveConfirmationItem` (`src/services/travel-lifecycle.functions.ts`).
+  3. Executados todos os gates de CI disponíveis localmente (`0c`, `0f`, `0d`, `0`, `0e`, `0b`, `2`, `5`, `check-zero-trust-invariants`, `check-circular-deps`, `check-type-duplications`) — todos aprovados com Exit Code 0.
+- **Fundamentação Teórica:** `.github/workflows/ci.yml`, `AGENTS.md` (B.4–B.11, B.25, B.31).
+- **Consequências:** Prontidão validada para o runner Linux `"5 Quality Gates"` no GitHub Actions (`0a` depende apenas de worktree limpo no checkout do CI).
+
 ## DEC-680: Fechamento Master End-to-End (Editabilidade Integral, Voucher A4/Portal Escopado, InfoTravel/OCR, Telemetria/Export e Apple HIG)
 - **Data (ISO):** 2026-12-20
 - **ID da Decisão:** DEC-680
@@ -13602,3 +13613,16 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   3. **Serviços (`src/services/canonical-places.functions.ts`, `user-itinerary.functions.ts`, `travel-calendar-export.ts`):** pipeline `resolveCanonicalPlace`, `hydrateVisualArtifact` (batch SQL único / economia de tokens), `composeDeterministicDestinationGuide` (0 tokens, detecta travessia marítima sem rota rodoviária falsa), `deepResearchPlacesForDestination` (prompt-shield), planejador dia a dia e exportação `.ics` + deep link Google Calendar.
   4. **UI & Propagação (`maplibre-canvas.tsx`, `TravelGenuiBlocks.tsx`, `CanonicalPlaceDetailSheet.tsx`, `LiveItineraryPlannerBoard.tsx`, `TravelerItineraryTab.tsx`, `_store.turismo.lugares.$slug.tsx`):** rotas GeoJSON no MapLibre (`dashed` para travessia marítima), `fitBounds`, pins numerados, propagação para `widget-registry.ts`, `copilot-message-renderer.tsx` e `structured-message-view.tsx`.
 - **Consequências:** 39/39 testes Vitest aprovados (5 suítes), `design-lint --ratchet` com **0 violações em 2.771 arquivos (PASS)**, `npm run build` com **Exit Code 0** (client + SSR + `check-client-server-leak` + `dist/_worker.js/index.js` + `dist/_routes.json`). Corrigido JSX truncado pré-existente em `workspace.turismo.viagens.$id.tsx`, `DL-01` em `maplibre-canvas.tsx`, `prompt-shield` em `canonical-places.functions.ts` e `contextualSummary` em `visual-document-whatsapp.ts`. Pendente: aplicar `20270912000000_travel_genui_canonical_places_and_itineraries.sql` no Supabase (`supabase-mcp-server` sem token neste ambiente) e corrigir os erros de tipo pré-existentes em `operator-voucher-import-sheet.tsx`, `voucher-parties-review-section.tsx`, `workspace.turismo.viagens.$id.tsx:1011` e `travel-lifecycle.functions.ts:4869`.
+
+---
+
+### DEC-681: Auditoria Zero-Trust P0, Wiring Streaming/SDR, Thin Client & Backfill Idempotente (Travel GenUI)
+- **Data (ISO):** `2026-12-20`
+- **ID da Decisão:** DEC-681
+- **Contexto:** Endurecimento de segurança P0, fechamento de wiring real no Copilot/SDR/Deep Research, lazy-loading de componentes pesados e acessibilidade Radix no ecossistema Travel GenUI (`DEC-679`).
+- **Decisão Adotada:**
+  1. **Segurança Zero-Trust (Onda 1):** `searchCanonicalPlacesFn` e `getCanonicalPlaceDetailFn` passaram a usar `getAnonServerClient()` + filtro `is_verified=true` para anônimos; `buildDestinationGenuiGuideFn` bloqueia `forceResearch`/IA/criação para anônimos e aplica `enforceRateLimit`; `buildSdrTravelWhatsAppResponseFn` exige auth/staff + rate limit + URL allowlist; `filterHintsBySourcePolicy` filtra toda persistência pelo `SOURCE_POLICY_REGISTRY` (`default: deny`); `user-itinerary.functions.ts` valida acesso anti-IDOR a `tourism_trips`/`storeId`, valida pertencimento `dayId`/`targetDayId` ao `itineraryId`, aplica rate limit em `suggestMorePlacesWithAiFn` e atualiza `times_added_count`; `travel-calendar-export.ts` elimina CRLF injection e sanitiza UIDs/URLs; RLS em `20270912000000_*.sql` separa `INSERT` de candidato (staff) de `UPDATE`/`DELETE` global (Admin Master).
+  2. **Wiring Real Backend (Onda 3):** `api.ai.stream.ts` emite `skeleton_block` → `hydrated_block` → `structured` (`travel_genui_artifact`) via `maybeStreamTravelGenuiGuide` (`await`, sem fire-and-forget); `ai-sdr.functions.ts` anexa `travelWhatsAppSummary` quando a pergunta envolve destino/roteiro; `canonical-places.functions.ts` implementa `getCachedUiArtifact`/`saveCachedUiArtifact` (`ui_artifacts_cache`), `isCoordinatePlausibleForCountry` (bbox BR) e embeddings opcionais via `ai-embedding-client.ts` quando autorizados pela política da fonte.
+  3. **Thin Client & UX (Onda 4):** `MapLibreCanvas`, `CanonicalPlaceDetailSheet` e `LiveItineraryPlannerBoard` carregados via `React.lazy`/`Suspense`; `CanonicalPlaceDetailSheet` migrado para Radix `Dialog`; `LiveItineraryPlannerBoard` ganhou seletor de movimento entre dias e soma de tempo total do dia; `TravelerItineraryTab` corrigiu `handleAddPlaceFromGuide` (adiciona após inicializar), ligou `onHidePlace` e sincronização `selectedPlaceId`.
+  4. **Backfill SQL (Onda 5):** criada `supabase/migrations/20270912010000_canonical_places_backfill_bridges.sql` (idempotente para `destinations`, `global_hotels` e `destination_curated_pins`).
+- **Consequências:** 43/43 testes Vitest PASS (6 suítes, incluindo `travel-genui-security.test.ts`), `design-lint --ratchet` PASS (0/2.771), `scan-secrets` PASS (7.720), `check-client-server-leak` PASS (839 chunks). Itens `PARTIAL`/`BLOCKED` registrados explicitamente no handoff (migrations não aplicadas sem token Supabase; erros TS externos do fluxo DEC-680 preservados sem colisão; telas Admin Master de curadoria/merge ainda pendentes).
