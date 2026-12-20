@@ -4,6 +4,7 @@ import { Check, Copy, Globe, KeyRound, Loader2, RefreshCw, ShieldCheck } from "l
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
@@ -337,8 +338,7 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
 
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Meta App Secret (HMAC X-Hub-Signature)</Label>
-            <Input
-              type="password"
+            <PasswordField
               value={metaAppSecret}
               onChange={(e) => setMetaAppSecret(e.target.value)}
               placeholder={vault?.meta.appSecretConfigured ? vault.meta.appSecretMasked || "Salvo no cofre" : "App Secret"}
@@ -348,8 +348,7 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
 
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Webhook Verify Token</Label>
-            <Input
-              type="password"
+            <PasswordField
               value={metaVerifyToken}
               onChange={(e) => setMetaVerifyToken(e.target.value)}
               placeholder={vault?.meta.webhookVerifyTokenConfigured ? "Verify Token salvo" : "Token de verificação"}
@@ -359,8 +358,7 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
 
           <div className="space-y-1">
             <Label className="text-xs font-semibold">System User Access Token (Graph API)</Label>
-            <Input
-              type="password"
+            <PasswordField
               value={metaSystemUserToken}
               onChange={(e) => setMetaSystemUserToken(e.target.value)}
               placeholder={vault?.meta.systemUserTokenConfigured ? vault.meta.systemUserTokenMasked || "Salvo no cofre" : "EAAB..."}
@@ -390,8 +388,7 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
 
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Page Access Token (subscribed_apps)</Label>
-            <Input
-              type="password"
+            <PasswordField
               value={metaPageAccessToken}
               onChange={(e) => setMetaPageAccessToken(e.target.value)}
               placeholder={vault?.meta.pageAccessTokenConfigured ? "Page Token salvo" : "EAAB... (Opcional se System User)"}
@@ -411,8 +408,7 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
 
           <div className="space-y-1">
             <Label className="text-xs font-semibold">CAPI Access Token</Label>
-            <Input
-              type="password"
+            <PasswordField
               value={metaCapiAccessToken}
               onChange={(e) => setMetaCapiAccessToken(e.target.value)}
               placeholder={vault?.meta.capiTokenConfigured ? "Token CAPI salvo no cofre" : "EAAB..."}
@@ -485,8 +481,7 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
 
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Google OAuth Client Secret</Label>
-            <Input
-              type="password"
+            <PasswordField
               value={googleClientSecret}
               onChange={(e) => setGoogleClientSecret(e.target.value)}
               placeholder={vault?.google.clientSecretConfigured ? "Client Secret salvo" : "GOCSPX-..."}
@@ -496,8 +491,7 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
 
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Google Ads Developer Token</Label>
-            <Input
-              type="password"
+            <PasswordField
               value={googleDeveloperToken}
               onChange={(e) => setGoogleDeveloperToken(e.target.value)}
               placeholder={vault?.google.developerTokenConfigured ? vault.google.developerTokenMasked || "Salvo no cofre" : "Developer Token"}
@@ -575,8 +569,7 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
 
           <div className="space-y-1 sm:col-span-2 lg:col-span-3">
             <Label className="text-xs font-semibold">GA4 Measurement Protocol API Secret</Label>
-            <Input
-              type="password"
+            <PasswordField
               value={ga4ApiSecret}
               onChange={(e) => setGa4ApiSecret(e.target.value)}
               placeholder={vault?.google.ga4ApiSecretConfigured ? "GA4 API Secret salvo no cofre" : "API Secret do fluxo de dados GA4"}

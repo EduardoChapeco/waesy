@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -798,8 +799,7 @@ export function TravelGdsConnectorsPanel({
                     </div>
                     <div className="space-y-1">
                       <Label className="text-xs text-muted-foreground">Password</Label>
-                      <Input
-                        type="password"
+                      <PasswordField
                         value={editingForm.secretToken}
                         onChange={(e) => updateField(editingCode, "secretToken", e.target.value)}
                         placeholder={editingItem.hasSecretConfigured ? "•••••••• (salva no cofre)" : "Senha de acesso"}
@@ -840,8 +840,7 @@ export function TravelGdsConnectorsPanel({
                         </div>
                         <div className="space-y-1">
                           <Label className="text-xs text-muted-foreground">Password</Label>
-                          <Input
-                            type="password"
+                          <PasswordField
                             value={editingForm.secretToken}
                             onChange={(e) => updateField(editingCode, "secretToken", e.target.value)}
                             placeholder={editingItem.hasSecretConfigured ? "•••••••• (salvo no cofre)" : "Senha"}
@@ -871,8 +870,7 @@ export function TravelGdsConnectorsPanel({
                     {editingForm.authMode !== "infotravel_v1" && (
                       <div className="space-y-1 sm:col-span-2">
                         <Label className="text-xs text-muted-foreground">Bearer Token</Label>
-                        <Input
-                          type="password"
+                        <PasswordField
                           value={editingForm.secretToken}
                           onChange={(e) => updateField(editingCode, "secretToken", e.target.value)}
                           placeholder={editingItem.hasSecretConfigured ? "•••••••• (salvo no cofre)" : "Informe o token"}
@@ -1101,8 +1099,7 @@ export function TravelGdsConnectorsPanel({
                   </div>
                   <div className="space-y-1">
                     <Label className="text-xs text-muted-foreground">Password *</Label>
-                    <Input
-                      type="password"
+                    <PasswordField
                       value={newSecret}
                       onChange={(e) => setNewSecret(e.target.value)}
                       placeholder="Senha"
@@ -1136,8 +1133,7 @@ export function TravelGdsConnectorsPanel({
                       </div>
                       <div className="space-y-1">
                         <Label className="text-xs text-muted-foreground">Password *</Label>
-                        <Input
-                          type="password"
+                        <PasswordField
                           value={newSecret}
                           onChange={(e) => setNewSecret(e.target.value)}
                           placeholder="Senha"
@@ -1166,8 +1162,7 @@ export function TravelGdsConnectorsPanel({
                   ) : (
                     <div className="space-y-1">
                       <Label className="text-xs text-muted-foreground">Bearer Token *</Label>
-                      <Input
-                        type="password"
+                      <PasswordField
                         value={newSecret}
                         onChange={(e) => setNewSecret(e.target.value)}
                         placeholder="Token Bearer"

@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { CurrencyField } from "@/components/ui/currency-field";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatMoney } from "@/lib/money";
 import type { ResourceOption } from "./service-bulk-edit-dialog";
@@ -417,17 +418,17 @@ export function ServiceEditorSheet({
                   <Label htmlFor="service-duration" className="text-xs font-bold text-foreground">
                     Duração (minutos) *
                   </Label>
-                  <Input
+                  <NumericField
                     id="service-duration"
-                    type="number"
                     min={5}
                     max={1440}
                     step={5}
+                    fallbackValue={5}
                     value={form.duration_minutes}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       onFormChange((prev) => ({
                         ...prev,
-                        duration_minutes: Math.max(5, Number(e.target.value) || 5),
+                        duration_minutes: val,
                       }))
                     }
                     className="rounded-lg h-11 sm:h-10 text-xs font-mono"

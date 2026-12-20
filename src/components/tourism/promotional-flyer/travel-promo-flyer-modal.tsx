@@ -8,6 +8,7 @@ import React, { useState, useRef, useMemo, useEffect, useCallback } from "react"
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -1417,14 +1418,12 @@ export function TravelPromoFlyerModal({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <div className="space-y-1">
                         <Label className="text-xs text-muted-foreground">Adultos</Label>
-                        <Input
-                          type="number"
+                        <NumericField
                           min={1}
                           max={20}
+                          fallbackValue={1}
                           value={adultsCount}
-                          onChange={(e) =>
-                            setAdultsCount(Math.max(1, Number(e.target.value) || 1))
-                          }
+                          onChange={setAdultsCount}
                           className="h-11 min-h-11 text-xs font-mono"
                         />
                       </div>

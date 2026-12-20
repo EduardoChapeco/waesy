@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CurrencyField } from "@/components/ui/currency-field";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -599,15 +600,15 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                     </div>
                     <div className="space-y-1">
                       <span className="text-muted-foreground block text-2xs">Boleto Máx. (x)</span>
-                      <Input
-                        type="number"
+                      <NumericField
                         min={1}
+                        fallbackValue={1}
                         disabled={!isManagerOrOwner}
                         value={op.maxBoletoInstallments ?? 1}
-                        onChange={(e) => {
+                        onChange={(val) => {
                           const next = operatorConfigs.map((item, i) =>
                             i === idx
-                              ? { ...item, maxBoletoInstallments: Math.max(1, parseInt(e.target.value, 10) || 1) }
+                              ? { ...item, maxBoletoInstallments: val }
                               : item,
                           );
                           setOperatorConfigs(next);
@@ -618,15 +619,15 @@ export function InlineSalesSpreadsheetAndGoalsPanel() {
                     </div>
                     <div className="space-y-1">
                       <span className="text-muted-foreground block text-2xs">Cartão Máx. (x)</span>
-                      <Input
-                        type="number"
+                      <NumericField
                         min={1}
+                        fallbackValue={1}
                         disabled={!isManagerOrOwner}
                         value={op.maxCardInstallments ?? 1}
-                        onChange={(e) => {
+                        onChange={(val) => {
                           const next = operatorConfigs.map((item, i) =>
                             i === idx
-                              ? { ...item, maxCardInstallments: Math.max(1, parseInt(e.target.value, 10) || 1) }
+                              ? { ...item, maxCardInstallments: val }
                               : item,
                           );
                           setOperatorConfigs(next);

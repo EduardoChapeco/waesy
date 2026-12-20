@@ -18,6 +18,7 @@ import { ErrorState } from "@/components/state/states";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
@@ -448,9 +449,8 @@ function SecretVaultCard({
                 <Label htmlFor={`${provider}-key`} className="text-xs font-semibold">
                   {existingSecret ? "Sobrescrever Chave da API" : "Chave da API (API Key)"}
                 </Label>
-                <Input
+                <PasswordField
                   id={`${provider}-key`}
-                  type="password"
                   placeholder={
                     provider === "gemini"
                       ? "AIzaSy..."
@@ -555,7 +555,7 @@ function WhatsAppInstancesPanel({
         <div><Label className="text-xs">Chave interna</Label><Input className="h-9 text-xs font-mono" value={form.instanceKey} onChange={(e) => setForm({ ...form, instanceKey: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "-") })} /></div>
         <div><Label className="text-xs">Phone Number ID / Instance ID</Label><Input className="h-9 text-xs" value={form.provider === "meta_cloud_api" ? form.phoneNumberId : form.externalInstanceId} onChange={(e) => setForm({ ...form, ...(form.provider === "meta_cloud_api" ? { phoneNumberId: e.target.value } : { externalInstanceId: e.target.value }) })} /></div>
         <div><Label className="text-xs">Telefone exibido</Label><Input className="h-9 text-xs" value={form.displayPhoneNumber} onChange={(e) => setForm({ ...form, displayPhoneNumber: e.target.value })} /></div>
-        {form.provider === "meta_cloud_api" && <><div><Label className="text-xs">WABA ID</Label><Input className="h-9 text-xs" value={form.businessAccountId} onChange={(e) => setForm({ ...form, businessAccountId: e.target.value })} /></div><div><Label className="text-xs">Access Token</Label><Input type="password" className="h-9 text-xs" value={form.accessToken} onChange={(e) => setForm({ ...form, accessToken: e.target.value })} /></div><div><Label className="text-xs">App Secret</Label><Input type="password" className="h-9 text-xs" value={form.appSecret} onChange={(e) => setForm({ ...form, appSecret: e.target.value })} /></div><div><Label className="text-xs">Verify Token</Label><Input type="password" className="h-9 text-xs" value={form.verifyToken} onChange={(e) => setForm({ ...form, verifyToken: e.target.value })} /></div></>}
+        {form.provider === "meta_cloud_api" && <><div><Label className="text-xs">WABA ID</Label><Input className="h-9 text-xs" value={form.businessAccountId} onChange={(e) => setForm({ ...form, businessAccountId: e.target.value })} /></div><div><Label className="text-xs">Access Token</Label><PasswordField className="h-9 text-xs" value={form.accessToken} onChange={(e) => setForm({ ...form, accessToken: e.target.value })} /></div><div><Label className="text-xs">App Secret</Label><PasswordField className="h-9 text-xs" value={form.appSecret} onChange={(e) => setForm({ ...form, appSecret: e.target.value })} /></div><div><Label className="text-xs">Verify Token</Label><PasswordField className="h-9 text-xs" value={form.verifyToken} onChange={(e) => setForm({ ...form, verifyToken: e.target.value })} /></div></>}
         <div className="md:col-span-2 flex justify-end"><Button type="submit" disabled={saving} size="sm" className="h-8 text-xs min-h-11 sm:min-h-0">{saving ? "Salvando..." : "Cadastrar instância pendente"}</Button></div>
       </form>
       {/* drawer-hook */}
@@ -868,8 +868,7 @@ function CorporateEmailHostingPanel() {
               </div>
               <div>
                 <Label className="text-2xs font-semibold">cPanel API Token (UAPI)</Label>
-                <Input
-                  type="password"
+                <PasswordField
                   value={configForm.cpanelApiToken}
                   onChange={(e) => setConfigForm((p) => ({ ...p, cpanelApiToken: e.target.value }))}
                   placeholder="Token gerado em Manage API Tokens no cPanel"
@@ -1077,8 +1076,7 @@ function CorporateEmailHostingPanel() {
 
             <div>
               <Label className="text-2xs font-semibold">Senha da Caixa (cPanel)</Label>
-              <Input
-                type="password"
+              <PasswordField
                 value={newMailboxForm.password}
                 onChange={(e) => setNewMailboxForm((p) => ({ ...p, password: e.target.value }))}
                 placeholder="Senha forte para IMAP/Webmail"

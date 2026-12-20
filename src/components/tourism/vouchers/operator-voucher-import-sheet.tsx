@@ -1523,6 +1523,72 @@ export function OperatorVoucherImportSheet({
                             {[trf.baggage_rules, trf.description, trf.observations].filter(Boolean).join(" · ")}
                           </p>
                         )}
+                        {(parsedData.passengers?.length || 0) > 0 && (
+                          <div className="pt-2 border-t border-border/50 space-y-2">
+                            <span className="text-xs font-semibold text-muted-foreground block">
+                              Vincular a Quartos / Viajantes (vazio = todos):
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                              {Array.from(
+                                new Set(
+                                  (parsedData.passengers || [])
+                                    .map((p) => p.room_number?.trim())
+                                    .filter((r): r is string => Boolean(r)),
+                                ),
+                              ).map((room) => {
+                                const selected = (trf.assigned_room_numbers || []).includes(room);
+                                return (
+                                  <button
+                                    key={`trf-${index}-room-${room}`}
+                                    type="button"
+                                    onClick={() => {
+                                      const updated = [...parsedData.transfers];
+                                      const curr = updated[index].assigned_room_numbers || [];
+                                      updated[index].assigned_room_numbers = selected
+                                        ? curr.filter((r) => r !== room)
+                                        : [...curr, room];
+                                      setParsedData({ ...parsedData, transfers: updated });
+                                    }}
+                                    className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-semibold border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                      selected
+                                        ? "bg-primary text-primary-foreground border-primary"
+                                        : "bg-background text-muted-foreground border-border hover:text-foreground"
+                                    }`}
+                                  >
+                                    {room}
+                                  </button>
+                                );
+                              })}
+                              {(parsedData.passengers || [])
+                                .filter((p) => Boolean(p.name?.trim()))
+                                .map((p, pIdx) => {
+                                  const pName = p.name!.trim();
+                                  const selected = (trf.assigned_passenger_names || []).includes(pName);
+                                  return (
+                                    <button
+                                      key={`trf-${index}-pax-${pIdx}`}
+                                      type="button"
+                                      onClick={() => {
+                                        const updated = [...parsedData.transfers];
+                                        const curr = updated[index].assigned_passenger_names || [];
+                                        updated[index].assigned_passenger_names = selected
+                                          ? curr.filter((n) => n !== pName)
+                                          : [...curr, pName];
+                                        setParsedData({ ...parsedData, transfers: updated });
+                                      }}
+                                      className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-medium border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                        selected
+                                          ? "bg-secondary text-secondary-foreground border-primary"
+                                          : "bg-background text-muted-foreground border-border hover:text-foreground"
+                                      }`}
+                                    >
+                                      {pName}
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1575,6 +1641,72 @@ export function OperatorVoucherImportSheet({
                           {Array.isArray(tour.options) && tour.options.length > 0 && (
                             <div className="text-xs text-foreground/90">
                               <span className="font-bold">Opções:</span> {tour.options.join(" | ")}
+                            </div>
+                          )}
+                          {(parsedData.passengers?.length || 0) > 0 && (
+                            <div className="pt-2 border-t border-border/50 space-y-2">
+                              <span className="text-xs font-semibold text-muted-foreground block">
+                                Vincular a Quartos / Viajantes (vazio = todos):
+                              </span>
+                              <div className="flex flex-wrap gap-2">
+                                {Array.from(
+                                  new Set(
+                                    (parsedData.passengers || [])
+                                      .map((p) => p.room_number?.trim())
+                                      .filter((r): r is string => Boolean(r)),
+                                  ),
+                                ).map((room) => {
+                                  const selected = (tour.assigned_room_numbers || []).includes(room);
+                                  return (
+                                    <button
+                                      key={`tour-${index}-room-${room}`}
+                                      type="button"
+                                      onClick={() => {
+                                        const updated = [...(parsedData.tours || [])];
+                                        const curr = updated[index].assigned_room_numbers || [];
+                                        updated[index].assigned_room_numbers = selected
+                                          ? curr.filter((r) => r !== room)
+                                          : [...curr, room];
+                                        setParsedData({ ...parsedData, tours: updated });
+                                      }}
+                                      className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-semibold border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                        selected
+                                          ? "bg-primary text-primary-foreground border-primary"
+                                          : "bg-background text-muted-foreground border-border hover:text-foreground"
+                                      }`}
+                                    >
+                                      {room}
+                                    </button>
+                                  );
+                                })}
+                                {(parsedData.passengers || [])
+                                  .filter((p) => Boolean(p.name?.trim()))
+                                  .map((p, pIdx) => {
+                                    const pName = p.name!.trim();
+                                    const selected = (tour.assigned_passenger_names || []).includes(pName);
+                                    return (
+                                      <button
+                                        key={`tour-${index}-pax-${pIdx}`}
+                                        type="button"
+                                        onClick={() => {
+                                          const updated = [...(parsedData.tours || [])];
+                                          const curr = updated[index].assigned_passenger_names || [];
+                                          updated[index].assigned_passenger_names = selected
+                                            ? curr.filter((n) => n !== pName)
+                                            : [...curr, pName];
+                                          setParsedData({ ...parsedData, tours: updated });
+                                        }}
+                                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-medium border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                          selected
+                                            ? "bg-secondary text-secondary-foreground border-primary"
+                                            : "bg-background text-muted-foreground border-border hover:text-foreground"
+                                        }`}
+                                      >
+                                        {pName}
+                                      </button>
+                                    );
+                                  })}
+                              </div>
                             </div>
                           )}
                         </div>

@@ -1,5 +1,16 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-675: Fechamento de Auditoria Zero-Trust P0 Money, Escopo Familiar/Quarto em Voucher/Viagem e Migração Apple HIG (`PasswordField` / `NumericField`)
+- **Data (ISO):** 2026-12-20
+- **ID da Decisão:** DEC-675
+- **Contexto:** Após `DEC-668`–`DEC-670`, a auditoria de completude identificou: (1) 4 violações `[P0-MONEY-1000X]` em `src/routes/workspace.marketing.brindes.tsx` (`Number(...replace(",", ".")) * 100` em vez de `CurrencyField` em centavos); (2) ausência de controles editáveis para `traveler_role` (`titular`/`acompanhante`/`crianca`/`bebe`/`pet`), `room_number`, `family_group`, `guardian_name` e escopo de passeios/transfers (`assigned_room_numbers`/`assigned_passenger_names`) na revisão do importador de voucher (`voucher-parties-review-section.tsx`, `operator-voucher-import-sheet.tsx`) e na gestão de viagem (`workspace.turismo.viagens.$id.tsx`, `trip-post-sale-editors.tsx`, `saveTripPassenger`); (3) inputs `type="password"` crus e inputs numéricos com clamp/fallback imediato no `onChange`.
+- **Decisão Adotada:**
+  1. **Zero-Trust P0 Money (`src/routes/workspace.marketing.brindes.tsx`):** Migrados 4 campos monetários (`Custo Unit.`, `Orçamento Máx.`, `Mínimo`, `Máximo`) para `<CurrencyField entryMode="free" />` operando diretamente em centavos inteiros.
+  2. **Família, Quarto, Guardião & Escopo de Serviços (`voucher-parties-review-section.tsx`, `operator-voucher-import-sheet.tsx`, `workspace.turismo.viagens.$id.tsx`, `trip-post-sale-editors.tsx`, `travel-lifecycle.functions.ts`):** Adicionados seletores de `Papel no Grupo`, `Quarto / UH`, `Família / Núcleo` e `Responsável (Criança/Pet)`, alternância `Cards / Lista` agrupada por quarto/família na aba `Viajantes` e vinculação `assigned_room_numbers`/`assigned_passenger_names` em transfers e passeios no importador e no editor operacional pós-venda, com persistência completa em `saveTripPassenger`.
+  3. **Apple HIG (`PasswordField` / `NumericField`):** Migrados 25 campos `type="password"` para `PasswordField` (`MarketingByokVaultPanel.tsx`, `travel-gds-connectors-panel.tsx`, `admin-master.ads-network.tsx`, `workspace.configuracoes.integracoes.tsx`) e 8 campos numéricos com clamp imediato para `NumericField` (`service-editor-sheet.tsx`, `travel-qualification-and-signers-sheet.tsx`, `travel-promo-flyer-modal.tsx`, `InlineSalesSpreadsheetAndGoalsPanel.tsx`).
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261217-APPLE-INPUTS-E2E-REFACTOR.md`, `docs/specs/SPEC-20261220-TRAVELER-FAMILY-ROOM-SCOPING-E2E.md`, `AGENTS.md` (B.4–B.11, B.25, B.31, DL-01..DL-32).
+- **Consequências:** `check-zero-trust-invariants` (`0` violações), `design-lint --ratchet` (`0/2760`), `check-bff-table-contracts` (`0` ausentes), `check-circular-deps` (`0` ciclos), `check-type-duplications` (`0` duplicações), `contrast-audit` (aprovado), `dead-code-detector --ci` (`0` órfãos) e `vitest` (`11/11` testes nas 3 suítes executadas).
+
 ## DEC-674: Reconciliação SQL (`copilot_semantic_memory`/`copilot_action_approvals`) & Validação Honesta de Conector E-mail
 - **Data (ISO):** 2026-12-18
 - **ID da Decisão:** DEC-674

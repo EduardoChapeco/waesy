@@ -3,7 +3,7 @@ import { useState } from "react";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { getAgencySalesAndCommissionConfigFn } from "@/services/travel-pre-boarding-and-commissions.functions";
-import { ArrowLeft, Plane, Building2, Users, FileText, Ticket, Calendar, Phone, Mail, Copy, Check, ExternalLink, Plus, Printer, Download, Luggage, Shield, ShieldCheck, Clock, Car, RefreshCw, FileCheck2, Loader2, Compass, AlertTriangle, CheckCircle2, Trash2, Edit2, CreditCard, Receipt, ShieldAlert, DollarSign, Building, Barcode, Calculator, Smartphone, UserPlus, ScanLine } from "lucide-react";
+import { ArrowLeft, Plane, Building2, Users, FileText, Ticket, Calendar, Phone, Mail, Copy, Check, ExternalLink, Plus, Printer, Download, Luggage, Shield, ShieldCheck, Clock, Car, RefreshCw, FileCheck2, Loader2, Compass, AlertTriangle, CheckCircle2, Trash2, Edit2, CreditCard, Receipt, ShieldAlert, DollarSign, Building, Barcode, Calculator, Smartphone, UserPlus, ScanLine, LayoutGrid, List } from "lucide-react";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/design-system/components";
@@ -41,6 +41,7 @@ import { exportElementAsPdf } from "@/lib/pdf-export";
 import { forceLoadElementImages } from "@/lib/canvas/cors-safe-image";
 import { formatMoney } from "@/lib/money";
 import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
+import { groupTravelersByFamilyOrRoom, type TravelerRole } from "@/lib/travel/traveler-family-scoping";
 import { FAMOUS_HOTEL_PRESETS } from "@/lib/tourism/hotel-presets";
 import { CancellationPenaltyCalculatorDialog } from "@/components/turismo/cancellation-penalty-calculator-dialog";
 import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
@@ -299,6 +300,7 @@ function WorkspaceTripDetailPage() {
   });
 
   // Modal de Passageiro
+  const [passengerViewMode, setPassengerViewMode] = useState<"cards" | "list">("cards");
   const [isPassengerSheetOpen, setIsPassengerSheetOpen] = useState(false);
   const [passengerForm, setPassengerForm] = useState({
     id: undefined as string | undefined,
@@ -312,6 +314,10 @@ function WorkspaceTripDetailPage() {
     phone: "",
     seatNumber: "",
     isLeadPassenger: false,
+    roomNumber: "",
+    familyGroup: "",
+    travelerRole: "acompanhante" as TravelerRole,
+    guardianName: "",
     notes: "",
   });
 
@@ -377,7 +383,11 @@ function WorkspaceTripDetailPage() {
           email: data.email || undefined,
           phone: data.phone || undefined,
           seatNumber: data.seatNumber || undefined,
-          isLeadPassenger: data.isLeadPassenger,
+          isLeadPassenger: data.travelerRole === "titular" || data.isLeadPassenger,
+          roomNumber: data.roomNumber || undefined,
+          familyGroup: data.familyGroup || undefined,
+          travelerRole: data.travelerRole,
+          guardianName: data.guardianName || undefined,
           notes: data.notes || undefined,
         },
       }),
@@ -616,12 +626,19 @@ function WorkspaceTripDetailPage() {
       phone: "",
       seatNumber: "",
       isLeadPassenger: false,
+      roomNumber: "",
+      familyGroup: "",
+      travelerRole: "acompanhante",
+      guardianName: "",
       notes: "",
     });
     setIsPassengerSheetOpen(true);
   };
 
   const openEditPassenger = (pax: TripPassengerDTO) => {
+    const rawPax = pax as any;
+    const role: TravelerRole =
+      rawPax.traveler_role || (pax.is_lead_passenger ? "titular" : "acompanhante");
     setPassengerForm({
       id: pax.id,
       fullName: pax.full_name || "",
@@ -633,7 +650,11 @@ function WorkspaceTripDetailPage() {
       email: pax.email || "",
       phone: pax.phone || "",
       seatNumber: pax.seat_number || "",
-      isLeadPassenger: pax.is_lead_passenger || false,
+      isLeadPassenger: pax.is_lead_passenger || role === "titular",
+      roomNumber: rawPax.room_number || rawPax.documents_metadata?.room_number || "",
+      familyGroup: rawPax.family_group || rawPax.documents_metadata?.family_group || "",
+      travelerRole: role,
+      guardianName: rawPax.guardian_name || rawPax.documents_metadata?.guardian_name || "",
       notes: pax.notes || "",
     });
     setIsPassengerSheetOpen(true);
@@ -822,6 +843,38 @@ function WorkspaceTripDetailPage() {
                 className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer shadow-xs"
               >
                 <Plus className="size-4 sm:size-3.5" />
+            <div className="flex items-center gap-2 pt-2">
+              <div className="inline-flex rounded-lg border border-border bg-muted/40 p-1">
+                <button
+                  type="button"
+                  onClick={() => setPassengerViewMode("cards")}
+                  className={`inline-flex items-center gap-1 px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-md text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    passengerViewMode === "cards"
+                      ? "bg-background text-foreground border border-border"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <LayoutGrid className="size-3.5" /> Cards
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPassengerViewMode("list")}
+                  className={`inline-flex items-center gap-1 px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-md text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    passengerViewMode === "list"
+                      ? "bg-background text-foreground border border-border"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <List className="size-3.5" /> Lista
+                </button>
+              </div>
+              <Button
+                type="button"
+                variant="default"
+                onClick={openNewPassenger}
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+              >
+                <Plus className="size-4" />
                 <span>Novo Passageiro</span>
               </Button>
             </div>
@@ -843,9 +896,98 @@ function WorkspaceTripDetailPage() {
                 Cadastrar Passageiro Titular
               </Button>
             </div>
+          ) : passengerViewMode === "list" ? (
+            <div className="space-y-4">
+              {groupTravelersByFamilyOrRoom(
+                aggregate.passengers.map((p: any) => ({
+                  id: p.id,
+                  name: p.full_name,
+                  full_name: p.full_name,
+                  document_type: p.document_type,
+                  document: p.document,
+                  document_expiry: p.document_expiry,
+                  birth_date: p.birth_date,
+                  is_lead: p.is_lead_passenger,
+                  room_number: p.room_number || p.documents_metadata?.room_number,
+                  family_group: p.family_group || p.documents_metadata?.family_group,
+                  traveler_role: p.traveler_role || p.documents_metadata?.traveler_role,
+                  guardian_name: p.guardian_name || p.documents_metadata?.guardian_name,
+                  ticket_number: p.documents_metadata?.ticket_number,
+                  raw: p,
+                })),
+              ).map((group) => (
+                <div key={group.groupKey} className="space-y-2">
+                  <div className="flex items-center justify-between px-1">
+                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      {group.groupLabel}
+                    </span>
+                    <Badge variant="outline" className="text-xs">
+                      {group.members.length} viajante(s)
+                    </Badge>
+                  </div>
+                  <div className="divide-y divide-border/60 rounded-lg border border-border/60 bg-muted/10">
+                    {group.members.map((member: any) => {
+                      const pax = member.raw as TripPassengerDTO;
+                      return (
+                        <div
+                          key={pax.id}
+                          className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-foreground">{pax.full_name}</span>
+                              {member.traveler_role === "titular" && (
+                                <Badge variant="outline" className="text-xs font-bold text-primary border-primary/30">
+                                  Titular
+                                </Badge>
+                              )}
+                              {member.traveler_role === "crianca" && (
+                                <Badge variant="outline" className="text-xs">Criança</Badge>
+                              )}
+                              {member.traveler_role === "bebe" && (
+                                <Badge variant="outline" className="text-xs">Bebê</Badge>
+                              )}
+                              {member.traveler_role === "pet" && (
+                                <Badge variant="outline" className="text-xs">Pet</Badge>
+                              )}
+                              {member.guardian_name && (
+                                <span className="text-xs text-muted-foreground">
+                                  Resp.: <strong className="text-foreground">{member.guardian_name}</strong>
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
+                              {pax.document && <span className="font-mono">{pax.document_type?.toUpperCase() || "DOC"}: {pax.document}</span>}
+                              {member.ticket_number && <span className="font-mono">ETK: {member.ticket_number}</span>}
+                              {pax.birth_date && <span>Nasc.: {formatIsoDatePtBr(pax.birth_date)}</span>}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              onClick={() => openEditPassenger(pax)}
+                              className="size-11 p-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              <Edit2 className="size-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {aggregate.passengers.map((pax) => {
+                const rawPax = pax as any;
+                const paxRole = rawPax.traveler_role || (pax.is_lead_passenger ? "titular" : "acompanhante");
+                const paxRoom = rawPax.room_number || rawPax.documents_metadata?.room_number;
+                const paxFamily = rawPax.family_group || rawPax.documents_metadata?.family_group;
+                const paxGuardian = rawPax.guardian_name || rawPax.documents_metadata?.guardian_name;
                 const validity = checkDocumentValidity(pax.document_expiry, trip.travel_start_date);
                 const docTypeLabel =
                   pax.document_type === "passport"
@@ -866,14 +1008,34 @@ function WorkspaceTripDetailPage() {
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <span className="font-bold text-foreground text-sm">{pax.full_name}</span>
-                            {pax.is_lead_passenger && (
+                            {paxRole === "titular" && (
                               <Badge variant="outline" className="text-xs font-bold text-primary border-primary/30">
                                 Titular
                               </Badge>
                             )}
+                            {paxRole === "crianca" && (
+                              <Badge variant="outline" className="text-xs">Criança</Badge>
+                            )}
+                            {paxRole === "bebe" && (
+                              <Badge variant="outline" className="text-xs">Bebê</Badge>
+                            )}
+                            {paxRole === "pet" && (
+                              <Badge variant="outline" className="text-xs">Pet</Badge>
+                            )}
+                            {paxRoom && (
+                              <Badge variant="secondary" className="text-xs">{paxRoom}</Badge>
+                            )}
+                            {paxFamily && (
+                              <Badge variant="outline" className="text-xs">{paxFamily}</Badge>
+                            )}
                           </div>
+                          {paxGuardian && (
+                            <span className="text-xs text-muted-foreground block mt-1">
+                              Responsável: <strong className="text-foreground">{paxGuardian}</strong>
+                            </span>
+                          )}
                           <span className="text-xs text-muted-foreground/75 text-muted-foreground">
                             {pax.nationality && (
                               <>
@@ -2917,6 +3079,57 @@ function WorkspaceTripDetailPage() {
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-border/60">
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Papel no Grupo</Label>
+                <select
+                  value={passengerForm.travelerRole}
+                  onChange={(e) => {
+                    const role = e.target.value as TravelerRole;
+                    setPassengerForm((p) => ({
+                      ...p,
+                      travelerRole: role,
+                      isLeadPassenger: role === "titular",
+                    }));
+                  }}
+                  className="w-full h-11 sm:h-9 px-3 text-xs rounded-lg border border-input bg-background text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="titular">Titular do Quarto</option>
+                  <option value="acompanhante">Acompanhante</option>
+                  <option value="crianca">Criança</option>
+                  <option value="bebe">Bebê</option>
+                  <option value="pet">Pet</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Quarto / UH</Label>
+                <Input
+                  value={passengerForm.roomNumber}
+                  onChange={(e) => setPassengerForm((p) => ({ ...p, roomNumber: e.target.value }))}
+                  placeholder="Ex: Quarto 1"
+                  className="h-11 sm:h-9 text-xs rounded-lg"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Família / Núcleo</Label>
+                <Input
+                  value={passengerForm.familyGroup}
+                  onChange={(e) => setPassengerForm((p) => ({ ...p, familyGroup: e.target.value }))}
+                  placeholder="Ex: Família Silva"
+                  className="h-11 sm:h-9 text-xs rounded-lg"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Responsável (Criança/Pet)</Label>
+                <Input
+                  value={passengerForm.guardianName}
+                  onChange={(e) => setPassengerForm((p) => ({ ...p, guardianName: e.target.value }))}
+                  placeholder="Nome do titular responsável"
+                  className="h-11 sm:h-9 text-xs rounded-lg"
+                />
+              </div>
+            </div>
+
             <div className="flex items-center gap-2 pt-2">
               <label
                 htmlFor="isLeadCheck"
@@ -2926,7 +3139,13 @@ function WorkspaceTripDetailPage() {
                   type="checkbox"
                   id="isLeadCheck"
                   checked={passengerForm.isLeadPassenger}
-                  onChange={(e) => setPassengerForm((p) => ({ ...p, isLeadPassenger: e.target.checked }))}
+                  onChange={(e) =>
+                    setPassengerForm((p) => ({
+                      ...p,
+                      isLeadPassenger: e.target.checked,
+                      travelerRole: e.target.checked ? "titular" : p.travelerRole === "titular" ? "acompanhante" : p.travelerRole,
+                    }))
+                  }
                   className="size-5 rounded border-border text-primary focus-visible:ring-2 focus-visible:ring-primary"
                 />
                 <span>Passageiro Titular / Responsável pela Reserva</span>

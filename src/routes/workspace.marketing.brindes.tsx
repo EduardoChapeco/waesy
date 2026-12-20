@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Gift, Plus, Package, CheckCircle2, XCircle, Copy, AlertTriangle, Download, History } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,17 +32,17 @@ function WorkspaceGiftsManagerPage() {
 
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
-  const [unitCostReais, setUnitCostReais] = useState("");
+  const [unitCostCents, setUnitCostCents] = useState<number | undefined>(undefined);
   const [stockQty, setStockQty] = useState("");
   const [savingItem, setSavingItem] = useState(false);
 
   const [campName, setCampName] = useState("");
   const [campBasis, setCampBasis] = useState<"net" | "gross">("net");
-  const [campBudgetReais, setCampBudgetReais] = useState("");
+  const [campBudgetCents, setCampBudgetCents] = useState<number | undefined>(undefined);
   const [campTerms, setCampTerms] = useState("");
   const [tierLabel, setTierLabel] = useState("");
-  const [tierMinReais, setTierMinReais] = useState("");
-  const [tierMaxReais, setTierMaxReais] = useState("");
+  const [tierMinCents, setTierMinCents] = useState<number | undefined>(undefined);
+  const [tierMaxCents, setTierMaxCents] = useState<number | undefined>(undefined);
   const [tierMode, setTierMode] = useState<"auto" | "choose_one" | "choose_n">("auto");
   const [tierGiftId, setTierGiftId] = useState("");
   const [tierGiftQty, setTierGiftQty] = useState("1");
@@ -49,7 +50,7 @@ function WorkspaceGiftsManagerPage() {
 
   async function handleAddCatalogItem(e: React.FormEvent) {
     e.preventDefault();
-    const costCents = Math.max(0, Math.round((Number(unitCostReais.replace(",", ".")) || 0) * 100));
+    const costCents = Math.max(0, Math.round(unitCostCents ?? 0));
     const stockAvailable = Math.max(0, Math.floor(Number(stockQty) || 0));
     setSavingItem(true);
     try {
@@ -65,7 +66,7 @@ function WorkspaceGiftsManagerPage() {
       });
       setSku("");
       setName("");
-      setUnitCostReais("");
+      setUnitCostCents(undefined);
       setStockQty("");
       await qc.invalidateQueries({ queryKey: ["gift-dashboard-overview"] });
       toast.success("Brinde cadastrado no estoque.");
@@ -135,11 +136,9 @@ function WorkspaceGiftsManagerPage() {
       toast.error("Selecione um brinde do catálogo para a faixa.");
       return;
     }
-    const minCents = Math.max(0, Math.round((Number(tierMinReais.replace(",", ".")) || 0) * 100));
-    const maxRaw = tierMaxReais.trim();
-    const maxCents = maxRaw ? Math.max(minCents, Math.round((Number(maxRaw.replace(",", ".")) || 0) * 100)) : null;
-    const budgetRaw = campBudgetReais.trim();
-    const budgetCents = budgetRaw ? Math.max(0, Math.round((Number(budgetRaw.replace(",", ".")) || 0) * 100)) : null;
+    const minCents = Math.max(0, Math.round(tierMinCents ?? 0));
+    const maxCents = tierMaxCents !== undefined ? Math.max(minCents, Math.round(tierMaxCents)) : null;
+    const budgetCents = campBudgetCents !== undefined ? Math.max(0, Math.round(campBudgetCents)) : null;
 
     setSavingCampaign(true);
     try {
@@ -176,11 +175,11 @@ function WorkspaceGiftsManagerPage() {
         },
       });
       setCampName("");
-      setCampBudgetReais("");
+      setCampBudgetCents(undefined);
       setCampTerms("");
       setTierLabel("");
-      setTierMinReais("");
-      setTierMaxReais("");
+      setTierMinCents(undefined);
+      setTierMaxCents(undefined);
       await qc.invalidateQueries({ queryKey: ["gift-dashboard-overview"] });
       toast.success("Campanha de brindes criada.");
     } catch (err: any) {
@@ -327,7 +326,7 @@ function WorkspaceGiftsManagerPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="gift-cost">Custo Unit. (R$)</Label>
-              <Input id="gift-cost" required value={unitCostReais} onChange={(e) => setUnitCostReais(e.target.value)} className="h-11" />
+              <CurrencyField id="gift-cost" entryMode="free" required value={unitCostCents} onChange={setUnitCostCents} className="h-11" />
             </div>
             <div className="space-y-2">
               <Label htmlFor="gift-stock">Estoque Inicial</Label>
@@ -394,7 +393,7 @@ function WorkspaceGiftsManagerPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="camp-budget">Orçamento Máx. (R$)</Label>
-                <Input id="camp-budget" value={campBudgetReais} onChange={(e) => setCampBudgetReais(e.target.value)} className="h-11" />
+                <CurrencyField id="camp-budget" entryMode="free" value={campBudgetCents} onChange={setCampBudgetCents} className="h-11" />
               </div>
             </div>
 
@@ -405,11 +404,11 @@ function WorkspaceGiftsManagerPage() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="tier-min">Mínimo (R$)</Label>
-                <Input id="tier-min" required value={tierMinReais} onChange={(e) => setTierMinReais(e.target.value)} className="h-11" />
+                <CurrencyField id="tier-min" entryMode="free" required value={tierMinCents} onChange={setTierMinCents} className="h-11" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="tier-max">Máximo (R$)</Label>
-                <Input id="tier-max" value={tierMaxReais} onChange={(e) => setTierMaxReais(e.target.value)} placeholder="Sem teto" className="h-11" />
+                <CurrencyField id="tier-max" entryMode="free" value={tierMaxCents} onChange={setTierMaxCents} placeholder="Sem teto" className="h-11" />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="tier-mode">Regra de Escolha</Label>

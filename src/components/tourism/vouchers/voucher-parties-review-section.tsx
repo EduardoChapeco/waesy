@@ -628,9 +628,29 @@ export function VoucherPartiesReviewSection({
                     <span className="text-xs font-bold text-foreground">
                       {pax.name || `Passageiro ${index + 1}`}
                     </span>
-                    {pax.is_lead && (
+                    {(pax.traveler_role === "titular" || pax.is_lead) && (
                       <Badge variant="secondary" className="text-xs">
                         Titular
+                      </Badge>
+                    )}
+                    {pax.traveler_role === "crianca" && (
+                      <Badge variant="outline" className="text-xs">
+                        Criança
+                      </Badge>
+                    )}
+                    {pax.traveler_role === "bebe" && (
+                      <Badge variant="outline" className="text-xs">
+                        Bebê
+                      </Badge>
+                    )}
+                    {pax.traveler_role === "pet" && (
+                      <Badge variant="outline" className="text-xs">
+                        Pet
+                      </Badge>
+                    )}
+                    {pax.room_number && (
+                      <Badge variant="outline" className="text-xs">
+                        {pax.room_number}
                       </Badge>
                     )}
                     {isContractor && (
@@ -805,6 +825,72 @@ export function VoucherPartiesReviewSection({
                         className="text-xs h-11 sm:h-9 uppercase font-mono"
                       />
                     )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-border/60">
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                      Papel no Grupo
+                    </label>
+                    <select
+                      value={pax.traveler_role || (pax.is_lead ? "titular" : "acompanhante")}
+                      onChange={(e) => {
+                        const role = e.target.value as "titular" | "acompanhante" | "crianca" | "bebe" | "pet";
+                        updatePassengerField(index, {
+                          traveler_role: role,
+                          is_lead: role === "titular",
+                        });
+                      }}
+                      className="w-full text-xs h-11 sm:h-9 px-3 rounded-md border border-input bg-background text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <option value="titular">Titular do Quarto</option>
+                      <option value="acompanhante">Acompanhante</option>
+                      <option value="crianca">Criança</option>
+                      <option value="bebe">Bebê</option>
+                      <option value="pet">Pet</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                      Quarto / UH
+                    </label>
+                    <Input
+                      value={pax.room_number || ""}
+                      onChange={(e) => updatePassengerField(index, { room_number: e.target.value })}
+                      placeholder="Ex: Quarto 1"
+                      className="text-xs h-11 sm:h-9"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                      Família / Núcleo
+                    </label>
+                    <Input
+                      value={pax.family_group || ""}
+                      onChange={(e) => updatePassengerField(index, { family_group: e.target.value })}
+                      placeholder="Ex: Família Silva"
+                      className="text-xs h-11 sm:h-9"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-muted-foreground block mb-1">
+                      Responsável (Criança/Pet)
+                    </label>
+                    <Input
+                      list={`guardians-${index}`}
+                      value={pax.guardian_name || ""}
+                      onChange={(e) => updatePassengerField(index, { guardian_name: e.target.value })}
+                      placeholder="Nome do titular responsável"
+                      className="text-xs h-11 sm:h-9"
+                    />
+                    <datalist id={`guardians-${index}`}>
+                      {passengers
+                        .filter((other, otherIdx) => otherIdx !== index && other.name && other.traveler_role !== "crianca" && other.traveler_role !== "bebe" && other.traveler_role !== "pet")
+                        .map((other, optIdx) => (
+                          <option key={optIdx} value={other.name} />
+                        ))}
+                    </datalist>
                   </div>
                 </div>
               </div>

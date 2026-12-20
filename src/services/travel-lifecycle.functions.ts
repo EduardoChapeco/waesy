@@ -3492,6 +3492,10 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
       phone: z.string().optional().nullable(),
       seatNumber: z.string().optional().nullable(),
       isLeadPassenger: z.boolean().default(false),
+      roomNumber: z.string().optional().nullable(),
+      familyGroup: z.string().optional().nullable(),
+      travelerRole: z.enum(["titular", "acompanhante", "crianca", "bebe", "pet"]).optional().nullable(),
+      guardianName: z.string().optional().nullable(),
       notes: z.string().optional().nullable(),
     })
   )
@@ -3512,6 +3516,7 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
       throw new Error("Acesso negado: viagem pertence a outra loja.");
     }
 
+    const resolvedRole = data.travelerRole || (data.isLeadPassenger ? "titular" : "acompanhante");
     const payload = {
       trip_id: data.tripId,
       full_name: data.fullName.trim(),
@@ -3523,7 +3528,11 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
       email: data.email || null,
       phone: data.phone || null,
       seat_number: data.seatNumber || null,
-      is_lead_passenger: data.isLeadPassenger,
+      is_lead_passenger: resolvedRole === "titular" || data.isLeadPassenger,
+      room_number: data.roomNumber?.trim() || null,
+      family_group: data.familyGroup?.trim() || null,
+      traveler_role: resolvedRole,
+      guardian_name: data.guardianName?.trim() || null,
       notes: data.notes || null,
     };
 

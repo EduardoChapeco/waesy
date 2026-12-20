@@ -410,41 +410,113 @@ export function TripOperationalStructureEditor({
             </Button>
           </div>
           {transfers.map((tr, idx) => (
-            <div key={idx} className="p-2 rounded-lg border border-border/70 bg-muted/20 flex items-center gap-2">
-              <Input
-                placeholder="Descrição / Rota"
-                value={tr.title || tr.name || tr.description || tr.route || ""}
-                onChange={(e) =>
-                  setTransfers((prev) =>
-                    prev.map((it, i) =>
-                      i === idx
-                        ? { ...it, name: e.target.value, title: e.target.value, description: e.target.value }
-                        : it,
+            <div key={idx} className="p-2 rounded-lg border border-border/70 bg-muted/20 space-y-2">
+              <div className="flex items-center gap-2">
+                <Input
+                  placeholder="Descrição / Rota"
+                  value={tr.title || tr.name || tr.description || tr.route || ""}
+                  onChange={(e) =>
+                    setTransfers((prev) =>
+                      prev.map((it, i) =>
+                        i === idx
+                          ? { ...it, name: e.target.value, title: e.target.value, description: e.target.value }
+                          : it,
+                      ),
+                    )
+                  }
+                  className="h-11 text-xs flex-1"
+                />
+                <Input
+                  type="date"
+                  value={tr.date || tr.service_date || ""}
+                  onChange={(e) =>
+                    setTransfers((prev) =>
+                      prev.map((it, i) => (i === idx ? { ...it, date: e.target.value, service_date: e.target.value } : it)),
+                    )
+                  }
+                  className="h-11 text-xs w-36"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setTransfers((prev) => prev.filter((_, i) => i !== idx))}
+                  aria-label="Remover transfer"
+                  className="h-11 w-11 min-h-11 text-destructive cursor-pointer"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+              {aggregate.passengers.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-xs text-muted-foreground font-semibold">Escopo (vazio = todos):</span>
+                  {Array.from(
+                    new Set(
+                      aggregate.passengers
+                        .map((p: any) => (p.room_number || p.documents_metadata?.room_number || "").trim())
+                        .filter(Boolean),
                     ),
-                  )
-                }
-                className="h-11 text-xs flex-1"
-              />
-              <Input
-                type="date"
-                value={tr.date || tr.service_date || ""}
-                onChange={(e) =>
-                  setTransfers((prev) =>
-                    prev.map((it, i) => (i === idx ? { ...it, date: e.target.value, service_date: e.target.value } : it)),
-                  )
-                }
-                className="h-11 text-xs w-36"
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => setTransfers((prev) => prev.filter((_, i) => i !== idx))}
-                aria-label="Remover transfer"
-                className="h-11 w-11 min-h-11 text-destructive cursor-pointer"
-              >
-                <Trash2 className="size-4" />
-              </Button>
+                  ).map((room) => {
+                    const selected = (tr.assigned_room_numbers || []).includes(room);
+                    return (
+                      <button
+                        key={`edit-tr-${idx}-room-${room}`}
+                        type="button"
+                        onClick={() =>
+                          setTransfers((prev) =>
+                            prev.map((it, i) => {
+                              if (i !== idx) return it;
+                              const curr = it.assigned_room_numbers || [];
+                              return {
+                                ...it,
+                                assigned_room_numbers: selected ? curr.filter((r: string) => r !== room) : [...curr, room],
+                              };
+                            }),
+                          )
+                        }
+                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          selected
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        {room}
+                      </button>
+                    );
+                  })}
+                  {aggregate.passengers
+                    .filter((p) => Boolean(p.full_name?.trim()))
+                    .map((p) => {
+                      const pName = p.full_name.trim();
+                      const selected = (tr.assigned_passenger_names || []).includes(pName);
+                      return (
+                        <button
+                          key={`edit-tr-${idx}-pax-${p.id}`}
+                          type="button"
+                          onClick={() =>
+                            setTransfers((prev) =>
+                              prev.map((it, i) => {
+                                if (i !== idx) return it;
+                                const curr = it.assigned_passenger_names || [];
+                                return {
+                                  ...it,
+                                  assigned_passenger_names: selected ? curr.filter((n: string) => n !== pName) : [...curr, pName],
+                                };
+                              }),
+                            )
+                          }
+                          className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-medium border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            selected
+                              ? "bg-secondary text-secondary-foreground border-primary"
+                              : "bg-background text-muted-foreground border-border"
+                          }`}
+                        >
+                          {pName}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -462,29 +534,101 @@ export function TripOperationalStructureEditor({
             </Button>
           </div>
           {tours.map((to, idx) => (
-            <div key={idx} className="p-2 rounded-lg border border-border/70 bg-muted/20 flex items-center gap-2">
-              <Input
-                placeholder="Nome do Passeio"
-                value={to.title || to.name || to.description || ""}
-                onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, title: e.target.value, name: e.target.value } : it)))}
-                className="h-11 text-xs flex-1"
-              />
-              <Input
-                type="date"
-                value={to.date || to.tour_date || ""}
-                onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, date: e.target.value, tour_date: e.target.value } : it)))}
-                className="h-11 text-xs w-36"
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={() => setTours((prev) => prev.filter((_, i) => i !== idx))}
-                aria-label="Remover passeio"
-                className="h-11 w-11 min-h-11 text-destructive cursor-pointer"
-              >
-                <Trash2 className="size-4" />
-              </Button>
+            <div key={idx} className="p-2 rounded-lg border border-border/70 bg-muted/20 space-y-2">
+              <div className="flex items-center gap-2">
+                <Input
+                  placeholder="Nome do Passeio"
+                  value={to.title || to.name || to.description || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, title: e.target.value, name: e.target.value } : it)))}
+                  className="h-11 text-xs flex-1"
+                />
+                <Input
+                  type="date"
+                  value={to.date || to.tour_date || ""}
+                  onChange={(e) => setTours((prev) => prev.map((it, i) => (i === idx ? { ...it, date: e.target.value, tour_date: e.target.value } : it)))}
+                  className="h-11 text-xs w-36"
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setTours((prev) => prev.filter((_, i) => i !== idx))}
+                  aria-label="Remover passeio"
+                  className="h-11 w-11 min-h-11 text-destructive cursor-pointer"
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              </div>
+              {aggregate.passengers.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-xs text-muted-foreground font-semibold">Escopo (vazio = todos):</span>
+                  {Array.from(
+                    new Set(
+                      aggregate.passengers
+                        .map((p: any) => (p.room_number || p.documents_metadata?.room_number || "").trim())
+                        .filter(Boolean),
+                    ),
+                  ).map((room) => {
+                    const selected = (to.assigned_room_numbers || []).includes(room);
+                    return (
+                      <button
+                        key={`edit-to-${idx}-room-${room}`}
+                        type="button"
+                        onClick={() =>
+                          setTours((prev) =>
+                            prev.map((it, i) => {
+                              if (i !== idx) return it;
+                              const curr = it.assigned_room_numbers || [];
+                              return {
+                                ...it,
+                                assigned_room_numbers: selected ? curr.filter((r: string) => r !== room) : [...curr, room],
+                              };
+                            }),
+                          )
+                        }
+                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          selected
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        {room}
+                      </button>
+                    );
+                  })}
+                  {aggregate.passengers
+                    .filter((p) => Boolean(p.full_name?.trim()))
+                    .map((p) => {
+                      const pName = p.full_name.trim();
+                      const selected = (to.assigned_passenger_names || []).includes(pName);
+                      return (
+                        <button
+                          key={`edit-to-${idx}-pax-${p.id}`}
+                          type="button"
+                          onClick={() =>
+                            setTours((prev) =>
+                              prev.map((it, i) => {
+                                if (i !== idx) return it;
+                                const curr = it.assigned_passenger_names || [];
+                                return {
+                                  ...it,
+                                  assigned_passenger_names: selected ? curr.filter((n: string) => n !== pName) : [...curr, pName],
+                                };
+                              }),
+                            )
+                          }
+                          className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-medium border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            selected
+                              ? "bg-secondary text-secondary-foreground border-primary"
+                              : "bg-background text-muted-foreground border-border"
+                          }`}
+                        >
+                          {pName}
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
             </div>
           ))}
         </div>

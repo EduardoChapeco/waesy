@@ -6,6 +6,7 @@ import { getAdNetworkTreasuryMetrics, listAllNetworkCampaignsAdmin, getGlobalAdN
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
@@ -784,8 +785,7 @@ function AdminAdsNetworkPage() {
                 </div>
                 <div className="space-y-1">
                   <span className="text-2xs text-muted-foreground font-medium">Meta App Secret:</span>
-                  <Input
-                    type="password"
+                  <PasswordField
                     placeholder={(globalConfig as any)?.meta_app_secret_configured ? "App Secret salvo no cofre" : "App Secret"}
                     value={metaAppSecretInput}
                     onChange={(e) => setMetaAppSecretInput(e.target.value)}
@@ -797,8 +797,7 @@ function AdminAdsNetworkPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <span className="text-2xs text-muted-foreground font-medium">Meta Access Token (System User):</span>
-                  <Input
-                    type="password"
+                  <PasswordField
                     placeholder={globalConfig?.meta_access_token_masked || "EAAB..."}
                     value={metaTokenInput}
                     onChange={(e) => setMetaTokenInput(e.target.value)}
@@ -807,8 +806,7 @@ function AdminAdsNetworkPage() {
                 </div>
                 <div className="space-y-1">
                   <span className="text-2xs text-muted-foreground font-medium">Webhook Verify Token:</span>
-                  <Input
-                    type="password"
+                  <PasswordField
                     placeholder={globalConfig?.meta_webhook_verify_token_configured ? "Verify Token salvo" : "Token Webhook"}
                     value={metaVerifyTokenInput}
                     onChange={(e) => setMetaVerifyTokenInput(e.target.value)}
@@ -866,8 +864,7 @@ function AdminAdsNetworkPage() {
                 </div>
                 <div className="space-y-1">
                   <span className="text-2xs text-muted-foreground font-medium">Google OAuth Client Secret:</span>
-                  <Input
-                    type="password"
+                  <PasswordField
                     placeholder={(globalConfig as any)?.google_client_secret_configured ? "Client Secret salvo" : "GOCSPX-..."}
                     value={googleClientSecretInput}
                     onChange={(e) => setGoogleClientSecretInput(e.target.value)}
@@ -879,8 +876,7 @@ function AdminAdsNetworkPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <span className="text-2xs text-muted-foreground font-medium">Developer Token:</span>
-                  <Input
-                    type="password"
+                  <PasswordField
                     placeholder={globalConfig?.google_developer_token_masked || "Dev Token"}
                     value={googleDevTokenInput}
                     onChange={(e) => setGoogleDevTokenInput(e.target.value)}
