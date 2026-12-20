@@ -69,6 +69,15 @@ describe("SPEC-20261217 — Refatoração Total do App Oficial & App Studio", ()
       "floating_pill",
       "solid",
       "minimal",
+      "chatgpt_dock",
+      "instagram_bar",
+      "center_fab",
+      "glass_morphism",
+      "pill_indicator",
+      "split_island",
+      "underline_modern",
+      "vertical_notch",
+      "compact_icons",
     ]);
 
     const shellSrc = readRepoFile("src/components/branded-app/branded-app-shell.tsx");

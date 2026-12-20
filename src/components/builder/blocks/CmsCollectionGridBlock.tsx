@@ -68,12 +68,40 @@ export const CmsCollectionGridBlock: React.FC<CmsCollectionGridBlockProps> = ({
       ? rawItems
       : rawItems.filter((it: any) => !it?.status || it.status === "published");
 
-    return visibleItems.map((it: any) => ({
-      ...it,
-      ...(it?.data && typeof it.data === "object" ? it.data : {}),
-      id: it.id,
-      title: it.title || it.data?.title || "Item",
-    }));
+    return visibleItems.map((it: any) => {
+      const payload = it?.data && typeof it.data === "object" ? it.data : {};
+      const resolvedTitle =
+        it.title ||
+        payload.title ||
+        payload.titulo ||
+        payload.name ||
+        payload.nome ||
+        Object.values(payload).find((v) => typeof v === "string" && v.trim().length > 0) ||
+        "Item";
+      const resolvedSubtitle =
+        it.subtitle ||
+        payload.subtitle ||
+        payload.subtitulo ||
+        payload.description ||
+        payload.descricao;
+      const resolvedPrice = it.price ?? payload.price ?? payload.preco;
+      const resolvedImageUrl =
+        it.image_url ||
+        it.imageUrl ||
+        payload.image_url ||
+        payload.imageUrl ||
+        payload.imagem ||
+        payload.foto;
+      return {
+        ...it,
+        ...payload,
+        id: it.id,
+        title: resolvedTitle,
+        ...(resolvedSubtitle ? { subtitle: resolvedSubtitle } : {}),
+        ...(resolvedPrice !== undefined && resolvedPrice !== null ? { price: resolvedPrice } : {}),
+        ...(resolvedImageUrl ? { image_url: resolvedImageUrl } : {}),
+      };
+    });
   }, [cmsItems, matchedCollection, isEditing]);
 
   if (items.length === 0 && !isEditing && data?.showEmptyState === false) {

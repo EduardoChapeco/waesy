@@ -27,8 +27,14 @@ describe("Governança de Planos e Módulos por Vertical (Multi-Tenant)", () => {
     expect(isStoreModuleActive(store, "module_omnichannel_whatsapp")).toBe(true);
     expect(isStoreModuleActive(store, "module_ai_copilot_voice")).toBe(true);
     expect(isStoreModuleActive(store, "module_financial_erp")).toBe(true);
-    expect(isStoreModuleActive(store, "module_tourism_studio")).toBe(true);
-    // Food delivery e ads booster não estão no plano professional padrão
+    // Módulos verticais (turismo / food delivery) ficam isolados por nicho/SKU no plano professional
+    expect(isStoreModuleActive(store, "module_tourism_studio")).toBe(false);
+    expect(
+      isStoreModuleActive(
+        { plan_tier: "professional", business_type: "tourism", vertical_sku: "waesy_tourism_pro", settings: {} },
+        "module_tourism_studio",
+      ),
+    ).toBe(true);
     expect(isStoreModuleActive(store, "module_food_delivery")).toBe(false);
   });
 

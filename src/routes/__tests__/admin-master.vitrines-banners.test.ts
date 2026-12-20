@@ -7,7 +7,7 @@ describe("Admin Master Vitrines & Banners CMS (Onda 11 - DEC-170)", () => {
   it("deve conter a opção de layout 'rail_feature_card' no seletor de vitrines (iFood-Style)", () => {
     const featureCardOption = LAYOUT_OPTIONS.find((opt) => opt.id === "rail_feature_card");
     expect(featureCardOption).toBeDefined();
-    expect(featureCardOption?.label).toContain("iFood-Style");
+    expect(featureCardOption?.label).toContain("Card Vertical Líder");
   });
 
   it("deve conter a opção de layout 'rail_lead_banner' no seletor de vitrines", () => {

@@ -33,6 +33,7 @@ vi.mock("@tanstack/react-router", () => ({
   useRouterState: () => ({ location: { pathname: "/" } }),
   useParams: () => ({ id: "id-1", slug: "minha-loja" }),
   useSearch: () => ({}),
+  useLoaderData: () => state.loaderData,
 }));
 
 const { mockModuleProxy } = vi.hoisted(() => ({
@@ -180,21 +181,30 @@ describe("M2 Contract — Desbloqueio de 9 rotas pai (13 rotas filhas) com <Outl
   });
 
   const parentRoutes = [
-    { name: "admin-master.seguranca.certificados (desbloqueia .$id)", route: CertificadosRoute },
-    { name: "workspace.catalogo.colecoes (desbloqueia .index, .novo, .$id)", route: ColecoesRoute },
-    { name: "workspace.eventos.$id (desbloqueia .checkin, .subpaineis)", route: EventosIdRoute },
-    { name: "workspace.marketing.anuncios (desbloqueia .novo)", route: AnunciosRoute },
-    { name: "workspace.relatorios (desbloqueia .gastronomia, .metas)", route: RelatoriosRoute },
-    { name: "workspace.turismo.grupos.$id (desbloqueia .embarque)", route: GruposIdRoute },
-    { name: "_store.conta.lojas (desbloqueia .nova)", route: ContaLojasRoute },
-    { name: "_store.criar-negocio (desbloqueia .avancado)", route: CriarNegocioRoute },
-    { name: "_store.loja.$slug (desbloqueia .senha)", route: LojaSlugRoute },
+    { name: "admin-master.seguranca.certificados (desbloqueia .$id)", route: CertificadosRoute, loaderData: {} },
+    { name: "workspace.catalogo.colecoes (desbloqueia .index, .novo, .$id)", route: ColecoesRoute, loaderData: {} },
+    {
+      name: "workspace.eventos.$id (desbloqueia .checkin, .subpaineis)",
+      route: EventosIdRoute,
+      loaderData: { store: { primary_niche_id: "events", segment: "events" } },
+    },
+    { name: "workspace.marketing.anuncios (desbloqueia .novo)", route: AnunciosRoute, loaderData: {} },
+    { name: "workspace.relatorios (desbloqueia .gastronomia, .metas)", route: RelatoriosRoute, loaderData: {} },
+    {
+      name: "workspace.turismo.grupos.$id (desbloqueia .embarque)",
+      route: GruposIdRoute,
+      loaderData: { store: { primary_niche_id: "tourism", segment: "tourism" } },
+    },
+    { name: "_store.conta.lojas (desbloqueia .nova)", route: ContaLojasRoute, loaderData: {} },
+    { name: "_store.criar-negocio (desbloqueia .avancado)", route: CriarNegocioRoute, loaderData: {} },
+    { name: "_store.loja.$slug (desbloqueia .senha)", route: LojaSlugRoute, loaderData: {} },
   ];
 
   it.each(parentRoutes)(
     "$name renderiza <Outlet /> imediatamente quando existe rota filha ativa",
-    ({ route }) => {
+    ({ route, loaderData }) => {
       state.childMatches = [{ id: "active-child-route", routeId: "child" }];
+      state.loaderData = loaderData;
       const Comp = (route as any).options?.component || (route as any).component;
       expect(typeof Comp).toBe("function");
 

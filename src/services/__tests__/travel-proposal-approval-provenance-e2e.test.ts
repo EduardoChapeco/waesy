@@ -295,6 +295,7 @@ describe("travel-proposal approval provenance — E2E truth & anti-false-positiv
             return chain;
           },
           eq: () => chain,
+          in: () => chain,
           limit: () => chain,
           maybeSingle: async () => {
             if (table === "travel_proposals") {
@@ -340,6 +341,7 @@ describe("travel-proposal approval provenance — E2E truth & anti-false-positiv
         const chain: any = {
           select: () => chain,
           eq: () => chain,
+          in: () => chain,
           limit: () => chain,
           maybeSingle: async () => {
             if (table === "travel_proposals") {

@@ -350,7 +350,7 @@ describe("Omni-Builder Audit Matrix, Block Consolidation & Inline Inspector", ()
         onClose={vi.fn()}
       />,
     );
-    expect(themePanelHtml).toContain("Aplicar Brand Kit Oficial");
+    expect(themePanelHtml).toContain("Aplicar Identidade Visual");
     expect(themePanelHtml).toContain("Fundo Global da Página");
     expect(themePanelHtml).toContain("Imagem Fixa ao Rolar");
     expect(themePanelHtml).toContain("Família de Títulos");

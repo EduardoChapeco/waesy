@@ -568,6 +568,7 @@ const GROUP_TURISMO_PROMOTIONS: NavGroup = {
     { path: "/workspace/match-time", label: "MatchTime", icon: Flame },
     { path: "/workspace/marketing/fidelidade", label: "Fidelidade", icon: Award },
     { path: "/workspace/marketing/gift-cards", label: "Gift Cards", icon: Gift },
+    { path: "/workspace/marketing/brindes", label: "Brindes", icon: Gift },
   ],
 };
 
@@ -816,6 +817,7 @@ const GROUP_MARKETING_PROMOTIONS: NavGroup = {
     { path: "/workspace/match-time", label: "MatchTime", icon: Flame },
     { path: "/workspace/marketing/fidelidade", label: "Fidelidade", icon: Award },
     { path: "/workspace/marketing/gift-cards", label: "Gift Cards", icon: Gift },
+    { path: "/workspace/marketing/brindes", label: "Brindes", icon: Gift },
     { path: "/workspace/marketing/carrinhos", label: "Abandonos", icon: ShoppingCart },
   ],
 };

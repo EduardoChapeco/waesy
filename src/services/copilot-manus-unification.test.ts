@@ -170,6 +170,7 @@ describe("SPEC-20261113-COPILOT-MANUS-E2E-UNIFICATION — Regressão Ponta a Pon
       "user-abc",
       "mcp_ext:crm-local:buscar_cliente",
       { doc: "123" },
+      { storeId: null },
     );
     expect(mcpBuiltinMock).not.toHaveBeenCalled();
     expect(result.fsmPhase).toBe("COMPLETED");
