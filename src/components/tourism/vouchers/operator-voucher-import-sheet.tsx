@@ -1128,14 +1128,24 @@ export function OperatorVoucherImportSheet({
                               Localizador PNR:
                             </label>
                             <Input
-                              value={flight.locator || ""}
+                              value={flight.locator || flight.airline_locator || flight.gds_locator || ""}
                               onChange={(e) => {
+                                const nextCode = e.target.value.toUpperCase();
                                 const updated = [...parsedData.flights];
-                                updated[index].locator = e.target.value.toUpperCase();
+                                updated[index].locator = nextCode;
+                                updated[index].airline_locator = nextCode;
                                 setParsedData({ ...parsedData, flights: updated });
                               }}
-                              className="text-xs h-8 uppercase font-mono"
+                              placeholder="Ex: XK9P2M"
+                              className="text-xs h-11 min-h-11 sm:h-9 sm:min-h-0 uppercase font-mono"
                             />
+                            {(flight.airline_locator || flight.gds_locator) && (
+                              <span className="text-3xs text-muted-foreground font-mono block mt-1">
+                                {flight.airline_locator ? `Cia: ${flight.airline_locator}` : ""}
+                                {flight.airline_locator && flight.gds_locator ? " · " : ""}
+                                {flight.gds_locator ? `GDS: ${flight.gds_locator}` : ""}
+                              </span>
+                            )}
                           </div>
                           <div>
                             <label className="text-xs font-bold text-muted-foreground block mb-1">

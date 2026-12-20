@@ -24,6 +24,9 @@ export interface NormalizedExtractedFlight {
   airline?: string;
   airline_name?: string;
   flight_number?: string;
+  locator?: string;
+  airline_locator?: string;
+  gds_locator?: string;
   origin_iata?: string;
   origin_city?: string;
   destination_iata?: string;
@@ -617,12 +620,24 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
         (f.destination_city ? String(f.destination_city).trim() : undefined) ||
         (destIata ? KNOWN_AIRPORT_CITIES[destIata] : undefined);
 
+      const cleanLoc = (v: unknown): string | undefined => {
+        if (typeof v !== "string") return undefined;
+        const t = v.trim().toUpperCase();
+        return t && !["NULL", "NONE", "N/A", "NA", "ABC123", "SWBDQT"].includes(t) ? t : undefined;
+      };
+      const airlineLocator = cleanLoc(f.airline_locator);
+      const gdsLocator = cleanLoc(f.gds_locator);
+      const primaryLocator = cleanLoc(f.locator) || airlineLocator || gdsLocator;
+
       return {
         leg: f.leg || (resolvedType === "return" ? "volta" : "ida"),
         type: resolvedType,
         airline: f.airline || f.airline_name || undefined,
         airline_name: f.airline_name || f.airline || undefined,
         flight_number: f.flight_number ? String(f.flight_number).trim() : undefined,
+        ...(primaryLocator ? { locator: primaryLocator } : {}),
+        ...(airlineLocator ? { airline_locator: airlineLocator } : {}),
+        ...(gdsLocator ? { gds_locator: gdsLocator } : {}),
         origin_iata: originIata,
         origin_city: resolvedOriginCity,
         destination_iata: destIata,
@@ -723,6 +738,9 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
       prev.connections_count = mergedStops;
       prev.connection_wait = mergedDetails[0]?.layover_duration || prev.connection_wait;
       prev.layover_duration = mergedDetails[0]?.layover_duration || prev.layover_duration;
+      prev.airline_locator = prev.airline_locator || curr.airline_locator;
+      prev.gds_locator = prev.gds_locator || curr.gds_locator;
+      prev.locator = prev.locator || curr.locator || prev.airline_locator || prev.gds_locator;
     } else {
       flights.push(curr);
     }

@@ -13274,6 +13274,21 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
 - **Fundamentação Teórica:** `docs/specs/SPEC-20261217-APPLE-INPUTS-E2E-REFACTOR.md`, `AGENTS.md` (B.4–B.11, B.25–B.31).
 - **Consequências:** `centsDiv100Value` reduzido de `50` para `1`; `0` violações em `design-lint --ratchet`, `contrast-audit`, `check-zero-trust-invariants`, `check-bff-table-contracts`, `check-circular-deps`, `dead-code-detector` e `check-type-duplications`. Backlog residual mapeado: `67` clamps secundários, `45` campos `password` internos restantes e `332` datas/horários secundários.
 
+---
+
+### DEC-668: Extrator Determinístico & Escalonamento Híbrido de Localizadores Aéreos (PNR/GDS/Cia) e E-Tickets nos Motores OCR
+- **Data (ISO):** `2026-12-20`
+- **ID da Decisão:** DEC-668
+- **Contexto:** Confirmações de reserva e vouchers aéreos importados via OCR deixavam `locator`/`airline_locator`/`gds_locator` e `ticket_number` vazios por: (1) descarte silencioso em `normalizeExtractedQuoteResult`, (2) ausência de verificação de PNR/e-ticket no gatilho de escalonamento para Visão IA em `parseOperatorVoucherAI` / `processOperatorQuoteOcr` / `parseUniversalDocumentOCR`, (3) falta de backfill determinístico por companhia aérea e e-ticket de 13 dígitos, e (4) exibição restrita a `flight.locator` em `operator-voucher-import-sheet.tsx`.
+- **Decisão Adotada:**
+  1. Criado `src/lib/tourism/aviation-locator-extractor.ts` (`extractAviationLocatorsFromText`, `extractEticketsFromText`, `isValidAirPnrCode`, `backfillFlightLocatorsAndTickets`) com associação por companhia aérea (`LATAM`, `GOL`, `Azul`, `TAP`, etc.), códigos GDS e e-tickets IATA de 13 dígitos com proximidade por passageiro.
+  2. Preservados e coalescidos `locator`, `airline_locator` e `gds_locator` em `src/lib/tourism/quote-ocr-normalizer.ts`.
+  3. Atualizados `parseOperatorVoucherAI` / `applyParsedVoucherToTrip` (`src/services/travel-lifecycle.functions.ts`), `processOperatorQuoteOcr` (`src/services/travel-operator-ocr.functions.ts`) e `parseUniversalDocumentOCR` (`src/services/multimodal-ocr.functions.ts`) para escalar para Visão IA quando faltarem PNRs/e-tickets e aplicar backfill determinístico + registro separado de PNR e GDS em `trip_confirmation_items`.
+  4. Atualizado `src/components/tourism/vouchers/operator-voucher-import-sheet.tsx` para exibir e editar o localizador coalescido (`locator || airline_locator || gds_locator`).
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261220-AVIATION-LOCATOR-ETICKET-OCR-E2E.md`, `AGENTS.md` (B.1–B.11).
+- **Consequências:** Cobertura completa de extração, normalização, revisão UI e persistência de localizadores por companhia aérea e bilhetes IATA sem regressões nos gates estáticos.
+
+
 
 
 ---

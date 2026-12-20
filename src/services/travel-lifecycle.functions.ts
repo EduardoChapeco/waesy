@@ -2315,6 +2315,8 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
 
       // Verifica se o resultado fast-text perdeu seções críticas presentes no texto extraído
       const textLooksAviation = /\b(?:a[ée]reo|voo|latam|azul|gol|etk|bilhete|\([A-Z]{3}\))\b/i.test(combinedExtractedText);
+      const textLooksPnr = /\b(?:localizador|pnr|record\s+locator|c[óo]d(?:igo)?(?:\s+de)?\s+reserva|airline\s+(?:ref|locator))\b/i.test(combinedExtractedText);
+      const textLooksEticket = /(?:e-?ticket|etk|bilhete(?:\s+a[ée]reo)?)\s*[:#\-]?\s*\d{3}[\s\-]?\d{10}|\b(?:001|045|057|074|127|577|957)[\s\-]?\d{10}\b/i.test(combinedExtractedText);
       const textLooksHotel = /\b(?:hotel|resort|pousada|hospedagem|check-?in)\b/i.test(combinedExtractedText);
       const textLooksTransfer = /\b(?:traslado|transfer|receptivo|translado|in\s*\/\s*out|aeroporto\s*\/\s*hotel)\b/i.test(combinedExtractedText);
       const textLooksTour = /\b(?:passeio|city\s*tour|excurs[aã]o|ingresso|combo\s*flex|parque|atra[cç][aã]o)\b/i.test(combinedExtractedText);
@@ -2322,7 +2324,16 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
       const textLooksMoney = /\b(?:R\$|BRL|US\$|USD)\s*[\d.,]+/i.test(combinedExtractedText);
       const textHasCpf = /\b\d{3}\.?\d{3}\.?\d{3}-\d{2}\b/.test(combinedExtractedText);
       const fastPaxList = Array.isArray(sanitizedFast?.passengers) ? sanitizedFast!.passengers : [];
+      const fastFlightsList = Array.isArray(sanitizedFast?.flights) ? sanitizedFast!.flights : [];
       const fastContractorsList = Array.isArray(sanitizedFast?.contractors) ? sanitizedFast!.contractors : [];
+      const fastMissingFlightLocator =
+        textLooksPnr &&
+        fastFlightsList.length > 0 &&
+        fastFlightsList.some((fl: any) => !fl?.locator && !fl?.airline_locator && !fl?.gds_locator);
+      const fastMissingEticket =
+        textLooksEticket &&
+        fastPaxList.length > 0 &&
+        !fastPaxList.some((p: any) => Boolean(p?.ticket_number));
       const fastHasAnyCpf =
         Boolean(sanitizedFast?.client_document) ||
         fastPaxList.some((p: any) => Boolean(p?.cpf || p?.document)) ||
@@ -2330,7 +2341,9 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
       const fastResultIncomplete = Boolean(
         sanitizedFast &&
           (fastPaxList.length === 0 ||
-            (textLooksAviation && (!Array.isArray(sanitizedFast.flights) || sanitizedFast.flights.length === 0)) ||
+            (textLooksAviation && fastFlightsList.length === 0) ||
+            fastMissingFlightLocator ||
+            fastMissingEticket ||
             (textLooksHotel && (!Array.isArray(sanitizedFast.hotels) || sanitizedFast.hotels.length === 0)) ||
             (textLooksTransfer && (!Array.isArray(sanitizedFast.transfers) || sanitizedFast.transfers.length === 0)) ||
             (textLooksTour && (!Array.isArray(sanitizedFast.tours) || sanitizedFast.tours.length === 0)) ||
@@ -2492,6 +2505,21 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
           } catch {
             // Não-bloqueante
           }
+        }
+
+        // Backfill determinístico e coalescência de Localizadores PNR/GDS por Cia + E-Tickets de 13 dígitos
+        try {
+          const { backfillFlightLocatorsAndTickets } = await import("@/lib/tourism/aviation-locator-extractor");
+          const aviationResolved = backfillFlightLocatorsAndTickets({
+            text: combinedExtractedText,
+            flights: dto.flights,
+            passengers: dto.passengers,
+            generalLocator: dto.general_locator,
+          });
+          dto.flights = aviationResolved.flights;
+          dto.passengers = aviationResolved.passengers;
+        } catch {
+          // Não-bloqueante
         }
 
         // Enriquecimento determinístico + CRM tenant-scoped + cruzamento bidirecional Contratante ⇄ Passageiro
@@ -2871,13 +2899,26 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
           });
         }
         if (Array.isArray(parsed.flights)) {
+          const seenFlightCodes = new Set<string>();
           for (const fl of parsed.flights as any[]) {
-            const realLoc = sanitizePlaceholderCode(fl?.locator || fl?.airline_locator || fl?.gds_locator);
-            if (realLoc) {
+            const airlineLoc = sanitizePlaceholderCode(fl?.airline_locator || fl?.locator);
+            const gdsLoc = sanitizePlaceholderCode(fl?.gds_locator);
+            const providerLabel = fl?.airline || parsed.operator_name || "Companhia Aérea";
+            if (airlineLoc && !seenFlightCodes.has(airlineLoc)) {
+              seenFlightCodes.add(airlineLoc);
               locatorCandidates.push({
                 itemType: "flight",
-                providerName: fl?.airline || parsed.operator_name || "Companhia Aérea",
-                code: realLoc,
+                providerName: `${providerLabel} (PNR)`,
+                code: airlineLoc,
+                serviceDate: fl?.date || null,
+              });
+            }
+            if (gdsLoc && !seenFlightCodes.has(gdsLoc)) {
+              seenFlightCodes.add(gdsLoc);
+              locatorCandidates.push({
+                itemType: "flight",
+                providerName: `${providerLabel} (GDS)`,
+                code: gdsLoc,
                 serviceDate: fl?.date || null,
               });
             }

@@ -690,10 +690,16 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
 
     // Verifica se o JSON text-only ficou estruturalmente incompleto em relação ao documento (ex: PDF tabular sem voos ou sem total)
     const textLooksAviation = /\b(?:a[ée]reo|voo|iata|embarque|desembarque|\([A-Z]{3}\))\b/i.test(effectiveText);
+    const textLooksPnr = /\b(?:localizador|pnr|record\s+locator|c[óo]d(?:igo)?(?:\s+de)?\s+reserva|airline\s+(?:ref|locator))\b/i.test(effectiveText);
     const textLooksHotel = /\b(?:hotel|resort|pousada|hospedagem|check-?in)\b/i.test(effectiveText);
     const textLooksTransfer = /\b(?:traslado|transfer|receptivo)\b/i.test(effectiveText);
     const textHasMoney = /\b(?:R\$|BRL|US\$|USD)\s*[\d.,]+/i.test(effectiveText);
     const rawGrossCents = Number(rawJson?.gross_price_cents || 0);
+    const rawFlightsMissingLocator =
+      textLooksPnr &&
+      Array.isArray(rawJson?.flights) &&
+      rawJson.flights.length > 0 &&
+      rawJson.flights.some((fl: any) => !fl?.locator && !fl?.airline_locator && !fl?.gds_locator);
     const rawHotelsArePlaceholder =
       !Array.isArray(rawJson?.hotels) ||
       rawJson.hotels.length === 0 ||
@@ -706,6 +712,7 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
     const textResultIncomplete = Boolean(
       rawJson &&
         ((textLooksAviation && (!Array.isArray(rawJson.flights) || rawJson.flights.length === 0)) ||
+          rawFlightsMissingLocator ||
           (textLooksHotel && rawHotelsArePlaceholder) ||
           (textLooksTransfer && (!Array.isArray(rawJson.transfers) || rawJson.transfers.length === 0)) ||
           !rawJson.origin ||
@@ -1071,6 +1078,16 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       rawJson.infants_count = rawJson.infants_count ?? rawJson.infants ?? rawJson.bebes;
 
       rawJson = normalizeExtractedQuoteResult(rawJson);
+      if (effectiveText && Array.isArray(rawJson?.flights) && rawJson.flights.length > 0) {
+        const { backfillFlightLocatorsAndTickets } = await import("@/lib/tourism/aviation-locator-extractor");
+        const resolved = backfillFlightLocatorsAndTickets({
+          text: effectiveText,
+          flights: rawJson.flights,
+          passengers: [],
+          generalLocator: rawJson.quote_reference_number,
+        });
+        rawJson.flights = resolved.flights;
+      }
 
       // Gate unico de datas: volta nunca antes da ida; voos herdam datas do periodo e tratam voo noturno.
       const sanitizedRange = sanitizeTripRange(rawJson.travel_start, rawJson.travel_end);

@@ -249,7 +249,14 @@ Texto extraído mecanicamente:${mechanicalText}`,
 
     // Camada 3 (Visão Computacional IA Multimodal): executa direto para scans/imagens/lotes grandes OU como fallback
     // automático caso a Camada 2 falhe ou retorne resultado vazio/incompleto.
-    if (isParsedResultEmpty(parsedOcrResult) && originalVisualPayloads.length > 0) {
+    const textHasFlightLocatorHint = /\b(?:localizador|pnr|record\s+locator|c[óo]d(?:igo)?(?:\s+de)?\s+reserva)\b/i.test(mechanicalText);
+    const fastMissingFlightLocator =
+      textHasFlightLocatorHint &&
+      Array.isArray(parsedOcrResult?.flightSegments) &&
+      parsedOcrResult.flightSegments.length > 0 &&
+      parsedOcrResult.flightSegments.some((seg) => !seg.locator);
+
+    if ((isParsedResultEmpty(parsedOcrResult) || fastMissingFlightLocator) && originalVisualPayloads.length > 0) {
       const callVisionUniversal = async (imgs: Array<{ mimeType: string; base64: string }>) => {
         const aiRes = await executeUnifiedAiCall({
           systemInstruction: SYSTEM_INSTRUCTION_OCR,
@@ -306,6 +313,21 @@ Texto extraído mecanicamente (fonte auxiliar; valide visualmente contra o docum
       throw new Error(
         "A leitura OCR não conseguiu extrair dados legíveis deste arquivo. Envie um PDF ou imagem mais nítida.",
       );
+    }
+
+    if (mechanicalText && Array.isArray(parsedOcrResult.flightSegments) && parsedOcrResult.flightSegments.length > 0) {
+      try {
+        const { backfillFlightLocatorsAndTickets } = await import("@/lib/tourism/aviation-locator-extractor");
+        const resolved = backfillFlightLocatorsAndTickets({
+          text: mechanicalText,
+          flights: parsedOcrResult.flightSegments,
+          passengers: [],
+          generalLocator: parsedOcrResult.code,
+        });
+        parsedOcrResult.flightSegments = resolved.flights;
+      } catch {
+        // Não-bloqueante
+      }
     }
 
     // Cobra tokens somente após extração real confirmada (evita cobrança por erro de IA).
