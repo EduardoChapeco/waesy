@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toSafePortalHref } from "@/lib/tourism/traveler-portal-normalization";
+import { TravelGenuiArtifactRenderer } from "@/components/chat/visual-blocks/TravelGenuiBlocks";
+import type { HydratedUIArtifact } from "@/lib/ai/genui-travel-schema";
 
 export interface GroupAlbumItem {
   id: string;
@@ -229,6 +231,7 @@ export interface CopilotMessageItem {
   content: string;
   citations?: string[];
   actions?: Array<{ label: string; actionKey: string }>;
+  artifact?: HydratedUIArtifact | null;
 }
 
 interface TravelerCopilotTabProps {
@@ -241,10 +244,10 @@ interface TravelerCopilotTabProps {
 }
 
 const QUICK_PROMPTS = [
+  "Monte um roteiro visual com mapa e passeios diferentes",
   "Qual minha franquia de bagagem?",
   "Quais os horários dos meus voos?",
   "Quais documentos preciso para embarcar?",
-  "Quais as regras de cancelamento?",
 ];
 
 export function TravelerCopilotTab({
@@ -300,6 +303,11 @@ export function TravelerCopilotTab({
             <div className="whitespace-pre-line leading-relaxed break-words">
               {msg.content}
             </div>
+            {msg.artifact && Array.isArray(msg.artifact.blocks) && msg.artifact.blocks.length > 0 && (
+              <div className="pt-3">
+                <TravelGenuiArtifactRenderer artifact={msg.artifact} />
+              </div>
+            )}
             {Array.isArray(msg.citations) && msg.citations.length > 0 && (
               <div className="flex flex-wrap gap-2 pt-1">
                 {msg.citations.map((c, cIdx) => (

@@ -1500,6 +1500,25 @@ export const createExtraTourVoucherForTrip = createServerFn({ method: 'POST' })
       });
     }
 
+    const { recordTripVersionAndTelemetry } = await import('@/lib/travel/trip-audit-recorder.server');
+    await recordTripVersionAndTelemetry({
+      supabase: db,
+      tripId: trip.id,
+      storeId,
+      actorId: identity.id,
+      actorName: identity.full_name || 'Equipe',
+      source: 'extra_tour_voucher',
+      summary: `Voucher extra de passeio emitido: ${data.title.trim()} (${voucherCode})`,
+      explicitChanges: [
+        {
+          field: `vouchers.${voucherCode}`,
+          label: 'Voucher Extra de Passeio',
+          before: '—',
+          after: normalizedTours.map((t) => t.title).join(', '),
+        },
+      ],
+    });
+
     return {
       success: true,
       voucherId: tvRes.data.id,
@@ -1669,6 +1688,19 @@ export const applyReaccommodationToTrip = createServerFn({ method: 'POST' })
       });
     }
 
+    const { recordTripVersionAndTelemetry } = await import('@/lib/travel/trip-audit-recorder.server');
+    await recordTripVersionAndTelemetry({
+      supabase: db,
+      tripId: trip.id,
+      storeId,
+      actorId: identity.id,
+      actorName: identity.full_name || 'Equipe',
+      source: 'reaccommodation',
+      summary: data.reasonNote?.trim() || 'Reacomodação / substituição aplicada via OCR',
+      beforeSnapshot: trip,
+      afterSnapshot: tripPatch,
+    });
+
     return {
       success: true,
       tripId: trip.id,
@@ -1715,6 +1747,25 @@ export const deleteTripVoucherById = createServerFn({ method: 'POST' })
         .eq('store_id', storeId)
         .eq('voucher_number', tv.voucher_code);
     }
+
+    const { recordTripVersionAndTelemetry } = await import('@/lib/travel/trip-audit-recorder.server');
+    await recordTripVersionAndTelemetry({
+      supabase: db,
+      tripId: data.tripId,
+      storeId,
+      actorId: identity.id,
+      actorName: identity.full_name || 'Equipe',
+      source: 'voucher_delete',
+      summary: `Voucher removido: ${tv.voucher_code || tv.id}`,
+      explicitChanges: [
+        {
+          field: `vouchers.${tv.voucher_code || tv.id}`,
+          label: 'Exclusão de Voucher',
+          before: tv.voucher_code || tv.id,
+          after: 'Removido',
+        },
+      ],
+    });
 
     return { success: true };
   });

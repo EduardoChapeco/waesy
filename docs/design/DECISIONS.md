@@ -1,5 +1,16 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-679: Alinhamento APIs InfoTravel/Wooba, Mescla Não-Destrutiva e Histórico de Versões & Telemetria de Viagem
+- **Data (ISO):** 2026-12-20
+- **ID da Decisão:** DEC-679
+- **Contexto:** Sincronizações de API (InfoTravel/Wooba) e edições pós-venda precisavam de: (1) alinhamento de conexões aéreas (`classifyFlightJourneyDirections`), localizadores (`airline_locator`/`gds_locator`) e papéis de viajantes (`inferTravelerRole`) direto nos conectores; (2) mescla não-destrutiva para não sobrescrever edições manuais (quartos, famílias, escopo de passeios/transfers, `portal_content`); (3) histórico granular de versões e telemetria administrativa (`audit_logs`) para cada alteração da viagem.
+- **Decisão Adotada:**
+  1. **Motor de Diff, Mescla & Telemetria (`src/lib/travel/trip-version-telemetry.ts`, `src/lib/travel/trip-audit-recorder.server.ts`):** Criados `computeTripStructureDiff`, `appendTripVersionEntry`, `mergeNonDestructiveCollection` e `recordTripVersionAndTelemetry` (gravando `portal_content.version_history` + `audit_logs`).
+  2. **Alinhamento InfoTravel & Wooba (`src/services/infotravel.ts`, `src/services/travel-wooba-connector.service.ts`):** `toInfotravelSnapshot` e `searchWoobaFlights` classificam trechos/conexões via `classifyFlightJourneyDirections`, preservam localizadores PNR/GDS e enriquecem papéis/quartos de viajantes; `applyInfotravelSnapshot` preserva customizações manuais via `mergeNonDestructiveCollection` e registra diff.
+  3. **Propagação & UI (`travel-lifecycle.functions.ts`, `travel-vouchers.functions.ts`, `workspace.turismo.viagens.$id.tsx`):** Todas as mutações (`updateTripOperationalStructure`, `updateTripPortalCustomization`, `saveTripPassenger`, `createExtraTourVoucherForTrip`, `applyReaccommodationToTrip`, `deleteTripVoucherById`) gravam versão/diff/telemetria; adicionada aba `Logs & Versões` no dossiê da viagem.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25, B.31), `docs/design/DESIGN.md`.
+- **Consequências:** Rastreabilidade total de alterações (manual, OCR, reacomodação, InfoTravel/Wooba, visibilidade de portal e viajantes) sem perda de edições manuais.
+
 ## DEC-678: Editabilidade Total Pós-Venda, Substituição/Reacomodação Seletiva via OCR e Exclusão Segura de Vouchers
 - **Data (ISO):** 2026-12-20
 - **ID da Decisão:** DEC-678
@@ -13565,3 +13576,16 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   4. **OCR / Normalizador (`travel-operator-ocr.functions.ts`, `quote-ocr-normalizer.ts`):** schema Zod e prompt atualizados para extração integral de pernas (incluindo terminais, aeronave, companhia operadora e bagagem por perna) sem truncar em 2 paradas; adicionada consolidação automática de pernas encadeadas da mesma direção (ex.: XAP→GRU, GRU→LIS, LIS→MAD, MAD→FCO).
 - **Fundamentação Teórica:** `AGENTS.md` (B.4, B.8, B.25, B.33).
 - **Consequências:** 37/37 testes Vitest aprovados em 6 suítes e `design-lint --ratchet` com 0 violações em 2.738 arquivos.
+
+---
+
+### DEC-679: Travel Generative UI Engine, Grafo Canônico Unificado e Planejador Vivo Dia a Dia
+- **Data (ISO):** `2026-12-20`
+- **ID da Decisão:** DEC-679
+- **Contexto:** Na aba `Destino & Roteiro` do Portal do Viajante (`/viajante/viagem/$id`), destinos sem pins manuais da agência (ex.: Salvador) exibiam estado vazio sem guia visual, sem roteiro personalizável dia a dia e sem exportação de paradas para Google Agenda / celular. O sistema já possuía `destinations`, `global_hotels` (`/turismo/hoteis/$slug`), `directory_listings` (`/places/$placeSlug`), `visual-blocks`, `widget-registry`, `sse.ts`, `MapLibreCanvas` e `travel-calendar-export.ts`.
+- **Decisão Adotada:**
+  1. **Banco (`supabase/migrations/20270912000000_travel_genui_canonical_places_and_itineraries.sql`):** criada `canonical_places` global com bridges não-destrutivos (`destination_id`, `global_hotel_id`, `directory_listing_id`) e FKs inversas opcionais, `canonical_place_sources`, `canonical_place_reviews` (com trigger de rating), `canonical_itinerary_templates`, `user_itineraries`/`user_itinerary_days`/`user_itinerary_items` (soft-hide `status='hidden'`), `ui_artifacts_cache`, RPC híbrida `resolve_canonical_place` (D2: Haversine + índice B-tree + `pg_trgm` + `pgvector`) e endurecimento de RLS (P0) em `destination_intelligence`, `travel_alerts` e `destination_reviews`.
+  2. **Contratos & Políticas (`src/lib/ai/source-policy-registry.ts`, `genui-travel-schema.ts`, `visual-document-whatsapp.ts`, `sse.ts`, `skill-registry.ts`):** 14 schemas Zod (`UIArtifactBlockSchema`), streaming `skeleton_block`/`hydrated_block`, política Zero-Trust (`default: deny`) por fonte/TTL, adapter WhatsApp e skills `travel-canonical-research` e `genui-visual-composition`.
+  3. **Serviços (`src/services/canonical-places.functions.ts`, `user-itinerary.functions.ts`, `travel-calendar-export.ts`):** pipeline `resolveCanonicalPlace`, `hydrateVisualArtifact` (batch SQL único / economia de tokens), `composeDeterministicDestinationGuide` (0 tokens, detecta travessia marítima sem rota rodoviária falsa), `deepResearchPlacesForDestination` (prompt-shield), planejador dia a dia e exportação `.ics` + deep link Google Calendar.
+  4. **UI & Propagação (`maplibre-canvas.tsx`, `TravelGenuiBlocks.tsx`, `CanonicalPlaceDetailSheet.tsx`, `LiveItineraryPlannerBoard.tsx`, `TravelerItineraryTab.tsx`, `_store.turismo.lugares.$slug.tsx`):** rotas GeoJSON no MapLibre (`dashed` para travessia marítima), `fitBounds`, pins numerados, propagação para `widget-registry.ts`, `copilot-message-renderer.tsx` e `structured-message-view.tsx`.
+- **Consequências:** 39/39 testes Vitest aprovados (5 suítes), 0 violações de `design-lint` nos arquivos criados/editados (0 P0, 0 P2, 0 P3 em `components/chat` e `components/tourism`), 0 erros TypeScript nos arquivos do escopo (erros pré-existentes apenas em `workspace.turismo.viagens.$id.tsx`).

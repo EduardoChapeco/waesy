@@ -23,12 +23,22 @@ export interface MapMarkerItem {
   category?: string;
   avatar_url?: string | null;
   image_url?: string | null;
+  orderIndex?: number;
+}
+
+export interface MapRouteLayer {
+  id: string;
+  coordinates: Array<[number, number]>; // [lng, lat]
+  dashed?: boolean;
+  color?: string;
 }
 
 export interface MapLibreCanvasProps {
   origin?: MapLocationPoint | null;
   destination?: MapLocationPoint | null;
   markers?: MapMarkerItem[];
+  routes?: MapRouteLayer[];
+  fitBoundsToMarkers?: boolean;
   selectedMarkerId?: string | null;
   onMarkerClick?: (marker: MapMarkerItem) => void;
   center?: { lat: number; lng: number } | [number, number];
@@ -47,6 +57,8 @@ export function MapLibreCanvas({
   origin = null,
   destination = null,
   markers = [],
+  routes = [],
+  fitBoundsToMarkers = false,
   selectedMarkerId = null,
   onMarkerClick,
   center = DEFAULT_CENTER,
@@ -238,7 +250,12 @@ export function MapLibreCanvas({
    (mediaUrl.startsWith("https://") ||
      mediaUrl.startsWith("http://") ||
      mediaUrl.startsWith("/"));
- if (isSafeMediaUrl) {
+ if (typeof m.orderIndex === "number" && m.orderIndex > 0) {
+ const numSpan = document.createElement("span");
+ numSpan.className = "text-xs font-bold font-mono text-primary-foreground bg-primary size-full rounded-lg flex items-center justify-center";
+ numSpan.textContent = String(m.orderIndex);
+ el.replaceChildren(numSpan);
+ } else if (isSafeMediaUrl) {
  const img = document.createElement("img");
  img.src = mediaUrl;
  img.className = "size-full rounded-lg object-cover";
@@ -286,6 +303,88 @@ export function MapLibreCanvas({
  });
  }
  }, [selectedMarkerId, isLoaded]);
+
+ // Render GeoJSON Route Polylines (walk / drive / dashed boat_ferry)
+ useEffect(() => {
+  const map = mapRef.current;
+  if (!map || !isLoaded) return;
+
+  const sourceId = "waesy-circuit-routes";
+  const solidLayerId = "waesy-circuit-routes-solid";
+  const dashedLayerId = "waesy-circuit-routes-dashed";
+
+  const features = routes
+    .filter((r) => Array.isArray(r.coordinates) && r.coordinates.length >= 2)
+    .map((r) => ({
+      type: "Feature" as const,
+      properties: {
+        id: r.id,
+        dashed: Boolean(r.dashed),
+      },
+      geometry: {
+        type: "LineString" as const,
+        coordinates: r.coordinates,
+      },
+    }));
+
+  const geojson = {
+    type: "FeatureCollection" as const,
+    features,
+  };
+
+  const primaryColor =
+    typeof window !== "undefined"
+      ? getComputedStyle(document.documentElement).getPropertyValue("--primary").trim()
+      : "";
+  const strokeColor = primaryColor || "currentColor";
+
+  if (map.getSource(sourceId)) {
+    map.getSource(sourceId).setData(geojson);
+  } else {
+    map.addSource(sourceId, { type: "geojson", data: geojson });
+    map.addLayer({
+      id: solidLayerId,
+      type: "line",
+      source: sourceId,
+      filter: ["==", ["get", "dashed"], false],
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": strokeColor, "line-width": 3, "line-opacity": 0.85 },
+    });
+    map.addLayer({
+      id: dashedLayerId,
+      type: "line",
+      source: sourceId,
+      filter: ["==", ["get", "dashed"], true],
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": strokeColor,
+        "line-width": 2.5,
+        "line-opacity": 0.7,
+        "line-dasharray": [2, 3],
+      },
+    });
+  }
+ }, [routes, isLoaded]);
+
+ // Fit bounds to markers when requested (multi-stop circuits)
+ useEffect(() => {
+  const map = mapRef.current;
+  const maplibregl = maplibreModuleRef.current;
+  if (!map || !maplibregl || !isLoaded || !fitBoundsToMarkers) return;
+  const valid = markers.filter((m) => Number.isFinite(m.lat) && Number.isFinite(m.lng));
+  if (valid.length === 0) return;
+  if (valid.length === 1) {
+    map.flyTo({ center: [valid[0].lng, valid[0].lat], zoom: 14, duration: 600 });
+    return;
+  }
+  const bounds = new maplibregl.LngLatBounds();
+  valid.forEach((m) => bounds.extend([m.lng, m.lat]));
+  map.fitBounds(bounds, {
+    padding: { top: 48, bottom: 48, left: 48, right: 48 },
+    maxZoom: 15,
+    duration: 700,
+  });
+ }, [markers, fitBoundsToMarkers, isLoaded]);
 
  // Fit bounds when both origin and destination are present
  useEffect(() => {

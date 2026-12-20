@@ -23,6 +23,10 @@ import { INFOTRAVEL_CONTRACT_VERSION, mapApiHotelToCanonical, mapApiFlightToCano
 import { assertSafeOperatorBaseUrl, sanitizePostgrestFilterValue } from "@/lib/security/operator-url-guard";
 import { safeEdgeFetch } from "@/lib/safe-edge-fetch";
 import { formatWafHtmlErrorDetail } from "@/lib/travel/gds-diagnostics";
+import { classifyFlightJourneyDirections } from "@/lib/tourism/proposal-normalization";
+import { inferTravelerRole } from "@/lib/travel/traveler-family-scoping";
+import { mergeNonDestructiveCollection } from "@/lib/travel/trip-version-telemetry";
+import { recordTripVersionAndTelemetry } from "@/lib/travel/trip-audit-recorder.server";
 
 // ── Erro estruturado para credenciais não configuradas ─────────────────────
 // O conector retorna códigos estruturados também para respostas HTTP não-2xx;
@@ -529,17 +533,45 @@ function toInfotravelSnapshot(providerResult: any, requestedBookingId: string): 
   const totalSale = Number.isFinite(totalAmountCents)
     ? totalAmountCents / 100
     : Number(normalized.total_sale ?? normalized.totalAmount ?? 0);
+  const rawFlights = Array.isArray(normalized.flights)
+    ? normalized.flights
+    : Array.isArray(providerResult?.bookingFlights)
+      ? providerResult.bookingFlights
+      : [];
+  const journeyDirs = classifyFlightJourneyDirections(rawFlights);
+  const enrichedFlights = rawFlights.map((fl: any, idx: number) => ({
+    ...fl,
+    direction: journeyDirs[idx]?.direction || fl.direction || (idx === 0 ? "ida" : "volta"),
+    leg: fl.leg || journeyDirs[idx]?.direction || (idx === 0 ? "ida" : "volta"),
+    airline_locator: fl.airline_locator || fl.airlineLocator || fl.locator || fl.pnr || undefined,
+    gds_locator: fl.gds_locator || fl.gdsLocator || undefined,
+    locator: fl.locator || fl.airline_locator || fl.gds_locator || fl.pnr || undefined,
+  }));
+
+  const rawPassengers = Array.isArray(normalized.passengers) ? normalized.passengers : [];
+  const enrichedPassengers = rawPassengers.map((pax: any, idx: number) => {
+    const inferredRole = pax.traveler_role || inferTravelerRole(pax, idx === 0);
+    return {
+      ...pax,
+      traveler_role: inferredRole,
+      is_lead: inferredRole === "titular" || Boolean(pax.is_lead || pax.is_lead_passenger),
+      room_number: pax.room_number || pax.roomNumber || pax.room || undefined,
+      family_group: pax.family_group || pax.familyGroup || undefined,
+      guardian_name: pax.guardian_name || pax.guardianName || undefined,
+    };
+  });
+
   return {
     bookingId,
     snapshot: {
       provider: "InfoTravel",
       contract_version: INFOTRAVEL_CONTRACT_VERSION,
       booking_id: bookingId,
-      flights: Array.isArray(normalized.flights) ? normalized.flights : Array.isArray(providerResult?.bookingFlights) ? providerResult.bookingFlights : [],
+      flights: enrichedFlights,
       hotels: Array.isArray(normalized.hotels) ? normalized.hotels : Array.isArray(providerResult?.bookingHotels) ? providerResult.bookingHotels : [],
       transfers: Array.isArray(normalized.transfers) ? normalized.transfers : [],
       tours: Array.isArray(normalized.tours) ? normalized.tours : Array.isArray(normalized.activities) ? normalized.activities : [],
-      passengers: Array.isArray(normalized.passengers) ? normalized.passengers : [],
+      passengers: enrichedPassengers,
       destination: normalized.destination || normalized.destination_city,
       travel_start: normalized.travel_start || normalized.travelStart,
       travel_end: normalized.travel_end || normalized.travelEnd,
@@ -557,8 +589,16 @@ async function applyInfotravelSnapshot(
   tripId: string,
   providerResult: any,
   requestedBookingId: string,
+  actor?: { id?: string | null; name?: string | null },
 ) {
   const { bookingId, snapshot } = toInfotravelSnapshot(providerResult, requestedBookingId);
+  const { data: beforeTrip } = await supabase
+    .from("tourism_trips")
+    .select("id, title, destination_city, travel_start_date, travel_end_date, status, flights, hotels, transfers, tours, portal_content, notes")
+    .eq("id", tripId)
+    .eq("store_id", agencyId)
+    .maybeSingle();
+
   const { data, error } = await supabase.rpc("apply_infotravel_booking", {
     p_trip_id: tripId,
     p_store_id: agencyId,
@@ -566,6 +606,65 @@ async function applyInfotravelSnapshot(
     p_snapshot: snapshot,
   });
   if (error || !data) throw new Error("Não foi possível aplicar a reserva InfoTravel de forma transacional: " + (error?.message || "retorno vazio"));
+
+  // Mescla não-destrutiva: preserva customizações manuais em voos, passeios, transfers e portal_content
+  const { data: afterTrip } = await supabase
+    .from("tourism_trips")
+    .select("id, title, destination_city, travel_start_date, travel_end_date, status, flights, hotels, transfers, tours, portal_content, notes")
+    .eq("id", tripId)
+    .eq("store_id", agencyId)
+    .maybeSingle();
+
+  if (beforeTrip && afterTrip) {
+    const mergedFlights = mergeNonDestructiveCollection<Record<string, any>>(
+      beforeTrip.flights as any[],
+      afterTrip.flights as any[],
+      (f, i) => `${f.flight_number || i}::${f.origin_iata || f.origin || ""}`,
+      ["baggage", "terminal", "gate", "airline_locator", "gds_locator"],
+    );
+    const mergedTours = mergeNonDestructiveCollection<Record<string, any>>(
+      beforeTrip.tours as any[],
+      afterTrip.tours as any[],
+      (t, i) => `${String(t.title || t.name || i).toLowerCase()}::${t.date || ""}`,
+      ["assigned_room_numbers", "assigned_passenger_names", "contact_phone", "meeting_point", "full_itinerary"],
+    );
+    const mergedTransfers = mergeNonDestructiveCollection<Record<string, any>>(
+      beforeTrip.transfers as any[],
+      afterTrip.transfers as any[],
+      (tr, i) => `${String(tr.title || tr.name || i).toLowerCase()}::${tr.date || ""}`,
+      ["assigned_room_numbers", "assigned_passenger_names", "emergency_phone"],
+    );
+
+    await supabase
+      .from("tourism_trips")
+      .update({
+        flights: mergedFlights,
+        tours: mergedTours,
+        transfers: mergedTransfers,
+        portal_content: beforeTrip.portal_content || afterTrip.portal_content || {},
+      })
+      .eq("id", tripId)
+      .eq("store_id", agencyId);
+
+    await recordTripVersionAndTelemetry({
+      supabase,
+      tripId,
+      storeId: agencyId,
+      actorId: actor?.id || null,
+      actorName: actor?.name || "InfoTravel API",
+      source: "infotravel_sync",
+      summary: `Sincronização InfoTravel (#${bookingId}) com mescla não-destrutiva`,
+      beforeSnapshot: beforeTrip,
+      afterSnapshot: {
+        ...afterTrip,
+        flights: mergedFlights,
+        tours: mergedTours,
+        transfers: mergedTransfers,
+      },
+      metadata: { booking_id: bookingId, provider: "InfoTravel" },
+    });
+  }
+
   const result = data as { booking_id?: unknown; passengers_applied?: unknown; confirmation_items_applied?: unknown };
   return {
     booking_id: String(result.booking_id || requestedBookingId),

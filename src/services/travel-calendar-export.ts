@@ -26,6 +26,17 @@ export interface CalendarHotelEvent {
   mealPlan?: string;
 }
 
+export interface CalendarItineraryStopEvent {
+  id: string;
+  title: string;
+  date?: string;
+  startTime?: string;
+  durationMinutes?: number;
+  location?: string;
+  notes?: string;
+  googleMapsUrl?: string;
+}
+
 export interface TripCalendarExportData {
   reservationCode: string;
   destination: string;
@@ -34,6 +45,38 @@ export interface TripCalendarExportData {
   travelEndDate?: string;
   flights?: CalendarFlightEvent[];
   hotel?: CalendarHotelEvent;
+  itineraryStops?: CalendarItineraryStopEvent[];
+}
+
+function addMinutesToTime(timeStr: string, minutesToAdd: number): string {
+  const [hRaw, mRaw] = timeStr.replace(/h/i, ":").split(":");
+  const total = Math.max(0, (Number(hRaw) || 9) * 60 + (Number(mRaw) || 0) + minutesToAdd);
+  const h = Math.floor(total / 60) % 24;
+  const m = total % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function buildGoogleCalendarEventUrl(event: {
+  title: string;
+  date?: string;
+  startTime?: string;
+  durationMinutes?: number;
+  location?: string;
+  details?: string;
+}): string {
+  const startTime = event.startTime || "09:00";
+  const endTime = addMinutesToTime(startTime, event.durationMinutes ?? 90);
+  const dtStart = formatIcsDateTime(event.date, startTime);
+  const dtEnd = formatIcsDateTime(event.date, endTime);
+  const params = new URLSearchParams({
+    action: "TEMPLATE",
+    text: event.title,
+    dates: `${dtStart}/${dtEnd}`,
+    ctz: "America/Sao_Paulo",
+  });
+  if (event.location) params.set("location", event.location);
+  if (event.details) params.set("details", event.details);
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
 /**
@@ -139,6 +182,36 @@ export function generateTripIcsContent(data: TripCalendarExportData): string {
       "STATUS:CONFIRMED",
       "END:VEVENT"
     );
+  }
+
+  // 3. Eventos do Roteiro Dia a Dia
+  if (data.itineraryStops && data.itineraryStops.length > 0) {
+    data.itineraryStops.forEach((stop, idx) => {
+      const stopDate = stop.date || data.travelStartDate;
+      const startTime = stop.startTime || "09:00";
+      const endTime = addMinutesToTime(startTime, stop.durationMinutes ?? 90);
+      const dtStart = formatIcsDateTime(stopDate, startTime);
+      const dtEnd = formatIcsDateTime(stopDate, endTime);
+      const uid = `stop-${data.reservationCode}-${stop.id || idx}@waesy.app`;
+      const descParts = [
+        stop.notes || "",
+        stop.googleMapsUrl ? `Como chegar: ${stop.googleMapsUrl}` : "",
+        `Destino: ${data.destination}`,
+      ].filter(Boolean);
+
+      lines.push(
+        "BEGIN:VEVENT",
+        `UID:${uid}`,
+        `DTSTAMP:${nowStamp}`,
+        `DTSTART:${dtStart}`,
+        `DTEND:${dtEnd}`,
+        `SUMMARY:${escapeIcsText(stop.title)}`,
+        `DESCRIPTION:${escapeIcsText(descParts.join("\n"))}`,
+        `LOCATION:${escapeIcsText(stop.location || data.destination)}`,
+        "STATUS:CONFIRMED",
+        "END:VEVENT"
+      );
+    });
   }
 
   lines.push("END:VCALENDAR");

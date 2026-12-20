@@ -770,6 +770,7 @@ function TripPortalLoadedView({
       content: string;
       citations?: string[];
       actions?: Array<{ label: string; actionKey: string }>;
+      artifact?: any;
     }>
   >(() => {
     const initial = answerTripCopilotGroundedQuestion("resumo geral", tripContext);
@@ -793,10 +794,19 @@ function TripPortalLoadedView({
       const aiRes = await askTripCopilotAiFn({
         data: { tripId: trip.id, question: q, portalToken: portalToken || null },
       }).catch(() => null);
-      if (aiRes?.usedAi && aiRes.answer) {
+      if (aiRes?.usedAi && (aiRes.answer || (aiRes as any)?.artifact)) {
         setCopilotMessages((prev) => [
           ...prev,
-          { role: "assistant", content: aiRes.answer, citations: ["Dossiê Oficial da Viagem · IA"] },
+          {
+            role: "assistant",
+            content:
+              aiRes.answer ||
+              "Preparei uma experiência visual interativa para a sua viagem.",
+            citations: (aiRes as any)?.artifact
+              ? ["Dossiê Oficial da Viagem · GenUI Canônico"]
+              : ["Dossiê Oficial da Viagem · IA"],
+            artifact: (aiRes as any)?.artifact || null,
+          },
         ]);
       } else {
         const reply = answerTripCopilotGroundedQuestion(q, tripContext);

@@ -65,6 +65,7 @@ import {
   InlineKpiDashboardBlock,
   ComparisonMatrixBlock,
   MediaGalleryBlock,
+  TravelGenuiArtifactRenderer,
 } from "./visual-blocks";
 
 // ============================================================
@@ -107,6 +108,7 @@ export type AIChatBlockType =
   | "inline_chart"
   | "comparison_matrix"
   | "media_gallery"
+  | "travel_genui_artifact"
   | "widget";
 
 export interface AIChatBlock {
@@ -2215,6 +2217,15 @@ export function StructuredMessageView({
 
           case "media_gallery":
             return <MediaGalleryBlock key={index} data={block.data as any} />;
+
+          case "travel_genui_artifact":
+            if (!Array.isArray((block.data as any)?.blocks)) return null;
+            return (
+              <TravelGenuiArtifactRenderer
+                key={index}
+                artifact={block.data as any}
+              />
+            );
 
           case "widget": {
             const widgetName = String(block.data?.widget || block.data?.widgetType || "");

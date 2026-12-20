@@ -3567,6 +3567,24 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
         .eq("id", data.id)
         .eq("store_id", trip.store_id);
       if (error) throw new Error("Erro ao atualizar passageiro: " + error.message);
+      const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+      await recordTripVersionAndTelemetry({
+        supabase,
+        tripId: trip.id,
+        storeId: trip.store_id,
+        actorId: identity.id,
+        actorName: identity.full_name || "Equipe",
+        source: "passenger_edit",
+        summary: `Viajante atualizado: ${payload.full_name}`,
+        explicitChanges: [
+          {
+            field: `passengers[${data.id}]`,
+            label: "Viajante",
+            before: payload.full_name,
+            after: [payload.traveler_role, payload.room_number, payload.family_group, payload.guardian_name ? `Resp: ${payload.guardian_name}` : null].filter(Boolean).join(" · ") || payload.full_name,
+          },
+        ],
+      });
       return { success: true, id: data.id };
     } else {
       const { data: created, error } = await supabase
@@ -3578,6 +3596,24 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
         .select("id")
         .single();
       if (error || !created) throw new Error("Erro ao cadastrar passageiro: " + (error?.message || ""));
+      const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+      await recordTripVersionAndTelemetry({
+        supabase,
+        tripId: trip.id,
+        storeId: trip.store_id,
+        actorId: identity.id,
+        actorName: identity.full_name || "Equipe",
+        source: "passenger_edit",
+        summary: `Viajante adicionado: ${payload.full_name}`,
+        explicitChanges: [
+          {
+            field: `passengers[${created.id}]`,
+            label: "Novo Viajante",
+            before: "—",
+            after: [payload.full_name, payload.traveler_role, payload.room_number].filter(Boolean).join(" · "),
+          },
+        ],
+      });
       return { success: true, id: created.id };
     }
   });
@@ -5761,6 +5797,19 @@ export const updateTripPortalCustomization = createServerFn({ method: "POST" })
       throw new Error(`Falha ao salvar personalização do Portal do Viajante: ${updErr.message}`);
     }
 
+    const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+    await recordTripVersionAndTelemetry({
+      supabase,
+      tripId,
+      storeId: identity.store_id,
+      actorId: identity.id,
+      actorName: identity.full_name || "Equipe",
+      source: "portal_customization",
+      summary: "Personalização e visibilidade de seções do Portal atualizadas",
+      beforeSnapshot: { portal_content: existingTrip.portal_content },
+      afterSnapshot: { portal_content: nextPortalContent },
+    });
+
     return { success: true, tripId };
   });
 
@@ -6249,7 +6298,7 @@ export const updateTripOperationalStructure = createServerFn({ method: "POST" })
 
     const { data: trip, error: lookupErr } = await supabase
       .from("tourism_trips")
-      .select("id, store_id, destination_city, flights, hotels, transfers, tours")
+      .select("id, store_id, title, destination_city, travel_start_date, travel_end_date, status, operator_name, adults_count, children_count, total_cents, notes, flights, hotels, transfers, tours, portal_content")
       .eq("id", tripId)
       .maybeSingle();
 
@@ -6309,6 +6358,19 @@ export const updateTripOperationalStructure = createServerFn({ method: "POST" })
         throw new Error(`Viagem salva, mas falha ao sincronizar vouchers: ${vErr.message}`);
       }
     }
+
+    const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+    await recordTripVersionAndTelemetry({
+      supabase,
+      tripId: trip.id,
+      storeId: trip.store_id,
+      actorId: identity.id,
+      actorName: identity.full_name || "Equipe",
+      source: "manual_edit",
+      summary: "Composição operacional da viagem atualizada",
+      beforeSnapshot: trip,
+      afterSnapshot: patch,
+    });
 
     return { success: true, tripId: trip.id };
   });
@@ -7072,6 +7134,54 @@ export const askTripCopilotAiFn = createServerFn({ method: "POST" })
       welcome_note: (trip as any).portal_content?.welcome_note || null,
     };
 
+    const isVisualGuideRequest =
+      /\b(roteiro|mapa|pins|o que fazer|passeio|praia|parque|museu|atra[cç][aã]o|cultura|dicas? de|guia visual|lugares?|diferente)\b/i.test(
+        data.question,
+      );
+
+    let visualArtifact: any = null;
+    if (isVisualGuideRequest && trip.destination_city) {
+      try {
+        const {
+          resolveCanonicalPlace,
+          composeDeterministicDestinationGuide,
+          hydrateVisualArtifact,
+          deepResearchPlacesForDestination,
+        } = await import("@/services/canonical-places.functions");
+        const destRes = await resolveCanonicalPlace(supabase, {
+          name: trip.destination_city,
+          entityType: "city",
+          cityName: trip.destination_city,
+          allowCreate: true,
+          sourceType: "internal_catalog",
+          sourceDomain: "waesy.internal",
+        });
+        if (destRes.place) {
+          const research = await deepResearchPlacesForDestination(supabase, {
+            destinationName: trip.destination_city,
+            destinationPlaceId: destRes.place.id,
+            userGoal: data.question,
+            storeId: trip.store_id || undefined,
+            maxPlaces: 8,
+          });
+          if (research.places.length > 0) {
+            const blocks = composeDeterministicDestinationGuide({
+              destinationPlace: destRes.place,
+              places: research.places,
+            });
+            visualArtifact = await hydrateVisualArtifact(supabase, {
+              artifactType: "destination_guide",
+              title: `Guia visual de ${destRes.place.name}`,
+              subtitle: "Sugestão interativa com mapa, circuitos e locais para personalizar.",
+              blocks,
+            });
+          }
+        }
+      } catch {
+        visualArtifact = null;
+      }
+    }
+
     try {
       const aiRes = await executeUnifiedAiCall({
         storeId: trip.store_id || undefined,
@@ -7083,8 +7193,22 @@ export const askTripCopilotAiFn = createServerFn({ method: "POST" })
         temperature: 0.2,
       });
       const text = typeof aiRes === "string" ? aiRes : (aiRes as any)?.text || (aiRes as any)?.content || null;
-      return { usedAi: Boolean(text), answer: text };
+      return {
+        usedAi: Boolean(text) || Boolean(visualArtifact),
+        answer:
+          text ||
+          (visualArtifact
+            ? `Montei um guia visual interativo de ${trip.destination_city} com mapa e sugestões para você personalizar.`
+            : null),
+        artifact: visualArtifact,
+      };
     } catch {
-      return { usedAi: false, answer: null };
+      return {
+        usedAi: Boolean(visualArtifact),
+        answer: visualArtifact
+          ? `Montei um guia visual interativo de ${trip.destination_city} com mapa e sugestões para você personalizar.`
+          : null,
+        artifact: visualArtifact,
+      };
     }
   });

@@ -84,7 +84,7 @@ export const Route = createFileRoute("/workspace/turismo/viagens/$id")({
   ),
 });
 
-type ActiveTab = "overview" | "passengers" | "services" | "locators" | "policies" | "contract" | "vouchers" | "financial" | "portal";
+type ActiveTab = "overview" | "passengers" | "services" | "locators" | "policies" | "contract" | "vouchers" | "financial" | "portal" | "audit";
 
 function checkDocumentValidity(
   expiryDateStr?: string | null,
@@ -827,11 +827,93 @@ function WorkspaceTripDetailPage() {
             { id: "vouchers", label: "Vouchers A4", icon: <Plane className="size-3.5" /> },
             { id: "financial", label: "Financeiro", icon: <CreditCard className="size-3.5" /> },
             { id: "portal", label: "Portal do Viajante", icon: <ExternalLink className="size-3.5" /> },
+            {
+              id: "audit",
+              label: "Logs & Versões",
+              icon: <Clock className="size-3.5" />,
+              badge: Array.isArray((trip.portal_content as any)?.version_history) && (trip.portal_content as any).version_history.length > 0
+                ? String((trip.portal_content as any).version_history.length)
+                : undefined,
+            },
           ]}
         />
       </div>
 
       {/* ── 3. CONTEÚDO DAS ABAS ── */}
+
+          {/* ABA 1: VISÃO GERAL (Layout 2 Colunas, Hierarquia Operacional, Zero Containeritis) */}
+      {activeTab === "audit" && (() => {
+        const versionHistory: any[] = Array.isArray((trip.portal_content as any)?.version_history)
+          ? (trip.portal_content as any).version_history
+          : [];
+        const sourceLabels: Record<string, string> = {
+          manual_edit: "Edição Manual",
+          ocr_import: "Importação OCR",
+          reaccommodation: "Reacomodação / Substituição",
+          extra_tour_voucher: "Voucher Extra de Passeio",
+          infotravel_sync: "Sincronização InfoTravel",
+          wooba_sync: "Sincronização Wooba",
+          portal_customization: "Portal & Visibilidade",
+          passenger_edit: "Viajantes & Quartos",
+          voucher_delete: "Exclusão de Voucher",
+        };
+        return (
+          <div className="space-y-4">
+            <div className="p-4 rounded-lg bg-card border border-border/80 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
+                  Histórico de Versões & Telemetria
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Registro granular de todas as alterações manuais, reacomodações, OCR e sincronizações de API.
+                </p>
+              </div>
+              <Badge variant="secondary" className="text-xs font-mono">
+                {versionHistory.length} versão(ões)
+              </Badge>
+            </div>
+
+            {versionHistory.length === 0 ? (
+              <div className="py-12 text-center text-xs text-muted-foreground rounded-lg border border-dashed border-border">
+                Nenhuma alteração registrada após a criação inicial. Qualquer edição, reacomodação ou sync InfoTravel gerará um log aqui.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {versionHistory.map((entry: any) => (
+                  <div key={entry.id || entry.version} className="p-4 rounded-lg bg-card border border-border/80 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline" className="font-mono text-xs">
+                          v{entry.version || 1}
+                        </Badge>
+                        <Badge variant="secondary" className="text-xs">
+                          {sourceLabels[entry.source] || entry.source}
+                        </Badge>
+                        <span className="font-bold text-foreground">{entry.summary}</span>
+                      </div>
+                      <span className="text-muted-foreground font-mono">
+                        {entry.actor_name || "Equipe"} · {entry.timestamp ? new Date(entry.timestamp).toLocaleString("pt-BR") : ""}
+                      </span>
+                    </div>
+                    {Array.isArray(entry.changes) && entry.changes.length > 0 && (
+                      <div className="pt-2 border-t border-border/50 space-y-1">
+                        {entry.changes.map((ch: any, cIdx: number) => (
+                          <div key={cIdx} className="flex flex-wrap items-baseline gap-2 text-xs">
+                            <span className="font-semibold text-foreground">{ch.label || ch.field}:</span>
+                            <span className="text-muted-foreground line-through">{ch.before}</span>
+                            <span className="text-muted-foreground">→</span>
+                            <span className="text-foreground font-medium">{ch.after}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ABA 1: VISÃO GERAL (Layout 2 Colunas, Hierarquia Operacional, Zero Containeritis) */}
       {activeTab === "overview" && (
@@ -930,13 +1012,8 @@ function WorkspaceTripDetailPage() {
                   <span>Liberar Vouchers para Todos ({aggregate.passengers.length})</span>
                 </Button>
               )}
+            </div>
 
-              <Button
-                type="button"
-                onClick={openNewPassenger} /* focus-visible:ring-2 */
-                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer shadow-xs"
-              >
-                <Plus className="size-4 sm:size-3.5" />
             <div className="flex items-center gap-2 pt-2">
               <div className="inline-flex rounded-lg border border-border bg-muted/40 p-1">
                 <button

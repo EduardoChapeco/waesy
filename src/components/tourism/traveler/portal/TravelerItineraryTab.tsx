@@ -1,4 +1,6 @@
+import { useState } from "react";
 import {
+  Calendar,
   CheckCircle2,
   Clock,
   Compass,
@@ -6,11 +8,28 @@ import {
   MapPin,
   Sparkles,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ProposalItineraryMediaGrid } from "@/components/tourism/proposals/templates/blocks/UI";
 import { TravelerAgencyCurationAndMapSection } from "@/components/turismo/traveler-reaccommodation-and-curation";
 import { InteractiveDestinationMapPanel } from "@/components/tourism/traveler/interactive-destination-map-panel";
+import {
+  TravelGenuiArtifactRenderer,
+  TravelGenuiBlockSkeleton,
+} from "@/components/chat/visual-blocks/TravelGenuiBlocks";
+import { CanonicalPlaceDetailSheet } from "@/components/tourism/traveler/CanonicalPlaceDetailSheet";
+import { LiveItineraryPlannerBoard } from "@/components/tourism/traveler/LiveItineraryPlannerBoard";
+import { buildDestinationGenuiGuideFn } from "@/services/canonical-places.functions";
+import {
+  addItemToUserItineraryFn,
+  getOrInitUserItineraryFn,
+  type UserItineraryDTO,
+} from "@/services/user-itinerary.functions";
+import type {
+  HydratedCanonicalPlaceDTO,
+  HydratedUIArtifact,
+} from "@/lib/ai/genui-travel-schema";
 import {
   formatPortalDateBr,
   type NormalizedPortalTip,
@@ -36,6 +55,96 @@ export function TravelerItineraryTab({
   const tours = Array.isArray(trip?.tours) ? trip.tours : [];
   const includes = Array.isArray(trip?.includes) ? trip.includes : [];
   const excludes = Array.isArray(trip?.excludes) ? trip.excludes : [];
+
+  const [genuiArtifact, setGenuiArtifact] = useState<HydratedUIArtifact | null>(null);
+  const [genuiLoading, setGenuiLoading] = useState(false);
+  const [genuiStageLabel, setGenuiStageLabel] = useState<string>("");
+  const [userItinerary, setUserItinerary] = useState<UserItineraryDTO | null>(null);
+  const [isInitializingPlanner, setIsInitializingPlanner] = useState(false);
+  const [selectedPlace, setSelectedPlace] = useState<HydratedCanonicalPlaceDTO | null>(null);
+
+  const handleLoadGenuiGuide = async (forceResearch = false) => {
+    if (!destination) return;
+    setGenuiLoading(true);
+    setGenuiStageLabel("Consultando base canônica de locais verificados...");
+    try {
+      const res = await buildDestinationGenuiGuideFn({
+        data: {
+          destinationName: destination,
+          profileType: "traditional_balanced",
+          storeId: trip?.store_id || null,
+          forceResearch,
+        },
+      });
+      setGenuiArtifact(res.artifact);
+      if (res.source === "template_cache") {
+        toast.success("Guia visual carregado do cache canônico.");
+      } else if (res.createdPlaces > 0) {
+        toast.success(`Guia montado com ${res.createdPlaces} novo(s) local(is) verificado(s).`);
+      } else if (res.artifact.blocks.length <= 1) {
+        toast.info("Nenhum ponto adicional retornado no momento — tente novamente com a IA ativa.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível gerar o guia visual agora.");
+    } finally {
+      setGenuiLoading(false);
+      setGenuiStageLabel("");
+    }
+  };
+
+  const handleInitPlanner = async () => {
+    if (!destination) return;
+    setIsInitializingPlanner(true);
+    try {
+      const seedIds = genuiArtifact
+        ? Object.values(genuiArtifact.placesById)
+            .filter((p) => p.entity_type !== "city")
+            .slice(0, 9)
+            .map((p) => p.id)
+        : [];
+      const created = await getOrInitUserItineraryFn({
+        data: {
+          destinationName: destination,
+          tourismTripId: trip?.id || null,
+          storeId: trip?.store_id || null,
+          startDate: trip?.travel_start_date || null,
+          endDate: trip?.travel_end_date || null,
+          suggestedDays: Math.max(1, itineraryDays.length || 3),
+          seedPlaceIds: seedIds,
+        },
+      });
+      setUserItinerary(created);
+      toast.success("Roteiro pessoal pronto para personalização dia a dia.");
+    } catch (err: any) {
+      toast.error(err?.message || "Faça login para salvar e personalizar seu roteiro.");
+    } finally {
+      setIsInitializingPlanner(false);
+    }
+  };
+
+  const handleAddPlaceFromGuide = async (place: HydratedCanonicalPlaceDTO) => {
+    if (!userItinerary) {
+      await handleInitPlanner();
+      return;
+    }
+    try {
+      const updated = await addItemToUserItineraryFn({
+        data: {
+          itineraryId: userItinerary.id,
+          placeId: place.id,
+          dayId: userItinerary.days[0]?.id || null,
+          timeSlot: "afternoon",
+          origin: "user_added",
+        },
+      });
+      if (updated) {
+        setUserItinerary(updated);
+        toast.success(`${place.name} adicionado ao seu roteiro.`);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao adicionar local.");
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -72,6 +181,89 @@ export function TravelerItineraryTab({
           </a>
         </Button>
       </section>
+
+      {/* 1.5. GUIA VISUAL CANÔNICO (GENUI) + PLANEJADOR VIVO DIA A DIA */}
+      {destination && (
+        <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                <Sparkles className="size-4 text-primary shrink-0" />
+                <span>Guia Visual & Roteiro Personalizável</span>
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Descubra circuitos com mapa, clássicos e achados culturais. Personalize dia a dia e exporte para a agenda.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={genuiLoading}
+                onClick={() => handleLoadGenuiGuide(Boolean(genuiArtifact))}
+                className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2"
+              >
+                <Sparkles className="size-4 text-primary" />
+                <span>
+                  {genuiLoading
+                    ? "Gerando..."
+                    : genuiArtifact
+                      ? "Atualizar guia"
+                      : "Gerar guia visual"}
+                </span>
+              </Button>
+              <Button
+                type="button"
+                disabled={isInitializingPlanner}
+                onClick={handleInitPlanner}
+                className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2"
+              >
+                <Calendar className="size-4" />
+                <span>
+                  {isInitializingPlanner
+                    ? "Abrindo..."
+                    : userItinerary
+                      ? "Editar meu roteiro"
+                      : "Montar meu roteiro"}
+                </span>
+              </Button>
+            </div>
+          </div>
+
+          {genuiLoading && (
+            <div className="space-y-4">
+              {genuiStageLabel && (
+                <p className="text-xs text-muted-foreground">{genuiStageLabel}</p>
+              )}
+              <TravelGenuiBlockSkeleton component="hero_mosaic" />
+              <TravelGenuiBlockSkeleton component="interactive_circuit_map" />
+              <TravelGenuiBlockSkeleton component="place_card_grid_2col" />
+            </div>
+          )}
+
+          {!genuiLoading && genuiArtifact && (
+            <TravelGenuiArtifactRenderer
+              artifact={genuiArtifact}
+              actions={{
+                onOpenPlace: (place) => setSelectedPlace(place),
+                onAddPlaceToItinerary: handleAddPlaceFromGuide,
+              }}
+            />
+          )}
+
+          {userItinerary && (
+            <div className="pt-5 border-t border-border">
+              <LiveItineraryPlannerBoard
+                itinerary={userItinerary}
+                destinationName={destination}
+                tripCode={trip?.trip_number || trip?.id || "viagem"}
+                onChange={setUserItinerary}
+                onOpenPlace={(place) => setSelectedPlace(place)}
+              />
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 2. DICAS PRÁTICAS DO DESTINO (NORMALIZADAS STRING/OBJETO) */}
       {portalTips.length > 0 && (
@@ -426,6 +618,14 @@ export function TravelerItineraryTab({
           </div>
         </section>
       )}
+
+      <CanonicalPlaceDetailSheet
+        place={selectedPlace}
+        open={Boolean(selectedPlace)}
+        onClose={() => setSelectedPlace(null)}
+        onAddToItinerary={handleAddPlaceFromGuide}
+        onSelectNearby={(p) => setSelectedPlace(p)}
+      />
     </div>
   );
 }
