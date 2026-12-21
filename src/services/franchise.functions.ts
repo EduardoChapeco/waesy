@@ -589,7 +589,7 @@ export const getFranchiseAuditSnapshotFn = createServerFn({ method: "GET" })
       safe<any>(() =>
         db
           .from("suppliers")
-          .select("id, name, trade_name, document, email, phone, status, category, created_at")
+          .select("id, corporate_name, trade_name, cnpj_cpf, email, phone, status, created_at")
           .in("store_id", scopeStoreIds)
           .order("created_at", { ascending: false })
           .limit(50),
@@ -605,8 +605,8 @@ export const getFranchiseAuditSnapshotFn = createServerFn({ method: "GET" })
       ),
       safe<any>(() =>
         db
-          .from("fiscal_invoices")
-          .select("id, store_id, invoice_number, type, status, total_cents, issued_at, created_at")
+          .from("store_nfe_invoices")
+          .select("id, store_id, nfe_number, invoice_type, status, valor_total_cents, issued_at, created_at")
           .in("store_id", scopeStoreIds)
           .gte("created_at", sinceIso)
           .order("created_at", { ascending: false })
@@ -615,7 +615,7 @@ export const getFranchiseAuditSnapshotFn = createServerFn({ method: "GET" })
       safe<any>(() =>
         db
           .from("workspace_members")
-          .select("id, store_id, role, is_active, created_at")
+          .select("id, store_id, role, created_at")
           .in("store_id", scopeStoreIds)
           .limit(500),
       ),
@@ -638,11 +638,11 @@ export const getFranchiseAuditSnapshotFn = createServerFn({ method: "GET" })
       if (["issued", "authorized", "approved"].includes(st)) invIssued += 1;
       else if (["cancelled", "canceled", "rejected", "error"].includes(st)) invCancelled += 1;
       else invPending += 1;
-      invTotalCents += Number(inv.total_cents || 0);
+      invTotalCents += Number(inv.valor_total_cents || 0);
     }
 
-    const activeMembers = membersRaw.filter((m) => m.is_active !== false).length;
-    const inactiveMembers = membersRaw.length - activeMembers;
+    const activeMembers = membersRaw.filter((m) => String(m.role || "") !== "customer").length;
+    const inactiveMembers = 0;
     const roleMap = new Map<string, number>();
     for (const m of membersRaw) {
       const r = String(m.role || "staff");
@@ -657,9 +657,9 @@ export const getFranchiseAuditSnapshotFn = createServerFn({ method: "GET" })
       scopeStoresCount: scopeStoreIds.length,
       suppliers: suppliersRaw.map((s) => ({
         id: s.id,
-        name: s.trade_name || s.name || "Fornecedor",
-        document: s.document || null,
-        category: s.category || null,
+        name: s.trade_name || s.corporate_name || "Fornecedor",
+        document: s.cnpj_cpf || null,
+        category: null,
         contact: s.phone || s.email || null,
         status: s.status || "active",
       })),
