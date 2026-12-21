@@ -1,18 +1,20 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
-import { UserPlus, Settings2, Users, Trash2, Building2, Plus, ShieldCheck } from "lucide-react";
+import { UserPlus, Settings2, Users, Trash2, Building2, Plus, ShieldCheck, Copy, Clock, AlertCircle, Link2, Check } from "lucide-react";
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
-import { listResources, saveResource, deleteResource } from "@/services/booking.functions";
+import { listResources, listWorkspaceBookingServices, saveResource, deleteResource } from "@/services/booking.functions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { useNicheTranslation } from "@/hooks/use-niche-translation";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
@@ -30,14 +32,39 @@ export const Route = createFileRoute("/workspace/agenda/recursos")({
 });
 
 const DAYS = [
-  { id: 0, label: "Domingo" },
-  { id: 1, label: "Segunda-feira" },
-  { id: 2, label: "Terça-feira" },
-  { id: 3, label: "Quarta-feira" },
-  { id: 4, label: "Quinta-feira" },
-  { id: 5, label: "Sexta-feira" },
-  { id: 6, label: "Sábado" },
+  { id: 1, label: "Segunda-feira", short: "Seg" },
+  { id: 2, label: "Terça-feira", short: "Ter" },
+  { id: 3, label: "Quarta-feira", short: "Qua" },
+  { id: 4, label: "Quinta-feira", short: "Qui" },
+  { id: 5, label: "Sexta-feira", short: "Sex" },
+  { id: 6, label: "Sábado", short: "Sáb" },
+  { id: 0, label: "Domingo", short: "Dom" },
 ];
+
+const DEFAULT_WEEKDAYS: AvailabilitySlot[] = [
+  { day_of_week: 1, start_time: "08:00", end_time: "18:00" },
+  { day_of_week: 2, start_time: "08:00", end_time: "18:00" },
+  { day_of_week: 3, start_time: "08:00", end_time: "18:00" },
+  { day_of_week: 4, start_time: "08:00", end_time: "18:00" },
+  { day_of_week: 5, start_time: "08:00", end_time: "18:00" },
+];
+
+function summarizeAvailability(rawAvail: any[]): string {
+  if (!Array.isArray(rawAvail) || rawAvail.length === 0) return "Sem grade definida";
+  const sorted = [...rawAvail].sort((a, b) => a.day_of_week - b.day_of_week);
+  const firstStart = String(sorted[0].start_time || "").slice(0, 5);
+  const firstEnd = String(sorted[0].end_time || "").slice(0, 5);
+  const sameHours = sorted.every(
+    (s) => String(s.start_time || "").slice(0, 5) === firstStart && String(s.end_time || "").slice(0, 5) === firstEnd,
+  );
+  const dayIds = sorted.map((s) => s.day_of_week).sort((a, b) => a - b).join(",");
+  if (sameHours) {
+    if (dayIds === "1,2,3,4,5") return `Seg–Sex · ${firstStart}–${firstEnd}`;
+    if (dayIds === "1,2,3,4,5,6") return `Seg–Sáb · ${firstStart}–${firstEnd}`;
+    if (dayIds === "0,1,2,3,4,5,6") return `Todos os dias · ${firstStart}–${firstEnd}`;
+  }
+  return `${sorted.length} dia(s) configurado(s)`;
+}
 
 interface AvailabilitySlot {
   day_of_week: number;
@@ -96,7 +123,20 @@ function AdminResourcesPage() {
     queryFn: () => listResources(),
   });
 
-  const resources = resourcesRes?.data || [];
+  const { data: servicesRes } = useQuery({
+    queryKey: ["workspace-booking-services"],
+    queryFn: () => listWorkspaceBookingServices(),
+    staleTime: 60_000,
+  });
+
+  const resources = useMemo(
+    () => (Array.isArray(resourcesRes?.data) ? resourcesRes.data : []),
+    [resourcesRes?.data],
+  );
+  const services = useMemo(
+    () => (Array.isArray((servicesRes as any)?.data) ? (servicesRes as any).data : Array.isArray(servicesRes) ? servicesRes : []),
+    [servicesRes],
+  );
   const professionals = useMemo(
     () => resources.filter((r: any) => !r.resource_type || r.resource_type === "person"),
     [resources],
@@ -106,20 +146,44 @@ function AdminResourcesPage() {
     [resources],
   );
 
+  const metrics = useMemo(() => {
+    const activeProfessionals = professionals.filter((r: any) => r.status === "active").length;
+    const withoutSchedule = resources.filter(
+      (r: any) => !Array.isArray(r.booking_resource_availabilities) || r.booking_resource_availabilities.length === 0,
+    ).length;
+    const serviceLinks = resources.reduce(
+      (sum: number, r: any) => sum + (Array.isArray(r.booking_service_resources) ? r.booking_service_resources.length : 0),
+      0,
+    );
+    return {
+      activeProfessionals,
+      spacesCount: physicalSpaces.length,
+      withoutSchedule,
+      serviceLinks,
+    };
+  }, [professionals, physicalSpaces, resources]);
+
   const [activeTab, setActiveTab] = useState<"professionals" | "spaces">("professionals");
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
 
   const filteredProfessionals = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return professionals;
-    return professionals.filter((r: any) => String(r.name || "").toLowerCase().includes(q));
-  }, [professionals, search]);
+    return professionals.filter((r: any) => {
+      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      if (q && !String(r.name || "").toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [professionals, search, statusFilter]);
 
   const filteredSpaces = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return physicalSpaces;
-    return physicalSpaces.filter((r: any) => String(r.name || "").toLowerCase().includes(q));
-  }, [physicalSpaces, search]);
+    return physicalSpaces.filter((r: any) => {
+      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      if (q && !String(r.name || "").toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [physicalSpaces, search, statusFilter]);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -129,21 +193,20 @@ function AdminResourcesPage() {
   const [resourceType, setResourceType] = useState<"person" | "room" | "equipment">("person");
   const [capacity, setCapacity] = useState(1);
   const [status, setStatus] = useState<"active" | "inactive">("active");
-  const [availabilities, setAvailabilities] = useState<AvailabilitySlot[]>([
-    { day_of_week: 1, start_time: "08:00", end_time: "18:00" },
-    { day_of_week: 2, start_time: "08:00", end_time: "18:00" },
-    { day_of_week: 3, start_time: "08:00", end_time: "18:00" },
-    { day_of_week: 4, start_time: "08:00", end_time: "18:00" },
-    { day_of_week: 5, start_time: "08:00", end_time: "18:00" },
-  ]);
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
+  const [availabilities, setAvailabilities] = useState<AvailabilitySlot[]>(DEFAULT_WEEKDAYS);
 
-  const defaultWeekdays: AvailabilitySlot[] = [
-    { day_of_week: 1, start_time: "08:00", end_time: "18:00" },
-    { day_of_week: 2, start_time: "08:00", end_time: "18:00" },
-    { day_of_week: 3, start_time: "08:00", end_time: "18:00" },
-    { day_of_week: 4, start_time: "08:00", end_time: "18:00" },
-    { day_of_week: 5, start_time: "08:00", end_time: "18:00" },
-  ];
+  const invalidDayIds = useMemo(
+    () => availabilities.filter((a) => a.start_time.slice(0, 5) >= a.end_time.slice(0, 5)).map((a) => a.day_of_week),
+    [availabilities],
+  );
+
+  const invalidateAllAgendaCaches = () => {
+    void queryClient.invalidateQueries({ queryKey: ["admin-booking-resources"] });
+    void queryClient.invalidateQueries({ queryKey: ["admin-resources"] });
+    void queryClient.invalidateQueries({ queryKey: ["admin-appointments"] });
+    void queryClient.invalidateQueries({ queryKey: ["workspace-booking-services"] });
+  };
 
   const openNewProfessionalModal = () => {
     setSelectedId(null);
@@ -152,7 +215,8 @@ function AdminResourcesPage() {
     setResourceType("person");
     setCapacity(1);
     setStatus("active");
-    setAvailabilities(defaultWeekdays);
+    setSelectedServiceIds([]);
+    setAvailabilities(DEFAULT_WEEKDAYS);
     setIsModalOpen(true);
   };
 
@@ -163,7 +227,8 @@ function AdminResourcesPage() {
     setResourceType("room");
     setCapacity(1);
     setStatus("active");
-    setAvailabilities(defaultWeekdays);
+    setSelectedServiceIds([]);
+    setAvailabilities(DEFAULT_WEEKDAYS);
     setIsModalOpen(true);
   };
 
@@ -175,14 +240,18 @@ function AdminResourcesPage() {
     setResourceType(isPerson ? "person" : res.resource_type === "equipment" ? "equipment" : "room");
     setCapacity(res.capacity || 1);
     setStatus(res.status || "active");
+    const linkedIds = Array.isArray(res.booking_service_resources)
+      ? res.booking_service_resources.map((l: any) => l.service_id).filter(Boolean)
+      : [];
+    setSelectedServiceIds(linkedIds);
     const rawAvail = res.booking_resource_availabilities || [];
     if (rawAvail.length > 0) {
       setAvailabilities(
         rawAvail.map((a: any) => ({
           day_of_week: a.day_of_week,
-          start_time: a.start_time.slice(0, 5),
-          end_time: a.end_time.slice(0, 5),
-        }))
+          start_time: String(a.start_time || "08:00").slice(0, 5),
+          end_time: String(a.end_time || "18:00").slice(0, 5),
+        })),
       );
     } else {
       setAvailabilities([]);
@@ -199,6 +268,9 @@ function AdminResourcesPage() {
             : "O nome da sala ou equipamento é obrigatório.",
         );
       }
+      if (invalidDayIds.length > 0) {
+        throw new Error("Corrija os horários inválidos: o início deve ser anterior ao término.");
+      }
       return saveResource({
         data: {
           id: selectedId || undefined,
@@ -207,13 +279,14 @@ function AdminResourcesPage() {
           capacity: Number(capacity) || 1,
           status,
           availabilities,
+          service_ids: services.length > 0 ? selectedServiceIds : undefined,
         },
       });
     },
     onSuccess: () => {
       const entityLabel = modalKind === "person" ? nicheCopy.singular : "Espaço / Equipamento";
       toast.success(selectedId ? `${entityLabel} atualizado com sucesso!` : `${entityLabel} cadastrado com sucesso!`);
-      queryClient.invalidateQueries({ queryKey: ["admin-booking-resources"] });
+      invalidateAllAgendaCaches();
       setIsModalOpen(false);
     },
     onError: (err: any) => {
@@ -227,7 +300,7 @@ function AdminResourcesPage() {
     },
     onSuccess: () => {
       toast.success("Cadastro excluído com sucesso!");
-      queryClient.invalidateQueries({ queryKey: ["admin-booking-resources"] });
+      invalidateAllAgendaCaches();
       setIsModalOpen(false);
     },
     onError: (err: any) => {
@@ -240,121 +313,152 @@ function AdminResourcesPage() {
     if (exists) {
       setAvailabilities(availabilities.filter((a) => a.day_of_week !== day));
     } else {
-      setAvailabilities([...availabilities, { day_of_week: day, start_time: "08:00", end_time: "18:00" }].sort((a, b) => a.day_of_week - b.day_of_week));
+      const template = availabilities[0];
+      setAvailabilities(
+        [
+          ...availabilities,
+          {
+            day_of_week: day,
+            start_time: template?.start_time || "08:00",
+            end_time: template?.end_time || "18:00",
+          },
+        ].sort((a, b) => a.day_of_week - b.day_of_week),
+      );
     }
   };
 
   const updateDayTimes = (day: number, field: "start_time" | "end_time", value: string) => {
     setAvailabilities(
-      availabilities.map((a) => {
-        if (a.day_of_week === day) {
-          return { ...a, [field]: value };
-        }
-        return a;
-      })
+      availabilities.map((a) => (a.day_of_week === day ? { ...a, [field]: value } : a)),
     );
   };
 
-  const applyPreset = (preset: "weekdays" | "allweek") => {
-    if (preset === "weekdays") {
-      setAvailabilities([
-        { day_of_week: 1, start_time: "08:00", end_time: "18:00" },
-        { day_of_week: 2, start_time: "08:00", end_time: "18:00" },
-        { day_of_week: 3, start_time: "08:00", end_time: "18:00" },
-        { day_of_week: 4, start_time: "08:00", end_time: "18:00" },
-        { day_of_week: 5, start_time: "08:00", end_time: "18:00" },
-      ]);
-    } else {
-      setAvailabilities(
-        DAYS.map((d) => ({
-          day_of_week: d.id,
-          start_time: "08:00",
-          end_time: "18:00",
-        }))
-      );
+  const replicateFirstDayHours = () => {
+    const ordered = DAYS.map((d) => availabilities.find((a) => a.day_of_week === d.id)).filter(Boolean) as AvailabilitySlot[];
+    if (ordered.length < 2) {
+      toast.info("Ative ao menos 2 dias para replicar o horário.");
+      return;
     }
+    const { start_time, end_time } = ordered[0];
+    setAvailabilities(availabilities.map((a) => ({ ...a, start_time, end_time })));
+    toast.success(`Horário ${start_time}–${end_time} replicado para ${availabilities.length} dias.`);
   };
 
-  const getDayName = (day: number) => {
-    const days = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
-    return days[day];
+  const applyPreset = (preset: "weekdays" | "mon_sat" | "allweek" | "clear") => {
+    if (preset === "clear") {
+      setAvailabilities([]);
+      return;
+    }
+    if (preset === "weekdays") {
+      setAvailabilities(DEFAULT_WEEKDAYS);
+      return;
+    }
+    if (preset === "mon_sat") {
+      setAvailabilities(
+        [1, 2, 3, 4, 5, 6].map((day_of_week) => ({
+          day_of_week,
+          start_time: "08:00",
+          end_time: day_of_week === 6 ? "14:00" : "18:00",
+        })),
+      );
+      return;
+    }
+    setAvailabilities(
+      DAYS.map((d) => ({ day_of_week: d.id, start_time: "08:00", end_time: "18:00" })),
+    );
+  };
+
+  const toggleServiceLink = (serviceId: string) => {
+    setSelectedServiceIds((prev) =>
+      prev.includes(serviceId) ? prev.filter((id) => id !== serviceId) : [...prev, serviceId],
+    );
   };
 
   const renderResourceGrid = (items: any[], kind: "person" | "space") => (
-    <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-      {items.map((res: any) => (
-        <div
-          key={res.id}
-          className="flex flex-col h-full relative group p-6 bg-card hover:border-primary/50 transition-colors rounded-lg border border-border shadow-xs"
-        >
-          <div className="flex justify-between items-start mb-4">
-            <div>
-              <h3 className="font-bold text-lg leading-tight text-foreground">{res.name}</h3>
-              <p className="text-xs text-muted-foreground font-semibold mt-1">
-                {kind === "person"
-                  ? nicheCopy.singular
-                  : res.resource_type === "room"
-                    ? "Sala / Cabine"
-                    : "Equipamento / Aparelho"}
-              </p>
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {items.map((res: any) => {
+        const availList = Array.isArray(res.booking_resource_availabilities) ? res.booking_resource_availabilities : [];
+        const linkedCount = Array.isArray(res.booking_service_resources) ? res.booking_service_resources.length : 0;
+        const summary = summarizeAvailability(availList);
+        return (
+          <div
+            key={res.id}
+            className="flex flex-col gap-4 p-5 bg-card rounded-lg border border-border transition-colors hover:border-primary/40"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="size-11 rounded-lg bg-primary/10 text-primary flex items-center justify-center text-sm font-bold shrink-0">
+                  {String(res.name || "?").charAt(0).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-base leading-tight text-foreground truncate">{res.name}</h3>
+                  <p className="text-xs text-muted-foreground font-medium mt-0.5">
+                    {kind === "person"
+                      ? nicheCopy.singular
+                      : res.resource_type === "room"
+                        ? "Sala / Cabine"
+                        : "Equipamento / Aparelho"}
+                  </p>
+                </div>
+              </div>
+              <Badge variant={res.status === "active" ? "default" : "secondary"} className="text-xs shrink-0">
+                {res.status === "active" ? "Ativo" : "Inativo"}
+              </Badge>
             </div>
-            <Badge variant={res.status === "active" ? "default" : "secondary"} className="rounded-lg text-xs">
-              {res.status === "active" ? "Ativo" : "Inativo"}
-            </Badge>
-          </div>
 
-          <div className="space-y-3 mb-6">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              {kind === "person" ? (
-                <Users className="size-4 text-primary" />
-              ) : (
-                <Building2 className="size-4 text-primary" />
-              )}
-              <span>
-                {res.capacity <= 1
-                  ? "1 atendimento por horário"
-                  : `Até ${res.capacity} atendimentos simultâneos`}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                {kind === "person" ? (
+                  <Users className="size-3.5 text-primary" aria-hidden="true" />
+                ) : (
+                  <Building2 className="size-3.5 text-primary" aria-hidden="true" />
+                )}
+                {res.capacity <= 1 ? "1 por horário" : `Até ${res.capacity} simultâneos`}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="size-3.5 text-primary" aria-hidden="true" />
+                {summary}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <Link2 className="size-3.5 text-primary" aria-hidden="true" />
+                {linkedCount > 0 ? `${linkedCount} serviço(s)` : "Sem serviço vinculado"}
               </span>
             </div>
-          </div>
 
-          <div className="mt-auto border-t border-border/50 pt-4">
-            <h4 className="text-xs font-bold text-muted-foreground mb-2">
-              {kind === "person" ? "Grade de Atendimento" : "Disponibilidade"}
-            </h4>
-
-            {res.booking_resource_availabilities?.length > 0 ? (
-              <div className="space-y-2">
-                {res.booking_resource_availabilities.map((avail: any) => (
-                  <div
-                    key={avail.id}
-                    className="flex justify-between items-center text-xs p-2 rounded-lg bg-muted/40 font-mono"
-                  >
-                    <span className="font-semibold text-foreground font-sans">{getDayName(avail.day_of_week)}</span>
-                    <span className="text-muted-foreground">
-                      {avail.start_time.slice(0, 5)} - {avail.end_time.slice(0, 5)}
+            {availList.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-border/60">
+                {DAYS.filter((d) => availList.some((a: any) => a.day_of_week === d.id)).map((d) => {
+                  const slot = availList.find((a: any) => a.day_of_week === d.id);
+                  return (
+                    <span
+                      key={d.id}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-muted text-xs font-mono text-foreground"
+                    >
+                      <span className="font-sans font-semibold">{d.short}</span>
+                      <span className="text-muted-foreground">
+                        {String(slot.start_time || "").slice(0, 5)}–{String(slot.end_time || "").slice(0, 5)}
+                      </span>
                     </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
-            ) : (
-              <p className="text-xs text-muted-foreground italic">Grade livre / sem restrição.</p>
             )}
-          </div>
 
-          <div className="absolute top-4 right-4 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity flex gap-2">
-            <Button
-              size="icon"
-              variant="secondary"
-              onClick={() => openEditResourceModal(res)}
-              className="min-h-11 min-w-11 sm:size-8 rounded-lg cursor-pointer shadow-xs"
-              title={kind === "person" ? `Editar ${nicheCopy.singular}` : "Editar Sala / Equipamento"}
-            >
-              <Settings2 className="size-4" />
-            </Button>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60 mt-auto">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => openEditResourceModal(res)}
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2"
+              >
+                <Settings2 className="size-3.5" aria-hidden="true" />
+                Editar
+              </Button>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 
@@ -386,16 +490,28 @@ function AdminResourcesPage() {
             : "Buscar salas ou equipamentos..."
         }
         filterSlot={
-          <Button
-            asChild
-            variant="outline"
-            className="rounded-lg font-semibold text-xs gap-2 h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <Link to="/workspace/configuracoes/equipe">
-              <ShieldCheck className="size-4" />
-              <span>Equipe & Permissões</span>
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as any)}>
+              <SelectTrigger className="h-11 min-h-11 w-36 rounded-lg text-xs font-semibold focus-visible:ring-2" aria-label="Filtrar por status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todos</SelectItem>
+                <SelectItem value="active">Ativos</SelectItem>
+                <SelectItem value="inactive">Inativos</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              asChild
+              variant="outline"
+              className="rounded-lg font-semibold text-xs gap-2 h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <Link to="/workspace/configuracoes/equipe">
+                <ShieldCheck className="size-4" />
+                <span>Equipe & Permissões</span>
+              </Link>
+            </Button>
+          </div>
         }
         primaryAction={{
           label: activeTab === "professionals" ? nicheCopy.newLabel : "Nova Sala / Equipamento",
@@ -403,6 +519,27 @@ function AdminResourcesPage() {
           onClick: activeTab === "professionals" ? openNewProfessionalModal : openNewSpaceModal,
         }}
       />
+
+      {!isLoading && !isError && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="p-4 rounded-lg bg-card border border-border">
+            <p className="text-xs font-medium text-muted-foreground">{nicheCopy.plural} Ativos</p>
+            <p className="text-lg font-black text-foreground font-mono tabular-nums mt-1">{metrics.activeProfessionals}</p>
+          </div>
+          <div className="p-4 rounded-lg bg-card border border-border">
+            <p className="text-xs font-medium text-muted-foreground">Salas / Equipamentos</p>
+            <p className="text-lg font-black text-foreground font-mono tabular-nums mt-1">{metrics.spacesCount}</p>
+          </div>
+          <div className="p-4 rounded-lg bg-card border border-border">
+            <p className="text-xs font-medium text-muted-foreground">Sem Grade Definida</p>
+            <p className="text-lg font-black text-foreground font-mono tabular-nums mt-1">{metrics.withoutSchedule}</p>
+          </div>
+          <div className="p-4 rounded-lg bg-card border border-border">
+            <p className="text-xs font-medium text-muted-foreground">Serviços Vinculados</p>
+            <p className="text-lg font-black text-foreground font-mono tabular-nums mt-1">{metrics.serviceLinks}</p>
+          </div>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="h-40 flex items-center justify-center text-muted-foreground text-sm">
@@ -444,11 +581,11 @@ function AdminResourcesPage() {
         renderResourceGrid(filteredSpaces, "space")
       )}
 
-      {/* ── Dialog de Criação / Edição (Profissional ou Sala/Equipamento) ── */}
+      {/* ── Dialog de Criação / Edição (Sticky Header + Scroll Body + Sticky Footer) ── */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent size="lg" className="rounded-lg max-w-xl max-h-(--spacing-screen-90,90vh) overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="text-lg font-bold">
+        <DialogContent className="sm:max-w-2xl max-h-overlay-max flex flex-col p-0 gap-0 rounded-2xl border border-border bg-card overflow-hidden">
+          <DialogHeader className="px-6 py-4 border-b border-border shrink-0 text-left">
+            <DialogTitle className="text-lg font-bold text-foreground">
               {modalKind === "person"
                 ? selectedId
                   ? `Editar ${nicheCopy.singular}`
@@ -459,12 +596,12 @@ function AdminResourcesPage() {
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               {modalKind === "person"
-                ? "Defina o nome e os horários de atendimento disponíveis na agenda online."
+                ? "Configure dados, serviços vinculados e grade semanal para a agenda online."
                 : "Cadastre cabines, cadeiras, salas ou aparelhos com disponibilidade própria."}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-5 py-3">
+          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-5 overscroll-contain">
             <div className="space-y-2">
               <Label htmlFor="resource-name" className="text-xs font-semibold">
                 {modalKind === "person"
@@ -480,7 +617,7 @@ function AdminResourcesPage() {
                     ? nicheCopy.placeholder
                     : "Ex: Cabine 01, Sala de Estética, Lavatório 02..."
                 }
-                className="rounded-lg text-xs h-11 min-h-11"
+                className="rounded-lg text-base sm:text-sm h-11 min-h-11 focus-visible:ring-2"
                 autoFocus
               />
             </div>
@@ -493,7 +630,7 @@ function AdminResourcesPage() {
                     value={resourceType === "equipment" ? "equipment" : "room"}
                     onValueChange={(val: any) => setResourceType(val)}
                   >
-                    <SelectTrigger className="rounded-lg text-xs h-11 min-h-11">
+                    <SelectTrigger className="rounded-lg text-xs h-11 min-h-11 focus-visible:ring-2">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent className="rounded-lg">
@@ -505,24 +642,22 @@ function AdminResourcesPage() {
               )}
 
               <div className="space-y-2">
-                <Label className="text-xs font-semibold">Atendimentos Simultâneos</Label>
+                <Label htmlFor="resource-capacity" className="text-xs font-semibold">Atendimentos Simultâneos</Label>
                 <Input
+                  id="resource-capacity"
                   type="number"
                   min={1}
                   max={99}
                   value={capacity}
-                  onChange={(e) => setCapacity(Math.max(1, parseInt(e.target.value) || 1))}
-                  className="rounded-lg text-xs font-mono h-11 min-h-11"
+                  onChange={(e) => setCapacity(Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 1)))}
+                  className="rounded-lg text-base sm:text-sm font-mono tabular-nums h-11 min-h-11 focus-visible:ring-2"
                 />
               </div>
 
               <div className="space-y-2">
                 <Label className="text-xs font-semibold">Status</Label>
-                <Select
-                  value={status}
-                  onValueChange={(val: any) => setStatus(val)}
-                >
-                  <SelectTrigger className="rounded-lg text-xs h-11 min-h-11">
+                <Select value={status} onValueChange={(val: any) => setStatus(val)}>
+                  <SelectTrigger className="rounded-lg text-xs h-11 min-h-11 focus-visible:ring-2">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="rounded-lg">
@@ -533,102 +668,170 @@ function AdminResourcesPage() {
               </div>
             </div>
 
-            {/* Configuração da Grade de Horários */}
-            <div className="space-y-3 border-t border-border/60 pt-4">
-              <div className="flex items-center justify-between">
+            {/* Grade Semanal Compacta (sem Containeritis, todos os 7 dias visíveis) */}
+            <div className="space-y-3 border-t border-border pt-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h4 className="text-xs font-bold text-foreground">
                     {modalKind === "person" ? "Grade Semanal de Atendimento" : "Grade Semanal de Disponibilidade"}
                   </h4>
                   <p className="text-xs text-muted-foreground">
-                    {modalKind === "person"
-                      ? "Marque os dias e horários em que este profissional atende."
-                      : "Marque os dias e horários em que este espaço está disponível."}
+                    {availabilities.length === 0
+                      ? "Nenhum dia marcado (agenda sem restrição de grade)."
+                      : `${availabilities.length} dia(s) ativo(s).`}
                   </p>
                 </div>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => applyPreset("weekdays")}
-                    className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2"
-                  >
-                    Seg-Sex
+                <div className="flex flex-wrap gap-1.5">
+                  <Button type="button" variant="outline" size="sm" onClick={() => applyPreset("weekdays")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2.5 focus-visible:ring-2">
+                    Seg–Sex
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => applyPreset("allweek")}
-                    className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2"
-                  >
+                  <Button type="button" variant="outline" size="sm" onClick={() => applyPreset("mon_sat")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2.5 focus-visible:ring-2">
+                    Seg–Sáb
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={() => applyPreset("allweek")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2.5 focus-visible:ring-2">
                     Todos
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => applyPreset("clear")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2.5 focus-visible:ring-2">
+                    Limpar
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" onClick={replicateFirstDayHours} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2.5 gap-1 focus-visible:ring-2">
+                    <Copy className="size-3" aria-hidden="true" />
+                    Replicar
                   </Button>
                 </div>
               </div>
 
-              <div className="space-y-2">
+              {invalidDayIds.length > 0 && (
+                <div role="alert" className="flex items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                  <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                  <span>Há dia(s) com horário de início igual ou posterior ao término.</span>
+                </div>
+              )}
+
+              <div className="rounded-lg border border-border divide-y divide-border overflow-hidden">
                 {DAYS.map((d) => {
                   const slot = availabilities.find((a) => a.day_of_week === d.id);
-                  const isChecked = !!slot;
+                  const isChecked = Boolean(slot);
+                  const isInvalid = invalidDayIds.includes(d.id);
 
                   return (
                     <div
                       key={d.id}
-                      className="flex items-center justify-between p-3 rounded-lg border border-border/60 bg-muted/20 text-xs"
+                      className={cn(
+                        "flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs transition-colors",
+                        isInvalid ? "bg-destructive/5" : isChecked ? "bg-card" : "bg-muted/30",
+                      )}
                     >
-                      <label className="flex items-center gap-2 font-medium cursor-pointer select-none min-w-33">
-                        <input
-                          type="checkbox"
+                      <label className="flex items-center gap-2.5 font-medium cursor-pointer select-none min-h-9 min-w-36">
+                        <Checkbox
                           checked={isChecked}
-                          onChange={() => toggleDayAvailability(d.id)}
-                          className="size-4 rounded accent-primary cursor-pointer"
+                          onCheckedChange={() => toggleDayAvailability(d.id)}
+                          aria-label={d.label}
                         />
-                        <span className={isChecked ? "text-foreground font-bold" : "text-muted-foreground"}>
+                        <span className={isChecked ? "text-foreground font-semibold" : "text-muted-foreground"}>
                           {d.label}
                         </span>
                       </label>
 
-                      {isChecked ? (
+                      {isChecked && slot ? (
                         <div className="flex items-center gap-2">
                           <Input
                             type="time"
                             value={slot.start_time}
                             onChange={(e) => updateDayTimes(d.id, "start_time", e.target.value)}
-                            className="h-8 w-24 text-xs font-mono rounded-lg"
+                            aria-label={`Início ${d.label}`}
+                            className="h-11 sm:h-9 w-28 text-xs font-mono rounded-lg focus-visible:ring-2"
                           />
                           <span className="text-muted-foreground text-xs">até</span>
                           <Input
                             type="time"
                             value={slot.end_time}
                             onChange={(e) => updateDayTimes(d.id, "end_time", e.target.value)}
-                            className="h-8 w-24 text-xs font-mono rounded-lg"
+                            aria-label={`Término ${d.label}`}
+                            className="h-11 sm:h-9 w-28 text-xs font-mono rounded-lg focus-visible:ring-2"
                           />
                         </div>
                       ) : (
-                        <span className="text-xs text-muted-foreground italic pr-2">Indisponível</span>
+                        <span className="text-xs text-muted-foreground pr-2">Indisponível</span>
                       )}
                     </div>
                   );
                 })}
               </div>
             </div>
+
+            {/* Vínculo Real de Serviços (booking_service_resources) */}
+            <div className="space-y-3 border-t border-border pt-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold text-foreground">Serviços Vinculados</h4>
+                  <p className="text-xs text-muted-foreground">
+                    {services.length === 0
+                      ? "Cadastre serviços em Agenda → Serviços para vinculá-los aqui."
+                      : `${selectedServiceIds.length} de ${services.length} serviço(s) selecionado(s).`}
+                  </p>
+                </div>
+                {services.length > 0 && (
+                  <div className="flex gap-1.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedServiceIds(services.map((s: any) => s.id))}
+                      className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 focus-visible:ring-2"
+                    >
+                      Marcar todos
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setSelectedServiceIds([])}
+                      className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 focus-visible:ring-2"
+                    >
+                      Limpar
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {services.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {services.map((svc: any) => {
+                    const active = selectedServiceIds.includes(svc.id);
+                    return (
+                      <button
+                        key={svc.id}
+                        type="button"
+                        onClick={() => toggleServiceLink(svc.id)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 min-h-11 sm:min-h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          active
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-card text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {active && <Check className="size-3.5" aria-hidden="true" />}
+                        <span>{svc.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
-          <DialogFooter className="flex items-center justify-between gap-2 sm:justify-between border-t border-border/60 pt-4">
+          <DialogFooter className="flex flex-wrap items-center justify-between gap-2 sm:justify-between border-t border-border px-6 py-4 shrink-0 bg-card">
             {selectedId ? (
               <Button
                 type="button"
                 variant="destructive"
                 size="sm"
-                onClick={() => {
-                  deleteMutation.mutate(selectedId);
-                }}
+                onClick={() => deleteMutation.mutate(selectedId)}
                 disabled={deleteMutation.isPending}
-                className="rounded-lg text-xs gap-2 h-11 min-h-11 sm:h-9 sm:min-h-0"
+                className="rounded-lg text-xs gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2"
               >
-                <Trash2 className="size-3.5" />
+                <Trash2 className="size-3.5" aria-hidden="true" />
                 {modalKind === "person" ? `Excluir ${nicheCopy.singular}` : "Excluir"}
               </Button>
             ) : <div />}
@@ -639,7 +842,7 @@ function AdminResourcesPage() {
                 variant="outline"
                 size="sm"
                 onClick={() => setIsModalOpen(false)}
-                className="rounded-lg text-xs h-11 min-h-11 sm:h-9 sm:min-h-0"
+                className="rounded-lg text-xs h-11 min-h-11 sm:h-9 focus-visible:ring-2"
               >
                 Cancelar
               </Button>
@@ -647,8 +850,8 @@ function AdminResourcesPage() {
                 type="button"
                 size="sm"
                 onClick={() => saveMutation.mutate()}
-                disabled={saveMutation.isPending}
-                className="rounded-lg text-xs font-bold px-4 h-11 min-h-11 sm:h-9 sm:min-h-0"
+                disabled={saveMutation.isPending || invalidDayIds.length > 0}
+                className="rounded-lg text-xs font-bold px-5 h-11 min-h-11 sm:h-9 focus-visible:ring-2"
               >
                 {saveMutation.isPending
                   ? "Salvando..."

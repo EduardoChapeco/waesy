@@ -723,113 +723,159 @@ export const listPublicStoreResources = createServerFn({ method: "GET" })
 // --- ADMIN / MANAGER FUNCTIONS ---
 
 export const listResources = createServerFn({ method: "GET" }).handler(async () => {
-    try {
-      const identity = await getServerIdentity();
-      assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
- const storeId = await resolveTenantStoreId();
- if (!storeId) throw new Error("Loja não encontrada no contexto.");
+  try {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
 
- const db = getServerClient();
- const { data, error } = await db
- .from("booking_resources")
- .select(
- `
- id, name, resource_type, capacity, status,
- booking_resource_availabilities (
- id, day_of_week, start_time, end_time
- )
- `,
- )
- .eq("store_id", storeId)
- .order("name", { ascending: true });
+    const db = getServerClient();
+    const { data, error } = await db
+      .from("booking_resources")
+      .select(
+        `
+        id, name, resource_type, capacity, status,
+        booking_resource_availabilities (
+          id, day_of_week, start_time, end_time
+        ),
+        booking_service_resources (
+          service_id
+        )
+        `,
+      )
+      .eq("store_id", storeId)
+      .order("name", { ascending: true });
 
- if (error) throw error;
- return { status: "success" as const, data: data || [] };
- } catch (error: unknown) {
- console.error("[booking.functions] listResources error:", error);
- throw new Error(
- (error instanceof Error ? error.message : String(error)) || "Erro ao listar recursos.",
- );
- }
+    if (error) throw error;
+    return { status: "success" as const, data: data || [] };
+  } catch (error: unknown) {
+    console.error("[booking.functions] listResources error:", error);
+    throw new Error(
+      (error instanceof Error ? error.message : String(error)) || "Erro ao listar recursos.",
+    );
+  }
 });
 
 export const saveResource = createServerFn({ method: "POST" })
- .validator(
- z.object({
- id: z.string().uuid().optional(),
- name: z.string().min(1),
- resource_type: z.enum(["person", "room", "equipment"]),
- capacity: z.number().int().min(1).default(1),
- status: z.enum(["active", "inactive"]).default("active"),
- availabilities: z.array(
- z.object({
- day_of_week: z.number().int().min(0).max(6),
- start_time: z.string(),
- end_time: z.string(),
- }),
- ),
- }),
- )
- .handler(async ({ data: input }) => {
- try {
- const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager", "gerente"]);
- const storeId = await resolveTenantStoreId();
- if (!storeId) throw new Error("Loja não encontrada no contexto.");
+  .validator(
+    z.object({
+      id: z.string().uuid().optional(),
+      name: z.string().trim().min(1),
+      resource_type: z.enum(["person", "room", "equipment"]),
+      capacity: z.number().int().min(1).max(99).default(1),
+      status: z.enum(["active", "inactive"]).default("active"),
+      availabilities: z.array(
+        z.object({
+          day_of_week: z.number().int().min(0).max(6),
+          start_time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/),
+          end_time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/),
+        }),
+      ),
+      service_ids: z.array(z.string().uuid()).optional(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    try {
+      const identity = await getServerIdentity();
+      assertStoreAccess(identity, ["owner", "admin", "manager", "gerente"]);
+      const storeId = await resolveTenantStoreId();
+      if (!storeId) throw new Error("Loja não encontrada no contexto.");
 
- const db = getServerClient();
- let resourceId = input.id;
+      for (const slot of input.availabilities) {
+        if (slot.start_time.slice(0, 5) >= slot.end_time.slice(0, 5)) {
+          throw new Error("Horário de início deve ser anterior ao horário de término.");
+        }
+      }
 
- if (!resourceId) {
- const { data, error } = await db
- .from("booking_resources")
- .insert({
- store_id: storeId,
- name: input.name,
- resource_type: input.resource_type,
- capacity: input.capacity,
- status: input.status,
- })
- .select("id")
- .single();
+      const db = getServerClient();
+      let resourceId = input.id;
 
- if (error || !data) throw error || new Error("Falha ao criar recurso");
- resourceId = data.id;
- } else {
- const { error } = await db
- .from("booking_resources")
- .update({
- name: input.name,
- resource_type: input.resource_type,
- capacity: input.capacity,
- status: input.status,
- })
- .eq("id", resourceId)
- .eq("store_id", storeId);
+      if (!resourceId) {
+        const { data, error } = await db
+          .from("booking_resources")
+          .insert({
+            store_id: storeId,
+            name: input.name,
+            resource_type: input.resource_type,
+            capacity: input.capacity,
+            status: input.status,
+          })
+          .select("id")
+          .single();
 
- if (error) throw error;
- }
+        if (error || !data) throw error || new Error("Falha ao criar recurso");
+        resourceId = data.id;
+      } else {
+        const { data: updated, error } = await db
+          .from("booking_resources")
+          .update({
+            name: input.name,
+            resource_type: input.resource_type,
+            capacity: input.capacity,
+            status: input.status,
+          })
+          .eq("id", resourceId)
+          .eq("store_id", storeId)
+          .select("id")
+          .maybeSingle();
 
- await db.from("booking_resource_availabilities").delete().eq("resource_id", resourceId);
+        if (error) throw error;
+        if (!updated) throw new Error("Recurso não encontrado para esta loja.");
+      }
 
- if (input.availabilities.length > 0) {
- const { error: vErr } = await db.from("booking_resource_availabilities").insert(
- input.availabilities.map((a: any) => ({
- resource_id: resourceId,
- day_of_week: a.day_of_week,
- start_time: a.start_time,
- end_time: a.end_time,
- })),
- );
- if (vErr) throw vErr;
- }
+      const { error: delAvailErr } = await db
+        .from("booking_resource_availabilities")
+        .delete()
+        .eq("resource_id", resourceId);
+      if (delAvailErr) throw delAvailErr;
 
- return { status: "success" as const, data: { id: resourceId } };
- } catch (e: unknown) {
- console.error("[booking] saveResource error:", e);
- throw new Error("Erro ao salvar recurso.");
- }
- });
+      if (input.availabilities.length > 0) {
+        const { error: vErr } = await db.from("booking_resource_availabilities").insert(
+          input.availabilities.map((a) => ({
+            resource_id: resourceId,
+            day_of_week: a.day_of_week,
+            start_time: a.start_time.slice(0, 5),
+            end_time: a.end_time.slice(0, 5),
+          })),
+        );
+        if (vErr) throw vErr;
+      }
+
+      if (Array.isArray(input.service_ids)) {
+        const { error: delSvcErr } = await db
+          .from("booking_service_resources")
+          .delete()
+          .eq("resource_id", resourceId);
+        if (delSvcErr) throw delSvcErr;
+
+        if (input.service_ids.length > 0) {
+          const { data: ownedServices, error: ownedErr } = await db
+            .from("booking_services")
+            .select("id")
+            .eq("store_id", storeId)
+            .in("id", input.service_ids);
+          if (ownedErr) throw ownedErr;
+          const validIds = (ownedServices || []).map((s: any) => s.id);
+          if (validIds.length > 0) {
+            const { error: insSvcErr } = await db.from("booking_service_resources").insert(
+              validIds.map((service_id: string) => ({
+                resource_id: resourceId,
+                service_id,
+              })),
+            );
+            if (insSvcErr) throw insSvcErr;
+          }
+        }
+      }
+
+      return { status: "success" as const, data: { id: resourceId } };
+    } catch (e: unknown) {
+      console.error("[booking] saveResource error:", e);
+      throw new Error(
+        e instanceof Error && e.message ? e.message : "Erro ao salvar recurso.",
+      );
+    }
+  });
 
 export const deleteResource = createServerFn({ method: "POST" })
   .validator(z.object({ id: z.string().uuid() }))
@@ -850,6 +896,18 @@ export const deleteResource = createServerFn({ method: "POST" })
       if (storeRow) {
         assertStoreEntitlement(storeRow, { capability: "agenda_services" });
       }
+
+      // Garante posse do recurso antes de remover vínculos filhos (zero delete cross-tenant)
+      const { data: owned, error: ownErr } = await db
+        .from("booking_resources")
+        .select("id")
+        .eq("id", input.id)
+        .eq("store_id", storeId)
+        .maybeSingle();
+      if (ownErr) throw ownErr;
+      if (!owned) throw new Error("Recurso não encontrado para esta loja.");
+
+      await db.from("booking_service_resources").delete().eq("resource_id", input.id);
       await db.from("booking_resource_availabilities").delete().eq("resource_id", input.id);
       const { error } = await db
         .from("booking_resources")
@@ -862,7 +920,9 @@ export const deleteResource = createServerFn({ method: "POST" })
       return { status: "success" as const };
     } catch (e: unknown) {
       console.error("[booking] deleteResource error:", e);
-      throw new Error("Erro ao excluir recurso.");
+      throw new Error(
+        e instanceof Error && e.message ? e.message : "Erro ao excluir recurso.",
+      );
     }
   });
 
