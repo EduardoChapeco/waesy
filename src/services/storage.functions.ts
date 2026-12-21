@@ -1135,7 +1135,8 @@ export const promotePrivateAttachmentToPublicCover = createServerFn({ method: "P
 
     const { getServerIdentity, assertStoreAccess, STAFF_ROLES } = await import("@/lib/server-access");
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    const assertStoreAccessFn: (id: any, roles: readonly string[], storeId?: string) => void = assertStoreAccess;
+    assertStoreAccessFn(identity, STAFF_ROLES, data.storeId);
 
     const allowedPrefixes = [
       data.storeId,

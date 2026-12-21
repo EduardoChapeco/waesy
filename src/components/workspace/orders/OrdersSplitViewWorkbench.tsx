@@ -428,7 +428,7 @@ export function OrdersSplitViewWorkbench({
               <h2 className="text-xl font-bold font-mono tabular-nums text-foreground">
                 {order.order_number || formatHumanOrderId(order.public_token || order.id)}
               </h2>
-              <ChannelBadge channel={order.channel_origin || order.origin_channel || "app"} />
+              <ChannelBadge source={order.channel_origin || order.origin_channel || "app"} />
               <Badge variant="outline" className="text-xs">
                 {order.shipping_method === "pickup" ? "Retirada" : "Entrega"}
               </Badge>
@@ -980,7 +980,7 @@ export function OrdersSplitViewWorkbench({
                         ? `Pronto até ${sla.targetTimeStr}`
                         : `Atrasado ${Math.abs(sla.remaining)}m`}
                     </span>
-                    <ChannelBadge channel={o.channel_origin || o.origin_channel || "app"} />
+                    <ChannelBadge source={o.channel_origin || o.origin_channel || "app"} />
                   </div>
                   {nextAct && (
                     <Button

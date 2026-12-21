@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate, Link, isRedirect, useRouter } from "@tanstack/react-router";
 import { useState, useMemo, useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ShoppingCart, Search, CreditCard, Banknote, QrCode, MonitorPause, X, Plus, Minus, Receipt, Percent, Utensils, Printer, Barcode, CheckCircle2, Maximize2, Minimize2, ExternalLink, Keyboard, User, Coffee, ShoppingBag, Clock, ArrowUpRight, ArrowDownLeft, Trash2, Layers, Image as ImageIcon, Share2, Loader2, ChefHat, Armchair, Users, FileText, Smartphone, BarChart3 } from "lucide-react";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
@@ -54,6 +55,7 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ManagerOverrideDialog } from "@/components/admin/pos/manager-override-dialog";
 import { ProductModifiersModal, type SelectedModifier } from "@/components/pos/product-modifiers-modal";
 import { PdvSettingsSheet } from "@/components/pos/pdv-settings-and-tables-sheet";

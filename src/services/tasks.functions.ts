@@ -2820,7 +2820,7 @@ export const recordTaskApproval = createServerFn({ method: "POST" })
     await insertTaskTimelineEvent(db, {
       taskId: data.task_id,
       authorProfileId: identity.id,
-      eventType: "approval",
+      eventType: "activity",
       commentText: `${authorName} ${actionLabel}${data.notes ? `: ${data.notes}` : "."}`,
       metadata: { approval: approvalEntry },
     }).catch(() => null);
@@ -2837,10 +2837,10 @@ export const recordTaskApproval = createServerFn({ method: "POST" })
 
     if (recipients.length > 0) {
       await notifyProfileRecipients(db, {
-        storeId: data.store_id,
         recipientIds: recipients,
+        actorId: identity.id,
         title: `Governança: ${current.title}`,
-        body: `${authorName} ${actionLabel}${data.notes ? ` — ${data.notes}` : ""}`,
+        message: `${authorName} ${actionLabel}${data.notes ? ` — ${data.notes}` : ""}`,
         linkUrl: `/workspace/tarefas?taskId=${data.task_id}`,
         authorName,
       }).catch(() => null);

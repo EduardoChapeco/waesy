@@ -621,7 +621,7 @@ export const updateTeamMemberRole = createServerFn({ method: "POST" })
  )
  .handler(async ({ data: input }) => {
  try {
- const data = await _updateTeamMemberRole(input);
+ const data = await _updateTeamMemberRole(input as any);
  return data;
  } catch (e: unknown) {
  console.error("[admin-team] updateTeamMemberRole error:", e);

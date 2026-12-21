@@ -857,23 +857,23 @@ export default function WorkspaceDashboardPage() {
       </div>
 
       {/* ── 5. Radar Polimórfico do Nicho + Comando Especializado das 6 Verticais ── */}
-      {(nicheId === "real_estate" || nicheId === "automotive" || nicheId === "vehicles" || nicheId === "events") && (
+      {(unifiedNicheId === "real_estate" || unifiedNicheId === "automotive" || unifiedNicheId === "vehicles" || unifiedNicheId === "events") && (
         <div className="p-5 rounded-2xl bg-card flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {nicheId === "events"
+              {unifiedNicheId === "events"
                 ? "Bilheteria & Check-ins no Período"
-                : nicheId === "automotive" || nicheId === "vehicles"
+                : unifiedNicheId === "automotive" || unifiedNicheId === "vehicles"
                   ? "Valor Geral do Estoque de Veículos (VGV)"
                   : "Valor Geral de Vendas (VGV da Carteira)"}
             </span>
             <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-foreground">
-              {nicheId === "events"
+              {unifiedNicheId === "events"
                 ? `${dashboardMetrics?.nicheMetrics?.eventTicketsSoldCount ?? 0} ingresso(s) • ${dashboardMetrics?.nicheMetrics?.eventCheckinsCount ?? 0} check-in(s)`
                 : formatMoney(dashboardMetrics?.nicheMetrics?.vgvActiveCents ?? 0)}
             </div>
             <p className="text-xs text-muted-foreground">
-              {nicheId === "events"
+              {unifiedNicheId === "events"
                 ? "Lotes, ingressos emitidos e portaria sincronizados em tempo real."
                 : `${dashboardMetrics?.nicheMetrics?.activeProposalsCount ?? 0} proposta(s) comercial(is) em negociação ativa.`}
             </p>
@@ -885,8 +885,8 @@ export default function WorkspaceDashboardPage() {
               size="sm"
               className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <Link to={nicheId === "events" ? "/workspace/eventos" : "/workspace/orcamentos"}>
-                {nicheId === "events" ? "Abrir Eventos" : "Ver Negociações"}
+              <Link to={unifiedNicheId === "events" ? "/workspace/eventos" : "/workspace/orcamentos"}>
+                {unifiedNicheId === "events" ? "Abrir Eventos" : "Ver Negociações"}
               </Link>
             </Button>
           </div>

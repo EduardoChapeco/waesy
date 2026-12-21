@@ -561,7 +561,6 @@ function WorkspaceSupportPage() {
               },
             ]}
             onMetricsClick={() => setIsDashboardOpen(true)}
-            onCustomizeKanbanClick={() => setIsCustomizerOpen(true)}
           />
 
           {(() => {
@@ -1179,9 +1178,8 @@ function WorkspaceSupportPage() {
           onOpenChange={setIsCustomizerOpen}
           storeId={storeId}
           module="support_tickets"
-          moduleTitle="Colunas do Suporte"
           initialStages={supportStages}
-          onSaved={(saved) => setSupportStages(saved)}
+          onSaved={(saved: any) => setSupportStages(saved)}
         />
       )}
     </div>

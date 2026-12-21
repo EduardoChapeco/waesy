@@ -3213,7 +3213,7 @@ async function executeApprovedChatAction(
       const mcpResult = await executeMcpToolCall({
         tool: targetTool,
         storeId: resolvedStoreId,
-        serverUserId: identity.id,
+        serverUserId: identity.id || undefined,
         arguments: {
           ...payload,
           ...(resolvedStoreId && !payload.storeId ? { storeId: resolvedStoreId } : {}),

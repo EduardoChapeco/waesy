@@ -550,7 +550,7 @@ function toInfotravelSnapshot(providerResult: any, requestedBookingId: string): 
 
   const rawPassengers = Array.isArray(normalized.passengers) ? normalized.passengers : [];
   const enrichedPassengers = rawPassengers.map((pax: any, idx: number) => {
-    const inferredRole = pax.traveler_role || inferTravelerRole(pax, idx === 0);
+    const inferredRole = pax.traveler_role || inferTravelerRole(pax);
     return {
       ...pax,
       traveler_role: inferredRole,

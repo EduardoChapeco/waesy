@@ -1117,8 +1117,8 @@ async function _getDashboardData(
      .from("financial_transactions")
      .select("amount_cents, type")
      .eq("store_id", storeId)
-     .gte("created_at", currentStart.toISOString())
-     .lte("created_at", currentEnd.toISOString())
+     .gte("created_at", windows.currentStart.toISOString())
+     .lte("created_at", windows.currentEnd.toISOString())
      .limit(2000)
      .then((r) => r, () => ({ data: [] as any[] })),
    db

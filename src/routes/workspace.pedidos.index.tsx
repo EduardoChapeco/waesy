@@ -694,7 +694,7 @@ function AdminOrdersPage() {
                     key={ch}
                     className="flex items-center justify-between gap-2 p-3 rounded-xl bg-muted/40"
                   >
-                    <ChannelBadge channel={ch} />
+                    <ChannelBadge source={ch} />
                     <div className="text-right font-mono tabular-nums">
                       <span className="text-xs font-bold text-foreground block">
                         {formatMoney(stats.revenue)}

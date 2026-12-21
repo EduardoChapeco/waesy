@@ -374,7 +374,7 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     const phoneInfo = buildPhoneLookupCandidates(data.contactPhone);
     const formLeadCode = data.leadCode || `WAEF-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
 
-    const routingTarget = (formRow.routing_target || "crm_lead") as "crm_lead" | "task_inbox" | "both";
+    const routingTarget = ((formRow as any).routing_target || "crm_lead") as "crm_lead" | "task_inbox" | "both";
     let ingestedLeadId: string | null = data.leadId || null;
     let ingestedCustomerId: string | null = null;
     if (routingTarget !== "task_inbox") {

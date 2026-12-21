@@ -1774,7 +1774,7 @@ function WorkspaceTasksPage() {
               onSubTabChange={(sub) => {
                 setProjectSubTab(sub);
                 if (sub === "timeline") setViewMode("calendar");
-                else if (sub === "tasks" && viewMode === "calendar") setViewMode("grouped");
+                else if (sub === "tasks" && viewMode === "calendar") setViewMode("kanban");
               }}
               onOpenInbox={() => setInboxOpen(true)}
               onEditProject={(proj) => {
@@ -2231,7 +2231,6 @@ function WorkspaceTasksPage() {
         resources={resources}
         projectsCatalog={projects}
         labelsCatalog={labelsCatalog}
-        savedTemplates={savedTemplates}
         onLabelsCatalogUpdated={setLabelsCatalog}
         onTaskCreated={reloadTasks}
       />
@@ -2248,7 +2247,6 @@ function WorkspaceTasksPage() {
         resources={resources}
         projectsCatalog={projects}
         labelsCatalog={labelsCatalog}
-        savedTemplates={savedTemplates}
         onLabelsCatalogUpdated={setLabelsCatalog}
         canPermanentDelete={canPermanentDelete}
         onTaskUpdated={reloadTasks}

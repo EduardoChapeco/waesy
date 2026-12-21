@@ -498,7 +498,7 @@ async function upsertPulledMarketplaceOrderToMaster(params: {
       .then((r) => r, () => ({ data: null }));
 
     const effectiveStatus =
-      primaryUnit?.auto_accept_orders && normalizedStatus === "awaiting_payment"
+      primaryUnit?.auto_accept_orders && normalizedStatus === "paid"
         ? "processing"
         : normalizedStatus;
 

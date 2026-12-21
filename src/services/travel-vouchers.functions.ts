@@ -1506,7 +1506,7 @@ export const createExtraTourVoucherForTrip = createServerFn({ method: 'POST' })
       tripId: trip.id,
       storeId,
       actorId: identity.id,
-      actorName: identity.full_name || 'Equipe',
+      actorName: identity.fullName || 'Equipe',
       source: 'extra_tour_voucher',
       summary: `Voucher extra de passeio emitido: ${data.title.trim()} (${voucherCode})`,
       explicitChanges: [
@@ -1694,7 +1694,7 @@ export const applyReaccommodationToTrip = createServerFn({ method: 'POST' })
       tripId: trip.id,
       storeId,
       actorId: identity.id,
-      actorName: identity.full_name || 'Equipe',
+      actorName: identity.fullName || 'Equipe',
       source: 'reaccommodation',
       summary: data.reasonNote?.trim() || 'Reacomodação / substituição aplicada via OCR',
       beforeSnapshot: trip,
@@ -1754,7 +1754,7 @@ export const deleteTripVoucherById = createServerFn({ method: 'POST' })
       tripId: data.tripId,
       storeId,
       actorId: identity.id,
-      actorName: identity.full_name || 'Equipe',
+      actorName: identity.fullName || 'Equipe',
       source: 'voucher_delete',
       summary: `Voucher removido: ${tv.voucher_code || tv.id}`,
       explicitChanges: [

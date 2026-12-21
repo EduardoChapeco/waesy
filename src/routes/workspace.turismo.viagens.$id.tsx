@@ -834,8 +834,8 @@ function WorkspaceTripDetailPage() {
               id: "audit",
               label: "Logs",
               icon: <Clock className="size-3.5" />,
-              badge: Array.isArray((trip.portal_content as any)?.version_history) && (trip.portal_content as any).version_history.length > 0
-                ? String((trip.portal_content as any).version_history.length)
+              badge: Array.isArray(((trip as any).portal_content as any)?.version_history) && ((trip as any).portal_content as any).version_history.length > 0
+                ? String(((trip as any).portal_content as any).version_history.length)
                 : undefined,
             },
           ]}
@@ -846,8 +846,8 @@ function WorkspaceTripDetailPage() {
 
           {/* ABA 1: VISÃO GERAL (Layout 2 Colunas, Hierarquia Operacional, Zero Containeritis) */}
       {activeTab === "audit" && (() => {
-        const versionHistory: any[] = Array.isArray((trip.portal_content as any)?.version_history)
-          ? (trip.portal_content as any).version_history
+        const versionHistory: any[] = Array.isArray(((trip as any).portal_content as any)?.version_history)
+          ? ((trip as any).portal_content as any).version_history
           : [];
         const sourceLabels: Record<string, string> = {
           manual_edit: "Edição Manual",
@@ -1185,7 +1185,7 @@ function WorkspaceTripDetailPage() {
                 <div key={group.groupKey} className="space-y-2">
                   <div className="flex items-center justify-between px-1">
                     <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      {group.groupLabel}
+                      {(group as any).groupLabel || (group as any).label}
                     </span>
                     <Badge variant="outline" className="text-xs tabular-nums">
                       {group.members.length}

@@ -647,7 +647,7 @@ export function groupConnectedFlights(rawFlights: Array<Record<string, any>>): G
 
     const first = legs[0];
     const last = legs[legs.length - 1];
-    const stopsCount = Math.max(0, legs.length - 1, resolveFlightStopsCount(j));
+    const stopsCount = Math.max(0, legs.length - 1, resolveFlightStopsCount(j as any));
     const connectionAirports =
       legs.length > 1
         ? legs.slice(0, -1).map((lg) => lg.to_iata).filter((c) => c.length === 3)

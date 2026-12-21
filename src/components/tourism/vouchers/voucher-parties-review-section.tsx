@@ -857,7 +857,7 @@ export function VoucherPartiesReviewSection({
                     </label>
                     <Input
                       value={pax.room_number || ""}
-                      onChange={(e) => updatePassengerField(index, { room_number: e.target.value })}
+                      onChange={(e) => updatePassengerField(index, { room_number: e.target.value as any })}
                       placeholder="Ex: Quarto 1"
                       className="text-xs h-11 sm:h-9"
                     />

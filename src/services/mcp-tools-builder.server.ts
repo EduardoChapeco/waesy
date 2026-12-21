@@ -4,7 +4,7 @@
  * em documentos do Omni-Builder sem reescrita destrutiva e com governança multi-tenant.
  */
 
-import type { McpExecutionContext } from "./mcp-server.functions";
+import type { McpExecutionContext } from "@/registries/mcp-tool-registry";
 import { createEmptyOmniPage, OmniPageDocumentSchema } from "@/types/omni-builder";
 import { orchestrateAiBuilderSquadWithLlm } from "./ai-builder-squad";
 

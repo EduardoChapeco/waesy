@@ -56,6 +56,8 @@ export const PermissionResourceSchema = z.enum([
   'logistics',
   'proposals',
   'deals',
+  'chat',
+  'analytics',
 ]);
 export type PermissionResource = z.infer<typeof PermissionResourceSchema>;
 

@@ -5,7 +5,7 @@
  */
 
 import { createHash } from "node:crypto";
-import type { McpExecutionContext } from "./mcp-server.functions";
+import type { McpExecutionContext } from "@/registries/mcp-tool-registry";
 import { buildSandboxedEmailAiContext } from "@/lib/email/email-content-extractor";
 import { buildTrackedEmailSubject, generateEmailTraceHash } from "@/lib/email/email-correlation";
 import { executeUnifiedAiCall } from "./api-orchestrator.functions";
@@ -389,7 +389,7 @@ export async function handleEmailSendCorporate(
   // Envio real após aprovação explícita
   const resendKey = process.env.RESEND_API_KEY?.trim();
   const traceHash = generateEmailTraceHash();
-  const trackedSubject = buildTrackedEmailSubject(args.subject, traceHash);
+  const trackedSubject = buildTrackedEmailSubject({ subject: args.subject, emailHash: traceHash });
   let deliveryStatus = "queued";
   let providerMessageId: string | null = null;
   let deliveryError: string | null = null;

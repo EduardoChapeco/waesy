@@ -1802,7 +1802,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
         .insert({
           order_id: orderId,
           store_id: storeId,
-          actor_id: ctx.userId || null,
+          actor_id: ctx.identity?.id || null,
           actor_type: "ai_agent",
           event_type: "prep_time_extended",
           from_status: order.status,

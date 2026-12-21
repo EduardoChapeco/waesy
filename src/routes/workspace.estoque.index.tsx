@@ -521,7 +521,7 @@ function AdminStockPage() {
                   : "border-border/60 bg-card hover:bg-muted/40 text-muted-foreground"
               )}
             >
-              <span>{loc.store_unit_label ? `${loc.store_unit_label} (${loc.name})` : loc.name}</span>
+              <span>{(loc as any).store_unit_label ? `${(loc as any).store_unit_label} (${loc.name})` : loc.name}</span>
               {loc.is_default && (
                 <span className="text-xs opacity-75 font-mono">(Principal)</span>
               )}

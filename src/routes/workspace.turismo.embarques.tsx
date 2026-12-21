@@ -956,7 +956,7 @@ function WorkspaceBoardingPage() {
                 return {
                   id: col.id,
                   title: col.label,
-                  color: col.id === 'completed' ? 'var(--success)' : col.id === 'boarding' ? 'var(--warning)' : 'var(--primary)',
+                  color: col.id === 'post_trip' ? 'var(--success)' : col.id === 'checkin_48h' ? 'var(--warning)' : 'var(--primary)',
                   headerMeta: <p className="text-2xs text-muted-foreground">{col.desc}</p>,
                   items: colCards,
                   emptyState: (
@@ -983,7 +983,7 @@ function WorkspaceBoardingPage() {
                 if (!droppedId || droppedId.startsWith('group:')) return;
                 const cardObj = cards.find((c) => c.id === droppedId);
                 if (cardObj && cardObj.stage !== targetStageId) {
-                  stageMutation.mutate({ id: droppedId, stage: targetStageId });
+                  stageMutation.mutate({ id: droppedId, stage: targetStageId as DepartureStage });
                 }
               }}
             />

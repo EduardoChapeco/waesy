@@ -124,7 +124,7 @@ function WorkspaceServiceOrdersPage() {
       const unitsList = Array.isArray(unitsData) ? unitsData : [];
       setStoreUnits(unitsList);
       if (!selectedLocationId && unitsList.length > 0) {
-        const primary = unitsList.find((u: any) => u.is_primary) || unitsList[0];
+        const primary: any = unitsList.find((u: any) => u.is_primary) || unitsList[0];
         if (primary?.id) setSelectedLocationId(primary.id);
       }
       if (!current?.id) {

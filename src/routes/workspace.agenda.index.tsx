@@ -701,7 +701,7 @@ function AdminAppointmentsPage() {
             statusMutation.mutate({
               id: appt.id,
               status: targetStatus,
-              ...(targetStatus === "completed" ? { passId: appt.pass_id } : {}),
+              ...(targetStatus === "completed" ? { passId: (appt as any).pass_id } : {}),
             });
           }}
         />

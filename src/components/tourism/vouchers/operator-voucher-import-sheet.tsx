@@ -351,11 +351,11 @@ export function OperatorVoucherImportSheet({
           Array.isArray(parsedData.tours) && parsedData.tours.length > 0
             ? parsedData.tours.map((t) => ({
                 ...t,
-                title: t.title || parsedData.destination || "Passeio / Experiência",
+                title: t.title || (parsedData as any).destination || "Passeio / Experiência",
               }))
             : [
                 {
-                  title: parsedData.destination || "Passeio / Experiência Extra",
+                  title: (parsedData as any).destination || "Passeio / Experiência Extra",
                   date: parsedData.travel_start_date || null,
                   description: parsedData.observations || null,
                 },
@@ -1697,20 +1697,20 @@ export function OperatorVoucherImportSheet({
                               {Array.from(
                                 new Set(
                                   (parsedData.passengers || [])
-                                    .map((p) => p.room_number?.trim())
+                                    .map((p) => String(p.room_number ?? "").trim())
                                     .filter((r): r is string => Boolean(r)),
                                 ),
                               ).map((room) => {
-                                const selected = (trf.assigned_room_numbers || []).includes(room);
+                                const selected = (((trf as any).assigned_room_numbers as string[] | undefined) || []).includes(room);
                                 return (
                                   <button
                                     key={`trf-${index}-room-${room}`}
                                     type="button"
                                     onClick={() => {
-                                      const updated = [...parsedData.transfers];
-                                      const curr = updated[index].assigned_room_numbers || [];
+                                      const updated = [...parsedData.transfers] as any[];
+                                      const curr: string[] = updated[index].assigned_room_numbers || [];
                                       updated[index].assigned_room_numbers = selected
-                                        ? curr.filter((r) => r !== room)
+                                        ? curr.filter((r: string) => r !== room)
                                         : [...curr, room];
                                       setParsedData({ ...parsedData, transfers: updated });
                                     }}
@@ -1728,16 +1728,16 @@ export function OperatorVoucherImportSheet({
                                 .filter((p) => Boolean(p.name?.trim()))
                                 .map((p, pIdx) => {
                                   const pName = p.name!.trim();
-                                  const selected = (trf.assigned_passenger_names || []).includes(pName);
+                                  const selected = (((trf as any).assigned_passenger_names as string[] | undefined) || []).includes(pName);
                                   return (
                                     <button
                                       key={`trf-${index}-pax-${pIdx}`}
                                       type="button"
                                       onClick={() => {
-                                        const updated = [...parsedData.transfers];
-                                        const curr = updated[index].assigned_passenger_names || [];
+                                        const updated = [...parsedData.transfers] as any[];
+                                        const curr: string[] = updated[index].assigned_passenger_names || [];
                                         updated[index].assigned_passenger_names = selected
-                                          ? curr.filter((n) => n !== pName)
+                                          ? curr.filter((n: string) => n !== pName)
                                           : [...curr, pName];
                                         setParsedData({ ...parsedData, transfers: updated });
                                       }}
@@ -1864,7 +1864,7 @@ export function OperatorVoucherImportSheet({
                                 {Array.from(
                                   new Set(
                                     (parsedData.passengers || [])
-                                      .map((p) => p.room_number?.trim())
+                                      .map((p) => String(p.room_number ?? "").trim())
                                       .filter((r): r is string => Boolean(r)),
                                   ),
                                 ).map((room) => {

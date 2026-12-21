@@ -209,7 +209,7 @@ function WorkspaceFranchiseConsolePage() {
                 onClick: () => setLinkModalOpen(true),
               }
         }
-        secondaryActions={
+        children={
           network ? (
             <div className="flex flex-wrap items-center gap-2">
               <Button

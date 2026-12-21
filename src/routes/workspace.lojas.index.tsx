@@ -343,7 +343,7 @@ function WorkspaceStoresHubPage() {
           icon: Plus,
           onClick: openNewUnit,
         }}
-        secondaryActions={
+        children={
           <div className="flex items-center gap-2">
             {cities.length > 0 && (
               <Select value={cityFilter} onValueChange={setCityFilter}>

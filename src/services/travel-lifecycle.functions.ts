@@ -1101,7 +1101,7 @@ export const saveConfirmationItem = createServerFn({ method: "POST" })
      tripId: data.tripId,
      storeId: effectiveStoreId,
      actorId: identity.id,
-     actorName: identity.full_name || "Equipe",
+     actorName: identity.fullName || "Equipe",
      source: "manual_edit",
      summary: `Localizador ${data.itemType}: ${data.providerName} (${data.locatorCode})`,
      explicitChanges: [
@@ -3281,7 +3281,7 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
       tripId: resolvedTripId,
       storeId: identity.store_id,
       actorId: identity.id,
-      actorName: identity.full_name || "Equipe",
+      actorName: identity.fullName || "Equipe",
       source: "ocr_import",
       summary: `Importação OCR aplicada (${parsed.operator_name || "Operadora"} · ${parsed.general_locator || "sem loc."})`,
       explicitChanges: [
@@ -3641,7 +3641,7 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
         tripId: trip.id,
         storeId: trip.store_id,
         actorId: identity.id,
-        actorName: identity.full_name || "Equipe",
+        actorName: identity.fullName || "Equipe",
         source: "passenger_edit",
         summary: `Viajante atualizado: ${payload.full_name}`,
         explicitChanges: [
@@ -3670,7 +3670,7 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
         tripId: trip.id,
         storeId: trip.store_id,
         actorId: identity.id,
-        actorName: identity.full_name || "Equipe",
+        actorName: identity.fullName || "Equipe",
         source: "passenger_edit",
         summary: `Viajante adicionado: ${payload.full_name}`,
         explicitChanges: [
@@ -3721,7 +3721,7 @@ export const deleteTripPassenger = createServerFn({ method: "POST" })
         tripId: pax.trip_id,
         storeId: pax.store_id,
         actorId: identity.id,
-        actorName: identity.full_name || "Equipe",
+        actorName: identity.fullName || "Equipe",
         source: "passenger_edit",
         summary: `Viajante removido: ${pax.full_name || pax.id}`,
         explicitChanges: [
@@ -5892,7 +5892,7 @@ export const updateTripPortalCustomization = createServerFn({ method: "POST" })
       tripId,
       storeId: identity.store_id,
       actorId: identity.id,
-      actorName: identity.full_name || "Equipe",
+      actorName: identity.fullName || "Equipe",
       source: "portal_customization",
       summary: "Personalização e visibilidade de seções do Portal atualizadas",
       beforeSnapshot: { portal_content: existingTrip.portal_content },
@@ -6454,7 +6454,7 @@ export const updateTripOperationalStructure = createServerFn({ method: "POST" })
       tripId: trip.id,
       storeId: trip.store_id,
       actorId: identity.id,
-      actorName: identity.full_name || "Equipe",
+      actorName: identity.fullName || "Equipe",
       source: "manual_edit",
       summary: "Composição operacional da viagem atualizada",
       beforeSnapshot: trip,

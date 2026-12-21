@@ -487,14 +487,13 @@ export const copyStoreUnitSettingsFn = createServerFn({ method: "POST" })
       }
     }
 
-    await logAuditAction({
-      store_id: storeId,
-      actor_id: identity.id,
-      action: "copy_store_unit_settings",
-      entity_type: "store_locations",
-      entity_id: data.sourceLocationId,
-      after_redacted: { targets, blocks: data.blocks },
-    }).catch(() => {});
+    await logAuditAction(
+      identity,
+      "copy_store_unit_settings",
+      "store_locations",
+      data.sourceLocationId,
+      { targets, blocks: data.blocks },
+    ).catch(() => {});
 
     return { copiedUnits: targets.length };
   });

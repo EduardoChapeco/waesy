@@ -227,14 +227,13 @@ export const createFranchiseNetworkFn = createServerFn({ method: "POST" })
       ),
     ]);
 
-    await logAuditAction({
-      store_id: identity.store_id,
-      actor_id: identity.id,
-      action: "create_franchise_network",
-      entity_type: "franchise_networks",
-      entity_id: created.id,
-      after_redacted: { slug: created.slug, governance: created.catalog_governance_mode },
-    }).catch(() => {});
+    await logAuditAction(
+      identity,
+      "create_franchise_network",
+      "franchise_networks",
+      created.id,
+      { slug: created.slug, governance: created.catalog_governance_mode },
+    ).catch(() => {});
 
     return created;
   });
@@ -452,18 +451,17 @@ export const publishMasterCatalogToFranchiseesFn = createServerFn({ method: "POS
       syncedUnitsCount++;
     }
 
-    await logAuditAction({
-      store_id: masterStoreId,
-      actor_id: identity.id,
-      action: "publish_franchise_master_catalog",
-      entity_type: "franchise_networks",
-      entity_id: network.id,
-      after_redacted: {
+    await logAuditAction(
+      identity,
+      "publish_franchise_master_catalog",
+      "franchise_networks",
+      network.id,
+      {
         governance,
         syncedUnitsCount,
         upsertedProductsCount,
       },
-    }).catch(() => {});
+    ).catch(() => {});
 
     return {
       success: true,

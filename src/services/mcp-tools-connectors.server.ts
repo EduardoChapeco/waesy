@@ -4,7 +4,7 @@
  * Zero mock, zero fallback falso: sem OAuth válido retorna erro explícito orientando conexão.
  */
 
-import type { McpExecutionContext } from "./mcp-server.functions";
+import type { McpExecutionContext } from "@/registries/mcp-tool-registry";
 import {
   extractConnectorToken,
   getDecryptedConnectorCredentialsForUser,
