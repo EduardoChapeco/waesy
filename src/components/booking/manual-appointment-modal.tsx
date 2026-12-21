@@ -16,6 +16,7 @@ import {
   createManualAppointment,
 } from "@/services/booking.functions";
 import { listStoreUnitsOverviewFn } from "@/services/multi-store.functions";
+import { normalizeStoreUnitsList } from "@/lib/multi-store-units";
 
 export interface ManualAppointmentModalProps {
   isOpen: boolean;
@@ -61,7 +62,7 @@ export function ManualAppointmentModal({
 
   const { data: storeUnits = [] } = useQuery({
     queryKey: ["booking-modal-store-units"],
-    queryFn: () => listStoreUnitsOverviewFn().catch(() => []),
+    queryFn: async () => normalizeStoreUnitsList(await listStoreUnitsOverviewFn().catch(() => ({ units: [] }))),
     enabled: isOpen,
     staleTime: 120_000,
   });

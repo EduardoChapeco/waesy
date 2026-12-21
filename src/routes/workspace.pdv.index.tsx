@@ -68,6 +68,7 @@ import { resolveStorePaymentPolicy } from "@/lib/pricing/payment-policy";
 import { BarcodeScannerModal, useUSBScanner } from "@/components/scanner/barcode-scanner-modal";
 import { calcWeightedItemPriceCents, parseWeighableEan13 } from "@/lib/pos/weighable-barcode";
 import { listStoreUnitsOverviewFn } from "@/services/multi-store.functions";
+import { normalizeStoreUnitsList } from "@/lib/multi-store-units";
 import { parseReaisToCents } from "@/lib/money";
 
 function QuickOpenRegisterInlineCard() {
@@ -79,7 +80,7 @@ function QuickOpenRegisterInlineCard() {
 
  const { data: storeUnits = [] } = useQuery({
    queryKey: ["pdv-open-register-units"],
-   queryFn: () => listStoreUnitsOverviewFn().catch(() => []),
+   queryFn: async () => normalizeStoreUnitsList(await listStoreUnitsOverviewFn().catch(() => ({ units: [] }))),
    staleTime: 120_000,
  });
 

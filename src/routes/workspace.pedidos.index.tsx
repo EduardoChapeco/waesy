@@ -22,6 +22,7 @@ import { StatTile, SegmentedControl } from "@/design-system/components";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { listOrders, getOrderById, updateOrderStatus } from "@/services/order.functions";
 import { listStoreUnitsOverviewFn, setStoreUnitAutoAcceptFn } from "@/services/multi-store.functions";
+import { normalizeStoreUnitsList } from "@/lib/multi-store-units";
 import { getBrowserClient } from "@/lib/supabase";
 import { playNewOrderAlert } from "@/lib/audio-chimes";
 import { approvePayment } from "@/services/payment.functions";
@@ -42,15 +43,16 @@ export const Route = createFileRoute("/workspace/pedidos/")({
  loader: async ({ context }) => {
    try {
  let loadError: string | null = null;
- const [orders, store, storeUnits] = await Promise.all([
+ const [orders, store, storeUnitsRaw] = await Promise.all([
  listOrders().catch((err: any) => {
    loadError = err?.message || "Falha ao carregar lista de pedidos.";
    return [];
  }),
  ensureWorkspaceStoreSettings((context as any)?.queryClient),
- listStoreUnitsOverviewFn().catch(() => []),
+ listStoreUnitsOverviewFn().catch(() => ({ units: [] })),
  ]);
- return { orders: orders || [], store, storeUnits: storeUnits || [], loadError };
+ const storeUnits = normalizeStoreUnitsList(storeUnitsRaw);
+ return { orders: Array.isArray(orders) ? orders : [], store, storeUnits, loadError };
    } catch (err: any) {
      console.error("[loader:workspace.pedidos.index] Unhandled loader error:", err);
      return { orders: [], store: null, storeUnits: [], loadError: err?.message || "Erro ao carregar pedidos." };
@@ -102,7 +104,17 @@ function getStatusLabel(status: string, semantics?: any) {
 
 function AdminOrdersPage() {
   const { isCompact: isMobile } = useWindowSizeClass();
-  const { orders: initialOrders = [], store = null, storeUnits = [], loadError = null } = ((Route.useLoaderData() as any) || {});
+  const loaderData = (Route.useLoaderData() as any) || {};
+  const initialOrders = useMemo(
+    () => (Array.isArray(loaderData.orders) ? loaderData.orders : []),
+    [loaderData.orders],
+  );
+  const store = loaderData.store ?? null;
+  const storeUnits = useMemo(
+    () => normalizeStoreUnitsList(loaderData.storeUnits),
+    [loaderData.storeUnits],
+  );
+  const loadError = loaderData.loadError ?? null;
   const semantics = useMemo(() => getNicheSemantics(store), [store]);
   const router = useRouter();
   const [orders, setOrders] = useState<any[]>(initialOrders);
@@ -619,7 +631,7 @@ function AdminOrdersPage() {
           storeUnits={(storeUnits as any[]).map((u) => ({ id: u.id, label: u.label || u.name }))}
           selectedLocationId={locationFilter}
           onLocationChange={setLocationFilter}
-          hasOmnichannelInbox={Boolean((store as any)?.whatsapp_number || true)}
+          hasOmnichannelInbox={true}
           onStatusChange={handleStatusChange}
           onOrdersMutated={() => router.invalidate()}
           onOpenShippingLabel={(id) => setSelectedShippingLabelOrderId(id)}

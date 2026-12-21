@@ -43,6 +43,7 @@ import {
 } from "@/services/service-orders.functions";
 import { getStoreSettings } from "@/services/store.functions";
 import { listStoreUnitsOverviewFn } from "@/services/multi-store.functions";
+import { normalizeStoreUnitsList } from "@/lib/multi-store-units";
 import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 import { cn } from "@/lib/utils";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
@@ -118,10 +119,10 @@ function WorkspaceServiceOrdersPage() {
     try {
       const [current, unitsData] = await Promise.all([
         getStoreSettings(),
-        listStoreUnitsOverviewFn().catch(() => []),
+        listStoreUnitsOverviewFn().catch(() => ({ units: [] })),
       ]);
       setActiveStore(current);
-      const unitsList = Array.isArray(unitsData) ? unitsData : [];
+      const unitsList = normalizeStoreUnitsList(unitsData);
       setStoreUnits(unitsList);
       if (!selectedLocationId && unitsList.length > 0) {
         const primary: any = unitsList.find((u: any) => u.is_primary) || unitsList[0];

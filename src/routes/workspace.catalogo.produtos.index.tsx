@@ -28,6 +28,7 @@ import { CatalogComplementsTab } from "@/components/commerce/catalog-complements
 import { ImportCatalogModal } from "@/components/admin/catalog/import-catalog-modal";
 import { listAdminProducts, listCategories, createCategory, duplicateProduct, toggleProductStatus, bulkUpdateProductStatus, updateProduct, replicateCatalogToStores } from "@/services/admin-catalog.functions";
 import { listStoreUnitsOverviewFn, listLocationProductOverridesFn, upsertLocationProductOverrideFn } from "@/services/multi-store.functions";
+import { normalizeStoreUnitsList } from "@/lib/multi-store-units";
 import { getMyStoresList } from "@/services/store.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
@@ -42,18 +43,18 @@ export const Route = createFileRoute("/workspace/catalogo/produtos/")({
  head: () => ({ meta: [{ title: "Produtos | Workspace Waesy" }] }),
  loader: async ({ context } = {} as any) => {
    try {
- const [products, store, categories, storeUnits, myStores] = await Promise.all([
+ const [products, store, categories, storeUnitsRaw, myStores] = await Promise.all([
  listAdminProducts(),
  ensureWorkspaceStoreSettings((context as any)?.queryClient),
  listCategories().catch(() => []),
- listStoreUnitsOverviewFn().catch(() => []),
+ listStoreUnitsOverviewFn().catch(() => ({ units: [] })),
  getMyStoresList().catch(() => []),
  ]);
  return {
  products: products || [],
  store: store || null,
  categories: categories || [],
- storeUnits: storeUnits || [],
+ storeUnits: normalizeStoreUnitsList(storeUnitsRaw),
  myStores: myStores || [],
  loadError: null as string | null,
  };
@@ -227,7 +228,12 @@ const CATALOGO_TOUR_SLIDES: TourSlide[] = [
 ];
 
 function AdminProductsPage() {
-  const { products: initialProducts, store, categories: initialCategories = [], storeUnits = [], myStores = [], loadError } = ((Route.useLoaderData?.() as any) || {});
+  const rawLoaderData = (Route.useLoaderData?.() as any) || {};
+  const { products: initialProducts, store, categories: initialCategories = [], myStores = [], loadError } = rawLoaderData;
+  const storeUnits = useMemo(
+    () => normalizeStoreUnitsList(rawLoaderData.storeUnits),
+    [rawLoaderData.storeUnits],
+  );
   const router = useRouter();
   const semantics = getNicheSemantics(store);
   const nicheCtx = getNicheCatalogContext(store);
