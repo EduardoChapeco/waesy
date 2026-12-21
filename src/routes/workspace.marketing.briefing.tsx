@@ -702,10 +702,10 @@ export function BrandBriefingPage() {
             </div>
           </div>
 
-          {/* Schema real do banco (debug transparente) */}
+          {/* Resumo estruturado do briefing */}
           <div className="bg-card border border-border/50 rounded-lg p-4">
             <p className="text-xs font-mono text-muted-foreground uppercase tracking-widest mb-2">
-              Schema JSONB no banco
+              Resumo da Configuração
             </p>
             <pre className="text-xs text-muted-foreground leading-relaxed overflow-auto">
               {`company.name: "${form.company_name || "—"}"

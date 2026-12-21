@@ -567,7 +567,7 @@ function WorkspaceFaturasPage() {
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground pt-1">
-                    Trigger no PostgreSQL garante integridade centavo por centavo.
+                    Conferência automática garante integridade centavo por centavo.
                   </p>
                 </div>
 
