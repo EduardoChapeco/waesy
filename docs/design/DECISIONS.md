@@ -13626,3 +13626,15 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   3. **Thin Client & UX (Onda 4):** `MapLibreCanvas`, `CanonicalPlaceDetailSheet` e `LiveItineraryPlannerBoard` carregados via `React.lazy`/`Suspense`; `CanonicalPlaceDetailSheet` migrado para Radix `Dialog`; `LiveItineraryPlannerBoard` ganhou seletor de movimento entre dias e soma de tempo total do dia; `TravelerItineraryTab` corrigiu `handleAddPlaceFromGuide` (adiciona após inicializar), ligou `onHidePlace` e sincronização `selectedPlaceId`.
   4. **Backfill SQL (Onda 5):** criada `supabase/migrations/20270912010000_canonical_places_backfill_bridges.sql` (idempotente para `destinations`, `global_hotels` e `destination_curated_pins`).
 - **Consequências:** 43/43 testes Vitest PASS (6 suítes, incluindo `travel-genui-security.test.ts`), `design-lint --ratchet` PASS (0/2.771), `scan-secrets` PASS (7.720), `check-client-server-leak` PASS (839 chunks). Itens `PARTIAL`/`BLOCKED` registrados explicitamente no handoff (migrations não aplicadas sem token Supabase; erros TS externos do fluxo DEC-680 preservados sem colisão; telas Admin Master de curadoria/merge ainda pendentes).
+
+---
+
+### DEC-682: CMS Canônico Admin Master, Lightbox/Vídeo Nativo, Drag-and-Drop, Notas/Duração & Streaming Autenticado
+- **Data (ISO):** `2026-12-20`
+- **ID da Decisão:** DEC-682
+- **Contexto:** Conclusão das frentes `PARTIAL` de UX modular, streaming autenticado, coleta defensiva via `web-agent` e painel Admin Master de curadoria/merge/templates/moderação/políticas sem duplicação de rotas.
+- **Decisão Adotada:**
+  1. **Streaming & Coleta (`api.ai.stream.ts`, `canonical-places.functions.ts`):** `maybeStreamTravelGenuiGuide` (`await`) conectado também ao fluxo autenticado (`threadId`); `deepResearchPlacesForDestination` agora executa coleta defensiva via `runWebTask` quando `allowedHosts` configurados, passando todo resultado por `inspectPromptSecurity`.
+  2. **UX Modular (`CanonicalPlaceDetailSheet.tsx`, `LiveItineraryPlannerBoard.tsx`):** galeria com **Lightbox Radix acessível** (navegação teclado `ArrowLeft`/`ArrowRight`/`Escape`, fonte/crédito, 44px) e player nativo `<video>` para URLs `.mp4`/`.webm`/`.mov`; edição inline de `user_notes` + `custom_duration_minutes`; drag-and-drop nativo com recálculo imediato de trechos.
+  3. **CMS Admin Master (`canonical-places-admin.functions.ts`, `canonical-places-admin-panel.tsx`, `workspace.turismo.destinos.tsx`):** BFF restrito a `master`/`admin`/`platform_admin`/`superadmin` com CRUD/verificação, merge auditável (`redirect_to_place_id` movendo itens de roteiro, fontes e pins sem perda), invalidação de templates/`ui_artifacts_cache`, moderação de reviews e auditoria das políticas de fonte (`default: deny`); montado via `React.lazy`/`Suspense` na rota existente `/workspace/turismo/destinos`.
+- **Consequências:** 43/43 testes Vitest PASS (incluindo bbox geográfico `isCoordinatePlausibleForCountry`), `design-lint --ratchet` PASS (0/2.773). `npm run build` encontrou lock ativo de outro processo Vite (`PID 20692`) — não interrompido nem contornado.

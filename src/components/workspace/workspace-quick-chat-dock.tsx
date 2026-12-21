@@ -101,12 +101,13 @@ export function WorkspaceQuickChatDock({
         },
       }),
     enabled: !isOnFullChatRoute && Boolean(activeStoreId),
-    staleTime: 15_000,
+    staleTime: 30_000,
+    refetchIntervalInBackground: false,
     refetchInterval: isOnFullChatRoute
       ? false
       : isChatStripOpen || activeConversation
-        ? 15_000
-        : 45_000,
+        ? 45_000
+        : 120_000,
   });
 
   const { data: internalChannels } = useQuery({
@@ -205,7 +206,8 @@ export function WorkspaceQuickChatDock({
       }));
     },
     enabled: !isOnFullChatRoute && Boolean(activeConversation),
-    refetchInterval: !isOnFullChatRoute && activeConversation ? 8_000 : false,
+    refetchIntervalInBackground: false,
+    refetchInterval: !isOnFullChatRoute && activeConversation ? 20_000 : false,
   });
 
   useEffect(() => {

@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
 import { formatIsoDatePtBr } from "@/lib/travel/trip-dates";
 import { sanitizePlaceholderCode } from "@/lib/ai/ocr-payload-sanitizer";
+import { groupConnectedFlights } from "@/lib/tourism/flight-connections";
 import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
 import { PenaltyMiniTimer } from "@/components/turismo/trip-policies-and-penalty-modal";
 import { TripOperationalStructureEditor } from "@/components/tourism/trips/trip-post-sale-editors";
@@ -55,6 +56,7 @@ export function TripOverviewTab({
 }: TripOverviewTabProps) {
   const trip = aggregate.trip;
   const flights = Array.isArray(trip.flights) ? trip.flights : [];
+  const groupedFlights = groupConnectedFlights(flights);
   const hotels = Array.isArray(trip.hotels) ? trip.hotels : [];
   const transfers = Array.isArray(trip.transfers) ? trip.transfers : [];
   const tours = Array.isArray(trip.tours) ? trip.tours : [];
@@ -141,109 +143,90 @@ export function TripOverviewTab({
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
       {/* ── COLUNA PRINCIPAL (8 cols): Itinerário da viagem ── */}
       <div className="xl:col-span-8 space-y-6 min-w-0">
-        {/* 1. VOOS E MALHA AÉREA */}
-        {flights.length > 0 && (
+        {/* 1. VOOS E MALHA AÉREA (Jornadas agrupadas com pernas e tempo de espera) */}
+        {groupedFlights.length > 0 && (
           <section className="rounded-2xl bg-card border border-border/70 overflow-hidden">
             <div className="px-5 py-4 border-b border-border/60 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Plane className="size-4 text-primary shrink-0" />
-                <h2 className="text-sm font-semibold text-foreground">Voos e Malha Aérea</h2>
+                <h2 className="text-sm font-semibold text-foreground">Voos</h2>
               </div>
               <span className="text-xs text-muted-foreground tabular-nums">
-                {flights.length} {flights.length === 1 ? "trecho" : "trechos"}
+                {groupedFlights.length} {groupedFlights.length === 1 ? "jornada" : "jornadas"}
               </span>
             </div>
 
-            <div className="divide-y divide-border/50">
-              {flights.map((f: any, idx: number) => {
-                const rawPnr =
-                  sanitizePlaceholderCode(f.airline_locator) ||
-                  sanitizePlaceholderCode(f.locator) ||
-                  sanitizePlaceholderCode(f.locator_code) ||
-                  sanitizePlaceholderCode(f.gds_locator);
-                const flightDate = formatIsoDatePtBr(f.departure_date || f.date, "");
-                const baggageText = f.baggage || f.baggage_included || null;
+            <div className="divide-y divide-border/60">
+              {groupedFlights.map((journey, idx) => {
+                const rawPnr = sanitizePlaceholderCode(journey.locator);
+                const depDateLabel = formatIsoDatePtBr(journey.departure_date, "");
+                const directionLabel =
+                  journey.direction === "ida"
+                    ? "Ida"
+                    : journey.direction === "volta"
+                      ? "Volta"
+                      : "Trecho";
+                const stopsLabel =
+                  journey.stops_count === 0
+                    ? "Direto"
+                    : `${journey.stops_count} ${journey.stops_count === 1 ? "parada" : "paradas"}`;
 
                 return (
-                  <div
-                    key={idx}
-                    className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/20 transition-colors"
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-semibold text-foreground tracking-tight">
-                          {f.origin_iata || f.origin || "Origem"} →{" "}
-                          {f.destination_iata || f.destination || "Destino"}
-                        </span>
-                        {f.direction && (
-                          <Badge variant="secondary" className="text-xs font-medium capitalize">
-                            {f.direction}
+                  <div key={idx} className="p-5 space-y-4">
+                    {/* Cabeçalho da Jornada (ex.: IDA · 04/03/2027 · XAP → SSA · 11:25 — 1 parada · 5h 30min — 16:55) */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="secondary" className="text-xs font-semibold uppercase tracking-wide">
+                            {directionLabel}
                           </Badge>
-                        )}
-                        {(f.class || f.cabin_class) && (
-                          <span className="text-xs text-muted-foreground">
-                            {f.class || f.cabin_class}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                        <span className="font-medium text-foreground/90">
-                          {f.airline_name || f.airline || "Companhia Aérea"}
-                        </span>
-                        {f.flight_number && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono">Voo {f.flight_number}</span>
-                          </>
-                        )}
-                        {flightDate && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">{flightDate}</span>
-                          </>
-                        )}
-                        {(f.total_duration || f.duration) && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{f.total_duration || f.duration}</span>
-                          </>
-                        )}
-                        {typeof f.stops_count === "number" && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>
-                              {f.stops_count === 0
-                                ? "Direto"
-                                : `${f.stops_count} conexão(ões)`}
+                          {depDateLabel && (
+                            <span className="text-xs text-muted-foreground tabular-nums">
+                              {depDateLabel}
                             </span>
-                          </>
-                        )}
-                      </div>
-
-                      {baggageText && (
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
-                          <Luggage className="size-3.5 text-primary shrink-0" />
-                          <span>{baggageText}</span>
+                          )}
+                          {journey.airline && (
+                            <span className="text-xs font-medium text-foreground">
+                              {journey.airline}
+                            </span>
+                          )}
                         </div>
-                      )}
-                    </div>
 
-                    <div className="flex items-center gap-4 shrink-0">
-                      {(f.departure_time || f.arrival_time) && (
-                        <div className="text-right font-mono tabular-nums">
-                          <span className="text-sm font-semibold text-foreground block">
-                            {f.departure_time || "--:--"} – {f.arrival_time || "--:--"}
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                          <span className="text-base font-semibold text-foreground tracking-tight tabular-nums">
+                            {journey.departure_time || "--:--"}
+                            <span className="ml-1 text-xs font-mono font-medium text-muted-foreground">
+                              {journey.origin_iata || "---"}
+                            </span>
+                          </span>
+
+                          <div className="flex flex-col items-center px-2 min-w-24">
+                            <span className="text-2xs font-medium text-muted-foreground leading-none">
+                              {stopsLabel}
+                            </span>
+                            <div className="w-full h-px bg-border my-1" />
+                            {journey.total_duration && (
+                              <span className="text-2xs font-mono text-muted-foreground tabular-nums leading-none">
+                                {journey.total_duration}
+                              </span>
+                            )}
+                          </div>
+
+                          <span className="text-base font-semibold text-foreground tracking-tight tabular-nums">
+                            {journey.arrival_time || "--:--"}
+                            <span className="ml-1 text-xs font-mono font-medium text-muted-foreground">
+                              {journey.destination_iata || "---"}
+                            </span>
                           </span>
                         </div>
-                      )}
+                      </div>
 
                       {rawPnr && (
                         <button
                           type="button"
                           onClick={() => copyValue(rawPnr, `PNR ${rawPnr}`)}
                           title="Copiar localizador PNR"
-                          className="h-11 min-h-11 px-3 rounded-xl bg-muted/40 hover:bg-muted/70 transition-colors flex flex-col items-start justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="h-11 min-h-11 px-3 rounded-xl bg-muted/40 hover:bg-muted/70 transition-colors flex flex-col items-start justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0 self-start sm:self-center"
                         >
                           <span className="text-2xs uppercase tracking-wider text-muted-foreground leading-none">
                             PNR
@@ -253,6 +236,93 @@ export function TripOverviewTab({
                           </span>
                         </button>
                       )}
+                    </div>
+
+                    {/* Pernas individuais + faixa de espera de conexão */}
+                    <div className="space-y-2 pt-1">
+                      {journey.legs.map((lg, lIdx) => {
+                        const isLastLeg = lIdx === journey.legs.length - 1;
+                        const layoverMin = lg.layover_minutes_after;
+                        const isTight = typeof layoverMin === "number" && layoverMin >= 0 && layoverMin < 45;
+                        const isLong = typeof layoverMin === "number" && layoverMin >= 360;
+                        const waitLocation = lg.to_city ? `${lg.to_city} (${lg.to_iata})` : lg.to_iata;
+
+                        return (
+                          <div key={lIdx} className="space-y-2">
+                            <div className="pl-3 border-l-2 border-primary/30 py-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                              <div className="space-y-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="font-semibold text-foreground tabular-nums">
+                                    {lg.from_iata || "---"} {lg.departure_time || "--:--"} →{" "}
+                                    {lg.to_iata || "---"} {lg.arrival_time || "--:--"}
+                                  </span>
+                                  {lg.flight_number && (
+                                    <span className="font-mono text-muted-foreground">
+                                      {lg.flight_number}
+                                    </span>
+                                  )}
+                                  {lg.duration_text && (
+                                    <span className="text-muted-foreground tabular-nums">
+                                      · {lg.duration_text}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
+                                  {(lg.from_city || lg.to_city) && (
+                                    <span>
+                                      {lg.from_city || lg.from_iata} → {lg.to_city || lg.to_iata}
+                                    </span>
+                                  )}
+                                  {lg.aircraft && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span>{lg.aircraft}</span>
+                                    </>
+                                  )}
+                                  {lg.cabin_class && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span>{lg.cabin_class}</span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+
+                              {lg.baggage && (
+                                <div className="flex items-center gap-1 text-xs text-muted-foreground shrink-0">
+                                  <Luggage className="size-3.5 text-primary shrink-0" />
+                                  <span>{lg.baggage}</span>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Faixa de conexão/espera auto-calculada entre pernas */}
+                            {!isLastLeg && (
+                              <div
+                                className={`px-3 py-2 rounded-lg text-xs flex flex-wrap items-center justify-between gap-2 ${
+                                  isTight
+                                    ? "bg-destructive/10 text-destructive"
+                                    : isLong
+                                      ? "bg-warning/15 text-warning-strong"
+                                      : "bg-muted/50 text-muted-foreground"
+                                }`}
+                              >
+                                <span className="font-medium tabular-nums">
+                                  {lg.layover_duration_after
+                                    ? `Espera de ${lg.layover_duration_after} em ${waitLocation}`
+                                    : `Conexão em ${waitLocation}`}
+                                </span>
+                                {lg.aircraft_change_after && (
+                                  <span className="font-semibold text-foreground">
+                                    Troca de avião
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 );

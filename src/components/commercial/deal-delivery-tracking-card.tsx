@@ -62,7 +62,8 @@ export function DealDeliveryTrackingCard({ dealId, orderId }: DealDeliveryTracki
       return { dispatch: null };
     },
     enabled: !!targetId,
-    refetchInterval: 10000, // Atualização a cada 10 segundos para telemetria em tempo real
+    refetchIntervalInBackground: false,
+    refetchInterval: 20_000, // Atualização a cada 20s somente com aba visível
   });
 
   const dispatch = data?.dispatch;

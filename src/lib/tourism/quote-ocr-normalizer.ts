@@ -13,7 +13,9 @@ import {
   resolveTransferKind,
 } from "./proposal-normalization";
 import {
+  computeDurationBetweenText,
   computeLayoverDurationText,
+  computeMinutesBetween,
   resolveFlightStopsCount,
   syncFlightConnectionDetails,
   type FlightConnectionDetail,
@@ -681,12 +683,43 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
       curr.origin_iata ||
       ""
     ).toUpperCase();
-    const isChainedConnection =
-      Boolean(sameDirection) &&
+    const prevLastArrDate =
+      prev?.legs?.[prev.legs.length - 1]?.arrival_date ||
+      prev?.arrival_date ||
+      prev?.departure_date ||
+      prev?.date;
+    const prevLastArrTime =
+      prev?.legs?.[prev.legs.length - 1]?.arrival_time || prev?.arrival_time;
+    const currFirstDepDate =
+      curr.legs?.[0]?.departure_date || curr.departure_date || curr.date;
+    const currFirstDepTime = curr.legs?.[0]?.departure_time || curr.departure_time;
+    const gapMin = computeMinutesBetween(
+      prevLastArrDate,
+      prevLastArrTime,
+      currFirstDepDate,
+      currFirstDepTime,
+    );
+    const sameDate = Boolean(prevLastArrDate && currFirstDepDate && prevLastArrDate === currFirstDepDate);
+    const withinConnectionWindow = gapMin !== null ? gapMin >= 0 && gapMin <= 24 * 60 : sameDate;
+    const airportChains =
       prevLastTo.length === 3 &&
       currFirstFrom.length === 3 &&
       prevLastTo === currFirstFrom &&
       prevLastTo !== (prev?.origin_iata || "").toUpperCase();
+    const currFinalTo = (
+      curr.legs?.[curr.legs.length - 1]?.to_iata ||
+      curr.destination_iata ||
+      ""
+    ).toUpperCase();
+    const returnsToOrigin =
+      currFinalTo.length === 3 &&
+      currFinalTo === (prev?.origin_iata || "").toUpperCase();
+
+    // Encadeia automaticamente se o aeroporto conecta dentro de <=24h (mesmo que o OCR tenha omitido/trocado `leg`/`type`).
+    const isChainedConnection =
+      Boolean(prev) &&
+      airportChains &&
+      (Boolean(sameDirection) || (withinConnectionWindow && !returnsToOrigin));
 
     if (prev && isChainedConnection) {
       const toLegEntry = (fl: NormalizedExtractedFlight) => ({
@@ -710,7 +743,13 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
       const lastPrevLeg = prevLegs[prevLegs.length - 1];
       const firstCurrLeg = currLegs[0];
       if (lastPrevLeg && firstCurrLeg && !lastPrevLeg.layover_duration_after) {
-        const autoLayover = computeLayoverDurationText(lastPrevLeg.arrival_time, firstCurrLeg.departure_time);
+        const autoLayover =
+          computeDurationBetweenText(
+            lastPrevLeg.arrival_date,
+            lastPrevLeg.arrival_time,
+            firstCurrLeg.departure_date,
+            firstCurrLeg.departure_time,
+          ) || computeLayoverDurationText(lastPrevLeg.arrival_time, firstCurrLeg.departure_time);
         if (autoLayover) lastPrevLeg.layover_duration_after = autoLayover;
       }
       const mergedLegs = [...prevLegs, ...currLegs];
@@ -728,10 +767,22 @@ export function normalizeExtractedQuoteResult(rawJson: Record<string, any>): Nor
         })),
       );
       const mergedStops = Math.max(0, mergedLegs.length - 1);
+      const firstMergedLeg = mergedLegs[0];
+      const lastMergedLeg = mergedLegs[mergedLegs.length - 1];
+      const totalDuration = computeDurationBetweenText(
+        firstMergedLeg?.departure_date || prev.departure_date || prev.date,
+        firstMergedLeg?.departure_time || prev.departure_time,
+        lastMergedLeg?.arrival_date || curr.arrival_date || curr.departure_date,
+        lastMergedLeg?.arrival_time || curr.arrival_time,
+      );
       prev.destination_iata = curr.destination_iata || prev.destination_iata;
       prev.destination_city = curr.destination_city || prev.destination_city;
       prev.arrival_time = curr.arrival_time || prev.arrival_time;
       prev.arrival_date = curr.arrival_date || curr.departure_date || prev.arrival_date;
+      if (totalDuration) {
+        prev.total_duration = totalDuration;
+        prev.duration = totalDuration;
+      }
       prev.legs = mergedLegs;
       prev.connection_airports = mergedConns;
       prev.connection_details = mergedDetails;

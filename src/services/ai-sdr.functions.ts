@@ -735,13 +735,38 @@ ${complementaryProducts.length > 0
       workingHoursSummary: operationalBrief?.workingHoursText || undefined,
     });
 
+    // 4.5. Se a pergunta for de turismo/destino/roteiro, tenta enriquecer com resumo canônico WhatsApp-safe
+    let travelWhatsAppSummary: string | null = null;
+    if (
+      itemCity &&
+      /\b(o que fazer|roteiro|passeio|praia|turismo|atra[cç][aã]o|dica)\b/i.test(lastUserMessageText)
+    ) {
+      try {
+        const { buildTravelGenuiWhatsAppSummary } = await import(
+          "@/services/canonical-places.functions"
+        );
+        travelWhatsAppSummary = await buildTravelGenuiWhatsAppSummary(db, {
+          destinationName: itemCity,
+          maxBullets: 4,
+        });
+      } catch {
+        travelWhatsAppSummary = null;
+      }
+    }
+
     // 5. Log assíncrono da sessão (fire-and-forget)
     if (messages.length >= 1) {
       logSDRSession(classifiedId || null, targetStoreId, userId, sessionId, sanitizedMessages, replyContent, productId || null)
         .catch((e) => console.error("[sdr] log error:", e));
     }
 
-    return { success: true, reply: replyContent, storeId: targetStoreId, structuredPayload };
+    return {
+      success: true,
+      reply: replyContent,
+      storeId: targetStoreId,
+      structuredPayload,
+      ...(travelWhatsAppSummary ? { travelWhatsAppSummary } : {}),
+    };
   });
 
 // ─── [ESCALADA] Transição para Atendente Humano no Chat Unificado ─────────────────

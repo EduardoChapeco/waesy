@@ -9,6 +9,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
+import { enforceRateLimit } from "@/lib/rate-limiter";
 import {
   estimateLegBetweenPlaces,
   hydrateVisualPlaceDto,
@@ -220,6 +221,41 @@ async function recalculateDayTravelLegs(
   }
 }
 
+async function assertDayBelongsToItinerary(
+  db: any,
+  itineraryId: string,
+  dayId: string | null | undefined,
+): Promise<void> {
+  if (!dayId) return;
+  const { data: dayRow } = await db
+    .from("user_itinerary_days")
+    .select("id")
+    .eq("id", dayId)
+    .eq("itinerary_id", itineraryId)
+    .maybeSingle();
+  if (!dayRow) {
+    throw new Error("FORBIDDEN: O dia informado não pertence a este roteiro.");
+  }
+}
+
+async function incrementPlaceAddedCount(db: any, placeId: string, delta: number): Promise<void> {
+  try {
+    const { data: row } = await db
+      .from("canonical_places")
+      .select("times_added_count")
+      .eq("id", placeId)
+      .maybeSingle();
+    if (!row) return;
+    const next = Math.max(0, Number(row.times_added_count || 0) + delta);
+    await db
+      .from("canonical_places")
+      .update({ times_added_count: next })
+      .eq("id", placeId);
+  } catch {
+    // Telemetria de popularidade não bloqueia o salvamento do roteiro
+  }
+}
+
 export const getOrInitUserItineraryFn = createServerFn({ method: "POST" })
   .validator(
     z.object({
@@ -238,6 +274,78 @@ export const getOrInitUserItineraryFn = createServerFn({ method: "POST" })
       throw new Error("AUTH_REQUIRED: Faça login para personalizar e salvar seu roteiro dia a dia.");
     }
     const db = getServerClient();
+
+    // Anti-IDOR: validar membership quando storeId for informado
+    let verifiedTenantId: string | null = null;
+    const { data: profileRow } = await db
+      .from("profiles")
+      .select("role, email")
+      .eq("id", identity.id)
+      .maybeSingle();
+    const isGlobalAdmin = Boolean(
+      profileRow?.role &&
+        ["master", "admin", "platform_admin", "superadmin"].includes(profileRow.role),
+    );
+
+    if (data.storeId) {
+      if (isGlobalAdmin) {
+        verifiedTenantId = data.storeId;
+      } else {
+        const { data: wm } = await db
+          .from("workspace_members")
+          .select("role")
+          .eq("store_id", data.storeId)
+          .eq("profile_id", identity.id)
+          .maybeSingle();
+        if (wm && ["owner", "admin", "manager", "staff"].includes(wm.role)) {
+          verifiedTenantId = data.storeId;
+        }
+      }
+    }
+
+    // Anti-IDOR: validar acesso real à viagem quando tourismTripId for informado
+    if (data.tourismTripId) {
+      const { data: tripRow } = await db
+        .from("tourism_trips")
+        .select("id, store_id, customer_id, client_email")
+        .eq("id", data.tourismTripId)
+        .maybeSingle();
+      if (!tripRow) {
+        throw new Error("Viagem não encontrada.");
+      }
+
+      const isTripStaff =
+        isGlobalAdmin ||
+        (Boolean(tripRow.store_id) &&
+          verifiedTenantId === tripRow.store_id);
+      let isTripOwner = tripRow.customer_id === identity.id;
+      const userEmail = String(profileRow?.email || identity.email || "").trim().toLowerCase();
+      if (
+        !isTripStaff &&
+        !isTripOwner &&
+        userEmail &&
+        String(tripRow.client_email || "").trim().toLowerCase() === userEmail
+      ) {
+        isTripOwner = true;
+      }
+      if (!isTripStaff && !isTripOwner && userEmail) {
+        const { data: paxRows } = await db
+          .from("trip_passengers")
+          .select("email")
+          .eq("trip_id", tripRow.id)
+          .limit(50);
+        isTripOwner = (paxRows || []).some(
+          (p: any) => String(p.email || "").trim().toLowerCase() === userEmail,
+        );
+      }
+
+      if (!isTripStaff && !isTripOwner) {
+        throw new Error("FORBIDDEN: Sem permissão para vincular roteiro a esta viagem.");
+      }
+      if (!verifiedTenantId && tripRow.store_id) {
+        verifiedTenantId = tripRow.store_id;
+      }
+    }
 
     // Se já existe roteiro para esta viagem/usuário, retorna imediatamente
     if (data.tourismTripId) {
@@ -272,7 +380,7 @@ export const getOrInitUserItineraryFn = createServerFn({ method: "POST" })
       .from("user_itineraries")
       .insert({
         user_id: identity.id,
-        tenant_id: data.storeId || null,
+        tenant_id: verifiedTenantId,
         tourism_trip_id: data.tourismTripId || null,
         destination_place_id: destRes.place.id,
         title: `Meu Roteiro — ${destRes.place.name}`,
@@ -351,6 +459,17 @@ export const addItemToUserItineraryFn = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<UserItineraryDTO | null> => {
     const db = getServerClient();
     await assertItineraryWriteAccess(db, data.itineraryId);
+    await assertDayBelongsToItinerary(db, data.itineraryId, data.dayId);
+
+    const { data: placeRow } = await db
+      .from("canonical_places")
+      .select("id")
+      .eq("id", data.placeId)
+      .neq("status", "retired")
+      .maybeSingle();
+    if (!placeRow) {
+      throw new Error("Local canônico não encontrado ou indisponível.");
+    }
 
     const { data: existing } = await db
       .from("user_itinerary_items")
@@ -370,12 +489,16 @@ export const addItemToUserItineraryFn = createServerFn({ method: "POST" })
           updated_at: new Date().toISOString(),
         })
         .eq("id", existing.id);
+      if (existing.status === "hidden") {
+        await incrementPlaceAddedCount(db, data.placeId, 1);
+      }
     } else {
-      const { count } = await db
+      let countQuery = db
         .from("user_itinerary_items")
         .select("id", { count: "exact", head: true })
-        .eq("itinerary_id", data.itineraryId)
-        .eq("day_id", data.dayId ?? null);
+        .eq("itinerary_id", data.itineraryId);
+      countQuery = data.dayId ? countQuery.eq("day_id", data.dayId) : countQuery.is("day_id", null);
+      const { count } = await countQuery;
 
       await db.from("user_itinerary_items").insert({
         itinerary_id: data.itineraryId,
@@ -386,6 +509,7 @@ export const addItemToUserItineraryFn = createServerFn({ method: "POST" })
         status: "active",
         origin: data.origin,
       });
+      await incrementPlaceAddedCount(db, data.placeId, 1);
     }
 
     await recalculateDayTravelLegs(db, data.itineraryId, data.dayId ?? null);
@@ -405,6 +529,7 @@ export const moveUserItineraryItemFn = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<UserItineraryDTO | null> => {
     const db = getServerClient();
     await assertItineraryWriteAccess(db, data.itineraryId);
+    await assertDayBelongsToItinerary(db, data.itineraryId, data.targetDayId);
 
     const { data: current } = await db
       .from("user_itinerary_items")
@@ -547,6 +672,8 @@ export const suggestMorePlacesWithAiFn = createServerFn({ method: "POST" })
     }> => {
       const db = getServerClient();
       const { itinerary } = await assertItineraryWriteAccess(db, data.itineraryId);
+      await assertDayBelongsToItinerary(db, data.itineraryId, data.targetDayId);
+      enforceRateLimit(`itinerary-ai:${itinerary.user_id || data.itineraryId}`, "ai_generation");
 
       const research = await deepResearchPlacesForDestination(db, {
         destinationName: data.destinationName,

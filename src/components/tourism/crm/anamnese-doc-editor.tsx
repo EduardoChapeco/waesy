@@ -180,21 +180,21 @@ export function AnamneseDocEditor({
 
   return (
     <div className={cn("space-y-4", className)}>
-      {/* ── BARRA SUPERIOR DE MODOS (CHECKLIST / DOC WORD / HISTÓRICO) ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-border/80 bg-card">
-        <div className="flex items-center gap-2 p-1 rounded-lg bg-muted/60">
+      {/* ── BARRA SUPERIOR DE MODOS (LINHA ÚNICA) ── */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border/60">
+        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-muted/60">
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={() => setViewMode("checklist")}
             className={cn(
-              "h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-md text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-              viewMode === "checklist" ? "bg-background text-foreground shadow-2xs font-bold" : "text-muted-foreground",
+              "h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-md text-xs font-medium gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              viewMode === "checklist" ? "bg-background text-foreground font-semibold" : "text-muted-foreground",
             )}
           >
-            <CheckSquare className="size-4" />
-            <span>Tags & Checklist</span>
+            <CheckSquare className="size-3.5" />
+            <span>Tags</span>
           </Button>
 
           <Button
@@ -203,12 +203,12 @@ export function AnamneseDocEditor({
             size="sm"
             onClick={() => setViewMode("doc")}
             className={cn(
-              "h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-md text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-              viewMode === "doc" ? "bg-background text-foreground shadow-2xs font-bold" : "text-muted-foreground",
+              "h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-md text-xs font-medium gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              viewMode === "doc" ? "bg-background text-foreground font-semibold" : "text-muted-foreground",
             )}
           >
-            <FileText className="size-4" />
-            <span>Ficha Doc (Word)</span>
+            <FileText className="size-3.5" />
+            <span>Ficha</span>
           </Button>
 
           <Button
@@ -217,36 +217,36 @@ export function AnamneseDocEditor({
             size="sm"
             onClick={() => setViewMode("history")}
             className={cn(
-              "h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-md text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-              viewMode === "history" ? "bg-background text-foreground shadow-2xs font-bold" : "text-muted-foreground",
+              "h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-md text-xs font-medium gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              viewMode === "history" ? "bg-background text-foreground font-semibold" : "text-muted-foreground",
             )}
           >
-            <History className="size-4" />
+            <History className="size-3.5" />
             <span>Histórico ({history.length})</span>
           </Button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <Button
             type="button"
             variant="outline"
-            size="sm"
+            size="icon"
             onClick={handlePrint}
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            title="Imprimir Ficha de Anamnese"
+            aria-label="Imprimir PDF"
+            title="Imprimir PDF"
+            className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-0 sm:min-w-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Printer className="size-4 text-muted-foreground" />
-            <span className="hidden sm:inline">Imprimir PDF</span>
           </Button>
 
           <Button
             type="button"
             disabled={disabled || isSaving}
             onClick={() => handleSaveCurrent(false)}
-            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 text-xs font-bold rounded-lg bg-primary text-primary-foreground gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-4 text-xs font-semibold rounded-lg bg-primary text-primary-foreground gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <Save className="size-4" />
-            <span>{isSaving ? "Salvando..." : "Salvar Anamnese"}</span>
+            <Save className="size-3.5" />
+            <span>{isSaving ? "Salvando..." : "Salvar"}</span>
           </Button>
         </div>
       </div>
@@ -257,8 +257,8 @@ export function AnamneseDocEditor({
           {/* Estilo de Viagem */}
           <div className="p-4 rounded-xl border border-border/80 bg-card space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-                Estilo de Viagem & Perfil ({data.travelStyles.length})
+              <span className="text-xs font-semibold text-foreground">
+                Estilo de Viagem ({data.travelStyles.length})
               </span>
             </div>
             <div className="flex flex-wrap gap-2">

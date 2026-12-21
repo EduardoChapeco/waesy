@@ -13,7 +13,8 @@ export function CompanyNotificationsBell() {
   const { data, isLoading, isError } = useQuery({
     queryKey: ["company-notifications"],
     queryFn: () => listCompanyNotifications({ data: { limit: 10 } }),
-    refetchInterval: 15000, // Atualiza a cada 15s para refletir novos leads
+    refetchIntervalInBackground: false,
+    refetchInterval: 60_000, // Atualiza a cada 60s para refletir novos leads sem sobrecarregar Worker
   });
 
   const markMutation = useMutation({

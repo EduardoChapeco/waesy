@@ -102,9 +102,12 @@ export function TripContractorsPanel({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
-              <Users className="size-4 text-primary" />
-              <span>Contratantes e Pagadores ({contractors.length})</span>
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <Users className="size-4 text-primary shrink-0" />
+              <span>Contratantes</span>
+              <Badge variant="secondary" className="text-xs font-mono tabular-nums">
+                {contractors.length}
+              </Badge>
             </h3>
             {contractors.length > 0 && (
               <Badge
@@ -119,9 +122,6 @@ export function TripContractorsPanel({
               </Badge>
             )}
           </div>
-          <p className="text-xs text-muted-foreground">
-            Dados consolidados para contratos, recibos e conciliação financeira da reserva.
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -131,14 +131,14 @@ export function TripContractorsPanel({
               variant="outline"
               disabled={isSaving}
               onClick={() => handleSave(true)}
-              className="rounded-lg text-xs font-semibold gap-2 h-11 px-3 cursor-pointer"
+              className="rounded-lg text-xs font-semibold gap-2 h-11 px-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {isSaving ? (
                 <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
               ) : (
                 <RefreshCw className="size-3.5" />
               )}
-              <span>Enriquecer via CRM e Viajantes</span>
+              <span>Sincronizar CRM</span>
             </Button>
           )}
           <Button

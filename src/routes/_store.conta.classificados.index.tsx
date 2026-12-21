@@ -408,7 +408,8 @@ function ClassificadosIndex() {
       return true;
     },
     enabled: boostStep === "checkout_pending" && !!activeBoostPayment?.boostPaymentId,
-    refetchInterval: 3000,
+    refetchIntervalInBackground: false,
+    refetchInterval: 5_000,
   });
 
   const handleOpenBoostModal = (ad: any) => {

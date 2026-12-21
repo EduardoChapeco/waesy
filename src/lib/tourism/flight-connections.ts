@@ -411,6 +411,299 @@ export function computeLayoverDurationText(arrivalTime?: string | null, departur
 }
 
 /**
+ * Calcula a diferença em minutos entre dois pares (data ISO opcional, horário HH:MM).
+ * Retorna null se faltar horário ou data inválida.
+ */
+export function computeMinutesBetween(
+  startDate?: string | null,
+  startTime?: string | null,
+  endDate?: string | null,
+  endTime?: string | null,
+): number | null {
+  const startMin = parseTimeToMinutes(startTime || undefined);
+  const endMin = parseTimeToMinutes(endTime || undefined);
+  if (startMin === null || endMin === null) return null;
+
+  const sDate = startDate ? String(startDate).slice(0, 10) : "";
+  const eDate = endDate ? String(endDate).slice(0, 10) : "";
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(sDate) && /^\d{4}-\d{2}-\d{2}$/.test(eDate)) {
+    const startTs = Date.UTC(
+      Number(sDate.slice(0, 4)),
+      Number(sDate.slice(5, 7)) - 1,
+      Number(sDate.slice(8, 10)),
+      Math.floor(startMin / 60),
+      startMin % 60,
+    );
+    const endTs = Date.UTC(
+      Number(eDate.slice(0, 4)),
+      Number(eDate.slice(5, 7)) - 1,
+      Number(eDate.slice(8, 10)),
+      Math.floor(endMin / 60),
+      endMin % 60,
+    );
+    return Math.round((endTs - startTs) / 60000);
+  }
+
+  let diff = endMin - startMin;
+  if (diff < 0) diff += 24 * 60;
+  return diff;
+}
+
+/**
+ * Calcula duração formatada (`Xh Ymin`) considerando datas quando presentes.
+ */
+export function computeDurationBetweenText(
+  startDate?: string | null,
+  startTime?: string | null,
+  endDate?: string | null,
+  endTime?: string | null,
+): string | undefined {
+  const diff = computeMinutesBetween(startDate, startTime, endDate, endTime);
+  if (diff === null || diff <= 0 || diff >= 72 * 60) return undefined;
+  const hours = Math.floor(diff / 60);
+  const mins = diff % 60;
+  if (hours > 0 && mins > 0) return `${hours}h ${mins}min`;
+  if (hours > 0) return `${hours}h`;
+  return `${mins}min`;
+}
+
+export interface GroupedFlightJourney {
+  direction: "ida" | "volta" | "trecho";
+  origin_iata: string;
+  origin_city?: string;
+  destination_iata: string;
+  destination_city?: string;
+  departure_date?: string;
+  arrival_date?: string;
+  departure_time?: string;
+  arrival_time?: string;
+  total_duration?: string;
+  stops_count: number;
+  connection_airports: string[];
+  connection_details: FlightConnectionDetail[];
+  airline?: string;
+  cabin_class?: string;
+  baggage?: string;
+  locator?: string;
+  legs: Array<{
+    from_iata: string;
+    from_city?: string;
+    to_iata: string;
+    to_city?: string;
+    departure_date?: string;
+    departure_time?: string;
+    arrival_date?: string;
+    arrival_time?: string;
+    duration_text?: string;
+    airline?: string;
+    flight_number?: string;
+    aircraft?: string;
+    cabin_class?: string;
+    baggage?: string;
+    locator?: string;
+    layover_duration_after?: string;
+    layover_minutes_after?: number;
+    layover_notes?: string;
+    aircraft_change_after?: boolean;
+  }>;
+}
+
+function normalizeIataCode(raw?: string | null): string {
+  return String(raw || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 3);
+}
+
+/**
+ * Agrupa voos conectados (mesmo que tenham sido salvos como objetos separados pelo OCR)
+ * em jornadas completas (ex.: XAP→GRU + GRU→SSA => 1 jornada XAP→SSA com 1 parada em GRU
+ * e espera auto-calculada de 1h 25min).
+ */
+export function groupConnectedFlights(rawFlights: Array<Record<string, any>>): GroupedFlightJourney[] {
+  if (!Array.isArray(rawFlights) || rawFlights.length === 0) return [];
+
+  const toLeg = (f: Record<string, any>) => ({
+    from_iata: normalizeIataCode(f.from_iata || f.origin_iata || f.origin),
+    from_city: f.from_city || f.origin_city || undefined,
+    to_iata: normalizeIataCode(f.to_iata || f.destination_iata || f.destination),
+    to_city: f.to_city || f.destination_city || undefined,
+    departure_date: (f.departure_date || f.date || "").slice(0, 10) || undefined,
+    departure_time: f.departure_time || undefined,
+    arrival_date: (f.arrival_date || f.departure_date || f.date || "").slice(0, 10) || undefined,
+    arrival_time: f.arrival_time || undefined,
+    duration_text:
+      f.duration_text ||
+      f.total_duration ||
+      f.duration ||
+      computeDurationBetweenText(
+        f.departure_date || f.date,
+        f.departure_time,
+        f.arrival_date || f.departure_date || f.date,
+        f.arrival_time,
+      ),
+    airline: f.airline_name || f.airline || undefined,
+    flight_number: f.flight_number || undefined,
+    aircraft: f.aircraft || undefined,
+    cabin_class: f.cabin_class || f.class || undefined,
+    baggage: f.baggage || f.baggage_included || f.baggage_rules || undefined,
+    locator: f.airline_locator || f.locator || f.locator_code || f.gds_locator || undefined,
+    layover_duration_after: f.layover_duration_after || undefined,
+    layover_notes: f.layover_notes || undefined,
+  });
+
+  const journeys: Array<Record<string, any> & { _legs: ReturnType<typeof toLeg>[] }> = [];
+
+  for (let i = 0; i < rawFlights.length; i++) {
+    const curr = rawFlights[i];
+    if (!curr || typeof curr !== "object") continue;
+    const currLegs =
+      Array.isArray(curr.legs) && curr.legs.length > 0 ? curr.legs.map(toLeg) : [toLeg(curr)];
+    const prev = journeys[journeys.length - 1];
+
+    if (prev && prev._legs.length > 0 && currLegs.length > 0) {
+      const prevFirst = prev._legs[0];
+      const prevLast = prev._legs[prev._legs.length - 1];
+      const currFirst = currLegs[0];
+      const currLast = currLegs[currLegs.length - 1];
+
+      const airportChains =
+        prevLast.to_iata.length === 3 &&
+        currFirst.from_iata.length === 3 &&
+        prevLast.to_iata === currFirst.from_iata &&
+        prevLast.to_iata !== prevFirst.from_iata;
+
+      const sameJourneyDate =
+        Boolean(prevLast.arrival_date && currFirst.departure_date) &&
+        prevLast.arrival_date === currFirst.departure_date;
+
+      const gapMin = computeMinutesBetween(
+        prevLast.arrival_date,
+        prevLast.arrival_time,
+        currFirst.departure_date,
+        currFirst.departure_time,
+      );
+
+      const validLayoverWindow =
+        gapMin !== null ? gapMin >= 0 && gapMin <= 24 * 60 : sameJourneyDate;
+
+      const explicitlyReturnAfterOutbound =
+        String(curr.direction || curr.type || "").toLowerCase().includes("volta") ||
+        String(curr.direction || curr.type || "").toLowerCase() === "return";
+      const prevIsOutbound =
+        String(prev.direction || prev.type || "").toLowerCase().includes("ida") ||
+        String(prev.direction || prev.type || "").toLowerCase() === "outbound";
+      const isRoundTripBackToOrigin =
+        currLast.to_iata === prevFirst.from_iata && prevFirst.from_iata.length === 3;
+
+      // Mesmo se o OCR rotular errado a perna 2 como "volta", se encadeia aeroporto + janela <= 24h + não volta à origem, é conexão!
+      const canChain =
+        airportChains &&
+        validLayoverWindow &&
+        !(isRoundTripBackToOrigin && gapMin !== null && gapMin > 12 * 60) &&
+        !(explicitlyReturnAfterOutbound && prevIsOutbound && isRoundTripBackToOrigin);
+
+      if (canChain) {
+        prev._legs.push(...currLegs);
+        prev.destination_iata = currLast.to_iata || prev.destination_iata;
+        prev.destination_city = currLast.to_city || prev.destination_city;
+        prev.arrival_date = currLast.arrival_date || prev.arrival_date;
+        prev.arrival_time = currLast.arrival_time || prev.arrival_time;
+        prev.locator = prev.locator || curr.airline_locator || curr.locator || curr.locator_code || curr.gds_locator;
+        continue;
+      }
+    }
+
+    journeys.push({ ...curr, _legs: currLegs });
+  }
+
+  return journeys.map((j, idx) => {
+    const legs = j._legs.map((lg, lIdx) => {
+      const next = j._legs[lIdx + 1];
+      const layoverMin = next
+        ? computeMinutesBetween(lg.arrival_date, lg.arrival_time, next.departure_date, next.departure_time)
+        : null;
+      const autoWait =
+        next && !lg.layover_duration_after
+          ? (layoverMin !== null && layoverMin > 0 && layoverMin < 24 * 60
+              ? computeDurationBetweenText(lg.arrival_date, lg.arrival_time, next.departure_date, next.departure_time)
+              : computeLayoverDurationText(lg.arrival_time, next.departure_time))
+          : lg.layover_duration_after;
+      const aircraftChange = Boolean(
+        next &&
+          lg.flight_number &&
+          next.flight_number &&
+          lg.flight_number.trim().toUpperCase() !== next.flight_number.trim().toUpperCase(),
+      );
+      return {
+        ...lg,
+        ...(next && autoWait ? { layover_duration_after: autoWait } : {}),
+        ...(next && layoverMin !== null && layoverMin >= 0 ? { layover_minutes_after: layoverMin } : {}),
+        ...(next ? { aircraft_change_after: aircraftChange } : {}),
+      };
+    });
+
+    const first = legs[0];
+    const last = legs[legs.length - 1];
+    const stopsCount = Math.max(0, legs.length - 1, resolveFlightStopsCount(j));
+    const connectionAirports =
+      legs.length > 1
+        ? legs.slice(0, -1).map((lg) => lg.to_iata).filter((c) => c.length === 3)
+        : Array.isArray(j.connection_airports)
+          ? j.connection_airports.map((c: string) => normalizeIataCode(c)).filter(Boolean)
+          : [];
+    const connectionDetails =
+      connectionAirports.length > 0
+        ? syncFlightConnectionDetails(
+            connectionAirports,
+            legs.length > 1
+              ? legs.slice(0, -1).map((lg) => ({
+                  iata: lg.to_iata,
+                  city: lg.to_city,
+                  layover_duration: lg.layover_duration_after,
+                  notes: lg.layover_notes,
+                }))
+              : j.connection_details,
+            j.connection_wait || j.layover_duration,
+          )
+        : [];
+
+    const totalDuration =
+      j.total_duration ||
+      j.duration ||
+      computeDurationBetweenText(
+        first?.departure_date,
+        first?.departure_time,
+        last?.arrival_date,
+        last?.arrival_time,
+      );
+
+    return {
+      direction: resolveFlightDirection(j, idx, journeys),
+      origin_iata: first?.from_iata || normalizeIataCode(j.origin_iata || j.origin),
+      origin_city: first?.from_city || j.origin_city || undefined,
+      destination_iata: last?.to_iata || normalizeIataCode(j.destination_iata || j.destination),
+      destination_city: last?.to_city || j.destination_city || undefined,
+      departure_date: first?.departure_date || (j.departure_date || j.date || "").slice(0, 10) || undefined,
+      arrival_date: last?.arrival_date || (j.arrival_date || j.departure_date || j.date || "").slice(0, 10) || undefined,
+      departure_time: first?.departure_time || j.departure_time || undefined,
+      arrival_time: last?.arrival_time || j.arrival_time || undefined,
+      total_duration: totalDuration,
+      stops_count: stopsCount,
+      connection_airports: connectionAirports,
+      connection_details: connectionDetails,
+      airline: first?.airline || j.airline_name || j.airline || undefined,
+      cabin_class: first?.cabin_class || j.cabin_class || j.class || undefined,
+      baggage: first?.baggage || j.baggage || j.baggage_included || undefined,
+      locator: j.airline_locator || j.locator || j.locator_code || j.gds_locator || first?.locator || undefined,
+      legs,
+    };
+  });
+}
+
+/**
  * Resolve o texto de tempo de conexão para o índice de escala informado.
  */
 export function resolveConnectionLayoverText(

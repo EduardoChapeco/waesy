@@ -1,24 +1,24 @@
 {
-  "generatedAt": "2026-12-18T14:31:00.270Z",
+  "generatedAt": "2026-12-21T00:00:43.425Z",
   "summary": {
-    "totalSrcFiles": 3494,
-    "nonTestSrcFiles": 2731,
-    "runtimeReachableCount": 2498,
-    "unreachableNonTestCount": 235,
-    "dormantCapabilitiesCount": 187,
-    "deprecatedOrShimUnreachableCount": 37,
+    "totalSrcFiles": 3563,
+    "nonTestSrcFiles": 2771,
+    "runtimeReachableCount": 2530,
+    "unreachableNonTestCount": 243,
+    "dormantCapabilitiesCount": 194,
+    "deprecatedOrShimUnreachableCount": 38,
     "supersededCandidateCount": 11,
     "brokenImportsCount": 0,
-    "layerViolationsCount": 21,
-    "astCloneClustersCount": 35,
+    "layerViolationsCount": 23,
+    "astCloneClustersCount": 37,
     "watchlistedDuplicateHelpersCount": 0,
-    "deprecatedFilesCount": 4,
-    "monoliths800PlusCount": 417,
-    "totalLocNonTestSrc": 1363446,
+    "deprecatedFilesCount": 5,
+    "monoliths800PlusCount": 423,
+    "totalLocNonTestSrc": 1388370,
     "monolithsTop20LocSharePct": 8.2,
     "routeRedirectTrapsCount": 1,
     "quarantineFilesCount": 0,
-    "migrationsCount": 743,
+    "migrationsCount": 757,
     "referenceMigrationsCount": 271
   },
   "brokenImports": [],
@@ -174,6 +174,15 @@
     },
     {
       "rule": "NON_SERVICE_DIRECT_DB_QUERY",
+      "file": "src/lib/travel/trip-audit-recorder.server.ts",
+      "count": 3,
+      "tables": [
+        "tourism_trips",
+        "audit_logs"
+      ]
+    },
+    {
+      "rule": "NON_SERVICE_DIRECT_DB_QUERY",
       "file": "src/lib/whatsapp/whatsapp-connection-ssot.server.ts",
       "count": 2,
       "tables": [
@@ -191,6 +200,14 @@
         "profiles",
         "whatsapp_groups_directory",
         "whatsapp_contact_identities"
+      ]
+    },
+    {
+      "rule": "NON_SERVICE_DIRECT_DB_QUERY",
+      "file": "src/routes/api.ai.stream.ts",
+      "count": 1,
+      "tables": [
+        "canonical_places"
       ]
     },
     {
@@ -411,7 +428,7 @@
         {
           "name": "resolveTransferKindBadge",
           "relPath": "src/lib/tourism/proposal-normalization.ts",
-          "line": 559,
+          "line": 560,
           "loc": 18,
           "exported": true,
           "isWatchlisted": false,
@@ -505,7 +522,7 @@
         {
           "name": "priorityBadgeClass",
           "relPath": "src/routes/workspace.turismo.incidentes.tsx",
-          "line": 69,
+          "line": 78,
           "loc": 8,
           "exported": false,
           "isWatchlisted": false,
@@ -518,7 +535,7 @@
         {
           "name": "priorityLabel",
           "relPath": "src/routes/workspace.turismo.incidentes.tsx",
-          "line": 78,
+          "line": 87,
           "loc": 8,
           "exported": false,
           "isWatchlisted": false,
@@ -527,6 +544,53 @@
           "branchCount": 1,
           "hasJsx": false,
           "hash": "121f0b8e70ed5a4d"
+        }
+      ]
+    },
+    {
+      "hash": "ae068a1e49c865d9",
+      "count": 3,
+      "uniqueFilesCount": 2,
+      "sampleName": "getDesignPackById",
+      "items": [
+        {
+          "name": "getDesignPackById",
+          "relPath": "src/features/branded-app/theme/design-packs.ts",
+          "line": 275,
+          "loc": 4,
+          "exported": true,
+          "isWatchlisted": false,
+          "statementCount": 3,
+          "tokenCount": 24,
+          "branchCount": 1,
+          "hasJsx": false,
+          "hash": "ae068a1e49c865d9"
+        },
+        {
+          "name": "getWixVisualThemeById",
+          "relPath": "src/lib/branded-app-studio-themes.ts",
+          "line": 360,
+          "loc": 4,
+          "exported": true,
+          "isWatchlisted": false,
+          "statementCount": 3,
+          "tokenCount": 24,
+          "branchCount": 1,
+          "hasJsx": false,
+          "hash": "ae068a1e49c865d9"
+        },
+        {
+          "name": "getCuratedPaletteById",
+          "relPath": "src/lib/branded-app-studio-themes.ts",
+          "line": 365,
+          "loc": 4,
+          "exported": true,
+          "isWatchlisted": false,
+          "statementCount": 3,
+          "tokenCount": 24,
+          "branchCount": 1,
+          "hasJsx": false,
+          "hash": "ae068a1e49c865d9"
         }
       ]
     },
@@ -573,7 +637,7 @@
         {
           "name": "normalizeSixHex",
           "relPath": "src/components/branded-app/studio/branded-app-cms-theme-section.tsx",
-          "line": 85,
+          "line": 86,
           "loc": 4,
           "exported": false,
           "isWatchlisted": false,
@@ -586,7 +650,7 @@
         {
           "name": "sanitizeHex",
           "relPath": "src/services/branded-app/app-ai-architect.functions.ts",
-          "line": 75,
+          "line": 109,
           "loc": 4,
           "exported": false,
           "isWatchlisted": false,
@@ -620,7 +684,7 @@
         {
           "name": "confidenceLabel",
           "relPath": "src/components/marketing/meta-dual-plane-panel.tsx",
-          "line": 100,
+          "line": 109,
           "loc": 7,
           "exported": false,
           "isWatchlisted": false,
@@ -654,7 +718,7 @@
         {
           "name": "isMarkdownTableLine",
           "relPath": "src/components/studio/WaesyDocumentEditor.tsx",
-          "line": 234,
+          "line": 235,
           "loc": 4,
           "exported": false,
           "isWatchlisted": false,
@@ -799,6 +863,40 @@
           "branchCount": 1,
           "hasJsx": false,
           "hash": "d2634d855639a357"
+        }
+      ]
+    },
+    {
+      "hash": "faf712c837f9aba4",
+      "count": 2,
+      "uniqueFilesCount": 2,
+      "sampleName": "normalizePlaceKey",
+      "items": [
+        {
+          "name": "normalizePlaceKey",
+          "relPath": "src/lib/ai/genui-travel-schema.ts",
+          "line": 587,
+          "loc": 9,
+          "exported": true,
+          "isWatchlisted": false,
+          "statementCount": 1,
+          "tokenCount": 33,
+          "branchCount": 0,
+          "hasJsx": false,
+          "hash": "faf712c837f9aba4"
+        },
+        {
+          "name": "normalizeGeoCompare",
+          "relPath": "src/services/public-apis.functions.ts",
+          "line": 124,
+          "loc": 9,
+          "exported": false,
+          "isWatchlisted": false,
+          "statementCount": 1,
+          "tokenCount": 33,
+          "branchCount": 0,
+          "hasJsx": false,
+          "hash": "faf712c837f9aba4"
         }
       ]
     },
@@ -1107,77 +1205,16 @@
           "hash": "e2b623db2b15c7b8"
         }
       ]
-    },
-    {
-      "hash": "2dbe9b03e55274d1",
-      "count": 2,
-      "uniqueFilesCount": 2,
-      "sampleName": "stableEventKey",
-      "items": [
-        {
-          "name": "stableEventKey",
-          "relPath": "src/routes/api.webhooks.whatsapp.ts",
-          "line": 116,
-          "loc": 3,
-          "exported": false,
-          "isWatchlisted": false,
-          "statementCount": 1,
-          "tokenCount": 30,
-          "branchCount": 0,
-          "hasJsx": false,
-          "hash": "2dbe9b03e55274d1"
-        },
-        {
-          "name": "buildStableEventKey",
-          "relPath": "src/services/whatsapp-group-lifecycle.server.ts",
-          "line": 85,
-          "loc": 5,
-          "exported": false,
-          "isWatchlisted": false,
-          "statementCount": 1,
-          "tokenCount": 30,
-          "branchCount": 0,
-          "hasJsx": false,
-          "hash": "2dbe9b03e55274d1"
-        }
-      ]
-    },
-    {
-      "hash": "04898524bf2b59a8",
-      "count": 2,
-      "uniqueFilesCount": 2,
-      "sampleName": "MarketRadarPage",
-      "items": [
-        {
-          "name": "MarketRadarPage",
-          "relPath": "src/routes/workspace.inteligencia.radar.tsx",
-          "line": 39,
-          "loc": 31,
-          "exported": true,
-          "isWatchlisted": false,
-          "statementCount": 4,
-          "tokenCount": 161,
-          "branchCount": 1,
-          "hasJsx": true,
-          "hash": "04898524bf2b59a8"
-        },
-        {
-          "name": "FocusGroupPage",
-          "relPath": "src/routes/workspace.simlab.focus-group.tsx",
-          "line": 46,
-          "loc": 31,
-          "exported": false,
-          "isWatchlisted": false,
-          "statementCount": 4,
-          "tokenCount": 161,
-          "branchCount": 1,
-          "hasJsx": true,
-          "hash": "04898524bf2b59a8"
-        }
-      ]
     }
   ],
   "deprecatedWithCallers": [
+    {
+      "relPath": "src/lib/adapters.ts",
+      "fileLevel": true,
+      "deprecatedSymbols": [],
+      "nonTestCallersCount": 0,
+      "nonTestCallersSample": []
+    },
     {
       "relPath": "src/lib/ai/legacy-pipeline.ts",
       "fileLevel": false,
@@ -2557,6 +2594,83 @@
       "serverFnsCount": 0
     },
     {
+      "relPath": "src/features/branded-app/model/ai-copilot.schema.ts",
+      "loc": 76,
+      "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
+      "reason": "Contém lógica ou domínio próprio ainda não conectado às rotas ativas",
+      "nonTestDirectCallers": 0,
+      "testOnlyReachable": true,
+      "uniqueTables": [],
+      "uniqueRpcs": [],
+      "serverFnsCount": 0
+    },
+    {
+      "relPath": "src/features/branded-app/model/digital-pass.schema.ts",
+      "loc": 54,
+      "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
+      "reason": "Contém lógica ou domínio próprio ainda não conectado às rotas ativas",
+      "nonTestDirectCallers": 0,
+      "testOnlyReachable": true,
+      "uniqueTables": [],
+      "uniqueRpcs": [],
+      "serverFnsCount": 0
+    },
+    {
+      "relPath": "src/features/branded-app/model/distribution.schema.ts",
+      "loc": 64,
+      "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
+      "reason": "Contém lógica ou domínio próprio ainda não conectado às rotas ativas",
+      "nonTestDirectCallers": 0,
+      "testOnlyReachable": true,
+      "uniqueTables": [],
+      "uniqueRpcs": [],
+      "serverFnsCount": 0
+    },
+    {
+      "relPath": "src/features/branded-app/model/dynamic-section-coverage.ts",
+      "loc": 54,
+      "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
+      "reason": "Contém lógica ou domínio próprio ainda não conectado às rotas ativas",
+      "nonTestDirectCallers": 0,
+      "testOnlyReachable": true,
+      "uniqueTables": [],
+      "uniqueRpcs": [],
+      "serverFnsCount": 0
+    },
+    {
+      "relPath": "src/features/branded-app/model/map-travel.schema.ts",
+      "loc": 59,
+      "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
+      "reason": "Contém lógica ou domínio próprio ainda não conectado às rotas ativas",
+      "nonTestDirectCallers": 0,
+      "testOnlyReachable": true,
+      "uniqueTables": [],
+      "uniqueRpcs": [],
+      "serverFnsCount": 0
+    },
+    {
+      "relPath": "src/features/branded-app/model/programs.schema.ts",
+      "loc": 103,
+      "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
+      "reason": "Contém lógica ou domínio próprio ainda não conectado às rotas ativas",
+      "nonTestDirectCallers": 0,
+      "testOnlyReachable": true,
+      "uniqueTables": [],
+      "uniqueRpcs": [],
+      "serverFnsCount": 0
+    },
+    {
+      "relPath": "src/features/branded-app/model/studio-editor.schema.ts",
+      "loc": 70,
+      "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
+      "reason": "Contém lógica ou domínio próprio ainda não conectado às rotas ativas",
+      "nonTestDirectCallers": 0,
+      "testOnlyReachable": true,
+      "uniqueTables": [],
+      "uniqueRpcs": [],
+      "serverFnsCount": 0
+    },
+    {
       "relPath": "src/hooks/tourism/use-lead-checklist.ts",
       "loc": 62,
       "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
@@ -2722,6 +2836,17 @@
       "serverFnsCount": 0
     },
     {
+      "relPath": "src/lib/adapters.ts",
+      "loc": 6,
+      "verdict": "DEPRECATED_OR_SHIM",
+      "reason": "Arquivo apenas reexporta outro módulo (shim)",
+      "nonTestDirectCallers": 0,
+      "testOnlyReachable": false,
+      "uniqueTables": [],
+      "uniqueRpcs": [],
+      "serverFnsCount": 0
+    },
+    {
       "relPath": "src/lib/ai/ears-validator.ts",
       "loc": 231,
       "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
@@ -2811,7 +2936,7 @@
     },
     {
       "relPath": "src/lib/ai/skill-registry.ts",
-      "loc": 36,
+      "loc": 52,
       "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
       "reason": "Contém lógica ou domínio próprio ainda não conectado às rotas ativas",
       "nonTestDirectCallers": 0,
@@ -3176,7 +3301,7 @@
     },
     {
       "relPath": "src/lib/tourism/proposal-editorial-mapper.ts",
-      "loc": 570,
+      "loc": 575,
       "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
       "reason": "Contém lógica ou domínio próprio ainda não conectado às rotas ativas",
       "nonTestDirectCallers": 0,
@@ -3277,11 +3402,11 @@
     },
     {
       "relPath": "src/services/ai-pool.ts",
-      "loc": 234,
+      "loc": 283,
       "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
       "reason": "Possui capacidades próprias (0 tabelas únicas, 0 RPCs, 3 serverFns) — NÃO excluir sem absorver",
       "nonTestDirectCallers": 0,
-      "testOnlyReachable": false,
+      "testOnlyReachable": true,
       "uniqueTables": [],
       "uniqueRpcs": [],
       "serverFnsCount": 3
@@ -3630,7 +3755,7 @@
     },
     {
       "relPath": "src/services/multi-store-checkout.functions.ts",
-      "loc": 228,
+      "loc": 246,
       "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
       "reason": "Possui capacidades próprias (0 tabelas únicas, 0 RPCs, 1 serverFns) — NÃO excluir sem absorver",
       "nonTestDirectCallers": 0,
@@ -3723,7 +3848,7 @@
     },
     {
       "relPath": "src/services/travel-commission.functions.ts",
-      "loc": 208,
+      "loc": 231,
       "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
       "reason": "Possui capacidades próprias (4 tabelas únicas, 2 RPCs, 6 serverFns) — NÃO excluir sem absorver",
       "nonTestDirectCallers": 0,
@@ -3882,10 +4007,10 @@
   "monoliths": [
     {
       "relPath": "src/components/tourism/crm/TourismPipeCardDossier.tsx",
-      "loc": 8331,
+      "loc": 8334,
       "functionCount": 2,
-      "maxFunctionLoc": 8087,
-      "branchCount": 528,
+      "maxFunctionLoc": 8090,
+      "branchCount": 529,
       "hooksCount": 89,
       "anyCount": 132,
       "embeddedComponentsCount": 0
@@ -3922,12 +4047,22 @@
     },
     {
       "relPath": "src/components/tourism/unified-proposal-workspace.tsx",
-      "loc": 7526,
+      "loc": 7570,
       "functionCount": 2,
-      "maxFunctionLoc": 7274,
-      "branchCount": 678,
+      "maxFunctionLoc": 7315,
+      "branchCount": 682,
       "hooksCount": 92,
       "anyCount": 211,
+      "embeddedComponentsCount": 0
+    },
+    {
+      "relPath": "src/services/travel-lifecycle.functions.ts",
+      "loc": 7281,
+      "functionCount": 8,
+      "maxFunctionLoc": 88,
+      "branchCount": 744,
+      "hooksCount": 0,
+      "anyCount": 319,
       "embeddedComponentsCount": 0
     },
     {
@@ -3941,23 +4076,13 @@
       "embeddedComponentsCount": 0
     },
     {
-      "relPath": "src/services/travel-lifecycle.functions.ts",
-      "loc": 6947,
-      "functionCount": 8,
-      "maxFunctionLoc": 88,
-      "branchCount": 714,
-      "hooksCount": 0,
-      "anyCount": 307,
-      "embeddedComponentsCount": 0
-    },
-    {
       "relPath": "src/services/travel-proposal.functions.ts",
-      "loc": 6370,
+      "loc": 6423,
       "functionCount": 40,
-      "maxFunctionLoc": 373,
-      "branchCount": 795,
+      "maxFunctionLoc": 389,
+      "branchCount": 801,
       "hooksCount": 0,
-      "anyCount": 149,
+      "anyCount": 165,
       "embeddedComponentsCount": 0
     },
     {
@@ -3972,11 +4097,11 @@
     },
     {
       "relPath": "src/components/tourism/studio/studio-sidebar-editor.tsx",
-      "loc": 5176,
+      "loc": 5380,
       "functionCount": 3,
-      "maxFunctionLoc": 4791,
-      "branchCount": 309,
-      "hooksCount": 16,
+      "maxFunctionLoc": 4816,
+      "branchCount": 319,
+      "hooksCount": 17,
       "anyCount": 70,
       "embeddedComponentsCount": 0
     },
@@ -3992,12 +4117,12 @@
     },
     {
       "relPath": "src/services/builder.functions.ts",
-      "loc": 4521,
+      "loc": 4527,
       "functionCount": 4,
       "maxFunctionLoc": 418,
-      "branchCount": 311,
+      "branchCount": 312,
       "hooksCount": 0,
-      "anyCount": 101,
+      "anyCount": 103,
       "embeddedComponentsCount": 0
     },
     {
@@ -4012,22 +4137,32 @@
     },
     {
       "relPath": "src/services/classifieds.functions.ts",
-      "loc": 4221,
+      "loc": 4232,
       "functionCount": 3,
       "maxFunctionLoc": 459,
-      "branchCount": 320,
+      "branchCount": 322,
       "hooksCount": 0,
       "anyCount": 59,
       "embeddedComponentsCount": 0
     },
     {
       "relPath": "src/services/marketplace-hub.functions.ts",
-      "loc": 4059,
+      "loc": 4073,
       "functionCount": 11,
       "maxFunctionLoc": 777,
-      "branchCount": 344,
+      "branchCount": 345,
       "hooksCount": 0,
       "anyCount": 55,
+      "embeddedComponentsCount": 0
+    },
+    {
+      "relPath": "src/routes/workspace.turismo.viagens.$id.tsx",
+      "loc": 3978,
+      "functionCount": 2,
+      "maxFunctionLoc": 3853,
+      "branchCount": 194,
+      "hooksCount": 64,
+      "anyCount": 76,
       "embeddedComponentsCount": 0
     },
     {
@@ -4071,6 +4206,16 @@
       "embeddedComponentsCount": 11
     },
     {
+      "relPath": "src/services/ai-conversations.functions.ts",
+      "loc": 3611,
+      "functionCount": 19,
+      "maxFunctionLoc": 986,
+      "branchCount": 305,
+      "hooksCount": 0,
+      "anyCount": 45,
+      "embeddedComponentsCount": 0
+    },
+    {
       "relPath": "src/routes/workspace.configuracoes.index.tsx",
       "loc": 3601,
       "functionCount": 4,
@@ -4091,16 +4236,6 @@
       "embeddedComponentsCount": 0
     },
     {
-      "relPath": "src/services/ai-conversations.functions.ts",
-      "loc": 3569,
-      "functionCount": 19,
-      "maxFunctionLoc": 984,
-      "branchCount": 300,
-      "hooksCount": 0,
-      "anyCount": 45,
-      "embeddedComponentsCount": 0
-    },
-    {
       "relPath": "src/services/support-tickets.functions.ts",
       "loc": 3550,
       "functionCount": 2,
@@ -4112,12 +4247,22 @@
     },
     {
       "relPath": "src/services/branded-app.functions.ts",
-      "loc": 3433,
+      "loc": 3453,
       "functionCount": 15,
       "maxFunctionLoc": 201,
-      "branchCount": 266,
+      "branchCount": 267,
       "hooksCount": 0,
       "anyCount": 138,
+      "embeddedComponentsCount": 0
+    },
+    {
+      "relPath": "src/components/chat/ai-chat-shell.tsx",
+      "loc": 3452,
+      "functionCount": 10,
+      "maxFunctionLoc": 2642,
+      "branchCount": 198,
+      "hooksCount": 41,
+      "anyCount": 19,
       "embeddedComponentsCount": 0
     },
     {
@@ -4171,23 +4316,23 @@
       "embeddedComponentsCount": 0
     },
     {
-      "relPath": "src/components/chat/ai-chat-shell.tsx",
-      "loc": 3362,
-      "functionCount": 10,
-      "maxFunctionLoc": 2562,
-      "branchCount": 193,
-      "hooksCount": 40,
-      "anyCount": 19,
-      "embeddedComponentsCount": 0
-    },
-    {
       "relPath": "src/services/contracts.functions.ts",
-      "loc": 3300,
+      "loc": 3303,
       "functionCount": 5,
       "maxFunctionLoc": 132,
       "branchCount": 274,
       "hooksCount": 0,
       "anyCount": 71,
+      "embeddedComponentsCount": 0
+    },
+    {
+      "relPath": "src/services/ads.functions.ts",
+      "loc": 3296,
+      "functionCount": 10,
+      "maxFunctionLoc": 227,
+      "branchCount": 248,
+      "hooksCount": 0,
+      "anyCount": 74,
       "embeddedComponentsCount": 0
     },
     {
@@ -4201,13 +4346,13 @@
       "embeddedComponentsCount": 0
     },
     {
-      "relPath": "src/services/ads.functions.ts",
-      "loc": 3271,
-      "functionCount": 10,
-      "maxFunctionLoc": 227,
-      "branchCount": 246,
-      "hooksCount": 0,
-      "anyCount": 74,
+      "relPath": "src/components/branded-app/branded-app-workspace-editor.tsx",
+      "loc": 3252,
+      "functionCount": 3,
+      "maxFunctionLoc": 3032,
+      "branchCount": 219,
+      "hooksCount": 63,
+      "anyCount": 20,
       "embeddedComponentsCount": 0
     },
     {
@@ -4222,22 +4367,12 @@
     },
     {
       "relPath": "src/routes/workspace.orcamentos.novo.tsx",
-      "loc": 3170,
+      "loc": 3173,
       "functionCount": 3,
-      "maxFunctionLoc": 1688,
+      "maxFunctionLoc": 1690,
       "branchCount": 195,
       "hooksCount": 64,
       "anyCount": 30,
-      "embeddedComponentsCount": 0
-    },
-    {
-      "relPath": "src/routes/workspace.turismo.viagens.$id.tsx",
-      "loc": 3138,
-      "functionCount": 2,
-      "maxFunctionLoc": 3024,
-      "branchCount": 168,
-      "hooksCount": 57,
-      "anyCount": 54,
       "embeddedComponentsCount": 0
     },
     {
@@ -4251,21 +4386,11 @@
       "embeddedComponentsCount": 0
     },
     {
-      "relPath": "src/components/branded-app/branded-app-workspace-editor.tsx",
-      "loc": 3130,
-      "functionCount": 3,
-      "maxFunctionLoc": 2924,
-      "branchCount": 214,
-      "hooksCount": 61,
-      "anyCount": 12,
-      "embeddedComponentsCount": 0
-    },
-    {
       "relPath": "src/services/travel-pre-boarding-and-commissions.functions.ts",
-      "loc": 3097,
+      "loc": 3112,
       "functionCount": 9,
       "maxFunctionLoc": 1086,
-      "branchCount": 182,
+      "branchCount": 186,
       "hooksCount": 0,
       "anyCount": 18,
       "embeddedComponentsCount": 0
@@ -4330,14 +4455,14 @@
             "name": "lucide-react",
             "version": "^0.575.0",
             "kind": "dependencies",
-            "srcImportCount": 1282,
+            "srcImportCount": 1291,
             "scriptMatchCount": 9
           },
           {
             "name": "@phosphor-icons/react",
             "version": "^2.1.10",
             "kind": "dependencies",
-            "srcImportCount": 184,
+            "srcImportCount": 186,
             "scriptMatchCount": 2
           }
         ]

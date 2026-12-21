@@ -3,7 +3,7 @@ import { useState } from "react";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { getAgencySalesAndCommissionConfigFn } from "@/services/travel-pre-boarding-and-commissions.functions";
-import { ArrowLeft, Plane, Building2, Users, FileText, Ticket, Calendar, Phone, Mail, Copy, Check, ExternalLink, Plus, Printer, Download, Luggage, Shield, ShieldCheck, Clock, Car, RefreshCw, FileCheck2, Loader2, Compass, AlertTriangle, CheckCircle2, Trash2, Edit2, CreditCard, Receipt, ShieldAlert, DollarSign, Building, Barcode, Calculator, Smartphone, UserPlus, ScanLine, LayoutGrid, List } from "lucide-react";
+import { ArrowLeft, Plane, Building2, Users, FileText, Ticket, Calendar, Phone, Mail, Copy, Check, ExternalLink, Plus, Printer, Download, Luggage, Shield, ShieldCheck, Clock, Car, RefreshCw, FileCheck2, Loader2, Compass, AlertTriangle, CheckCircle2, Trash2, Edit2, CreditCard, Receipt, ShieldAlert, DollarSign, Building, Barcode, Calculator, Smartphone, UserPlus, ScanLine, LayoutGrid, List, MoreHorizontal } from "lucide-react";
 import { WhatsappLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/design-system/components";
@@ -14,6 +14,7 @@ import { CurrencyField } from "@/components/ui/currency-field";
 import { Label } from "@/components/ui/label";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { confirmActionToast } from "@/lib/ui/confirm-action";
@@ -811,7 +812,7 @@ function WorkspaceTripDetailPage() {
             { id: "passengers", label: "Viajantes", icon: <Users className="size-3.5" />, badge: String(aggregate.passengers.length) },
             {
               id: "services",
-              label: "Serviços & Transfers",
+              label: "Serviços",
               icon: <Car className="size-3.5" />,
               badge:
                 (Array.isArray(trip.transfers) ? trip.transfers.length : 0) +
@@ -824,14 +825,14 @@ function WorkspaceTripDetailPage() {
                   : undefined,
             },
             { id: "locators", label: "Localizadores", icon: <Ticket className="size-3.5" />, badge: String(aggregate.confirmationItems.length) },
-            { id: "policies", label: "Políticas & Multas", icon: <ShieldCheck className="size-3.5" /> },
+            { id: "policies", label: "Políticas", icon: <ShieldCheck className="size-3.5" /> },
             { id: "contract", label: "Contrato", icon: <FileCheck2 className="size-3.5" /> },
-            { id: "vouchers", label: "Vouchers A4", icon: <Plane className="size-3.5" /> },
+            { id: "vouchers", label: "Vouchers", icon: <Plane className="size-3.5" /> },
             { id: "financial", label: "Financeiro", icon: <CreditCard className="size-3.5" /> },
-            { id: "portal", label: "Portal do Viajante", icon: <ExternalLink className="size-3.5" /> },
+            { id: "portal", label: "Portal", icon: <ExternalLink className="size-3.5" /> },
             {
               id: "audit",
-              label: "Logs & Versões",
+              label: "Logs",
               icon: <Clock className="size-3.5" />,
               badge: Array.isArray((trip.portal_content as any)?.version_history) && (trip.portal_content as any).version_history.length > 0
                 ? String((trip.portal_content as any).version_history.length)
@@ -907,12 +908,9 @@ function WorkspaceTripDetailPage() {
             <div className="p-4 rounded-lg bg-card border border-border/80 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                    Histórico de Versões & Telemetria
-                  </h3>
-                  <p className="text-xs text-muted-foreground">
-                    Registro granular de todas as alterações manuais, reacomodações, OCR e sincronizações de API.
-                  </p>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Histórico de Versões
+                  </h2>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="secondary" className="text-xs font-mono">
@@ -1030,19 +1028,17 @@ function WorkspaceTripDetailPage() {
             }}
           />
 
-          <div className="p-4 rounded-lg bg-card border border-border/80 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
-            <div>
-              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
-                <Users className="size-4 text-primary" />
-                <span>Viajantes e documentos</span>
-              </h3>
-              <p className="text-xs text-muted-foreground/75 text-muted-foreground">
-                Documentos completos extraídos via OCR ou editados pelo agente, com monitoramento automático de validade de passaportes.
-              </p>
+          <section className="space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-border/60">
+            <div className="flex items-center gap-2 min-w-0">
+              <Users className="size-4 text-primary shrink-0" />
+              <h2 className="text-sm font-semibold text-foreground">Viajantes</h2>
+              <Badge variant="secondary" className="text-xs font-mono tabular-nums">
+                {aggregate.passengers.length}
+              </Badge>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <div className="flex items-center gap-2 shrink-0">
               <input
                 id="trip-pax-ocr-input"
                 type="file"
@@ -1054,53 +1050,7 @@ function WorkspaceTripDetailPage() {
                   handleScanIdentityOcr(file);
                 }}
               />
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isScanningIdentityOcr}
-                onClick={() => document.getElementById("trip-pax-ocr-input")?.click()}
-                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer"
-              >
-                {isScanningIdentityOcr ? <Loader2 className="size-4 animate-spin" /> : <ScanLine className="size-4 text-primary" />}
-                <span>{isScanningIdentityOcr ? "Lendo..." : "Ler Doc (OCR)"}</span>
-              </Button>
 
-              {!trip.customer_id && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={promotingPassengerId === "titular"}
-                  onClick={() => handlePromotePassengerToCrm()}
-                  className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer"
-                >
-                  {promotingPassengerId === "titular" ? <Loader2 className="size-4 animate-spin" /> : <UserPlus className="size-4 text-primary" />}
-                  <span>Vincular Titular ao CRM</span>
-                </Button>
-              )}
-
-              {aggregate.passengers.length > 0 && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={async () => {
-                    try {
-                      await releaseTripVouchersToTraveler({ data: { tripId: trip.id } });
-                      const refreshed = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
-                      if (refreshed) setAggregate(refreshed);
-                      toast.success(`Vouchers liberados para todos os ${aggregate.passengers.length} viajantes no Portal Digital.`);
-                    } catch (err: any) {
-                      toast.error(err?.message || "Erro ao liberar vouchers para os viajantes.");
-                    }
-                  }}
-                  className="rounded-lg text-xs font-bold gap-2 h-11 px-4 cursor-pointer border-primary/30 text-primary hover:bg-primary/5"
-                >
-                  <Ticket className="size-3.5" />
-                  <span>Liberar Vouchers para Todos ({aggregate.passengers.length})</span>
-                </Button>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2 pt-2">
               <div className="inline-flex rounded-lg border border-border bg-muted/40 p-1">
                 <button
                   type="button"
@@ -1125,11 +1075,71 @@ function WorkspaceTripDetailPage() {
                   <List className="size-3.5" /> Lista
                 </button>
               </div>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Mais ações de viajantes"
+                    className="rounded-lg size-11 min-h-11 min-w-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {isScanningIdentityOcr || promotingPassengerId === "titular" ? (
+                      <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                    ) : (
+                      <MoreHorizontal className="size-4" />
+                    )}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem
+                    disabled={isScanningIdentityOcr}
+                    onClick={() => document.getElementById("trip-pax-ocr-input")?.click()}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <ScanLine className="size-4 text-muted-foreground" />
+                    <span>{isScanningIdentityOcr ? "Lendo OCR..." : "Ler Doc (OCR)"}</span>
+                  </DropdownMenuItem>
+                  {!trip.customer_id && (
+                    <DropdownMenuItem
+                      disabled={promotingPassengerId === "titular"}
+                      onClick={() => handlePromotePassengerToCrm()}
+                      className="gap-2 cursor-pointer"
+                    >
+                      <UserPlus className="size-4 text-muted-foreground" />
+                      <span>Vincular Titular ao CRM</span>
+                    </DropdownMenuItem>
+                  )}
+                  {aggregate.passengers.length > 0 && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={async () => {
+                          try {
+                            await releaseTripVouchersToTraveler({ data: { tripId: trip.id } });
+                            const refreshed = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+                            if (refreshed) setAggregate(refreshed);
+                            toast.success(`Vouchers liberados para ${aggregate.passengers.length} viajante(s).`);
+                          } catch (err: any) {
+                            toast.error(err?.message || "Erro ao liberar vouchers.");
+                          }
+                        }}
+                        className="gap-2 cursor-pointer"
+                      >
+                        <Ticket className="size-4 text-muted-foreground" />
+                        <span>Liberar Vouchers ({aggregate.passengers.length})</span>
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
               <Button
                 type="button"
                 variant="default"
                 onClick={openNewPassenger}
-                className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Plus className="size-4" />
                 <span>Novo Passageiro</span>
@@ -1138,19 +1148,18 @@ function WorkspaceTripDetailPage() {
           </div>
 
           {aggregate.passengers.length === 0 ? (
-            <div className="py-12 text-center text-xs text-muted-foreground space-y-3">
+            <div className="py-12 text-center text-xs text-muted-foreground space-y-3 rounded-xl border border-dashed border-border">
               <Users className="size-10 mx-auto text-muted-foreground/40" />
               <div className="space-y-1">
-                <p className="font-semibold text-foreground">Nenhum passageiro detalhado cadastrado</p>
-                <p className="text-xs text-muted-foreground/75">Importe um voucher via OCR ou adicione os viajantes manualmente.</p>
+                <p className="font-semibold text-foreground text-sm">Nenhum passageiro cadastrado</p>
               </div>
               <Button
                 type="button"
                 variant="outline"
-                onClick={openNewPassenger} /* focus-visible:ring-2 */
-                className="h-11 px-5 rounded-lg text-xs font-bold cursor-pointer"
+                onClick={openNewPassenger}
+                className="h-11 min-h-11 px-5 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                Cadastrar Passageiro Titular
+                Cadastrar Titular
               </Button>
             </div>
           ) : passengerViewMode === "list" ? (
@@ -1175,14 +1184,14 @@ function WorkspaceTripDetailPage() {
               ).map((group) => (
                 <div key={group.groupKey} className="space-y-2">
                   <div className="flex items-center justify-between px-1">
-                    <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       {group.groupLabel}
                     </span>
-                    <Badge variant="outline" className="text-xs">
-                      {group.members.length} viajante(s)
+                    <Badge variant="outline" className="text-xs tabular-nums">
+                      {group.members.length}
                     </Badge>
                   </div>
-                  <div className="divide-y divide-border/60 rounded-lg border border-border/60 bg-muted/10">
+                  <div className="divide-y divide-border/60 rounded-xl border border-border bg-card">
                     {group.members.map((member: any) => {
                       const pax = member.raw as TripPassengerDTO;
                       return (
@@ -1192,9 +1201,9 @@ function WorkspaceTripDetailPage() {
                         >
                           <div className="space-y-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-bold text-foreground">{pax.full_name}</span>
+                              <span className="font-semibold text-foreground">{pax.full_name}</span>
                               {member.traveler_role === "titular" && (
-                                <Badge variant="outline" className="text-xs font-bold text-primary border-primary/30">
+                                <Badge variant="outline" className="text-xs font-semibold text-primary border-primary/30">
                                   Titular
                                 </Badge>
                               )}
@@ -1222,12 +1231,43 @@ function WorkspaceTripDetailPage() {
                           <div className="flex items-center gap-1">
                             <Button
                               type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={promotingPassengerId === pax.id}
+                              onClick={() => handlePromotePassengerToCrm(pax.id)}
+                              className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-medium gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              {promotingPassengerId === pax.id ? (
+                                <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+                              ) : (
+                                <UserPlus className="size-3.5 text-primary" />
+                              )}
+                              <span>{(pax.documents_metadata as any)?.customer_id ? "CRM" : "Vincular"}</span>
+                            </Button>
+                            <Button
+                              type="button"
                               size="icon"
                               variant="ghost"
+                              aria-label={`Editar ${pax.full_name}`}
                               onClick={() => openEditPassenger(pax)}
-                              className="size-11 p-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                              className="size-11 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <Edit2 className="size-4" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              aria-label={`Excluir ${pax.full_name}`}
+                              disabled={deletePassengerMut.isPending}
+                              onClick={() => {
+                                confirmActionToast(`Excluir o passageiro ${pax.full_name}?`, () => {
+                                  deletePassengerMut.mutate(pax.id);
+                                });
+                              }}
+                              className="size-11 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <Trash2 className="size-4" />
                             </Button>
                           </div>
                         </div>
@@ -1238,7 +1278,7 @@ function WorkspaceTripDetailPage() {
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               {aggregate.passengers.map((pax) => {
                 const rawPax = pax as any;
                 const paxRole = rawPax.traveler_role || (pax.is_lead_passenger ? "titular" : "acompanhante");
@@ -1258,17 +1298,19 @@ function WorkspaceTripDetailPage() {
                     : "Documento";
 
                 return (
-                  <div
+                  <article
                     key={pax.id}
-                    className="p-4 rounded-lg border border-border/60 bg-muted/15 space-y-3 text-xs flex flex-col justify-between"
+                    className="p-4 rounded-xl border border-border bg-card space-y-3 text-xs flex flex-col justify-between"
                   >
-                    <div className="space-y-2">
+                    <div className="space-y-3">
                       <div className="flex items-start justify-between gap-2">
-                        <div>
+                        <div className="space-y-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-bold text-foreground text-sm">{pax.full_name}</span>
+                            <span className="font-semibold text-foreground text-sm leading-tight">
+                              {pax.full_name}
+                            </span>
                             {paxRole === "titular" && (
-                              <Badge variant="outline" className="text-xs font-bold text-primary border-primary/30">
+                              <Badge variant="outline" className="text-xs font-semibold text-primary border-primary/30">
                                 Titular
                               </Badge>
                             )}
@@ -1288,98 +1330,90 @@ function WorkspaceTripDetailPage() {
                               <Badge variant="outline" className="text-xs">{paxFamily}</Badge>
                             )}
                           </div>
-                          {paxGuardian && (
-                            <span className="text-xs text-muted-foreground block mt-1">
-                              Responsável: <strong className="text-foreground">{paxGuardian}</strong>
-                            </span>
-                          )}
-                          <span className="text-xs text-muted-foreground/75 text-muted-foreground">
-                            {pax.nationality && (
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                            {pax.nationality && <span>{pax.nationality}</span>}
+                            {pax.nationality && pax.birth_date && <span aria-hidden="true">·</span>}
+                            {pax.birth_date && <span className="tabular-nums">{formatIsoDatePtBr(pax.birth_date)}</span>}
+                            {paxGuardian && (
                               <>
-                                Nacionalidade: <strong className="text-foreground">{pax.nationality}</strong>
+                                <span aria-hidden="true">·</span>
+                                <span>Resp.: <strong className="text-foreground">{paxGuardian}</strong></span>
                               </>
                             )}
-                            {pax.nationality && pax.birth_date && " • "}
-                            {pax.birth_date && `Nascimento: ${formatIsoDatePtBr(pax.birth_date)}`}
-                          </span>
+                          </div>
                         </div>
 
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1 shrink-0">
                           <Button
                             type="button"
                             size="icon"
                             variant="ghost"
-                            onClick={() => openEditPassenger(pax)} /* focus-visible:ring-2 */
-                            className="size-11 p-0 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                            aria-label={`Editar ${pax.full_name}`}
+                            onClick={() => openEditPassenger(pax)}
+                            className="size-11 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            <Edit2 className="size-4 sm:size-3.5" />
+                            <Edit2 className="size-4" />
                           </Button>
                           <Button
                             type="button"
                             size="icon"
                             variant="ghost"
+                            aria-label={`Excluir ${pax.full_name}`}
                             disabled={deletePassengerMut.isPending}
-                            onClick={() => { /* focus-visible:ring-2 */
-                              confirmActionToast(`Tem certeza que deseja excluir o passageiro ${pax.full_name}?`, () => {
+                            onClick={() => {
+                              confirmActionToast(`Excluir o passageiro ${pax.full_name}?`, () => {
                                 deletePassengerMut.mutate(pax.id);
                               });
                             }}
-                            className="size-11 p-0 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer"
+                            className="size-11 rounded-lg text-muted-foreground hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
-                            <Trash2 className="size-4 sm:size-3.5" />
+                            <Trash2 className="size-4" />
                           </Button>
                         </div>
                       </div>
 
-                      {/* Caixa de Documentos & Validade */}
-                      <div className="p-2 rounded-lg bg-card border border-border/70 space-y-2">
+                      {/* Documento e Validade (plano com divisória, sem card aninhado) */}
+                      <div className="pt-3 border-t border-border/60 space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs text-muted-foreground/75 text-muted-foreground">
+                          <span className="text-xs text-muted-foreground">
                             {docTypeLabel}: <strong className="font-mono text-foreground">{pax.document || "Não cadastrado"}</strong>
                           </span>
-                          <Badge variant="outline" className="text-xs uppercase font-mono">
-                            {pax.document_type || "Doc"}
-                          </Badge>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/50 text-xs text-muted-foreground/75">
-                          <span className="text-muted-foreground">
-                            Validade: <strong className="font-mono text-foreground">{pax.document_expiry ? formatIsoDatePtBr(pax.document_expiry) : "Não informada"}</strong>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {pax.document_expiry ? formatIsoDatePtBr(pax.document_expiry) : "Sem validade"}
                           </span>
-
-                          {/* Badge de Alerta de Validade */}
-                          {validity.status === "expired" && (
-                            <Badge className="text-xs font-bold bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30 gap-1">
-                              <AlertTriangle className="size-3" />
-                              <span>{validity.label}</span>
-                            </Badge>
-                          )}
-                          {validity.status === "warning" && (
-                            <Badge className="text-xs font-bold bg-warning/15 text-warning-strong  border border-warning/30 gap-1">
-                              <AlertTriangle className="size-3" />
-                              <span>{validity.label}</span>
-                            </Badge>
-                          )}
-                          {validity.status === "valid" && (
-                            <Badge className="text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 gap-1">
-                              <CheckCircle2 className="size-3" />
-                              <span>{validity.label}</span>
-                            </Badge>
-                          )}
                         </div>
+
+                        {validity.status === "expired" && (
+                          <Badge className="text-xs font-semibold bg-destructive/15 text-destructive border border-destructive/30 gap-1">
+                            <AlertTriangle className="size-3" />
+                            <span>{validity.label}</span>
+                          </Badge>
+                        )}
+                        {validity.status === "warning" && (
+                          <Badge className="text-xs font-semibold bg-warning/15 text-warning-strong border border-warning/30 gap-1">
+                            <AlertTriangle className="size-3" />
+                            <span>{validity.label}</span>
+                          </Badge>
+                        )}
+                        {validity.status === "valid" && (
+                          <Badge className="text-xs font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 gap-1">
+                            <CheckCircle2 className="size-3" />
+                            <span>{validity.label}</span>
+                          </Badge>
+                        )}
                       </div>
 
-                      {pax.seat_number && (
-                        <p className="text-xs text-muted-foreground/75 text-muted-foreground">
-                          Assento Reservado: <strong className="font-mono text-foreground">{pax.seat_number}</strong>
-                        </p>
-                      )}
-
-                      {((pax as any).phone ||
+                      {(pax.seat_number ||
+                        (pax as any).phone ||
                         (pax as any).email ||
                         (pax as any).documents_metadata?.ticket_number ||
                         ((pax as any).documents_metadata?.cpf && pax.document_type !== "cpf")) && (
                         <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                          {pax.seat_number && (
+                            <span>
+                              Assento: <strong className="font-mono text-foreground">{pax.seat_number}</strong>
+                            </span>
+                          )}
                           {(pax as any).phone && (
                             <span>
                               Tel: <strong className="text-foreground">{(pax as any).phone}</strong>
@@ -1402,33 +1436,33 @@ function WorkspaceTripDetailPage() {
                           )}
                         </div>
                       )}
-
-                      <div className="pt-2 border-t border-border/50 flex items-center justify-between gap-2">
-                        {(pax.documents_metadata as any)?.customer_id ? (
-                          <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-2xs font-bold">
-                            Vinculado ao CRM
-                          </Badge>
-                        ) : (
-                          <span className="text-2xs text-muted-foreground">Não vinculado ao CRM</span>
-                        )}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={promotingPassengerId === pax.id}
-                          onClick={() => handlePromotePassengerToCrm(pax.id)}
-                          className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
-                        >
-                          {promotingPassengerId === pax.id ? (
-                            <Loader2 className="size-3.5 animate-spin" />
-                          ) : (
-                            <UserPlus className="size-3.5 text-primary" />
-                          )}
-                          <span>{(pax.documents_metadata as any)?.customer_id ? "Sincronizar CRM" : "Vincular a Cliente CRM"}</span>
-                        </Button>
-                      </div>
                     </div>
-                  </div>
+
+                    <div className="pt-3 border-t border-border/60 flex items-center justify-between gap-2">
+                      {(pax.documents_metadata as any)?.customer_id ? (
+                        <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-xs font-medium">
+                          CRM vinculado
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Sem CRM</span>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={promotingPassengerId === pax.id}
+                        onClick={() => handlePromotePassengerToCrm(pax.id)}
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-medium gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {promotingPassengerId === pax.id ? (
+                          <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+                        ) : (
+                          <UserPlus className="size-3.5 text-primary" />
+                        )}
+                        <span>{(pax.documents_metadata as any)?.customer_id ? "Sincronizar" : "Vincular CRM"}</span>
+                      </Button>
+                    </div>
+                  </article>
                 );
               })}
             </div>
@@ -1441,7 +1475,7 @@ function WorkspaceTripDetailPage() {
               if (refreshed) setAggregate(refreshed);
             }}
           />
-          </div>
+          </section>
         </div>
       )}
 
@@ -1478,11 +1512,8 @@ function WorkspaceTripDetailPage() {
           <div className="px-5 py-4 border-b border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1">
               <h2 className="text-sm font-semibold text-foreground">
-                Localizadores e Confirmações de Fornecedores
+                Localizadores
               </h2>
-              <p className="text-xs text-muted-foreground">
-                PNR de companhias aéreas, reservas de hotéis, apólices de seguros e transfers.
-              </p>
             </div>
 
             <Button
@@ -1581,12 +1612,9 @@ function WorkspaceTripDetailPage() {
         <div className="p-4 rounded-lg bg-card border border-border/80 space-y-4">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/60">
             <div>
-              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                Contrato Digital de Viagem
-              </h3>
-              <p className="text-xs text-muted-foreground/75 text-muted-foreground">
-                Documento jurídico vinculado com assinatura eletrônica e fé pública.
-              </p>
+              <h2 className="text-sm font-semibold text-foreground">
+                Contrato Digital
+              </h2>
             </div>
 
             {contractPublicUrl && (
@@ -1677,120 +1705,119 @@ function WorkspaceTripDetailPage() {
       {/* ABA 5: CENTRAL DE VOUCHERS */}
       {activeTab === "vouchers" && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-lg bg-card border border-border/80">
-            <div>
-              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                Voucher A4
-              </h3>
-              <p className="text-xs text-muted-foreground/75 text-muted-foreground">
-                Documento de apresentação com código de autenticidade e QR Code para embarque.
-              </p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
+            <div className="flex items-center gap-2 min-w-0">
+              <Ticket className="size-4 text-primary shrink-0" />
+              <h2 className="text-sm font-semibold text-foreground">Vouchers</h2>
+              <Badge variant="secondary" className="text-xs font-mono tabular-nums">
+                {aggregate.vouchers.length}
+              </Badge>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isExportingPdf}
+                onClick={handleExportPdf}
+                className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {isExportingPdf ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Download className="size-4" />}
+                <span>Baixar PDF</span>
+              </Button>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Mais ações do voucher"
+                    className="rounded-lg size-11 min-h-11 min-w-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <MoreHorizontal className="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setImportVoucherMode("main");
+                      setIsImportVoucherOpen(true);
+                    }}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <FileText className="size-4 text-muted-foreground" />
+                    <span>Importar Voucher (OCR)</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setImportVoucherMode("extra_tour");
+                      setIsImportVoucherOpen(true);
+                    }}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <Compass className="size-4 text-muted-foreground" />
+                    <span>Importar Passeio (OCR)</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setImportVoucherMode("replace_reaccommodation");
+                      setIsImportVoucherOpen(true);
+                    }}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <RefreshCw className="size-4 text-muted-foreground" />
+                    <span>Substituir / Reacomodar (OCR)</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setExtraTourForm({
+                        title: "",
+                        date: trip.travel_start_date || "",
+                        startTime: "",
+                        pickupTime: "",
+                        duration: "",
+                        meetingPoint: "",
+                        address: "",
+                        supplier: "",
+                        contactName: "",
+                        contactPhone: "",
+                        confirmationCode: "",
+                        fullItinerary: "",
+                        inclusionsText: "",
+                        recommendationsText: "",
+                        assignedRoomNumbers: [],
+                        assignedPassengerNames: [],
+                      });
+                      setIsExtraTourSheetOpen(true);
+                    }}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <Plus className="size-4 text-muted-foreground" />
+                    <span>Criar Voucher Extra</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={handlePrint} className="gap-2 cursor-pointer">
+                    <Printer className="size-4 text-muted-foreground" />
+                    <span>Imprimir</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
               {activeVoucher?.id && (
                 <Button
                   asChild
-                  className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
+                  className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Link
                     to="/workspace/turismo/vouchers/$id"
                     params={{ id: String(activeVoucher.id) }}
                   >
-                    <FileText className="size-4 sm:size-3.5" />
-                    <span>Editar no Voucher Studio</span>
+                    <FileText className="size-4" />
+                    <span>Editar no Studio</span>
                   </Link>
                 </Button>
               )}
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setImportVoucherMode("main");
-                  setIsImportVoucherOpen(true);
-                }} /* focus-visible:ring-2 */
-                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 bg-primary/10 text-primary hover:bg-primary/20 border-primary/20 cursor-pointer"
-              >
-                <FileText className="size-4 sm:size-3.5" />
-                <span>Importar Voucher (OCR)</span>
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setImportVoucherMode("extra_tour");
-                  setIsImportVoucherOpen(true);
-                }}
-                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
-              >
-                <Compass className="size-4 sm:size-3.5" />
-                <span>Importar Passeio (OCR)</span>
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setImportVoucherMode("replace_reaccommodation");
-                  setIsImportVoucherOpen(true);
-                }}
-                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
-              >
-                <RefreshCw className="size-4 sm:size-3.5" />
-                <span>Substituir / Reacomodar (OCR)</span>
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setExtraTourForm({
-                    title: "",
-                    date: trip.travel_start_date || "",
-                    startTime: "",
-                    pickupTime: "",
-                    duration: "",
-                    meetingPoint: "",
-                    address: "",
-                    supplier: "",
-                    contactName: "",
-                    contactPhone: "",
-                    confirmationCode: "",
-                    fullItinerary: "",
-                    inclusionsText: "",
-                    recommendationsText: "",
-                    assignedRoomNumbers: [],
-                    assignedPassengerNames: [],
-                  });
-                  setIsExtraTourSheetOpen(true);
-                }}
-                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
-              >
-                <Plus className="size-4 sm:size-3.5" />
-                <span>Criar Voucher Extra</span>
-              </Button>
-
-              <Button
-                type="button"
-                variant="outline"
-                disabled={isExportingPdf}
-                onClick={handleExportPdf} /* focus-visible:ring-2 */
-                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 cursor-pointer"
-              >
-                {isExportingPdf ? <Loader2 className="size-4 sm:size-3.5 animate-spin" /> : <Download className="size-4 sm:size-3.5" />}
-                <span>Baixar PDF</span>
-              </Button>
-
-              <Button
-                type="button"
-                onClick={handlePrint} /* focus-visible:ring-2 */
-                className="rounded-lg text-xs font-bold gap-2 h-11 px-4 sm:px-3 bg-foreground text-background hover:bg-foreground/90 cursor-pointer shadow-xs"
-              >
-                <Printer className="size-4 sm:size-3.5" />
-                <span>Imprimir Voucher</span>
-              </Button>
             </div>
           </div>
 
@@ -1934,8 +1961,8 @@ function WorkspaceTripDetailPage() {
           {/* 2. CONFIGURAÇÃO DE VALORES E OPERADORA */}
           <div className="p-4 sm:p-5 rounded-lg bg-card border border-border/80 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                Composição da Venda, Vendedor e Comissão
+              <h3 className="text-sm font-semibold text-foreground">
+                Composição da Venda
               </h3>
               {canEditTripFinancials && salesAgents.length === 0 && (
                 <Button
@@ -2224,13 +2251,13 @@ function WorkspaceTripDetailPage() {
           <div className="p-4 sm:p-5 rounded-lg bg-card border border-border/80 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                  <Barcode className="size-4 text-primary" />
-                  Carnê & Boletos Bancários ({financialInstallments.length} parcelas)
+                <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <Barcode className="size-4 text-primary shrink-0" />
+                  <span>Boletos</span>
+                  <Badge variant="secondary" className="text-xs font-mono tabular-nums">
+                    {financialInstallments.length}
+                  </Badge>
                 </h3>
-                <p className="text-xs text-muted-foreground/75 text-muted-foreground">
-                  Suporte às 3 modalidades: extração por IA, upload manual ou link externo da financiadora.
-                </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -2874,63 +2901,75 @@ function WorkspaceTripDetailPage() {
         <div className="p-4 sm:p-5 rounded-lg bg-card border border-border/80 space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
             <div>
-              <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">
-                Personalizar Portal Minha Viagem
-              </h3>
-              <p className="text-xs text-muted-foreground">
-                Fotos, vídeos do destino e dicas práticas exibidas diretamente no painel do passageiro.
-              </p>
+              <h2 className="text-sm font-semibold text-foreground">
+                Portal do Viajante
+              </h2>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <Button
                 type="button"
                 variant="outline"
-                onClick={async () => {
-                  try {
-                    const path = await ensureMagicPortalPath();
-                    const fullUrl = `${window.location.origin}${path}`;
-                    await navigator.clipboard.writeText(fullUrl);
-                    toast.success("Link seguro do Portal Minha Viagem copiado!");
-                  } catch {
-                    toast.error("Não foi possível gerar o link seguro.");
-                  }
-                }}
-                className="h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
-              >
-                <Copy className="size-3.5" />
-                <span>Copiar Link do Cliente</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={async () => {
-                  try {
-                    const res = await rotateTripPortalTokenFn({ data: { tripId: trip.id } });
-                    setPortalToken(res.publicToken);
-                    const fullUrl = `${window.location.origin}${res.portalPath}`;
-                    await navigator.clipboard.writeText(fullUrl).catch(() => {});
-                    toast.success("Link antigo revogado! Novo link seguro gerado e copiado.");
-                  } catch (err: any) {
-                    toast.error(err?.message || "Erro ao rotacionar link.");
-                  }
-                }}
-                className="h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
-              >
-                <RefreshCw className="size-3.5" />
-                <span>Renovar Link</span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
+                size="icon"
+                aria-label="Abrir Portal do Viajante"
+                title="Abrir Portal do Viajante"
                 onClick={async () => {
                   const path = await ensureMagicPortalPath().catch(() => travelerPortalPath);
                   window.open(path, "_blank", "noopener,noreferrer");
                 }}
-                className="h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+                className="size-11 min-h-11 min-w-11 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <ExternalLink className="size-3.5" />
-                <span>Abrir Portal do Viajante</span>
+                <ExternalLink className="size-4" />
               </Button>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    aria-label="Mais ações do portal"
+                    className="size-11 min-h-11 min-w-11 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <MoreHorizontal className="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  <DropdownMenuItem
+                    onClick={async () => {
+                      try {
+                        const path = await ensureMagicPortalPath();
+                        const fullUrl = `${window.location.origin}${path}`;
+                        await navigator.clipboard.writeText(fullUrl);
+                        toast.success("Link seguro do Portal copiado.");
+                      } catch {
+                        toast.error("Não foi possível gerar o link seguro.");
+                      }
+                    }}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <Copy className="size-4 text-muted-foreground" />
+                    <span>Copiar Link do Cliente</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={async () => {
+                      try {
+                        const res = await rotateTripPortalTokenFn({ data: { tripId: trip.id } });
+                        setPortalToken(res.publicToken);
+                        const fullUrl = `${window.location.origin}${res.portalPath}`;
+                        await navigator.clipboard.writeText(fullUrl).catch(() => {});
+                        toast.success("Novo link seguro gerado e copiado.");
+                      } catch (err: any) {
+                        toast.error(err?.message || "Erro ao renovar link.");
+                      }
+                    }}
+                    className="gap-2 cursor-pointer"
+                  >
+                    <RefreshCw className="size-4 text-muted-foreground" />
+                    <span>Renovar Link</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
               <Button
                 type="button"
                 disabled={isSavingPortal}
@@ -2950,16 +2989,16 @@ function WorkspaceTripDetailPage() {
                     });
                     const updated = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
                     if (updated) setAggregate(updated);
-                    toast.success("Portal do Viajante atualizado!");
+                    toast.success("Portal do Viajante atualizado.");
                   } catch (err: any) {
                     toast.error(err?.message || "Erro ao salvar personalização do portal.");
                   } finally {
                     setIsSavingPortal(false);
                   }
                 }}
-                className="h-11 px-5 rounded-lg text-xs font-bold gap-2 cursor-pointer"
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {isSavingPortal ? <Loader2 className="size-3.5 animate-spin" /> : null}
+                {isSavingPortal ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : null}
                 <span>Salvar Portal</span>
               </Button>
             </div>
@@ -2967,12 +3006,9 @@ function WorkspaceTripDetailPage() {
 
           <div className="space-y-3 pt-2 border-t border-border/50">
             <div>
-              <Label className="text-xs font-bold text-foreground block">
-                Visibilidade de Módulos no App & Portal do Viajante
+              <Label className="text-sm font-semibold text-foreground block">
+                Módulos Visíveis
               </Label>
-              <p className="text-xs text-muted-foreground">
-                Controle quais abas e informações financeiras ficam visíveis para o cliente.
-              </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {([
@@ -3004,13 +3040,10 @@ function WorkspaceTripDetailPage() {
           <div className="p-4 rounded-xl border border-border/80 bg-muted/15 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h4 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
-                  <ShieldCheck className="size-4 text-primary" />
-                  <span>Vistos, Requisitos do Destino & Sincronização com Embarques</span>
+                <h4 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <ShieldCheck className="size-4 text-primary shrink-0" />
+                  <span>Vistos e Requisitos</span>
                 </h4>
-                <p className="text-xs text-muted-foreground">
-                  Vistos, vacinas e documentos exigidos pelo destino, com comprovantes e OCR.
-                </p>
               </div>
               <Button
                 type="button"

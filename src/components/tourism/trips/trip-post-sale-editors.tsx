@@ -120,11 +120,8 @@ export function TripOperationalStructureEditor({
       <div className="p-5 rounded-2xl bg-card border border-border/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1">
           <h3 className="text-sm font-semibold text-foreground">
-            Edição Pós-Venda e Estrutura
+            Estrutura da Viagem
           </h3>
-          <p className="text-xs text-muted-foreground">
-            Ajuste voos, hospedagens, transfers, passeios, datas e roteiro dia a dia.
-          </p>
         </div>
         <Button
           type="button"
@@ -1042,13 +1039,13 @@ export function TripOfficialDocumentsPanel({
     <section className="pt-4 border-t border-border/60 space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-border/60">
         <div>
-          <h3 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-2">
-            <FileCheck2 className="size-4 text-primary" />
-            <span>Documentos Oficiais no Portal do Viajante ({docs.length})</span>
+          <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+            <FileCheck2 className="size-4 text-primary shrink-0" />
+            <span>Documentos Oficiais</span>
+            <Badge variant="secondary" className="text-xs font-mono tabular-nums">
+              {docs.length}
+            </Badge>
           </h3>
-          <p className="text-xs text-muted-foreground">
-            Anexe PDFs da operadora, recibos, e-tickets, apólices de seguro ou contratos autenticados.
-          </p>
         </div>
       </div>
 

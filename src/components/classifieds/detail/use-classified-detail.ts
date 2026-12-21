@@ -104,18 +104,18 @@ export function useClassifiedDetail({
         });
       }
 
-      // Heartbeat antifraude de permanência ativa (a cada 15 segundos se a aba estiver visível)
+      // Heartbeat antifraude de permanência ativa (a cada 60 segundos se a aba estiver visível)
       const heartbeatInterval = setInterval(() => {
         if (document.visibilityState === "visible") {
           recordClassifiedTelemetry({
             data: {
               classifiedId: targetId,
               eventType: "duration",
-              durationSeconds: 15,
+              durationSeconds: 60,
             },
           }).catch(() => {});
         }
-      }, 15000);
+      }, 60_000);
 
       return () => clearInterval(heartbeatInterval);
     } catch {}

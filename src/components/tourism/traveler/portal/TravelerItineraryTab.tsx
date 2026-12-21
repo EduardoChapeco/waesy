@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import {
   Calendar,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ProposalItineraryMediaGrid } from "@/components/tourism/proposals/templates/blocks/UI";
 import { TravelerAgencyCurationAndMapSection } from "@/components/turismo/traveler-reaccommodation-and-curation";
 import { InteractiveDestinationMapPanel } from "@/components/tourism/traveler/interactive-destination-map-panel";
@@ -18,12 +19,11 @@ import {
   TravelGenuiArtifactRenderer,
   TravelGenuiBlockSkeleton,
 } from "@/components/chat/visual-blocks/TravelGenuiBlocks";
-import { CanonicalPlaceDetailSheet } from "@/components/tourism/traveler/CanonicalPlaceDetailSheet";
-import { LiveItineraryPlannerBoard } from "@/components/tourism/traveler/LiveItineraryPlannerBoard";
 import { buildDestinationGenuiGuideFn } from "@/services/canonical-places.functions";
 import {
   addItemToUserItineraryFn,
   getOrInitUserItineraryFn,
+  setUserItineraryItemStatusFn,
   type UserItineraryDTO,
 } from "@/services/user-itinerary.functions";
 import type {
@@ -34,6 +34,18 @@ import {
   formatPortalDateBr,
   type NormalizedPortalTip,
 } from "@/lib/tourism/traveler-portal-normalization";
+
+const LazyCanonicalPlaceDetailSheet = lazy(() =>
+  import("@/components/tourism/traveler/CanonicalPlaceDetailSheet").then((m) => ({
+    default: m.CanonicalPlaceDetailSheet,
+  })),
+);
+
+const LazyLiveItineraryPlannerBoard = lazy(() =>
+  import("@/components/tourism/traveler/LiveItineraryPlannerBoard").then((m) => ({
+    default: m.LiveItineraryPlannerBoard,
+  })),
+);
 
 interface TravelerItineraryTabProps {
   trip: any;
@@ -62,6 +74,7 @@ export function TravelerItineraryTab({
   const [userItinerary, setUserItinerary] = useState<UserItineraryDTO | null>(null);
   const [isInitializingPlanner, setIsInitializingPlanner] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState<HydratedCanonicalPlaceDTO | null>(null);
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
 
   const handleLoadGenuiGuide = async (forceResearch = false) => {
     if (!destination) return;
@@ -92,8 +105,8 @@ export function TravelerItineraryTab({
     }
   };
 
-  const handleInitPlanner = async () => {
-    if (!destination) return;
+  const handleInitPlanner = async (): Promise<UserItineraryDTO | null> => {
+    if (!destination) return null;
     setIsInitializingPlanner(true);
     try {
       const seedIds = genuiArtifact
@@ -115,24 +128,27 @@ export function TravelerItineraryTab({
       });
       setUserItinerary(created);
       toast.success("Roteiro pessoal pronto para personalização dia a dia.");
+      return created;
     } catch (err: any) {
       toast.error(err?.message || "Faça login para salvar e personalizar seu roteiro.");
+      return null;
     } finally {
       setIsInitializingPlanner(false);
     }
   };
 
   const handleAddPlaceFromGuide = async (place: HydratedCanonicalPlaceDTO) => {
-    if (!userItinerary) {
-      await handleInitPlanner();
-      return;
+    let activeItin = userItinerary;
+    if (!activeItin) {
+      activeItin = await handleInitPlanner();
+      if (!activeItin) return;
     }
     try {
       const updated = await addItemToUserItineraryFn({
         data: {
-          itineraryId: userItinerary.id,
+          itineraryId: activeItin.id,
           placeId: place.id,
-          dayId: userItinerary.days[0]?.id || null,
+          dayId: activeItin.days[0]?.id || null,
           timeSlot: "afternoon",
           origin: "user_added",
         },
@@ -143,6 +159,38 @@ export function TravelerItineraryTab({
       }
     } catch (err: any) {
       toast.error(err?.message || "Erro ao adicionar local.");
+    }
+  };
+
+  const handleHidePlaceFromGuide = async (place: HydratedCanonicalPlaceDTO) => {
+    if (!userItinerary) {
+      toast.info("Abra 'Montar meu roteiro' para ocultar itens da sua lista pessoal.");
+      return;
+    }
+    const found = userItinerary.items.find((i) => i.place_id === place.id);
+    if (!found) {
+      toast.info("Este local não está no seu roteiro ativo.");
+      return;
+    }
+    try {
+      const updated = await setUserItineraryItemStatusFn({
+        data: { itineraryId: userItinerary.id, itemId: found.id, status: "hidden" },
+      });
+      if (updated) {
+        setUserItinerary(updated);
+        toast("Local ocultado do seu roteiro.", {
+          action: {
+            label: "Desfazer",
+            onClick: () => {
+              setUserItineraryItemStatusFn({
+                data: { itineraryId: userItinerary.id, itemId: found.id, status: "active" },
+              }).then((r) => r && setUserItinerary(r));
+            },
+          },
+        });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao ocultar local.");
     }
   };
 
@@ -245,21 +293,32 @@ export function TravelerItineraryTab({
             <TravelGenuiArtifactRenderer
               artifact={genuiArtifact}
               actions={{
-                onOpenPlace: (place) => setSelectedPlace(place),
+                selectedPlaceId,
+                onSelectPlaceId: setSelectedPlaceId,
+                onOpenPlace: (place) => {
+                  setSelectedPlaceId(place.id);
+                  setSelectedPlace(place);
+                },
                 onAddPlaceToItinerary: handleAddPlaceFromGuide,
+                onHidePlace: handleHidePlaceFromGuide,
               }}
             />
           )}
 
           {userItinerary && (
             <div className="pt-5 border-t border-border">
-              <LiveItineraryPlannerBoard
-                itinerary={userItinerary}
-                destinationName={destination}
-                tripCode={trip?.trip_number || trip?.id || "viagem"}
-                onChange={setUserItinerary}
-                onOpenPlace={(place) => setSelectedPlace(place)}
-              />
+              <Suspense fallback={<Skeleton className="w-full h-56 rounded-2xl" />}>
+                <LazyLiveItineraryPlannerBoard
+                  itinerary={userItinerary}
+                  destinationName={destination}
+                  tripCode={trip?.trip_number || trip?.id || "viagem"}
+                  onChange={setUserItinerary}
+                  onOpenPlace={(place) => {
+                    setSelectedPlaceId(place.id);
+                    setSelectedPlace(place);
+                  }}
+                />
+              </Suspense>
             </div>
           )}
         </section>
@@ -656,13 +715,19 @@ export function TravelerItineraryTab({
         </section>
       )}
 
-      <CanonicalPlaceDetailSheet
-        place={selectedPlace}
-        open={Boolean(selectedPlace)}
-        onClose={() => setSelectedPlace(null)}
-        onAddToItinerary={handleAddPlaceFromGuide}
-        onSelectNearby={(p) => setSelectedPlace(p)}
-      />
+      <Suspense fallback={null}>
+        <LazyCanonicalPlaceDetailSheet
+          place={selectedPlace}
+          open={Boolean(selectedPlace)}
+          onClose={() => setSelectedPlace(null)}
+          onAddToItinerary={handleAddPlaceFromGuide}
+          onHidePlace={handleHidePlaceFromGuide}
+          onSelectNearby={(p) => {
+            setSelectedPlaceId(p.id);
+            setSelectedPlace(p);
+          }}
+        />
+      </Suspense>
     </div>
   );
 }

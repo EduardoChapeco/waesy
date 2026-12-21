@@ -10,8 +10,9 @@
 
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { getAnonServerClient, getServerClient } from "@/lib/supabase";
+import { assertStoreAccess, getServerIdentity, STAFF_ROLES } from "@/lib/server-access";
+import { enforceRateLimit } from "@/lib/rate-limiter";
 import { executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
 import { extractJsonFromAiText } from "@/lib/ai/multimodal-payload";
 import {
@@ -19,6 +20,8 @@ import {
   inspectPromptSecurity,
 } from "@/lib/ai/prompt-shield";
 import {
+  canPersistField,
+  getFieldPermission,
   getSourcePolicy,
   isPlaceFreshnessValid,
   type SourceType,
@@ -39,6 +42,230 @@ import {
   type UIArtifactBlock,
 } from "@/lib/ai/genui-travel-schema";
 import { hasValidCoordinates } from "@/lib/ai/visual-blocks";
+
+function sanitizeExternalHttpUrl(raw: string | null | undefined): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048) return null;
+  if (/^https?:\/\/[^\s<>"'`\\]+$/i.test(trimmed)) return trimmed;
+  return null;
+}
+
+const ADMIN_GLOBAL_ROLES = new Set(["master", "admin", "platform_admin", "superadmin"]);
+
+function isGlobalAdminIdentity(identity: { role?: string | null } | null): boolean {
+  return Boolean(identity?.role && ADMIN_GLOBAL_ROLES.has(identity.role));
+}
+
+function isStaffOrAdminIdentity(identity: { role?: string | null } | null): boolean {
+  return Boolean(
+    identity?.role &&
+      (ADMIN_GLOBAL_ROLES.has(identity.role) || (STAFF_ROLES as readonly string[]).includes(identity.role)),
+  );
+}
+
+/**
+ * Filtra os metadados antes da persistência conforme o Source Policy Registry (default deny).
+ * Exportada para testes negativos de governança de direitos.
+ */
+export function filterHintsBySourcePolicy(params: {
+  sourceType?: SourceType;
+  factualHint?: Partial<HydratedCanonicalPlaceDTO["factual_data"]>;
+  editorialHint?: Partial<HydratedCanonicalPlaceDTO["editorial_data"]>;
+  visualHint?: Partial<HydratedCanonicalPlaceDTO["visual_assets"]>;
+  latitude?: number | null;
+  longitude?: number | null;
+}) {
+  const src: SourceType = params.sourceType || "blog_editorial";
+  const allowCoords = canPersistField(src, "coordinates");
+  const allowDesc = canPersistField(src, "description");
+  const allowHours = canPersistField(src, "hours");
+  const allowPricing = canPersistField(src, "pricing");
+  const allowMedia = canPersistField(src, "media");
+  const tipsPerm = getFieldPermission(src, "tips");
+  const allowTips = tipsPerm === "allow" || tipsPerm === "reference_only";
+
+  const factualOut: Record<string, unknown> = {};
+  if (params.factualHint) {
+    if (allowHours) {
+      if (params.factualHint.opening_hours !== undefined) factualOut.opening_hours = params.factualHint.opening_hours;
+      if (Array.isArray(params.factualHint.closed_days)) factualOut.closed_days = params.factualHint.closed_days.slice(0, 7);
+    }
+    if (allowPricing) {
+      if (params.factualHint.avg_price_brl !== undefined) factualOut.avg_price_brl = params.factualHint.avg_price_brl;
+      if (params.factualHint.price_tier !== undefined) factualOut.price_tier = params.factualHint.price_tier;
+      if (params.factualHint.free_entry !== undefined) factualOut.free_entry = params.factualHint.free_entry;
+      if (params.factualHint.booking_required !== undefined) factualOut.booking_required = params.factualHint.booking_required;
+    }
+    if (typeof params.factualHint.avg_duration_minutes === "number") {
+      factualOut.avg_duration_minutes = params.factualHint.avg_duration_minutes;
+    }
+    if (params.factualHint.website_url) {
+      const safeSite = sanitizeExternalHttpUrl(params.factualHint.website_url);
+      if (safeSite) factualOut.website_url = safeSite;
+    }
+  }
+
+  const editorialOut: Record<string, unknown> = {};
+  if (params.editorialHint) {
+    if (allowDesc) {
+      if (typeof params.editorialHint.headline === "string") editorialOut.headline = params.editorialHint.headline.slice(0, 160);
+      if (typeof params.editorialHint.short_summary === "string") editorialOut.short_summary = params.editorialHint.short_summary.slice(0, 240);
+      if (typeof params.editorialHint.full_synthesis === "string") editorialOut.full_synthesis = params.editorialHint.full_synthesis.slice(0, 4000);
+    }
+    if (allowTips) {
+      if (typeof params.editorialHint.best_time_to_visit === "string") editorialOut.best_time_to_visit = params.editorialHint.best_time_to_visit.slice(0, 180);
+      if (typeof params.editorialHint.insider_secret_tip === "string") editorialOut.insider_secret_tip = params.editorialHint.insider_secret_tip.slice(0, 280);
+    }
+    if (Array.isArray(params.editorialHint.vibe_tags)) {
+      editorialOut.vibe_tags = params.editorialHint.vibe_tags.slice(0, 8);
+    }
+    if (typeof params.editorialHint.is_traditional === "boolean") editorialOut.is_traditional = params.editorialHint.is_traditional;
+    if (typeof params.editorialHint.is_hidden_gem === "boolean") editorialOut.is_hidden_gem = params.editorialHint.is_hidden_gem;
+  }
+
+  const visualOut: Record<string, unknown> = {};
+  if (allowMedia && params.visualHint) {
+    const safeCover = sanitizeExternalHttpUrl(params.visualHint.cover_image_url);
+    const safeLogo = sanitizeExternalHttpUrl(params.visualHint.logo_url);
+    if (safeCover) visualOut.cover_image_url = safeCover;
+    if (safeLogo) visualOut.logo_url = safeLogo;
+  }
+
+  return {
+    latitude: allowCoords && hasValidCoordinates(params.latitude, params.longitude) ? Number(params.latitude) : null,
+    longitude: allowCoords && hasValidCoordinates(params.latitude, params.longitude) ? Number(params.longitude) : null,
+    factual_data: factualOut,
+    editorial_data: editorialOut,
+    visual_assets: visualOut,
+  };
+}
+
+const INFLIGHT_GUIDE_PROMISES = new Map<string, Promise<HydratedUIArtifact | null>>();
+
+/**
+ * Valida se uma coordenada cai dentro do bounding box plausível do país informado
+ * (evita confundir homônimos como Salvador/BA com El Salvador).
+ */
+export function isCoordinatePlausibleForCountry(
+  latitude: number | null | undefined,
+  longitude: number | null | undefined,
+  countryCode: string = "BR",
+): boolean {
+  if (!hasValidCoordinates(latitude, longitude)) return false;
+  const lat = Number(latitude);
+  const lng = Number(longitude);
+  if (countryCode.toUpperCase() === "BR") {
+    return lat >= -34.5 && lat <= 6.0 && lng >= -74.5 && lng <= -32.0;
+  }
+  return true;
+}
+
+export async function getCachedUiArtifact(
+  supabase: any,
+  cacheKey: string,
+): Promise<HydratedUIArtifact | null> {
+  try {
+    const { data: row } = await supabase
+      .from("ui_artifacts_cache")
+      .select("layout_ast, expires_at")
+      .eq("cache_key", cacheKey)
+      .maybeSingle();
+    if (!row?.layout_ast) return null;
+    if (row.expires_at && Date.parse(row.expires_at) < Date.now()) return null;
+    const rawBlocks = (row.layout_ast as any)?.blocks;
+    if (!Array.isArray(rawBlocks) || rawBlocks.length === 0) return null;
+    const validBlocks = rawBlocks
+      .map((b: unknown) => UIArtifactBlockSchema.safeParse(b))
+      .filter((r: any) => r.success)
+      .map((r: any) => r.data);
+    if (validBlocks.length === 0) return null;
+    return hydrateVisualArtifact(supabase, {
+      artifactType: (row.layout_ast as any)?.artifactType || "destination_guide",
+      title: (row.layout_ast as any)?.title,
+      subtitle: (row.layout_ast as any)?.subtitle,
+      disclaimer: (row.layout_ast as any)?.disclaimer,
+      blocks: validBlocks,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function saveCachedUiArtifact(
+  supabase: any,
+  params: {
+    cacheKey: string;
+    artifactType: HydratedUIArtifact["artifactType"];
+    title?: string;
+    subtitle?: string;
+    disclaimer?: string;
+    blocks: UIArtifactBlock[];
+    ttlHours?: number;
+  },
+): Promise<void> {
+  try {
+    const expiresAt = new Date(
+      Date.now() + (params.ttlHours ?? 24) * 60 * 60 * 1000,
+    ).toISOString();
+    await supabase.from("ui_artifacts_cache").upsert(
+      {
+        cache_key: params.cacheKey,
+        artifact_type: params.artifactType,
+        layout_ast: {
+          artifactType: params.artifactType,
+          title: params.title,
+          subtitle: params.subtitle,
+          disclaimer: params.disclaimer,
+          blocks: params.blocks,
+        },
+        expires_at: expiresAt,
+      },
+      { onConflict: "cache_key" },
+    );
+  } catch {
+    // Cache é otimização; nunca bloqueia o retorno
+  }
+}
+
+/**
+ * Helper server-side para SDR / WhatsApp: gera texto curto + link seguro quando houver guia canônico.
+ */
+export async function buildTravelGenuiWhatsAppSummary(
+  supabase: any,
+  params: { destinationName: string; shareUrl?: string | null; maxBullets?: number },
+): Promise<string | null> {
+  const destRes = await resolveCanonicalPlace(supabase, {
+    name: params.destinationName,
+    entityType: "city",
+    cityName: params.destinationName,
+    allowCreate: false,
+  });
+  if (!destRes.place) return null;
+  const { data: rows } = await supabase
+    .from("canonical_places")
+    .select("*")
+    .eq("is_verified", true)
+    .in("status", ["active", "temporarily_closed"])
+    .ilike("city_name", `%${escapeIlike(params.destinationName)}%`)
+    .neq("id", destRes.place.id)
+    .limit(10);
+  if (!rows || rows.length === 0) return null;
+  const places = rows.map(hydrateVisualPlaceDto);
+  const blocks = composeDeterministicDestinationGuide({
+    destinationPlace: destRes.place,
+    places,
+  });
+  const hydrated = await hydrateVisualArtifact(supabase, {
+    artifactType: "sdr_rich_response",
+    title: `Sugestões em ${destRes.place.name}`,
+    blocks,
+  });
+  return adaptVisualArtifactToWhatsAppText(hydrated, {
+    shareUrl: sanitizeExternalHttpUrl(params.shareUrl),
+    maxBullets: params.maxBullets ?? 5,
+  });
+}
 
 function escapeIlike(raw: string): string {
   return raw.trim().replace(/[%_\\]/g, "\\$&");
@@ -187,9 +414,44 @@ export async function resolveCanonicalPlace(
     return { place: null, matchReason: "not_found", created: false, freshness: null };
   }
 
-  // Camada 3: criação idempotente de candidato/registro canônico
+  // Camada 3: criação idempotente de candidato/registro canônico filtrada por Source Policy Registry
   const nowIso = new Date().toISOString();
-  const payload = {
+  const filteredHints = filterHintsBySourcePolicy({
+    sourceType: input.sourceType,
+    factualHint: input.factualHint,
+    editorialHint: input.editorialHint,
+    visualHint: input.visualHint,
+    latitude: input.latitude,
+    longitude: input.longitude,
+  });
+  const isTrustedSource =
+    input.sourceType === "internal_catalog" || input.sourceType === "official_site";
+  const countryCode = (input.countryCode || "BR").slice(0, 2).toUpperCase();
+  const safeLat = isCoordinatePlausibleForCountry(filteredHints.latitude, filteredHints.longitude, countryCode)
+    ? filteredHints.latitude
+    : null;
+  const safeLng = safeLat !== null ? filteredHints.longitude : null;
+
+  // Embedding semântico opcional apenas quando a política da fonte autorizar (Source Policy Registry)
+  let nameEmbedding: number[] | null = null;
+  const policyForEmbedding = input.sourceType ? getSourcePolicy(input.sourceType) : null;
+  if (policyForEmbedding?.canGenerateEmbeddings) {
+    try {
+      const { generateBatchEmbeddings } = await import("@/services/ai-embedding-client");
+      const embRes = await generateBatchEmbeddings({
+        texts: [cleanName],
+        taskType: "RETRIEVAL_DOCUMENT",
+      });
+      const first = embRes?.embeddings?.[0];
+      if (Array.isArray(first) && first.length === 1536) {
+        nameEmbedding = first;
+      }
+    } catch {
+      nameEmbedding = null;
+    }
+  }
+
+  const payload: Record<string, unknown> = {
     parent_place_id: input.parentPlaceId ?? null,
     entity_type: input.entityType ?? "attraction",
     canonical_slug: slug || `local-${Date.now()}`,
@@ -197,24 +459,23 @@ export async function resolveCanonicalPlace(
     normalized_name: normalizedName || cleanName.toLowerCase(),
     aliases: [],
     google_place_id: input.googlePlaceId ?? null,
-    latitude: hasValidCoordinates(input.latitude, input.longitude)
-      ? Number(input.latitude)
-      : null,
-    longitude: hasValidCoordinates(input.latitude, input.longitude)
-      ? Number(input.longitude)
-      : null,
+    latitude: safeLat,
+    longitude: safeLng,
     city_name: city,
     state_code: input.stateCode ?? null,
-    country_code: (input.countryCode || "BR").slice(0, 2).toUpperCase(),
-    visual_assets: input.visualHint ?? {},
-    factual_data: input.factualHint ?? {},
-    editorial_data: input.editorialHint ?? {},
-    is_verified: input.sourceType === "internal_catalog" || input.sourceType === "official_site",
-    status: "active",
-    editorial_updated_at: input.editorialHint ? nowIso : null,
-    factual_updated_at: input.factualHint ? nowIso : null,
+    country_code: countryCode,
+    visual_assets: filteredHints.visual_assets,
+    factual_data: filteredHints.factual_data,
+    editorial_data: filteredHints.editorial_data,
+    is_verified: isTrustedSource,
+    status: isTrustedSource ? "active" : "candidate",
+    editorial_updated_at: Object.keys(filteredHints.editorial_data).length > 0 ? nowIso : null,
+    factual_updated_at: Object.keys(filteredHints.factual_data).length > 0 ? nowIso : null,
     volatile_updated_at: nowIso,
   };
+  if (nameEmbedding) {
+    payload.name_embedding = nameEmbedding;
+  }
 
   const { data: createdRow, error: insertErr } = await supabase
     .from("canonical_places")
@@ -231,8 +492,8 @@ export async function resolveCanonicalPlace(
     await supabase.from("canonical_place_sources").insert({
       place_id: createdRow.id,
       source_type: input.sourceType,
-      source_domain: input.sourceDomain,
-      source_url: input.sourceUrl ?? null,
+      source_domain: input.sourceDomain.slice(0, 160),
+      source_url: sanitizeExternalHttpUrl(input.sourceUrl),
       rights_policy_ref: policy.policyRef,
       confidence_score: input.sourceType === "official_site" ? 0.92 : 0.72,
     });
@@ -571,9 +832,12 @@ export async function deepResearchPlacesForDestination(
 }> {
   const maxPlaces = Math.min(Math.max(params.maxPlaces ?? 8, 1), 16);
   const safeGoal = params.userGoal
-    ? inspectPromptSecurity(params.userGoal).safe
-      ? params.userGoal
-      : "passeios tradicionais, cultura contemporânea, parques e praias"
+    ? (() => {
+        const check = inspectPromptSecurity(params.userGoal);
+        return check.isSafe
+          ? check.sanitizedPrompt
+          : "passeios tradicionais, cultura contemporânea, parques e praias";
+      })()
     : "passeios tradicionais, cultura contemporânea, parques e praias";
 
   // 1. Consulta estruturada no catálogo já salvo (0 tokens)
@@ -594,10 +858,11 @@ export async function deepResearchPlacesForDestination(
     };
   }
 
-  // 2. Checagem defensiva dos adaptadores externos já existentes (Source Policy Registry)
+  // 2. Coleta real defensiva via adaptadores externos já existentes (Source Policy Registry)
   let availableProviders: string[] = ["ai_core_gateway"];
+  let externalDiscoverySnippets: string[] = [];
   try {
-    const [{ resolveActiveGmapsConfig }, { loadAllowedHosts }] = await Promise.all([
+    const [{ resolveActiveGmapsConfig }, { loadAllowedHosts, runWebTask }] = await Promise.all([
       import("@/services/gmaps-scraper.functions"),
       import("@/services/web-agent.functions"),
     ]);
@@ -608,6 +873,23 @@ export async function deepResearchPlacesForDestination(
     if (gmapsCfg) availableProviders.push("gmaps_scraper");
     if (Array.isArray(allowedHosts) && allowedHosts.length > 0) {
       availableProviders.push("web_agent");
+      const firstSafeHost = allowedHosts.find(
+        (h) => typeof h === "string" && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(h.trim()),
+      );
+      if (firstSafeHost) {
+        const webRes = await runWebTask(
+          `Encontrar atrações culturais, praias, parques e locais verificáveis em ${params.destinationName}: ${safeGoal}`,
+          `https://${firstSafeHost.trim()}/`,
+          2,
+        ).catch(() => null);
+        const rawSummary = (webRes as any)?.finalAnswer || (webRes as any)?.summary || "";
+        if (typeof rawSummary === "string" && rawSummary.trim().length > 0) {
+          const check = inspectPromptSecurity(rawSummary.slice(0, 1200));
+          if (check.isSafe) {
+            externalDiscoverySnippets.push(check.sanitizedPrompt);
+          }
+        }
+      }
     }
   } catch {
     // Segue com gateway de IA caso adaptadores externos não estejam disponíveis no runtime
@@ -615,17 +897,23 @@ export async function deepResearchPlacesForDestination(
 
   // 3. Descoberta via gateway de IA (reaproveita pool configurado do Waesy)
   const existingNames = (existingRows || []).map((r: any) => r.name).join(", ");
-  const promptPayload = buildSandboxedPromptPayload({
-    untrustedData: JSON.stringify({
-      destination: params.destinationName,
-      goal: safeGoal,
-      alreadyInCatalog: existingNames || "nenhum",
-      availableProviders,
-      needed: Math.max(1, maxPlaces - (existingRows?.length || 0)),
-    }),
-    taskDescription:
+  const baseSystemPrompt =
+    'Retorne APENAS JSON válido no formato {"places":[{"name":"string","entity_type":"attraction|beach|park|museum_culture|hidden_gem|restaurant|bar_cafe|hotel|tour_experience","neighborhood":"string","latitude":number|null,"longitude":number|null,"short_summary":"string (max 180 chars)","avg_duration_minutes":number|null,"free_entry":boolean|null,"closed_days":["monday"],"best_time_to_visit":"string|null","insider_secret_tip":"string|null","vibe_tags":["string"],"is_traditional":boolean,"is_hidden_gem":boolean,"official_source_domain":"string|null"}]}. Nunca invente coordenadas se não tiver certeza: use null.';
+
+  const userPayload = JSON.stringify({
+    destination: params.destinationName,
+    goal: safeGoal,
+    alreadyInCatalog: existingNames || "nenhum",
+    availableProviders,
+    ...(externalDiscoverySnippets.length > 0
+      ? { externalEvidence: externalDiscoverySnippets }
+      : {}),
+    needed: Math.max(1, maxPlaces - (existingRows?.length || 0)),
+    instructions:
       "Sugira lugares reais, verificáveis e geograficamente coerentes para compor circuitos equilibrados (clássicos + cultura/arte contemporânea + natureza/praias + achados locais). Não invente avaliações, preços ou fotos.",
   });
+
+  const sandboxed = buildSandboxedPromptPayload(userPayload, baseSystemPrompt);
 
   let aiPlaces: Array<any> = [];
   let usedAi = false;
@@ -634,9 +922,8 @@ export async function deepResearchPlacesForDestination(
       storeId: params.storeId,
       feature: "travel_deep_research",
       taskType: "fast_json",
-      systemPrompt:
-        'Retorne APENAS JSON válido no formato {"places":[{"name":"string","entity_type":"attraction|beach|park|museum_culture|hidden_gem|restaurant|bar_cafe|hotel|tour_experience","neighborhood":"string","latitude":number|null,"longitude":number|null,"short_summary":"string (max 180 chars)","avg_duration_minutes":number|null,"free_entry":boolean|null,"closed_days":["monday"],"best_time_to_visit":"string|null","insider_secret_tip":"string|null","vibe_tags":["string"],"is_traditional":boolean,"is_hidden_gem":boolean,"official_source_domain":"string|null"}]}. Nunca invente coordenadas se não tiver certeza: use null.',
-      userPrompt: promptPayload,
+      systemPrompt: sandboxed.hardenedSystemPrompt,
+      userPrompt: sandboxed.sandboxedUserPrompt,
       temperature: 0.2,
     });
     const rawText = typeof aiRes === "string" ? aiRes : (aiRes as any)?.text || (aiRes as any)?.content || "";
@@ -723,14 +1010,21 @@ export const searchCanonicalPlacesFn = createServerFn({ method: "GET" })
     }),
   )
   .handler(async ({ data }): Promise<HydratedCanonicalPlaceDTO[]> => {
-    const db = getServerClient();
+    const identity = await getServerIdentity().catch(() => null);
+    const isStaff = isStaffOrAdminIdentity(identity);
+    const db = isStaff ? getServerClient() : getAnonServerClient();
     let q = db
       .from("canonical_places")
       .select("*")
-      .neq("status", "retired")
       .order("times_added_count", { ascending: false })
       .order("community_rating", { ascending: false, nullsFirst: false })
       .limit(data.limit);
+
+    if (isStaff) {
+      q = q.neq("status", "retired");
+    } else {
+      q = q.eq("is_verified", true).in("status", ["active", "temporarily_closed"]);
+    }
 
     if (data.entityType) q = q.eq("entity_type", data.entityType);
     if (data.city) q = q.ilike("city_name", `%${escapeIlike(data.city)}%`);
@@ -766,20 +1060,27 @@ export const getCanonicalPlaceDetailFn = createServerFn({ method: "GET" })
       }>;
       nearby: Array<HydratedCanonicalPlaceDTO & { distance_km: number | null }>;
     }> => {
-      const db = getServerClient();
+      const identity = await getServerIdentity().catch(() => null);
+      const isStaff = isStaffOrAdminIdentity(identity);
+      const db = isStaff ? getServerClient() : getAnonServerClient();
       const raw = data.slugOrId.trim();
       const isUuid =
         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
           raw,
         );
 
-      const { data: row } = await db
+      let detailQuery = db
         .from("canonical_places")
         .select("*")
         .eq(isUuid ? "id" : "canonical_slug", isUuid ? raw : raw.toLowerCase())
-        .neq("status", "retired")
-        .limit(1)
-        .maybeSingle();
+        .limit(1);
+      if (isStaff) {
+        detailQuery = detailQuery.neq("status", "retired");
+      } else {
+        detailQuery = detailQuery.eq("is_verified", true).in("status", ["active", "temporarily_closed"]);
+      }
+
+      const { data: row } = await detailQuery.maybeSingle();
 
       if (!row) {
         return { place: null, reviews: [], nearby: [] };
@@ -910,15 +1211,31 @@ export const buildDestinationGenuiGuideFn = createServerFn({ method: "POST" })
       createdPlaces: number;
       reusedPlaces: number;
     }> => {
-      const db = getServerClient();
+      const identity = await getServerIdentity().catch(() => null);
+      const isAuthenticated = Boolean(identity?.id);
+      const isStaff = isStaffOrAdminIdentity(identity);
+      const isAdmin = isGlobalAdminIdentity(identity);
 
-      // 1. Resolver o destino canônico (cria se ainda não existir)
-      const destRes = await resolveCanonicalPlace(db, {
+      // Zero-Trust: visitantes anônimos só consultam cache/catálogo verificado (0 tokens de IA, zero mutação)
+      const db = isStaff ? getServerClient() : getAnonServerClient();
+      const allowAiAndCreate = isAuthenticated && (data.forceResearch || Boolean(data.userGoal) || isStaff);
+
+      if (allowAiAndCreate) {
+        enforceRateLimit(`genui-guide:${identity?.id}`, "ai_generation");
+      }
+
+      if (!isAuthenticated && data.forceResearch) {
+        throw new Error("AUTH_REQUIRED: Faça login para solicitar pesquisa por IA.");
+      }
+
+      // 1. Resolver o destino canônico (apenas usuários autenticados criam novos destinos)
+      const writeDb = isAuthenticated ? getServerClient() : db;
+      const destRes = await resolveCanonicalPlace(writeDb, {
         name: data.destinationName,
         entityType: "city",
         cityName: data.destinationName,
         stateCode: data.stateCode ?? null,
-        allowCreate: true,
+        allowCreate: isStaff,
         sourceType: "internal_catalog",
         sourceDomain: "waesy.internal",
       });
@@ -939,8 +1256,19 @@ export const buildDestinationGenuiGuideFn = createServerFn({ method: "POST" })
         };
       }
 
-      // 2. Tentar servir template canônico pré-montado (0 tokens)
+      // 2. Tentar servir cache leve (ui_artifacts_cache) ou template canônico pré-montado (0 tokens)
+      const cacheKey = `dest_guide:${destRes.place.id}:${data.profileType}`;
       if (!data.forceResearch && !data.userGoal) {
+        const cached = await getCachedUiArtifact(db, cacheKey);
+        if (cached) {
+          return {
+            artifact: cached,
+            source: "template_cache",
+            createdPlaces: 0,
+            reusedPlaces: Object.keys(cached.placesById).length,
+          };
+        }
+
         const { data: tpl } = await db
           .from("canonical_itinerary_templates")
           .select("id, title, subtitle, artifact_layout")
@@ -988,9 +1316,9 @@ export const buildDestinationGenuiGuideFn = createServerFn({ method: "POST" })
       let reusedPlaces = places.length;
       let source: "catalog_deterministic" | "ai_enriched" = "catalog_deterministic";
 
-      // 4. Se o catálogo estiver vazio/curto ou usuário pediu pesquisa explícita, roda Deep Research
-      if (data.forceResearch || places.length < 4) {
-        const research = await deepResearchPlacesForDestination(db, {
+      // 4. Se o catálogo estiver vazio/curto ou usuário pediu pesquisa explícita, roda Deep Research (somente autenticado)
+      if (isAuthenticated && (data.forceResearch || places.length < 4)) {
+        const research = await deepResearchPlacesForDestination(writeDb, {
           destinationName: data.destinationName,
           destinationPlaceId: destRes.place.id,
           userGoal: data.userGoal,
@@ -1009,7 +1337,7 @@ export const buildDestinationGenuiGuideFn = createServerFn({ method: "POST" })
         profileType: data.profileType,
       });
 
-      const hydrated = await hydrateVisualArtifact(db, {
+      const hydrated = await hydrateVisualArtifact(writeDb, {
         artifactType: "destination_guide",
         title: `Guia visual de ${destRes.place.name}`,
         subtitle: "Circuitos geográficos, atrações clássicas, cultura e natureza.",
@@ -1018,9 +1346,22 @@ export const buildDestinationGenuiGuideFn = createServerFn({ method: "POST" })
         blocks,
       });
 
-      // Salva template canônico apenas quando gerado de forma equilibrada sem personalização privada
-      if (places.length >= 3 && !data.userGoal) {
-        await db.from("canonical_itinerary_templates").upsert(
+      // Salva cache leve (singleflight + TTL 24h) apenas quando não for consulta personalizada privada
+      if (isAuthenticated && places.length >= 2 && !data.userGoal) {
+        void saveCachedUiArtifact(writeDb, {
+          cacheKey,
+          artifactType: "destination_guide",
+          title: hydrated.title,
+          subtitle: hydrated.subtitle,
+          disclaimer: hydrated.disclaimer,
+          blocks,
+          ttlHours: 24,
+        });
+      }
+
+      // Salva template canônico apenas por Admin Master global (evita poluição cross-tenant)
+      if (isAdmin && places.length >= 3 && !data.userGoal) {
+        await writeDb.from("canonical_itinerary_templates").upsert(
           {
             destination_place_id: destRes.place.id,
             profile_type: data.profileType,
@@ -1051,12 +1392,24 @@ export const buildSdrTravelWhatsAppResponseFn = createServerFn({ method: "POST" 
   .validator(
     z.object({
       destinationName: z.string().min(2).max(120),
+      storeId: z.string().uuid().optional().nullable(),
       shareUrl: z.string().url().optional().nullable(),
       agencySignature: z.string().max(120).optional().nullable(),
       maxBullets: z.number().int().min(1).max(10).default(5),
     }),
   )
   .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("AUTH_REQUIRED: Autenticação necessária para gerar resposta SDR.");
+    }
+    if (data.storeId) {
+      assertStoreAccess(identity, STAFF_ROLES);
+    } else if (!isStaffOrAdminIdentity(identity)) {
+      throw new Error("FORBIDDEN: Recurso exclusivo para equipe autenticada.");
+    }
+    enforceRateLimit(`sdr-travel-wa:${identity.id}`, "ai_generation");
+    const safeShareUrl = sanitizeExternalHttpUrl(data.shareUrl);
     const db = getServerClient();
     const destRes = await resolveCanonicalPlace(db, {
       name: data.destinationName,
@@ -1093,7 +1446,7 @@ export const buildSdrTravelWhatsAppResponseFn = createServerFn({ method: "POST" 
 
     return {
       text: adaptVisualArtifactToWhatsAppText(hydrated, {
-        shareUrl: data.shareUrl,
+        shareUrl: safeShareUrl,
         agencySignature: data.agencySignature,
         maxBullets: data.maxBullets,
       }),

@@ -271,7 +271,12 @@ const cleanRoutesJson = {
     "/brand-logo.png",
     "/offline.html",
     "/llms.txt",
-    "/llms-full.txt"
+    "/llms-full.txt",
+    "/.well-known/*",
+    "/sitemap.xml",
+    "/ads.txt",
+    "/manifest.webmanifest",
+    "/browserconfig.xml"
   ]
 };
 fs.writeFileSync(routesJsonPath, JSON.stringify(cleanRoutesJson, null, 2));

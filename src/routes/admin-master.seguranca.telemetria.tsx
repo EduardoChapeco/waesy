@@ -111,7 +111,11 @@ function SecurityTelemetryPage() {
 
   useEffect(() => {
     if (liveMode) {
-      intervalRef.current = setInterval(() => refreshData(true), 5000);
+      intervalRef.current = setInterval(() => {
+        if (typeof document !== "undefined" && document.visibilityState === "visible") {
+          refreshData(true);
+        }
+      }, 15_000);
     } else {
       if (intervalRef.current) clearInterval(intervalRef.current);
     }

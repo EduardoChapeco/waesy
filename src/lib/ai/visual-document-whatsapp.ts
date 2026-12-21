@@ -51,8 +51,10 @@ export function adaptVisualArtifactToWhatsAppText(
         }
         break;
       case "place_card_grid_2col":
-      case "compact_horizontal_list":
         for (const item of block.items) pushPlace(item.placeId, item.contextualNote ?? undefined);
+        break;
+      case "compact_horizontal_list":
+        for (const item of block.items) pushPlace(item.placeId, item.contextualSummary ?? undefined);
         break;
       case "decision_comparison_table":
         for (const row of block.rows) {

@@ -407,7 +407,7 @@ function WorkspaceRHHubPage() {
                       Quadro de Colaboradores
                     </h3>
                     <p className="text-xs text-muted-foreground">
-                      Visão rápida dos vínculos ativos e acesso direto à ficha 360°.
+                      Vínculos ativos e acesso ao cadastro.
                     </p>
                   </div>
                   <Button
@@ -595,7 +595,7 @@ function WorkspaceRHHubPage() {
                           className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                         >
                           <Edit3 className="size-3.5 text-primary" />
-                          <span>Ficha 360°</span>
+                          <span>Cadastro</span>
                         </Button>
                       </div>
                     </div>
@@ -687,7 +687,7 @@ function WorkspaceRHHubPage() {
                               className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                             >
                               <Edit3 className="size-3.5 text-primary" />
-                              <span>Ficha 360°</span>
+                              <span>Cadastro</span>
                             </Button>
                           </td>
                         </tr>

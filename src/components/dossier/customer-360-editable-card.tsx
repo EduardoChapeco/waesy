@@ -165,7 +165,7 @@ export function Customer360EditableCard({
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="text-base font-extrabold text-foreground">{form.fullName}</h3>
                 <Badge variant="outline" className="text-2xs font-mono font-bold text-emerald-600 border-emerald-500/30">
-                  Cliente Carteira 360°
+                  Ficha do Cliente
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">ID do Cliente: {customer.id.slice(0, 8)}</p>

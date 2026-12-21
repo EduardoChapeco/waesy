@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  ChevronLeft,
+  ChevronRight,
   Clock,
   ExternalLink,
   EyeOff,
@@ -9,7 +11,6 @@ import {
   Navigation,
   Plus,
   Star,
-  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -18,12 +19,24 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   getCanonicalPlaceDetailFn,
   submitCanonicalPlaceReviewFn,
 } from "@/services/canonical-places.functions";
 import type { HydratedCanonicalPlaceDTO } from "@/lib/ai/genui-travel-schema";
 import { hasValidCoordinates } from "@/lib/ai/visual-blocks";
-import { MapLibreCanvas } from "@/components/mobility/maplibre-canvas";
+
+const LazyMapLibreCanvas = lazy(() =>
+  import("@/components/mobility/maplibre-canvas").then((m) => ({
+    default: m.MapLibreCanvas,
+  })),
+);
 
 export interface CanonicalPlaceDetailViewProps {
   slugOrId: string;
@@ -49,6 +62,7 @@ export function CanonicalPlaceDetailView({
   const [reviewTitle, setReviewTitle] = useState("");
   const [reviewComment, setReviewComment] = useState("");
   const [submittingReview, setSubmittingReview] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -118,18 +132,132 @@ export function CanonicalPlaceDetailView({
   }
 
   const hasCoords = hasValidCoordinates(place.latitude, place.longitude);
+  const galleryItems = [
+    ...(place.visual_assets.cover_image_url
+      ? [{ url: place.visual_assets.cover_image_url, caption: place.name, source: place.sources?.[0]?.source_domain }]
+      : []),
+    ...(Array.isArray(place.visual_assets.gallery) ? place.visual_assets.gallery : []),
+  ].filter((item, idx, arr) => arr.findIndex((x) => x.url === item.url) === idx);
+  const isVideoUrl = (url: string) => /\.(mp4|webm|mov)(\?.*)?$/i.test(url);
+  const photoGallery = galleryItems.filter((item) => !isVideoUrl(item.url));
+  const videoGallery = galleryItems.filter((item) => isVideoUrl(item.url));
 
   return (
     <div className="space-y-6">
-      {place.visual_assets.cover_image_url && (
-        <div className="aspect-video w-full rounded-2xl overflow-hidden bg-muted">
-          <img
-            src={place.visual_assets.cover_image_url}
-            alt={place.name}
-            className="size-full object-cover"
-          />
+      {photoGallery.length > 0 && (
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => setLightboxIndex(0)}
+            className="aspect-video w-full rounded-2xl overflow-hidden bg-muted block cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={`Ampliar foto de ${place.name}`}
+          >
+            <img
+              src={photoGallery[0].url}
+              alt={photoGallery[0].caption || place.name}
+              className="size-full object-cover"
+            />
+          </button>
+          {photoGallery.length > 1 && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {photoGallery.slice(1, 5).map((item, idx) => (
+                <button
+                  key={item.url}
+                  type="button"
+                  onClick={() => setLightboxIndex(idx + 1)}
+                  className="aspect-video rounded-xl overflow-hidden bg-muted cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={`Abrir imagem ${idx + 2} de ${place.name}`}
+                >
+                  <img
+                    src={item.url}
+                    alt={item.caption || `${place.name} ${idx + 2}`}
+                    className="size-full object-cover"
+                    loading="lazy"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
+
+      {videoGallery.length > 0 && (
+        <div className="space-y-2">
+          {videoGallery.slice(0, 2).map((vid) => (
+            <video
+              key={vid.url}
+              src={vid.url}
+              controls
+              preload="metadata"
+              className="w-full aspect-video rounded-2xl bg-muted"
+            />
+          ))}
+        </div>
+      )}
+
+      <Dialog
+        open={lightboxIndex !== null && photoGallery.length > 0}
+        onOpenChange={(open) => !open && setLightboxIndex(null)}
+      >
+        <DialogContent
+          className="max-w-4xl p-4 sm:p-6 pt-safe-modal"
+          onKeyDown={(e) => {
+            if (lightboxIndex === null || photoGallery.length <= 1) return;
+            if (e.key === "ArrowRight") {
+              setLightboxIndex((lightboxIndex + 1) % photoGallery.length);
+            } else if (e.key === "ArrowLeft") {
+              setLightboxIndex((lightboxIndex - 1 + photoGallery.length) % photoGallery.length);
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{photoGallery[lightboxIndex ?? 0]?.caption || place.name}</DialogTitle>
+            <DialogDescription>
+              {photoGallery[lightboxIndex ?? 0]?.source
+                ? `Fonte: ${photoGallery[lightboxIndex ?? 0]?.source}`
+                : `${(lightboxIndex ?? 0) + 1} de ${photoGallery.length}`}
+            </DialogDescription>
+          </DialogHeader>
+          {lightboxIndex !== null && photoGallery[lightboxIndex] && (
+            <div className="space-y-3">
+              <div className="aspect-video w-full rounded-xl overflow-hidden bg-muted">
+                <img
+                  src={photoGallery[lightboxIndex].url}
+                  alt={photoGallery[lightboxIndex].caption || place.name}
+                  className="size-full object-contain"
+                />
+              </div>
+              {photoGallery.length > 1 && (
+                <div className="flex items-center justify-between gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      setLightboxIndex((lightboxIndex - 1 + photoGallery.length) % photoGallery.length)
+                    }
+                    className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-1"
+                  >
+                    <ChevronLeft className="size-4" />
+                    <span>Anterior</span>
+                  </Button>
+                  <span className="text-xs font-mono text-muted-foreground">
+                    {lightboxIndex + 1} / {photoGallery.length}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setLightboxIndex((lightboxIndex + 1) % photoGallery.length)}
+                    className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-1"
+                  >
+                    <span>Próxima</span>
+                    <ChevronRight className="size-4" />
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -272,19 +400,21 @@ export function CanonicalPlaceDetailView({
 
       {hasCoords && (
         <div className="h-56 rounded-2xl overflow-hidden border border-border">
-          <MapLibreCanvas
-            markers={[
-              {
-                id: place.id,
-                lat: Number(place.latitude),
-                lng: Number(place.longitude),
-                title: place.name,
-                category: place.entity_type,
-              },
-            ]}
-            fitBoundsToMarkers
-            zoom={15}
-          />
+          <Suspense fallback={<Skeleton className="size-full rounded-2xl" />}>
+            <LazyMapLibreCanvas
+              markers={[
+                {
+                  id: place.id,
+                  lat: Number(place.latitude),
+                  lng: Number(place.longitude),
+                  title: place.name,
+                  category: place.entity_type,
+                },
+              ]}
+              fitBoundsToMarkers
+              zoom={15}
+            />
+          </Suspense>
         </div>
       )}
 
@@ -435,39 +565,27 @@ export function CanonicalPlaceDetailSheet({
   onHidePlace?: (place: HydratedCanonicalPlaceDTO) => void;
   onSelectNearby?: (place: HydratedCanonicalPlaceDTO) => void;
 }) {
-  if (!open || !place) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex justify-end"
-      role="dialog"
-      aria-modal="true"
-      aria-label={place.name}
-    >
-      <div className="w-full max-w-2xl bg-background border-l border-border h-full overflow-y-auto p-5 sm:p-6 pb-32 pb-safe pt-safe-modal relative">
-        <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-border sticky top-0 bg-background z-10">
-          <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground truncate">
-            Ficha canônica do local
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={onClose}
-            aria-label="Fechar detalhes"
-            className="size-11 min-h-11 p-0 rounded-xl"
-          >
-            <X className="size-5" />
-          </Button>
-        </div>
-
-        <CanonicalPlaceDetailView
-          slugOrId={place.id}
-          initialPlace={place}
-          onAddToItinerary={onAddToItinerary}
-          onHidePlace={onHidePlace}
-          onSelectNearby={onSelectNearby}
-        />
-      </div>
-    </div>
+    <Dialog open={open && Boolean(place)} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-w-2xl max-h-dvh overflow-y-auto pt-safe-modal pb-32 pb-safe">
+        <DialogHeader>
+          <DialogTitle>{place?.name || "Local"}</DialogTitle>
+          <DialogDescription>
+            {[place?.neighborhood, place?.city_name, place?.state_code]
+              .filter(Boolean)
+              .join(" · ") || "Ficha canônica com mapa, dicas práticas e avaliações."}
+          </DialogDescription>
+        </DialogHeader>
+        {place && (
+          <CanonicalPlaceDetailView
+            slugOrId={place.id}
+            initialPlace={place}
+            onAddToItinerary={onAddToItinerary}
+            onHidePlace={onHidePlace}
+            onSelectNearby={onSelectNearby}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -5269,7 +5269,13 @@ export const issueLeadContract = createServerFn({ method: "POST" })
         status: "signing",
         current_version: 1,
         verification_code: publicToken,
-        template_id: compiled.templateIdUsed || null,
+        template_id:
+          compiled.templateIdUsed &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            String(compiled.templateIdUsed).trim(),
+          )
+            ? String(compiled.templateIdUsed).trim()
+            : null,
         metadata: {
           store_id: identity.store_id,
           lead_id: lead.id,

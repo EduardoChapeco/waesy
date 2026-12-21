@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Clock,
@@ -17,11 +17,16 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  MapLibreCanvas,
-  type MapMarkerItem,
-  type MapRouteLayer,
+import type {
+  MapMarkerItem,
+  MapRouteLayer,
 } from "@/components/mobility/maplibre-canvas";
+
+const LazyMapLibreCanvas = lazy(() =>
+  import("@/components/mobility/maplibre-canvas").then((m) => ({
+    default: m.MapLibreCanvas,
+  })),
+);
 import { cn } from "@/lib/utils";
 import { hasValidCoordinates } from "@/lib/ai/visual-blocks";
 import type {
@@ -35,6 +40,9 @@ export interface TravelGenuiBlockActions {
   onOpenPlace?: (place: HydratedCanonicalPlaceDTO) => void;
   onAddPlaceToItinerary?: (place: HydratedCanonicalPlaceDTO) => void;
   onHidePlace?: (place: HydratedCanonicalPlaceDTO) => void;
+  selectedPlaceId?: string | null;
+  onSelectPlaceId?: (placeId: string | null) => void;
+  renderPlannerBoard?: (itineraryId: string) => React.ReactNode;
 }
 
 const BADGE_TONE_CLASS: Record<GenuiBadge["tone"], string> = {
@@ -302,18 +310,21 @@ export function InteractiveCircuitMapBlock({
         </div>
       ) : (
         <div className="h-72 sm:h-80 rounded-2xl overflow-hidden border border-border">
-          <MapLibreCanvas
-            markers={markers}
-            routes={routes}
-            fitBoundsToMarkers
-            selectedMarkerId={selectedPlaceId}
-            provider="carto_dark"
-            onMarkerClick={(m) => {
-              setSelectedPlaceId(m.id);
-              const found = groupPlaces.find((p) => p.id === m.id);
-              if (found && actions?.onOpenPlace) actions.onOpenPlace(found);
-            }}
-          />
+          <Suspense fallback={<Skeleton className="size-full rounded-2xl" />}>
+            <LazyMapLibreCanvas
+              markers={markers}
+              routes={routes}
+              fitBoundsToMarkers
+              selectedMarkerId={actions?.selectedPlaceId ?? selectedPlaceId}
+              provider="carto_dark"
+              onMarkerClick={(m) => {
+                setSelectedPlaceId(m.id);
+                actions?.onSelectPlaceId?.(m.id);
+                const found = groupPlaces.find((p) => p.id === m.id);
+                if (found && actions?.onOpenPlace) actions.onOpenPlace(found);
+              }}
+            />
+          </Suspense>
         </div>
       )}
 
@@ -949,7 +960,9 @@ export function TravelGenuiArtifactRenderer({
             );
 
           case "day_by_day_planner_board":
-            return null;
+            return actions?.renderPlannerBoard ? (
+              <div key={key}>{actions.renderPlannerBoard(block.itineraryId)}</div>
+            ) : null;
         }
       })}
     </div>

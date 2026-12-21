@@ -263,7 +263,7 @@ export function GroupTourPassenger360Dialog({
         <DialogHeader className="space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <DialogTitle className="text-base font-bold text-foreground">
-              Painel 360° · Poltrona {seatLabel}
+              Poltrona {seatLabel}
               {selectedCell?.deck === 2 ? " (Piso Sup.)" : ""}
             </DialogTitle>
             <div className="flex items-center gap-2">

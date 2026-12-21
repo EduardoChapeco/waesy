@@ -211,8 +211,9 @@ function CustomerConversationsIndexPage() {
     queryKey: ["customer-chat-threads"],
     queryFn: () => listCustomerChatThreads(),
     initialData: initialThreads,
-    refetchInterval: 25000,
-    refetchOnWindowFocus: true,
+    refetchIntervalInBackground: false,
+    refetchInterval: 45_000,
+    refetchOnWindowFocus: false,
   });
 
   const { data: contactsData, isLoading: isLoadingContacts } = useQuery({

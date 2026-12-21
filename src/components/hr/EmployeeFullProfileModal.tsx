@@ -317,7 +317,7 @@ export function EmployeeFullProfileModal({
             <div className="space-y-1">
               <DialogTitle className="text-base font-bold flex items-center gap-2 text-foreground">
                 <User className="size-5 text-primary" />
-                <span>{employee ? `Ficha 360°: ${fullName || employee.full_name}` : "Admissão de Novo Colaborador"}</span>
+                <span>{employee ? `Cadastro: ${fullName || employee.full_name}` : "Admissão de Novo Colaborador"}</span>
               </DialogTitle>
               <DialogDescription className="text-xs text-muted-foreground">
                 Gestão integrada de dados cadastrais, comerciais, ponto, benefícios e conformidade trabalhista.
@@ -798,7 +798,7 @@ export function EmployeeFullProfileModal({
             className="h-11 min-h-11 px-6 text-xs font-bold gap-2 bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Save className="size-4" />
-            <span>{isSaving ? "Salvando..." : "Salvar Ficha 360°"}</span>
+            <span>{isSaving ? "Salvando..." : "Salvar Cadastro"}</span>
           </Button>
         </DialogFooter>
       </DialogContent>

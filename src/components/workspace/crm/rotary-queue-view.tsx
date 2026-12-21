@@ -760,7 +760,7 @@ export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
                               onClick={() => onOpenCustomer({ id: cust.customerId, name: cust.customerName })}
                             >
                               <Building2 className="size-4 mr-2" />
-                              Dossiê 360°
+                              Cadastro do Cliente
                             </DropdownMenuItem>
                           ) : null}
                           <DropdownMenuItem onClick={() => void handleSendToRoute(cust)}>

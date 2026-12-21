@@ -111,10 +111,22 @@ function formatIcsDateTime(dateStr?: string, timeStr?: string, defaultHour = "12
  */
 function escapeIcsText(text: string): string {
   return String(text || "")
+    .replace(/\r\n|\r/g, "\n")
     .replace(/\\/g, "\\\\")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,")
     .replace(/\n/g, "\\n");
+}
+
+function sanitizeIcsUid(raw: string): string {
+  return String(raw || "event").replace(/[^a-zA-Z0-9._@-]/g, "-").slice(0, 120);
+}
+
+function sanitizeExternalCalendarUrl(raw?: string | null): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim().replace(/[\r\n]/g, "");
+  if (/^https:\/\//i.test(trimmed)) return trimmed;
+  return null;
 }
 
 /**
@@ -192,10 +204,11 @@ export function generateTripIcsContent(data: TripCalendarExportData): string {
       const endTime = addMinutesToTime(startTime, stop.durationMinutes ?? 90);
       const dtStart = formatIcsDateTime(stopDate, startTime);
       const dtEnd = formatIcsDateTime(stopDate, endTime);
-      const uid = `stop-${data.reservationCode}-${stop.id || idx}@waesy.app`;
+      const uid = sanitizeIcsUid(`stop-${data.reservationCode}-${stop.id || idx}@waesy.app`);
+      const safeMapsUrl = sanitizeExternalCalendarUrl(stop.googleMapsUrl);
       const descParts = [
         stop.notes || "",
-        stop.googleMapsUrl ? `Como chegar: ${stop.googleMapsUrl}` : "",
+        safeMapsUrl ? `Como chegar: ${safeMapsUrl}` : "",
         `Destino: ${data.destination}`,
       ].filter(Boolean);
 

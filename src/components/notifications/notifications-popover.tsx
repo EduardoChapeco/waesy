@@ -38,7 +38,8 @@ export function NotificationsPopover({ session }: NotificationsPopoverProps) {
  },
  }),
  enabled: Boolean(session),
- refetchInterval: 30000,
+ refetchIntervalInBackground: false,
+ refetchInterval: 90_000,
  });
 
  const unreadCount = notifications.filter((n) => !n.isRead).length;

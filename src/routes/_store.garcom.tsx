@@ -58,8 +58,9 @@ function GarcomTerminalPage() {
  const { data: tables = [], isLoading, isError, refetch } = useQuery({
  queryKey: ["garcom-tables"],
  queryFn: () => listRestaurantTables(),
- refetchInterval: 15000,
- refetchOnWindowFocus: true,
+ refetchIntervalInBackground: false,
+ refetchInterval: 20_000,
+ refetchOnWindowFocus: false,
  });
 
  const occupyTableMutation = useMutation({

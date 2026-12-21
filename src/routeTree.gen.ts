@@ -453,6 +453,7 @@ import { Route as StorePropostaTokenCardRouteImport } from './routes/_store.prop
 import { Route as StoreTurismoAluguelCarrosIdRouteImport } from './routes/_store.turismo.aluguel-carros.$id'
 import { Route as StoreTurismoDestinosSlugRouteImport } from './routes/_store.turismo.destinos.$slug'
 import { Route as StoreTurismoHoteisSlugRouteImport } from './routes/_store.turismo.hoteis.$slug'
+import { Route as StoreTurismoLugaresSlugRouteImport } from './routes/_store.turismo.lugares.$slug'
 import { Route as AdminMasterSegurancaCertificadosIdRouteImport } from './routes/admin-master.seguranca.certificados.$id'
 import { Route as ApiAiJobsProcessRouteImport } from './routes/api.ai.jobs.process'
 import { Route as ApiAuthAdsCallbackRouteImport } from './routes/api.auth.ads.callback'
@@ -2840,6 +2841,11 @@ const StoreTurismoHoteisSlugRoute = StoreTurismoHoteisSlugRouteImport.update({
   path: '/hoteis/$slug',
   getParentRoute: () => StoreTurismoRoute,
 } as any)
+const StoreTurismoLugaresSlugRoute = StoreTurismoLugaresSlugRouteImport.update({
+  id: '/lugares/$slug',
+  path: '/lugares/$slug',
+  getParentRoute: () => StoreTurismoRoute,
+} as any)
 const AdminMasterSegurancaCertificadosIdRoute =
   AdminMasterSegurancaCertificadosIdRouteImport.update({
     id: '/$id',
@@ -3614,6 +3620,7 @@ export interface FileRoutesByFullPath {
   '/turismo/aluguel-carros/$id': typeof StoreTurismoAluguelCarrosIdRoute
   '/turismo/destinos/$slug': typeof StoreTurismoDestinosSlugRoute
   '/turismo/hoteis/$slug': typeof StoreTurismoHoteisSlugRoute
+  '/turismo/lugares/$slug': typeof StoreTurismoLugaresSlugRoute
   '/admin-master/seguranca/certificados/$id': typeof AdminMasterSegurancaCertificadosIdRoute
   '/api/ai/jobs/process': typeof ApiAiJobsProcessRoute
   '/api/auth/ads/callback': typeof ApiAuthAdsCallbackRoute
@@ -4107,6 +4114,7 @@ export interface FileRoutesByTo {
   '/turismo/aluguel-carros/$id': typeof StoreTurismoAluguelCarrosIdRoute
   '/turismo/destinos/$slug': typeof StoreTurismoDestinosSlugRoute
   '/turismo/hoteis/$slug': typeof StoreTurismoHoteisSlugRoute
+  '/turismo/lugares/$slug': typeof StoreTurismoLugaresSlugRoute
   '/admin-master/seguranca/certificados/$id': typeof AdminMasterSegurancaCertificadosIdRoute
   '/api/ai/jobs/process': typeof ApiAiJobsProcessRoute
   '/api/auth/ads/callback': typeof ApiAuthAdsCallbackRoute
@@ -4611,6 +4619,7 @@ export interface FileRoutesById {
   '/_store/turismo/aluguel-carros/$id': typeof StoreTurismoAluguelCarrosIdRoute
   '/_store/turismo/destinos/$slug': typeof StoreTurismoDestinosSlugRoute
   '/_store/turismo/hoteis/$slug': typeof StoreTurismoHoteisSlugRoute
+  '/_store/turismo/lugares/$slug': typeof StoreTurismoLugaresSlugRoute
   '/admin-master/seguranca/certificados/$id': typeof AdminMasterSegurancaCertificadosIdRoute
   '/api/ai/jobs/process': typeof ApiAiJobsProcessRoute
   '/api/auth/ads/callback': typeof ApiAuthAdsCallbackRoute
@@ -5115,6 +5124,7 @@ export interface FileRouteTypes {
     | '/turismo/aluguel-carros/$id'
     | '/turismo/destinos/$slug'
     | '/turismo/hoteis/$slug'
+    | '/turismo/lugares/$slug'
     | '/admin-master/seguranca/certificados/$id'
     | '/api/ai/jobs/process'
     | '/api/auth/ads/callback'
@@ -5608,6 +5618,7 @@ export interface FileRouteTypes {
     | '/turismo/aluguel-carros/$id'
     | '/turismo/destinos/$slug'
     | '/turismo/hoteis/$slug'
+    | '/turismo/lugares/$slug'
     | '/admin-master/seguranca/certificados/$id'
     | '/api/ai/jobs/process'
     | '/api/auth/ads/callback'
@@ -6111,6 +6122,7 @@ export interface FileRouteTypes {
     | '/_store/turismo/aluguel-carros/$id'
     | '/_store/turismo/destinos/$slug'
     | '/_store/turismo/hoteis/$slug'
+    | '/_store/turismo/lugares/$slug'
     | '/admin-master/seguranca/certificados/$id'
     | '/api/ai/jobs/process'
     | '/api/auth/ads/callback'
@@ -9362,6 +9374,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StoreTurismoHoteisSlugRouteImport
       parentRoute: typeof StoreTurismoRoute
     }
+    '/_store/turismo/lugares/$slug': {
+      id: '/_store/turismo/lugares/$slug'
+      path: '/lugares/$slug'
+      fullPath: '/turismo/lugares/$slug'
+      preLoaderRoute: typeof StoreTurismoLugaresSlugRouteImport
+      parentRoute: typeof StoreTurismoRoute
+    }
     '/admin-master/seguranca/certificados/$id': {
       id: '/admin-master/seguranca/certificados/$id'
       path: '/$id'
@@ -9932,6 +9951,7 @@ interface StoreTurismoRouteChildren {
   StoreTurismoAluguelCarrosIdRoute: typeof StoreTurismoAluguelCarrosIdRoute
   StoreTurismoDestinosSlugRoute: typeof StoreTurismoDestinosSlugRoute
   StoreTurismoHoteisSlugRoute: typeof StoreTurismoHoteisSlugRoute
+  StoreTurismoLugaresSlugRoute: typeof StoreTurismoLugaresSlugRoute
 }
 
 const StoreTurismoRouteChildren: StoreTurismoRouteChildren = {
@@ -9940,6 +9960,7 @@ const StoreTurismoRouteChildren: StoreTurismoRouteChildren = {
   StoreTurismoAluguelCarrosIdRoute: StoreTurismoAluguelCarrosIdRoute,
   StoreTurismoDestinosSlugRoute: StoreTurismoDestinosSlugRoute,
   StoreTurismoHoteisSlugRoute: StoreTurismoHoteisSlugRoute,
+  StoreTurismoLugaresSlugRoute: StoreTurismoLugaresSlugRoute,
 }
 
 const StoreTurismoRouteWithChildren = StoreTurismoRoute._addFileChildren(

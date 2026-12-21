@@ -96,8 +96,9 @@ function PdvComandasPage() {
   const { data: reservations = [] } = useQuery({
     queryKey: ["salon-reservations-comandas"],
     queryFn: () => listStoreReservations({ data: { filter: "upcoming" } }),
-    refetchInterval: 30000,
-    refetchOnWindowFocus: true,
+    refetchIntervalInBackground: false,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: false,
   });
  const [selectedTable, setSelectedTable] = useState<any | null>(null);
  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
@@ -142,8 +143,9 @@ function PdvComandasPage() {
  queryKey: ["salon-tables-overview"],
  queryFn: () => getSalonTablesOverview(),
  initialData,
- refetchInterval: 15000,
- refetchOnWindowFocus: true,
+ refetchIntervalInBackground: false,
+ refetchInterval: 20_000,
+ refetchOnWindowFocus: false,
  });
 
  const { tables = [], summary, store_info, activeComandas = [] } = salonData || {};

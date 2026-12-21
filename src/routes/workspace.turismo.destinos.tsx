@@ -25,6 +25,13 @@ import { AirportCombobox } from "@/components/ui/airport-combobox";
 import { CANONICAL_DESTINATIONS, BRAZIL_STATES, TOURISM_TAGS_PRESETS, getDestinationsByState, searchCanonicalDestinations, type CanonicalDestination } from "@/lib/tourism/destinations-catalog";
 import { CancellationPenaltyCalculatorDialog } from "@/components/turismo/cancellation-penalty-calculator-dialog";
 import { DestinationCuratedPinsManager } from "@/components/tourism/destinations/destination-curated-pins-manager";
+import { lazy, Suspense } from "react";
+
+const LazyCanonicalPlacesAdminPanel = lazy(() =>
+  import("@/components/tourism/destinations/canonical-places-admin-panel").then((m) => ({
+    default: m.CanonicalPlacesAdminPanel,
+  })),
+);
 
 export const Route = createFileRoute("/workspace/turismo/destinos")({
  head: () => ({ meta: [{ title: "Destinos Turísticos | Workspace Waesy" }] }),
@@ -1717,6 +1724,11 @@ export default function WorkspaceDestinationsPage() {
      destinationSlug={editingDestination?.slug || null}
      storeId={store?.id || null}
    />
+   <div className="pt-6 border-t border-border">
+     <Suspense fallback={<p className="text-xs text-muted-foreground">Carregando curadoria canônica...</p>}>
+       <LazyCanonicalPlacesAdminPanel city={city || name || undefined} />
+     </Suspense>
+   </div>
  </TabsContent>
 
  <TabsContent value="preview" className="m-0 space-y-6">

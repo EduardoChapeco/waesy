@@ -78,6 +78,38 @@ export function LiveItineraryPlannerBoard({
   const [isAskingAi, setIsAskingAi] = useState(false);
   const [showHiddenDrawer, setShowHiddenDrawer] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [draftDuration, setDraftDuration] = useState<string>("");
+  const [draftNotes, setDraftNotes] = useState<string>("");
+
+  const handleSaveItemDetails = async (item: UserItineraryItemDTO) => {
+    setBusyId(item.id);
+    try {
+      const parsedDuration = draftDuration.trim() ? Number(draftDuration.trim()) : null;
+      const validDuration =
+        parsedDuration !== null && Number.isFinite(parsedDuration) && parsedDuration >= 5 && parsedDuration <= 1440
+          ? Math.round(parsedDuration)
+          : null;
+      const updated = await updateUserItineraryItemFn({
+        data: {
+          itineraryId: itinerary.id,
+          itemId: item.id,
+          customDurationMinutes: validDuration,
+          userNotes: draftNotes.trim() || null,
+        },
+      });
+      if (updated) {
+        onChange(updated);
+        toast.success("Detalhes da parada atualizados.");
+      }
+      setEditingItemId(null);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar notas.");
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const activeItems = itinerary.items.filter((i) => i.status === "active");
   const hiddenItems = itinerary.items.filter((i) => i.status === "hidden");
@@ -87,6 +119,18 @@ export function LiveItineraryPlannerBoard({
     .sort((a, b) => a.sort_order - b.sort_order);
 
   const activeDay = itinerary.days.find((d) => d.id === selectedDayId) || null;
+  const totalDayMinutes = dayItems.reduce((acc, item, idx) => {
+    const visit =
+      item.custom_duration_minutes ||
+      item.place?.factual_data?.avg_duration_minutes ||
+      60;
+    const transit = idx > 0 ? Number(item.travel_from_previous?.duration_min || 0) : 0;
+    return acc + visit + transit;
+  }, 0);
+  const totalDayLabel =
+    totalDayMinutes >= 60
+      ? `${Math.floor(totalDayMinutes / 60)}h${totalDayMinutes % 60 > 0 ? `${totalDayMinutes % 60}m` : ""}`
+      : `${totalDayMinutes} min`;
 
   const handleSearch = async () => {
     setIsSearching(true);
@@ -336,6 +380,11 @@ export function LiveItineraryPlannerBoard({
           <Plus className="size-4" />
           <span>Novo dia</span>
         </Button>
+        {dayItems.length > 0 && (
+          <Badge variant="secondary" className="ml-auto text-xs font-mono">
+            {dayItems.length} parada(s) · ~{totalDayLabel}
+          </Badge>
+        )}
       </div>
 
       {/* Lista do Dia */}
@@ -365,13 +414,32 @@ export function LiveItineraryPlannerBoard({
               details: item.user_notes || place?.editorial_data?.short_summary || undefined,
             });
             return (
-              <li key={item.id} className="space-y-2">
+              <li
+                key={item.id}
+                draggable={busyId === null}
+                onDragStart={() => setDraggedItemId(item.id)}
+                onDragEnd={() => setDraggedItemId(null)}
+                onDragOver={(e) => {
+                  if (draggedItemId && draggedItemId !== item.id) e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (!draggedItemId || draggedItemId === item.id) return;
+                  const dragged = dayItems.find((x) => x.id === draggedItemId);
+                  setDraggedItemId(null);
+                  if (dragged) {
+                    void handleMove(dragged, item.day_id, dragged.time_slot, idx + 1);
+                  }
+                }}
+                className="space-y-2"
+              >
                 {idx > 0 && item.travel_from_previous?.label && (
                   <p className="text-xs text-muted-foreground pl-4">
                     {item.travel_from_previous.label}
                   </p>
                 )}
-                <div className="rounded-2xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="rounded-2xl border border-border bg-card p-4 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="min-w-0 space-y-1 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="size-7 rounded-lg bg-primary/10 text-primary text-xs font-bold font-mono inline-flex items-center justify-center shrink-0">
@@ -399,6 +467,23 @@ export function LiveItineraryPlannerBoard({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1 shrink-0">
+                    {itinerary.days.length > 1 && (
+                      <select
+                        aria-label={`Mover ${place?.name || "parada"} para outro dia`}
+                        value={item.day_id || ""}
+                        disabled={busyId === item.id}
+                        onChange={(e) =>
+                          handleMove(item, e.target.value || null, item.time_slot)
+                        }
+                        className="h-11 min-h-11 px-2 rounded-xl border border-input bg-background text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {itinerary.days.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            Dia {d.day_number}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <select
                       aria-label={`Turno de ${place?.name || "parada"}`}
                       value={item.time_slot}
@@ -491,6 +576,74 @@ export function LiveItineraryPlannerBoard({
                       <EyeOff className="size-4" />
                     </Button>
                   </div>
+                  </div>
+
+                  {/* Notas pessoais e duração inline */}
+                  {editingItemId === item.id ? (
+                    <div className="pt-3 border-t border-border grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <Input
+                        value={draftDuration}
+                        onChange={(e) => setDraftDuration(e.target.value)}
+                        type="number"
+                        min={5}
+                        max={1440}
+                        placeholder="Duração (min)"
+                        aria-label="Duração em minutos"
+                        className="h-11"
+                      />
+                      <Input
+                        value={draftNotes}
+                        onChange={(e) => setDraftNotes(e.target.value)}
+                        placeholder="Nota pessoal (ex.: levar dinheiro, reserva)"
+                        aria-label="Nota pessoal da parada"
+                        className="h-11 sm:col-span-2"
+                      />
+                      <div className="flex items-center gap-2 sm:col-span-3">
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busyId === item.id}
+                          onClick={() => handleSaveItemDetails(item)}
+                          className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold"
+                        >
+                          Salvar nota
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setEditingItemId(null)}
+                          className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold"
+                        >
+                          Cancelar
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60 text-xs">
+                      <p className="text-muted-foreground">
+                        {item.user_notes ||
+                          (item.custom_duration_minutes
+                            ? `Duração definida: ${item.custom_duration_minutes} min`
+                            : "Sem notas pessoais.")}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setEditingItemId(item.id);
+                          setDraftDuration(
+                            item.custom_duration_minutes ? String(item.custom_duration_minutes) : "",
+                          );
+                          setDraftNotes(item.user_notes || "");
+                        }}
+                        className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold"
+                      >
+                        Editar nota
+                      </Button>
+                    </div>
+                  )}
                 </div>
               </li>
             );

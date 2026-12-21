@@ -100,32 +100,36 @@ function AdminAdsNetworkPage() {
     queryKey: ["admin-ads-metrics"],
     queryFn: () => getAdNetworkTreasuryMetrics(),
     initialData: initialMetrics,
+    refetchIntervalInBackground: false,
     refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 
   const { data: campaigns = [] } = useQuery({
     queryKey: ["admin-ads-campaigns", statusFilter],
     queryFn: () => listAllNetworkCampaignsAdmin({ data: { status: statusFilter, limit: 50 } }),
     initialData: initialCampaigns,
+    refetchIntervalInBackground: false,
     refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 
   const { data: globalConfig } = useQuery({
     queryKey: ["admin-global-ad-config"],
     queryFn: () => getGlobalAdNetworkConfig(),
     initialData: initialConfig,
+    refetchIntervalInBackground: false,
     refetchInterval: 120_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 
   const { data: ledgerEntries = [] } = useQuery({
     queryKey: ["admin-ad-ledger", selectedCampaignForLedger],
     queryFn: () => listAdLedgerEntries({ data: { campaignId: selectedCampaignForLedger || undefined, limit: 100 } }),
     enabled: activeViewTab === "ledger" || !!selectedCampaignForLedger,
+    refetchIntervalInBackground: false,
     refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 
   const toggleCampaignMutation = useMutation({

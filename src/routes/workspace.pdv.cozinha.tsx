@@ -107,8 +107,9 @@ function KDSDashboard() {
  const { data: orders } = useQuery({
  queryKey: ["kds-orders"],
  queryFn: () => listOrders(),
- refetchInterval: 10000,
- refetchOnWindowFocus: true,
+ refetchIntervalInBackground: false,
+ refetchInterval: 15_000,
+ refetchOnWindowFocus: false,
  });
 
  const { mutate: changeStatus, isPending } = useMutation({
