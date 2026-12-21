@@ -29,6 +29,7 @@ export interface ServerIdentity {
     vertical_sku?: string | null;
     brand_origin?: string | null;
     enabled_modules?: string[] | null;
+    allowed_location_ids?: string[] | null;
     settings?: Record<string, any> | null;
     store?: Record<string, any> | null;
   }[];
@@ -246,4 +247,43 @@ export function assertManagerAccess(
   targetStoreId?: string | null,
 ): asserts identity is ServerIdentity & { id: string; store_id: string } {
   assertStoreAccess(identity, MANAGER_ROLES, targetStoreId);
+}
+
+/**
+ * Retorna a lista de unidades (`store_locations.id`) permitidas para o operador
+ * na loja ativa. `null` significa acesso irrestrito a todas as unidades.
+ */
+export function getAllowedLocationIds(
+  identity: ServerIdentity,
+  targetStoreId?: string | null,
+): string[] | null {
+  if (isPlatformAdminIdentity(identity)) return null;
+  const effectiveStoreId = targetStoreId || identity.store_id || identity.memberships?.[0]?.store_id;
+  if (!effectiveStoreId) return null;
+  const membership = (identity.memberships || []).find((m) => m.store_id === effectiveStoreId);
+  if (!membership) return null;
+  const role = String(membership.role || identity.role || "").toLowerCase();
+  if (["owner", "store_owner", "proprietario", "admin"].includes(role)) return null;
+  const allowed = membership.allowed_location_ids;
+  if (!Array.isArray(allowed) || allowed.length === 0) return null;
+  return allowed;
+}
+
+/**
+ * Impede que um operador restrito a determinadas unidades acesse ou mute
+ * recursos (pedidos, caixa, estoque, agenda) de outra unidade da mesma loja.
+ */
+export function assertLocationAccess(
+  identity: ServerIdentity,
+  targetLocationId?: string | null,
+  targetStoreId?: string | null,
+): void {
+  const allowed = getAllowedLocationIds(identity, targetStoreId);
+  if (!allowed) return;
+  if (!targetLocationId) return;
+  if (!allowed.includes(targetLocationId)) {
+    throw new Error(
+      `Unauthorized: Operador não possui permissão para acessar a unidade ${targetLocationId}.`,
+    );
+  }
 }

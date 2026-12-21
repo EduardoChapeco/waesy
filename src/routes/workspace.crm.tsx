@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-r
 import { openOrCreateWhatsAppThreadForLead, listWhatsAppThreadsForLeadPicker } from "@/services/chat-quick-actions.functions";
 import { useEffect, useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Users, Search, Plus, Phone, Mail, ArrowUpRight, TrendingUp, MessageCircle, ExternalLink, ChevronRight, Filter, DollarSign, Kanban, CheckCircle2, Clock, Building2, Tag, MoreHorizontal, X, Globe, Share2, Brain, Calendar, Navigation, EyeOff, BarChart3, Headphones, ShieldCheck, UserCheck } from "lucide-react";
+import { Users, Search, Plus, Phone, Mail, ArrowUpRight, TrendingUp, MessageCircle, ExternalLink, ChevronRight, Filter, DollarSign, Kanban, CheckCircle2, Clock, Building2, Tag, MoreHorizontal, X, Globe, Share2, Brain, Calendar, Navigation, EyeOff, BarChart3, Headphones, ShieldCheck, UserCheck, Inbox, Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +16,10 @@ import { FieldRoutesView } from "@/components/workspace/crm/field-routes-view";
 import { listCustomers, listLeads, updateLeadStatus, promoteLeadToCustomer, persistLeadMove, updateLeadDetails, ignoreLeadInCommercialFunnel, restoreLead, archiveLead, listArchivedLeads, deduplicateAndLinkLead, getLeadStats } from "@/services/crm.functions";
 import { listStorePersonasOverview } from "@/services/ai-persona.functions";
 import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
+import { CommercialOmnichannelInboxSheet } from "@/components/workspace/crm/commercial-omnichannel-inbox-sheet";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { TaskCardCoverPicker } from "@/components/tasks/task-card-cover-picker";
+import { normalizeTaskCardCover, type TaskCardCover } from "@/lib/tasks/card-appearance";
 import { formatKanbanActionError } from "@/lib/niches/kanban-niche-taxonomy";
 import { toast } from "sonner";
 import { getDashboardData } from "@/services/dashboard.functions";
@@ -112,6 +116,7 @@ export default function WorkspaceCrmPage() {
     }
   }, [routeSearch?.tab, routeSearch?.search]);
   const [isIgnoredDrawerOpen, setIsIgnoredDrawerOpen] = useState(false);
+  const [isInboxSheetOpen, setIsInboxSheetOpen] = useState(false);
 
   const { data: leadStats } = useQuery<any>({
     queryKey: ["workspace-crm-lead-stats"],
@@ -410,6 +415,11 @@ export default function WorkspaceCrmPage() {
         secondaryActions={
           activeTab === "funil"
             ? [
+                {
+                  label: "Inbox",
+                  icon: Inbox,
+                  onClick: () => setIsInboxSheetOpen(true),
+                },
                 {
                   label: "Arquivados",
                   icon: Clock,
@@ -797,6 +807,55 @@ export default function WorkspaceCrmPage() {
                   </Link>
                 </Button>
 
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="text-xs h-11 min-h-11 gap-2 cursor-pointer"
+                    >
+                      <Palette className="size-3.5 text-primary" />
+                      <span>
+                        {normalizeTaskCardCover(
+                          selectedLead.card_cover || selectedLead.custom_fields?.card_cover,
+                        )
+                          ? "Capa ativa"
+                          : "Capa"}
+                      </span>
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-72 p-3">
+                    <TaskCardCoverPicker
+                      storeId={String(
+                        selectedLead.store_id ||
+                          (dashboardMetrics as any)?.store?.id ||
+                          "",
+                      )}
+                      value={normalizeTaskCardCover(
+                        selectedLead.card_cover || selectedLead.custom_fields?.card_cover,
+                      )}
+                      onChange={async (nextCover: TaskCardCover | null) => {
+                        try {
+                          await updateLeadDetails({
+                            data: {
+                              leadId: selectedLead.id,
+                              custom_fields: {
+                                ...(selectedLead.custom_fields || {}),
+                                card_cover: nextCover,
+                              },
+                            } as any,
+                          });
+                          toast.success(nextCover ? "Capa do card salva" : "Capa removida");
+                          void refetchLeads();
+                        } catch (err: any) {
+                          toast.error(err?.message || "Erro ao salvar capa do card");
+                        }
+                      }}
+                    />
+                  </PopoverContent>
+                </Popover>
+
                 <Button
                   type="button"
                   size="sm"
@@ -1000,6 +1059,17 @@ export default function WorkspaceCrmPage() {
         open={isIgnoredDrawerOpen}
         onOpenChange={setIsIgnoredDrawerOpen}
         onRestoredOrCleaned={() => {
+          void refetchLeads();
+          queryClient.invalidateQueries({ queryKey: ["workspace-crm-leads"] });
+        }}
+      />
+
+      <CommercialOmnichannelInboxSheet
+        open={isInboxSheetOpen}
+        onOpenChange={setIsInboxSheetOpen}
+        storeId={String((dashboardMetrics as any)?.store?.id || "")}
+        title="Inbox CRM"
+        onLeadCreated={() => {
           void refetchLeads();
           queryClient.invalidateQueries({ queryKey: ["workspace-crm-leads"] });
         }}

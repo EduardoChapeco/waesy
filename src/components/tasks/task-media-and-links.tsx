@@ -15,6 +15,7 @@ import {
   Check,
   Plus,
   Loader2,
+  Palette,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,6 +42,8 @@ export interface TaskMediaAttachmentsPanelProps {
   storeId: string;
   attachments: TaskAttachmentItem[];
   onChange: (next: TaskAttachmentItem[]) => Promise<void> | void;
+  onSetAsCover?: (attachment: TaskAttachmentItem) => void;
+  currentCoverUrl?: string | null;
   disabled?: boolean;
   compact?: boolean;
   bucket?: "task-attachments" | "support-attachments";
@@ -50,6 +53,8 @@ export function TaskMediaAttachmentsPanel({
   storeId,
   attachments,
   onChange,
+  onSetAsCover,
+  currentCoverUrl = null,
   disabled = false,
   compact = false,
   bucket = "task-attachments",
@@ -335,6 +340,26 @@ export function TaskMediaAttachmentsPanel({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    {kind === "image" && onSetAsCover && (
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => onSetAsCover(att)}
+                        title={currentCoverUrl === att.url ? "Capa ativa do card" : "Definir como capa do card"}
+                        aria-label={currentCoverUrl === att.url ? "Capa ativa" : `Definir ${att.name} como capa`}
+                        className={cn(
+                          "h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg inline-flex items-center gap-1 text-2xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          currentCoverUrl === att.url
+                            ? "bg-primary/15 text-primary"
+                            : "text-muted-foreground hover:text-foreground hover:bg-muted",
+                        )}
+                      >
+                        <Palette className="size-3.5 shrink-0" />
+                        <span className="hidden sm:inline">
+                          {currentCoverUrl === att.url ? "Capa" : "Usar capa"}
+                        </span>
+                      </button>
+                    )}
                     <a
                       href={att.url}
                       target="_blank"

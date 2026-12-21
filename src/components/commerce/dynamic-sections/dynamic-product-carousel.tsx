@@ -139,7 +139,7 @@ export const DynamicProductCarousel: React.FC<DynamicProductCarouselProps> = ({
           className="flex gap-4 overflow-x-auto scroll-area-carousel no-scrollbar snap-x snap-mandatory scroll-smooth pb-4"
         >
           {items.map((pkg) => {
-            const installments = pkg.installmentsCount || 12;
+            const installments = Math.max(1, Number(pkg.installmentsCount) || 1);
             const installmentValue = Math.round(pkg.priceCents / installments);
 
             return (

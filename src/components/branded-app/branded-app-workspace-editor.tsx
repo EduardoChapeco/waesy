@@ -111,9 +111,10 @@ import {
 } from "@/lib/branded-app-defaults";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { cn } from "@/lib/utils";
-import type {
-  AppBottomNavStyle,
-  AppEntryAnimation,
+import {
+  APP_BOTTOM_NAV_STYLE_LIST,
+  type AppBottomNavStyle,
+  type AppEntryAnimation,
   AppHeaderStyle,
   AppNavTabConfig,
   AppNavTabKind,
@@ -364,12 +365,11 @@ export function BrandedAppWorkspaceEditor({
       );
     }
     const rawBottomNavStyle = String(savedSettings.bottomNavStyle || "floating_pill");
-    const hydratedBottomNavStyle: AppBottomNavStyle =
-      rawBottomNavStyle === "solid" ||
-      rawBottomNavStyle === "minimal" ||
-      rawBottomNavStyle === "floating_pill"
-        ? rawBottomNavStyle
-        : "floating_pill";
+    const hydratedBottomNavStyle: AppBottomNavStyle = (
+      APP_BOTTOM_NAV_STYLE_LIST as readonly string[]
+    ).includes(rawBottomNavStyle)
+      ? (rawBottomNavStyle as AppBottomNavStyle)
+      : "floating_pill";
     const hydratedFaviconUrl =
       typeof savedSettings.faviconUrl === "string" ? savedSettings.faviconUrl : "";
     const hydratedVerticalPreset = getVerticalPresetById(

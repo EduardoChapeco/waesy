@@ -553,6 +553,8 @@ function mapStorePoliciesToProposalPolicyConfig(rawPolicies: unknown): ProposalW
     transfer_tour_policies: str(p.transfer_tour_policies),
     agency_penalty_pct:
       typeof p.agency_penalty_pct === "number" ? p.agency_penalty_pct : null,
+    default_collapsed:
+      typeof p.default_collapsed === "boolean" ? p.default_collapsed : null,
   };
   const hasAny = Object.values(mapped).some((v) => v !== null && v !== undefined);
   return hasAny ? mapped : null;
@@ -2209,7 +2211,9 @@ export const createTravelProposal = createServerFn({ method: "POST" })
       await requireStoreVerticalAccess("tourism", effectiveStoreId);
 
       const publicToken = `prop_${globalThis.crypto.randomUUID().replace(/-/g, "")}`;
-      const quoteNumber = `PROP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const quoteRand = new Uint32Array(1);
+      globalThis.crypto.getRandomValues(quoteRand);
+      const quoteNumber = `PROP-${new Date().getFullYear()}-${1000 + (quoteRand[0] % 9000)}`;
 
       const validUntilDate = new Date();
       validUntilDate.setDate(validUntilDate.getDate() + (input.validUntilDays || 7));

@@ -66,6 +66,7 @@ export interface LeadFormDTO {
   scroll_trigger_pct?: number | null;
   time_delay_seconds?: number | null;
   quick_signup_enabled: boolean;
+  routing_target?: "crm_lead" | "task_inbox" | "both";
   status: "active" | "paused" | "archived";
   views_count: number;
   submissions_count: number;
@@ -373,8 +374,10 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     const phoneInfo = buildPhoneLookupCandidates(data.contactPhone);
     const formLeadCode = data.leadCode || `WAEF-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
 
+    const routingTarget = (formRow.routing_target || "crm_lead") as "crm_lead" | "task_inbox" | "both";
     let ingestedLeadId: string | null = data.leadId || null;
     let ingestedCustomerId: string | null = null;
+    if (routingTarget !== "task_inbox") {
     try {
       let listingCtx: ReturnType<typeof extractClassifiedLeadContext> = null;
       if (data.classifiedId) {
@@ -438,6 +441,7 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     } catch (patchErr) {
       console.warn("[lead-forms] notice ingesting omnichannel lead:", patchErr);
     }
+    }
 
     // 3. Salva a submissão com Telemetria Completa de Borda Cloudflare
     const { data: submissionRow, error: submissionError } = await supabase
@@ -491,6 +495,44 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     if (submissionError || !submissionRow) {
       console.error("[lead-forms] Erro ao gravar submissão:", submissionError);
       throw new Error("Erro ao registrar resposta do formulário");
+    }
+
+    // 3.1 Roteamento nativo para o Inbox de Tarefas quando configurado (task_inbox ou both)
+    if (!isSpam && formRow.store_id && (routingTarget === "task_inbox" || routingTarget === "both")) {
+      try {
+        const answerSummary = Object.entries(data.answers || {})
+          .filter(([, val]) => val !== undefined && val !== null && val !== "")
+          .map(([key, val]) => `- ${key}: ${typeof val === "object" ? JSON.stringify(val) : String(val)}`)
+          .join("\n");
+        const taskCode = `TSK-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+        await supabase.from("workspace_tasks").insert({
+          store_id: formRow.store_id,
+          task_code: taskCode,
+          title: `${formRow.title}: ${data.contactName.trim()}`.slice(0, 200),
+          description: [
+            `Contato: ${data.contactName.trim()}`,
+            `Telefone: ${data.contactPhone.trim()}`,
+            cleanEmail ? `E-mail: ${cleanEmail}` : null,
+            answerSummary ? `\nRespostas:\n${answerSummary}` : null,
+          ]
+            .filter(Boolean)
+            .join("\n")
+            .slice(0, 4000),
+          priority: "medium",
+          status: "todo",
+          kanban_column_id: "todo",
+          inbox_status: "inbox",
+          source_channel: "form",
+          source_form_submission_id: submissionRow.id,
+          linked_lead_id: ingestedLeadId,
+          linked_customer_id: ingestedCustomerId,
+          context_type: "form",
+          context_id: submissionRow.id,
+          context_label: `${formRow.title} · #${formLeadCode}`,
+        });
+      } catch (taskInboxErr) {
+        console.warn("[lead-forms] Aviso ao rotear submissão para Inbox de Tarefas:", taskInboxErr);
+      }
     }
 
     const eventId = `lead_form_${submissionRow.id}`;
@@ -737,6 +779,7 @@ export const upsertLeadForm = createServerFn({ method: "POST" })
       trigger_mode: z.enum(["button_click", "scroll_50", "exit_intent", "bottom_bar"]).default("button_click"),
       scroll_trigger_pct: z.number().int().default(50),
       quick_signup_enabled: z.boolean().default(true),
+      routing_target: z.enum(["crm_lead", "task_inbox", "both"]).default("crm_lead"),
       status: z.enum(["active", "paused", "archived"]).default("active"),
       fields: z.array(
         z.object({
@@ -799,6 +842,7 @@ export const upsertLeadForm = createServerFn({ method: "POST" })
           trigger_mode: data.trigger_mode,
           scroll_trigger_pct: data.scroll_trigger_pct,
           quick_signup_enabled: data.quick_signup_enabled,
+          routing_target: data.routing_target,
           status: data.status,
           updated_at: new Date().toISOString(),
         })
@@ -838,6 +882,7 @@ export const upsertLeadForm = createServerFn({ method: "POST" })
           trigger_mode: data.trigger_mode,
           scroll_trigger_pct: data.scroll_trigger_pct,
           quick_signup_enabled: data.quick_signup_enabled,
+          routing_target: data.routing_target,
           status: data.status,
         })
         .select("id")

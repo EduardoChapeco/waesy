@@ -116,6 +116,10 @@ export function BrandedAppDeviceStage({
   const stageWellRef = useRef<HTMLDivElement | null>(null);
   const modalWellRef = useRef<HTMLDivElement | null>(null);
   const bridgeNonceRef = useRef<string>(createBridgeSessionNonce());
+  const lastTargetSelectionRef = useRef<{ sectionId: string; ts: number }>({
+    sectionId: "",
+    ts: 0,
+  });
   const latestPropsRef = useRef({
     liveBundle,
     activeTabId,
@@ -289,11 +293,19 @@ export function BrandedAppDeviceStage({
         event.data?.type === WAESY_APP_PREVIEW_SELECT_TARGET &&
         event.data?.target
       ) {
-        cur.onSelectTarget?.(event.data.target as BrandedAppSelectedTarget);
+        const nextTarget = event.data.target as BrandedAppSelectedTarget;
+        if (nextTarget?.kind === "section" && nextTarget.id) {
+          lastTargetSelectionRef.current = { sectionId: nextTarget.id, ts: Date.now() };
+        }
+        cur.onSelectTarget?.(nextTarget);
       } else if (
         event.data?.type === WAESY_APP_PREVIEW_SELECT_SECTION &&
         typeof event.data?.sectionId === "string"
       ) {
+        const prev = lastTargetSelectionRef.current;
+        if (prev.sectionId === event.data.sectionId && Date.now() - prev.ts < 150) {
+          return;
+        }
         cur.onSelectSection?.(event.data.sectionId);
       } else if (
         event.data?.type === WAESY_APP_PREVIEW_SECTION_ACTION &&

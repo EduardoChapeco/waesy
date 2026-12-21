@@ -90,6 +90,7 @@ import {
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { getRealtimeChannel } from "@/services/realtime-channel";
 import { createSupportTicketFromChatThread } from "@/services/support-tickets.functions";
+import { listCustomerEmailThreads } from "@/services/corporate-email.functions";
 import { getClientActiveTenant } from "@/lib/context-auth";
 import { getBrowserClient } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
@@ -1669,6 +1670,49 @@ export function AtendimentoChatWorkspace({
     setCopilotInsight(activeThread?.metadata?.ai_copilot_suggestion || null);
     setAutoFillPreview(null);
   }, [activeThread?.id, activeThread?.metadata?.ai_copilot_suggestion]);
+
+  const activeCustomerId = (activeThread as any)?.customer_id || null;
+  const activeCustomerEmail =
+    (activeThread as any)?.customer_email ||
+    (activeThread?.metadata as any)?.customer_email ||
+    (activeThread?.metadata as any)?.email ||
+    null;
+  const activePnrLocator =
+    (activeThread as any)?.pnr_locator ||
+    (activeThread?.metadata as any)?.pnr_locator ||
+    null;
+  const { data: customerEmailHistory } = useQuery({
+    queryKey: ["copilot-dossier-emails", store?.id, activeCustomerId, activeCustomerEmail, activePnrLocator],
+    enabled: Boolean(
+      copilotOpen &&
+        store?.id &&
+        (activeCustomerId || activeCustomerEmail || activePnrLocator),
+    ),
+    staleTime: 60_000,
+    queryFn: async () => {
+      try {
+        const res = await listCustomerEmailThreads({
+          data: {
+            storeId: store!.id,
+            customerId: activeCustomerId,
+            customerEmail: activeCustomerEmail,
+            pnrLocator: activePnrLocator,
+            limit: 5,
+          },
+        });
+        return (res?.threads || []).map((t: any) => ({
+          id: t.id,
+          subject: t.subject || "(Sem assunto)",
+          fromEmail: t.from_email || null,
+          aiUrgency: t.ai_urgency || null,
+          aiSummary: t.ai_summary || t.snippet || null,
+          lastMessageAt: t.last_message_at || null,
+        }));
+      } catch {
+        return [];
+      }
+    },
+  });
 
   const handleRefreshCopilotInsight = async (directiveOverride?: string) => {
     if (!activeThread?.id) return;
@@ -5382,6 +5426,7 @@ export function AtendimentoChatWorkspace({
                         (activeThread?.metadata as any)?.handoff_executive_summary ||
                         null
                       }
+                      recentEmails={customerEmailHistory || []}
                     />
                   </Suspense>
                   )}

@@ -7,15 +7,25 @@ import type {
   TaskQuickDocument,
   WorkspaceStaffMember,
 } from "@/lib/tasks/pipe-engine";
+import type {
+  CardColorToken,
+  TaskCardCover,
+  TaskLocationData,
+  WorkspaceTaskLabel,
+} from "@/lib/tasks/card-appearance";
 
 export type {
+  CardColorToken,
   TaskAttachmentItem,
+  TaskCardCover,
   TaskLinkItem,
   TaskLinkedDocument,
+  TaskLocationData,
   TaskPhaseAutomations,
   TaskPhaseRules,
   TaskQuickDocument,
   WorkspaceStaffMember,
+  WorkspaceTaskLabel,
 };
 
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
@@ -38,9 +48,66 @@ export interface TaskChecklistItem {
   id: string;
   task_id?: string;
   title: string;
+  group_name?: string | null;
   is_completed: boolean;
   sort_order?: number;
   created_at?: string;
+}
+
+export interface WorkspaceProject {
+  id: string;
+  store_id: string;
+  name: string;
+  description?: string | null;
+  color_token: CardColorToken;
+  icon?: string | null;
+  status: "active" | "paused" | "completed" | "archived";
+  cover_image_url?: string | null;
+  start_date?: string | null;
+  due_date?: string | null;
+  owner_profile_id?: string | null;
+  member_ids: string[];
+  customer_id?: string | null;
+  crm_lead_id?: string | null;
+  linked_travel_project_id?: string | null;
+  linked_copilot_project_id?: string | null;
+  linked_studio_project_id?: string | null;
+  sort_order?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskApprovalRecord {
+  id: string;
+  author_profile_id?: string | null;
+  author_name: string;
+  action: "approved" | "requested_changes" | "rejected" | "submitted";
+  notes?: string | null;
+  timestamp: string;
+}
+
+export interface TaskActiveEditor {
+  id: string;
+  name: string;
+  avatarUrl?: string | null;
+}
+
+export interface TaskInboxItem {
+  id: string;
+  kind: "email" | "form" | "draft";
+  sourceId: string;
+  title: string;
+  subtitle?: string | null;
+  snippet?: string | null;
+  senderName?: string | null;
+  senderEmail?: string | null;
+  urgency?: "low" | "normal" | "high" | "critical";
+  category?: string | null;
+  traceHash?: string | null;
+  customerId?: string | null;
+  createdAt: string;
+  tags?: string[];
+  alreadyConvertedTaskId?: string | null;
 }
 
 export interface TaskCommentItem {
@@ -67,14 +134,27 @@ export interface WorkspaceTask {
   assigned_to_name?: string | null;
   assignee_ids?: string[];
   assignees?: WorkspaceStaffMember[];
+  active_editor?: TaskActiveEditor | null;
+  approvals?: TaskApprovalRecord[];
   title: string;
   description?: string | null;
   priority: TaskPriority;
   status: TaskStatus;
+  start_date?: string | null;
   due_date?: string | null;
   expires_at?: string | null;
   phase_entered_at?: string | null;
   completed_at?: string | null;
+  project_id?: string | null;
+  watcher_ids?: string[];
+  label_ids?: string[];
+  card_cover?: TaskCardCover | null;
+  location?: TaskLocationData | null;
+  is_template?: boolean;
+  inbox_status?: "inbox" | "board" | "dismissed";
+  source_channel?: string | null;
+  source_email_thread_id?: string | null;
+  source_form_submission_id?: string | null;
   crm_lead_id?: string | null;
   customer_id?: string | null;
   context_type: TaskContextType;
@@ -102,6 +182,8 @@ export interface TaskWorkspaceResources {
   leads: Array<{ id: string; full_name: string; status?: string | null; destination?: string | null }>;
   customers: Array<{ id: string; full_name: string; phone?: string | null }>;
   documents: TaskLinkedDocument[];
+  projects?: WorkspaceProject[];
+  labels?: WorkspaceTaskLabel[];
 }
 
 export interface WorkspaceTaskColumn {

@@ -1,22 +1,48 @@
-import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { TrendingUp, TrendingDown, Package, ShoppingBag, Truck, Users, AlertTriangle, ArrowUpRight, Store, Megaphone, Calendar, Layers, ChevronRight, DollarSign, Ticket, Clock, CheckCircle2, Plane, FileSpreadsheet, FileText, Bus, Scale, Wrench, Building2, Briefcase, GraduationCap, Dog, CarFront, Flame, ChefHat, BookOpenCheck, Activity, UtensilsCrossed, CreditCard, QrCode, Loader2, BarChart3 } from "lucide-react";
-import { Card } from "@/components/ui/card";
+import {
+  TrendingUp,
+  TrendingDown,
+  AlertTriangle,
+  ArrowUpRight,
+  Store,
+  Megaphone,
+  Layers,
+  Clock,
+  CheckCircle2,
+  QrCode,
+  Loader2,
+  Activity,
+  Building2,
+  RefreshCw,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ensureWorkspaceSession } from "@/lib/workspace-route-cache";
-import { getDashboardData, type DashboardMetrics } from "@/services/dashboard.functions";
+import {
+  getDashboardData,
+  type DashboardMetrics,
+  type DashboardPeriod,
+} from "@/services/dashboard.functions";
 import { toggleStoreOpenStatus } from "@/services/store.functions";
 import { StoreShareQrModal } from "@/components/workspace/store-share-qr-modal";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
+import { resolveNicheDashboardConfig } from "@/lib/niches/niche-dashboard-config";
 import { isStorePlanExempt } from "@/lib/architecture/module-plan-governance";
 import { formatMoney } from "@/lib/money";
 import { SeasonalMarketingCalendarWidget } from "@/components/admin/marketing/seasonal-marketing-calendar-widget";
-import { PolymorphicDashboardRenderer } from "@/components/workspace/dashboard/PolymorphicDashboardRenderer";
-import { getWorkspaceDashboardKpisFn } from "@/services/workspace-dashboard.functions";
-import { StatTile, SegmentedControl } from "@/design-system/components";
+import { DashboardSalesChart } from "@/components/workspace/dashboard/DashboardSalesChart";
+import { SegmentedControl } from "@/design-system/components";
 
 export const Route = createFileRoute("/workspace/")({
   staleTime: 60_000,
@@ -54,57 +80,79 @@ export const Route = createFileRoute("/workspace/")({
       const activeStore = memberships.find((m: any) => m.store_id === activeStoreId) || memberships[0] || null;
       const resolvedStoreId = activeStore?.store_id || activeStoreId;
 
-      const [dashboardMetrics, workspaceKpis] = await Promise.all([
-        getDashboardData({ data: { storeId: resolvedStoreId } }).catch(() => ({
-          salesTodayCents: 0,
-          salesMonthCents: 0,
-          salesLastMonthCents: 0,
-          growthPercentage: null,
-          ordersTodayCount: 0,
-          ordersMonthCount: 0,
-          ordersBreakdown: {
-            awaitingPayment: 0,
-            needsSeparation: 0,
-            shippedOrReady: 0,
-            completed: 0,
-            cancelled: 0,
-            pendingBackorders: 0,
-          },
-          lowStockItems: [],
-          criticalStockCount: 0,
-          newCustomers30d: 0,
-          newLeads30d: 0,
-          abandonedCartsCount: 0,
-          recentActivities: [],
-          activeCashRegister: null,
-          setupChecklist: [],
-          setupProgressPercentage: 100,
-        } as DashboardMetrics)),
-        getWorkspaceDashboardKpisFn({ data: { period: "30d", storeId: resolvedStoreId } }).catch(() => null),
-      ]);
+      const dashboardMetrics = await getDashboardData({
+        data: { storeId: resolvedStoreId, period: "today" },
+      }).catch(
+        () =>
+          ({
+            salesTodayCents: 0,
+            salesMonthCents: 0,
+            salesLastMonthCents: 0,
+            growthPercentage: null,
+            ordersTodayCount: 0,
+            ordersMonthCount: 0,
+            ordersBreakdown: {
+              awaitingPayment: 0,
+              needsSeparation: 0,
+              shippedOrReady: 0,
+              completed: 0,
+              cancelled: 0,
+              pendingBackorders: 0,
+            },
+            lowStockItems: [],
+            criticalStockCount: 0,
+            newCustomers30d: 0,
+            newLeads30d: 0,
+            abandonedCartsCount: 0,
+            recentActivities: [],
+            activeCashRegister: null,
+            setupChecklist: [],
+            setupProgressPercentage: 100,
+          }) as DashboardMetrics,
+      );
 
       return {
         session,
         activeStore,
+        resolvedStoreId,
         memberships,
         dashboardMetrics,
-        workspaceKpis,
       };
     } catch (err) {
       console.error("[loader:workspace.index] Unhandled loader error:", err);
-      return { session: null, activeStore: null, memberships: null, dashboardMetrics: null, workspaceKpis: null };
+      return {
+        session: null,
+        activeStore: null,
+        resolvedStoreId: null,
+        memberships: null,
+        dashboardMetrics: null,
+      };
     }
   },
   component: WorkspaceDashboardPage,
 });
 
 export default function WorkspaceDashboardPage() {
-  const { activeStore, dashboardMetrics } = ((Route.useLoaderData?.() as any) || {});
-  const semantics = getNicheSemantics(activeStore);
-  const unifiedNicheId = resolveUnifiedNicheId(activeStore);
+  const {
+    activeStore,
+    resolvedStoreId,
+    dashboardMetrics: initialMetrics,
+  } = ((Route.useLoaderData?.() as any) || {});
+  const semantics = useMemo(() => getNicheSemantics(activeStore), [activeStore]);
+  const unifiedNicheId = useMemo(() => resolveUnifiedNicheId(activeStore), [activeStore]);
+  const nicheConfig = useMemo(
+    () => resolveNicheDashboardConfig(semantics, unifiedNicheId),
+    [semantics, unifiedNicheId],
+  );
 
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
-  const [metricsPeriod, setMetricsPeriod] = useState<string>("today");
+  const [metricsPeriod, setMetricsPeriod] = useState<DashboardPeriod>("today");
+  const [customFrom, setCustomFrom] = useState<string>(() => {
+    const d = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000);
+    return d.toISOString().slice(0, 10);
+  });
+  const [customTo, setCustomTo] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [selectedLocationId, setSelectedLocationId] = useState<string>("all");
   const [isOpenNow, setIsOpenNow] = useState(() => {
     const pauseUntil = activeStore?.settings?.emergency_pause_until;
     if (!pauseUntil) return true;
@@ -112,73 +160,36 @@ export default function WorkspaceDashboardPage() {
   });
   const [isTogglingStatus, setIsTogglingStatus] = useState(false);
 
-  const operationalStatusCopy = (() => {
-    if (semantics.nicheId === "tourism" || unifiedNicheId === "tourism") {
-      return {
-        openLabel: "Agência Aberta",
-        pausedLabel: "Agência Pausada",
-        reopenedToast: "Agência reaberta! Recebimento de solicitações ativo.",
-        pausedToast: "Agência pausada por 60 min! Novas solicitações pausadas temporariamente.",
-        errorToast: "Erro ao alterar status operacional da agência.",
-      };
-    }
-    if (
-      unifiedNicheId === "healthcare" ||
-      unifiedNicheId === "dental" ||
-      unifiedNicheId === "psychology" ||
-      unifiedNicheId === "aesthetics_clinic"
-    ) {
-      return {
-        openLabel: "Clínica Aberta",
-        pausedLabel: "Clínica Pausada",
-        reopenedToast: "Clínica reaberta! Novos agendamentos ativos.",
-        pausedToast: "Clínica pausada por 60 min! Novos agendamentos pausados temporariamente.",
-        errorToast: "Erro ao alterar status operacional da clínica.",
-      };
-    }
-    if (
-      unifiedNicheId === "beauty_salon" ||
-      unifiedNicheId === "barbershop" ||
-      semantics.nicheId === "services"
-    ) {
-      return {
-        openLabel: "Agenda Aberta",
-        pausedLabel: "Agenda Pausada",
-        reopenedToast: "Agenda reaberta! Novos horários disponíveis.",
-        pausedToast: "Agenda pausada por 60 min! Novos horários pausados temporariamente.",
-        errorToast: "Erro ao alterar status da agenda.",
-      };
-    }
-    if (
-      semantics.nicheId === "legal" ||
-      semantics.nicheId === "real_estate" ||
-      unifiedNicheId === "accounting"
-    ) {
-      return {
-        openLabel: "Atendimento Ativo",
-        pausedLabel: "Atendimento Pausado",
-        reopenedToast: "Atendimento reativado com sucesso.",
-        pausedToast: "Atendimento pausado por 60 min.",
-        errorToast: "Erro ao alterar status de atendimento.",
-      };
-    }
-    if (semantics.nicheId === "gastronomy") {
-      return {
-        openLabel: "Restaurante Aberto",
-        pausedLabel: "Restaurante Pausado",
-        reopenedToast: "Restaurante reaberto! Recebimento de pedidos ativo.",
-        pausedToast: "Restaurante pausado por 60 min! Novos pedidos bloqueados temporariamente.",
-        errorToast: "Erro ao alterar status operacional do restaurante.",
-      };
-    }
-    return {
-      openLabel: "Operação Ativa",
-      pausedLabel: "Operação Pausada",
-      reopenedToast: "Operação reativada! Novos pedidos ativos.",
-      pausedToast: "Operação pausada por 60 min! Novos pedidos bloqueados temporariamente.",
-      errorToast: "Erro ao alterar status operacional.",
-    };
-  })();
+  const {
+    data: dashboardMetrics,
+    isFetching,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: [
+      "workspace-dashboard-overview",
+      resolvedStoreId,
+      metricsPeriod,
+      selectedLocationId,
+      metricsPeriod === "custom" ? customFrom : null,
+      metricsPeriod === "custom" ? customTo : null,
+    ],
+    queryFn: () =>
+      getDashboardData({
+        data: {
+          storeId: resolvedStoreId,
+          period: metricsPeriod,
+          locationId: selectedLocationId === "all" ? null : selectedLocationId,
+          from: metricsPeriod === "custom" ? customFrom : null,
+          to: metricsPeriod === "custom" ? customTo : null,
+        },
+      }),
+    initialData:
+      metricsPeriod === "today" && selectedLocationId === "all"
+        ? (initialMetrics as DashboardMetrics | undefined)
+        : undefined,
+    staleTime: 30_000,
+  });
 
   const handleToggleStoreStatus = async () => {
     if (isTogglingStatus) return;
@@ -193,260 +204,272 @@ export default function WorkspaceDashboardPage() {
       });
       setIsOpenNow(nextState);
       toast.success(
-        nextState ? operationalStatusCopy.reopenedToast : operationalStatusCopy.pausedToast,
+        nextState ? nicheConfig.statusCopy.reopenedToast : nicheConfig.statusCopy.pausedToast,
       );
     } catch (err: any) {
-      toast.error(err.message || operationalStatusCopy.errorToast);
+      toast.error(err.message || nicheConfig.statusCopy.errorToast);
     } finally {
       setIsTogglingStatus(false);
     }
   };
 
+  const perf = dashboardMetrics?.periodPerformance;
+  const salesSeries = dashboardMetrics?.salesSeries || [];
+  const unitsSummary = dashboardMetrics?.storeLocationsSummary;
+  const nicheMetrics = dashboardMetrics?.nicheMetrics || {};
   const criticalStockCount = dashboardMetrics?.criticalStockCount || 0;
   const recentActivities = dashboardMetrics?.recentActivities || [];
-
-  // Mapeia os atalhos de canais e vitrine de forma estritamente contextual por nicho
-  const getContextualChannelLinks = () => {
-    if (unifiedNicheId === "automotive" || semantics.nicheId === "tech_repair") {
-      return [
-        { label: "Ordens de Serviço", path: "/workspace/ordens-servico", icon: Wrench },
-        { label: "Peças & Itens", path: "/workspace/catalogo/produtos", icon: Package },
-        { label: "Orçamentos", path: "/workspace/orcamentos", icon: FileText },
-        { label: "Clientes", path: "/workspace/clientes", icon: Users },
-      ];
-    }
-    if (semantics.nicheId === "vehicles") {
-      return [
-        { label: "Veículos", path: "/workspace/catalogo/produtos", icon: CarFront },
-        { label: "Propostas", path: "/workspace/orcamentos", icon: FileText },
-        { label: "Funil CRM", path: "/workspace/crm", icon: Layers },
-        { label: "Clientes", path: "/workspace/clientes", icon: Users },
-      ];
-    }
-    if (unifiedNicheId === "accounting") {
-      return [
-        { label: "Ordens de Serviço", path: "/workspace/ordens-servico", icon: Wrench },
-        { label: "Honorários", path: "/workspace/orcamentos", icon: FileText },
-        { label: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign },
-        { label: "Clientes", path: "/workspace/clientes", icon: Users },
-      ];
-    }
-    if (unifiedNicheId === "beauty_salon" || unifiedNicheId === "barbershop" || unifiedNicheId === "aesthetics_clinic") {
-      return [
-        { label: "Agenda", path: "/workspace/agenda", icon: Calendar },
-        { label: "Profissionais", path: "/workspace/agenda/recursos", icon: Users },
-        { label: "Serviços", path: "/workspace/agenda/servicos", icon: Layers },
-        { label: "Caixa PDV", path: "/workspace/pdv", icon: CreditCard },
-        { label: "Pacotes", path: "/workspace/pacotes", icon: Ticket },
-      ];
-    }
-    if (unifiedNicheId === "healthcare" || unifiedNicheId === "dental" || unifiedNicheId === "psychology") {
-      return [
-        { label: "Agenda", path: "/workspace/agenda", icon: Calendar },
-        { label: "Procedimentos", path: "/workspace/agenda/servicos", icon: Layers },
-        { label: "Pacientes", path: "/workspace/clientes", icon: Users },
-        { label: "Financeiro", path: "/workspace/financeiro/caixa", icon: DollarSign },
-      ];
-    }
-
-    switch (semantics.nicheId) {
-      case "tourism":
-        return [
-          { label: "Excursões", path: "/workspace/turismo/grupos", icon: Bus },
-          { label: "Frota", path: "/workspace/turismo/frota", icon: Bus },
-          { label: "Cotações", path: "/workspace/turismo/cotacoes", icon: Plane },
-          { label: "Propostas", path: "/workspace/turismo/propostas", icon: FileSpreadsheet },
-          { label: "Contratos", path: "/workspace/turismo/contratos", icon: FileText },
-        ];
-      case "gastronomy":
-        return [
-          { label: "Cozinha", path: "/workspace/pdv/cozinha", icon: ChefHat },
-          { label: "Mesas e Comandas", path: "/workspace/pdv/comandas", icon: UtensilsCrossed },
-          { label: "Caixa", path: "/workspace/pdv", icon: CreditCard },
-          { label: "Relatórios", path: "/workspace/relatorios/gastronomia", icon: BarChart3 },
-          { label: "Delivery", path: "/workspace/pedidos", icon: Store },
-        ];
-      case "services":
-        return [
-          { label: "Agenda", path: "/workspace/agenda", icon: Calendar },
-          { label: "Serviços", path: "/workspace/agenda/servicos", icon: Layers },
-          { label: "Pacotes", path: "/workspace/pacotes", icon: Ticket },
-          { label: "Promoções", path: "/workspace/marketing/promocoes", icon: Flame },
-        ];
-      case "legal":
-      case "law_firm":
-        return [
-          { label: "Processos", path: "/workspace/advocacia", icon: Scale },
-          { label: "Audiências", path: "/workspace/agenda", icon: Calendar },
-          { label: "Honorários", path: "/workspace/orcamentos", icon: FileText },
-        ];
-      case "real_estate":
-        return [
-          { label: "Imóveis", path: "/workspace/catalogo/produtos", icon: Building2 },
-          { label: "Vistorias", path: "/workspace/imoveis/manutencoes", icon: Wrench },
-          { label: "Propostas", path: "/workspace/orcamentos", icon: FileText },
-        ];
-      case "jobs":
-      case "organizations":
-        return [
-          { label: "Candidaturas", path: "/workspace/empregos/candidatos", icon: Briefcase },
-          { label: "Talentos", path: "/workspace/clientes", icon: Users },
-          { label: "Carreiras", path: "/workspace/marketing/vitrine", icon: Megaphone },
-        ];
-      case "education":
-        return [
-          { label: "Aulas", path: "/workspace/agenda", icon: Calendar },
-          { label: "Cursos", path: "/workspace/agenda/servicos", icon: GraduationCap },
-          { label: "Alunos", path: "/workspace/clientes", icon: Users },
-        ];
-      case "events":
-        return [
-          { label: "Eventos", path: "/workspace/eventos", icon: Ticket },
-          { label: "Divulgação", path: "/workspace/marketing/banners", icon: Megaphone },
-          { label: "Ingressos", path: "/workspace/financeiro/pagamentos", icon: DollarSign },
-        ];
-      case "vehicles":
-      case "automotive":
-        return [
-          { label: "Veículos", path: "/workspace/catalogo/produtos", icon: CarFront },
-          { label: "Ordens de Serviço", path: "/workspace/ordens-servico", icon: Wrench },
-          { label: "Propostas", path: "/workspace/orcamentos", icon: FileText },
-          { label: "Leads", path: "/workspace/clientes", icon: Users },
-        ];
-      case "pet":
-      case "vet_petshop":
-        return [
-          { label: "Agenda", path: "/workspace/agenda", icon: Calendar },
-          { label: "Procedimentos", path: "/workspace/agenda/servicos", icon: Layers },
-          { label: "Produtos", path: "/workspace/catalogo/produtos", icon: Package },
-        ];
-      case "pharmacy":
-      case "market_perishables":
-        return [
-          { label: "Caixa", path: "/workspace/pdv", icon: CreditCard },
-          { label: "Promoções", path: "/workspace/marketing/promocoes", icon: Flame },
-          { label: "Catálogo", path: "/workspace/catalogo/produtos", icon: Package },
-        ];
-      case "retail":
-      default:
-        return [
-          { label: "Banners", path: "/workspace/marketing/banners", icon: Megaphone },
-          { label: "Promoções", path: "/workspace/marketing/promocoes", icon: Flame },
-          { label: "Catálogo", path: "/workspace/catalogo/produtos", icon: Package },
-        ];
-    }
-  };
-
-  const channelLinks = getContextualChannelLinks();
-
-  const getOrdersDestination = () => {
-    if (
-      unifiedNicheId === "automotive" ||
-      unifiedNicheId === "accounting" ||
-      semantics.nicheId === "vehicles" ||
-      semantics.nicheId === "tech_repair"
-    ) {
-      return "/workspace/ordens-servico";
-    }
-    if (semantics.nicheId === "gastronomy") return "/workspace/pedidos";
-    if (semantics.nicheId === "tourism") return "/workspace/turismo/cotacoes";
-    if (semantics.nicheId === "legal") return "/workspace/advocacia";
-    if (semantics.nicheId === "jobs") return "/workspace/empregos/candidatos";
-    return "/workspace/pedidos";
-  };
-
-  const getCatalogCardDetails = () => {
-    if (semantics.nicheId === "gastronomy") {
-      return {
-        path: "/workspace/catalogo/produtos",
-        subtitle: "Cardápio Ativo",
-      };
-    }
-    if (semantics.nicheId === "tourism") {
-      return {
-        path: "/workspace/turismo/propostas",
-        subtitle: "Disponibilidade Ativa",
-      };
-    }
-    if (semantics.nicheId === "services") {
-      return {
-        path: "/workspace/agenda/servicos",
-        subtitle: "Grade Disponível",
-      };
-    }
-    if (semantics.nicheId === "legal") {
-      return {
-        path: "/workspace/advocacia",
-        subtitle: "Prazos em Dia",
-      };
-    }
-    if (semantics.nicheId === "jobs") {
-      return {
-        path: "/workspace/empregos/candidatos",
-        subtitle: "Vagas Publicadas",
-      };
-    }
-    return {
-      path: "/workspace/catalogo/produtos",
-      subtitle: criticalStockCount === 0 ? "Estoque Regular" : `${criticalStockCount} item(ns) com baixo estoque`,
-    };
-  };
-
-  const catalogDetails = getCatalogCardDetails();
+  const ordersBreakdown = dashboardMetrics?.ordersBreakdown;
+  const setupProgress = dashboardMetrics?.setupProgressPercentage ?? 100;
+  const pendingSetupSteps = (dashboardMetrics?.setupChecklist || []).filter((s) => !s.completed);
   const subStatus = activeStore?.subscription_status || activeStore?.settings?.subscription_status;
   const isExemptFromBillingBanner = isStorePlanExempt(activeStore?.store || activeStore);
 
+  const updatedTimeLabel = useMemo(() => {
+    if (!perf?.updatedAt) return "";
+    return new Date(perf.updatedAt).toLocaleTimeString("pt-BR", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }, [perf?.updatedAt]);
+
+  const activeOperationalBanner = (() => {
+    if (!isOpenNow) {
+      return {
+        tone: "warning" as const,
+        title: `${nicheConfig.statusCopy.pausedLabel}. Reative para voltar a receber demanda.`,
+        ctaLabel: "Ativar Agora",
+        onClick: handleToggleStoreStatus,
+        to: null as string | null,
+      };
+    }
+    if ((unitsSummary?.inactiveUnitsCount || 0) > 0) {
+      return {
+        tone: "warning" as const,
+        title: `Você tem ${unitsSummary?.inactiveUnitsCount} unidade(s) inativa(s) ou pausada(s).`,
+        ctaLabel: "Gerenciar Lojas",
+        onClick: null,
+        to: "/workspace/lojas",
+      };
+    }
+    if ((perf?.delayedCount || 0) > 0) {
+      return {
+        tone: "destructive" as const,
+        title: `${perf?.delayedCount} operação(ões) acima do SLA previsto aguardando ação.`,
+        ctaLabel: "Abrir Fila",
+        onClick: null,
+        to: nicheConfig.ordersDestination,
+      };
+    }
+    if (!isExemptFromBillingBanner && (subStatus === "past_due" || subStatus === "trialing")) {
+      return {
+        tone: subStatus === "past_due" ? ("destructive" as const) : ("warning" as const),
+        title:
+          subStatus === "past_due"
+            ? "Assinatura com fatura pendente. Regularize para manter a operação ativa."
+            : "Período de avaliação ativo. Ative seu plano para manter todos os módulos liberados.",
+        ctaLabel: "Gerenciar Plano",
+        onClick: null,
+        to: "/workspace/configuracoes/planos",
+      };
+    }
+    return null;
+  })();
+
+  const nicheHighlights = useMemo(() => {
+    const items: Array<{ label: string; value: string; sub: string; to: string }> = [];
+    if (nicheConfig.dataDomain === "tourism") {
+      items.push(
+        {
+          label: "Cotações no Período",
+          value: String(nicheMetrics.tourismQuotesCount ?? 0),
+          sub: "Pipeline comercial",
+          to: "/workspace/turismo/cotacoes",
+        },
+        {
+          label: "Propostas Abertas",
+          value: String(nicheMetrics.tourismOpenProposalsCount ?? 0),
+          sub: "Aguardando aprovação",
+          to: "/workspace/turismo/propostas",
+        },
+        {
+          label: "Próximos Grupos",
+          value: String(nicheMetrics.tourismUpcomingGroupsCount ?? 0),
+          sub: "Saídas programadas",
+          to: "/workspace/turismo/grupos",
+        },
+        {
+          label: "Viajantes (30d)",
+          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
+          sub: "Novos no CRM",
+          to: "/workspace/clientes",
+        },
+      );
+    } else if (nicheConfig.dataDomain === "appointments") {
+      items.push(
+        {
+          label: "Agendados Hoje",
+          value: String(nicheMetrics.todayAppointmentsCount ?? 0),
+          sub: "Grade do dia",
+          to: "/workspace/agenda",
+        },
+        {
+          label: "Faltas (No-Shows)",
+          value: String(nicheMetrics.noShowsTodayCount ?? 0),
+          sub: "Hoje",
+          to: "/workspace/agenda",
+        },
+        {
+          label: "Novos Clientes (30d)",
+          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
+          sub: "Base CRM",
+          to: "/workspace/clientes",
+        },
+        {
+          label: "Novos Leads (30d)",
+          value: `+${dashboardMetrics?.newLeads30d ?? 0}`,
+          sub: "Captação ativa",
+          to: "/workspace/crm",
+        },
+      );
+    } else if (nicheConfig.dataDomain === "service_orders") {
+      items.push(
+        {
+          label: "OS em Aberto",
+          value: String(nicheMetrics.openServiceOrdersCount ?? 0),
+          sub: "Em bancada / execução",
+          to: "/workspace/ordens-servico",
+        },
+        {
+          label: "Aguardando Aprovação",
+          value: String(nicheMetrics.waitingApprovalOsCount ?? 0),
+          sub: "Orçamentos pendentes",
+          to: "/workspace/ordens-servico",
+        },
+        {
+          label: "Peças Críticas",
+          value: criticalStockCount > 0 ? `${criticalStockCount} itens` : "Regular",
+          sub: "Estoque baixo",
+          to: "/workspace/estoque/alertas",
+        },
+        {
+          label: "Clientes (30d)",
+          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
+          sub: "Novos registros",
+          to: "/workspace/clientes",
+        },
+      );
+    } else if (nicheConfig.dataDomain === "gastronomy") {
+      items.push(
+        {
+          label: "Mesas Ocupadas",
+          value: String(nicheMetrics.openTablesCount ?? 0),
+          sub: "Salão agora",
+          to: "/workspace/pdv/comandas",
+        },
+        {
+          label: "Em Preparo / Fila",
+          value: String(ordersBreakdown?.needsSeparation ?? 0),
+          sub: "Cozinha KDS",
+          to: "/workspace/pedidos",
+        },
+        {
+          label: "Insumos Críticos",
+          value: criticalStockCount > 0 ? `${criticalStockCount} alertas` : "Regular",
+          sub: "Despensa e cardápio",
+          to: "/workspace/estoque",
+        },
+        {
+          label: "Clientes (30d)",
+          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
+          sub: "Novos no período",
+          to: "/workspace/clientes",
+        },
+      );
+    } else {
+      items.push(
+        {
+          label: "Pendentes Separação",
+          value: String(ordersBreakdown?.needsSeparation ?? 0),
+          sub: "Prontos para expedição",
+          to: nicheConfig.ordersDestination,
+        },
+        {
+          label: "Carrinhos Abandonados",
+          value: String(dashboardMetrics?.abandonedCartsCount ?? 0),
+          sub: "Últimos 7 dias",
+          to: "/workspace/crm",
+        },
+        {
+          label: semantics.stockLabel || "Estoque Crítico",
+          value: criticalStockCount > 0 ? `${criticalStockCount} alertas` : "Regular",
+          sub: nicheConfig.catalogSubtitle(criticalStockCount),
+          to: "/workspace/estoque/alertas",
+        },
+        {
+          label: semantics.customerLabel || "Clientes",
+          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
+          sub: "Novos em 30 dias",
+          to: "/workspace/clientes",
+        },
+      );
+    }
+    return items;
+  }, [nicheConfig, nicheMetrics, dashboardMetrics, criticalStockCount, ordersBreakdown, semantics]);
+
   return (
-    <div className="w-full min-w-0 space-y-4 sm:space-y-6 animate-in fade-in duration-200">
-      {!isExemptFromBillingBanner && (subStatus === "past_due" || subStatus === "trialing") && (
-        <div className="rounded-lg border border-border bg-card p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-foreground">
-            {subStatus === "past_due" ? (
-              <span className="font-semibold text-destructive">
-                Assinatura com fatura pendente. Regularize para evitar bloqueio operacional.
-              </span>
-            ) : (
-              <span>
-                Período de avaliação ativo
-                {activeStore?.trial_ends_at
-                  ? ` até ${new Date(activeStore.trial_ends_at).toLocaleDateString("pt-BR")}`
-                  : ""}
-                . Ative seu plano para manter os módulos liberados.
-              </span>
-            )}
-          </div>
-          <Button asChild size="sm" variant="outline" className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs shrink-0">
-            <Link to="/workspace/configuracoes/planos">Gerenciar Plano</Link>
-          </Button>
-        </div>
-      )}
-      {/* ── 1. Top Header com Identificação do Negócio ── */}
+    <div className="w-full min-w-0 space-y-4 sm:space-y-6">
+      {/* ── 1. Header Limpo (Sem Duplicar Ações da TopBar) ── */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-card min-w-0">
-        <div className="space-y-1 min-w-0 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xs font-semibold text-muted-foreground/80 truncate">
+        <div className="space-y-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="text-xs font-semibold text-muted-foreground">
               {activeStore?.name || "Meu Espaço"}
             </span>
             <Badge variant="outline" className="text-xs py-0 px-2 bg-muted font-semibold shrink-0">
               {semantics.name}
             </Badge>
+            {(unitsSummary?.totalUnitsCount || 0) > 1 && (
+              <Badge variant="secondary" className="text-xs py-0 px-2 font-mono shrink-0">
+                {unitsSummary?.onlineUnitsCount}/{unitsSummary?.totalUnitsCount} unidades online
+              </Badge>
+            )}
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
             Visão Geral
           </h1>
         </div>
 
-        {/* Quick Top Actions Contextuais */}
-        <div className="waesy-tab-strip items-center gap-2 min-w-0 max-w-full">
-          {/* Chave de Operação Instantânea Dinâmica por Nicho */}
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          {/* Seletor de Unidade quando Multi-Loja */}
+          {(unitsSummary?.totalUnitsCount || 0) > 1 && (
+            <Select value={selectedLocationId} onValueChange={setSelectedLocationId}>
+              <SelectTrigger
+                aria-label="Filtrar por unidade"
+                className="h-11 min-h-11 w-48 rounded-lg text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Building2 className="size-3.5 text-muted-foreground mr-1 shrink-0" />
+                <SelectValue placeholder="Todas as unidades" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Todas as unidades ({unitsSummary?.totalUnitsCount})</SelectItem>
+                {unitsSummary?.units.map((u) => (
+                  <SelectItem key={u.id} value={u.id}>
+                    {u.label} {u.city ? `• ${u.city}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+
+          {/* Status Operacional */}
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={handleToggleStoreStatus}
             disabled={isTogglingStatus}
-            className="inline-flex items-center gap-2 px-3 rounded-lg text-xs font-semibold text-foreground h-11 min-h-11 shrink-0 whitespace-nowrap"
-            title="Status Operacional"
+            className="inline-flex items-center gap-2 px-3 rounded-lg text-xs font-semibold text-foreground h-11 min-h-11 shrink-0 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring"
           >
             {isTogglingStatus ? (
               <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
@@ -454,370 +477,665 @@ export default function WorkspaceDashboardPage() {
               <span className={`size-2 rounded-full ${isOpenNow ? "bg-success" : "bg-destructive"}`} />
             )}
             <span>
-              {isOpenNow ? operationalStatusCopy.openLabel : operationalStatusCopy.pausedLabel}
+              {isOpenNow ? nicheConfig.statusCopy.openLabel : nicheConfig.statusCopy.pausedLabel}
             </span>
           </Button>
 
-          {/* Botão de Divulgação & QR Code */}
+          {/* Divulgar / QR Code */}
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={() => setIsShareModalOpen(true)}
-            className="rounded-lg text-xs font-semibold gap-2 cursor-pointer border-border/40 hover:bg-muted/50 h-11 min-h-11 shrink-0 whitespace-nowrap"
+            className="rounded-lg text-xs font-semibold gap-2 cursor-pointer border-border/60 hover:bg-muted/50 h-11 min-h-11 shrink-0 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring"
           >
             <QrCode className="size-3.5 text-primary" />
             <span>Divulgar</span>
           </Button>
 
-          {activeStore?.slug && (
-            <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-semibold gap-2 border-border/40 hover:bg-muted/50 h-11 min-h-11 shrink-0 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring">
-              <Link to="/app/$slug" params={{ slug: activeStore.slug }} target="_blank" rel="noopener noreferrer">
-                <Store className="size-3.5 text-primary" />
-                <span>Abrir App</span>
-                <ArrowUpRight className="size-3 text-muted-foreground" />
-              </Link>
-            </Button>
-          )}
-
-          <Button asChild size="sm" variant="ghost" className="rounded-lg text-xs font-semibold gap-2 text-muted-foreground hover:text-foreground hover:bg-muted/50 h-11 min-h-11 shrink-0 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring">
-            <Link to="/workspace/configuracoes/pwa" search={{ tab: undefined }}>
-              <Layers className="size-3.5" />
-              <span>Editar App</span>
-            </Link>
-          </Button>
-
-          {/* Ação Primária Única da Tela */}
+          {/* Única Ação Primária da Tela (B.8) */}
           {semantics.primaryQuickAction ? (
-            <Button asChild size="sm" className="rounded-lg text-xs font-semibold bg-primary text-primary-foreground shadow-none h-11 min-h-11 px-4 shrink-0 whitespace-nowrap">
+            <Button
+              asChild
+              size="sm"
+              className="rounded-lg text-xs font-semibold bg-primary text-primary-foreground h-11 min-h-11 px-4 shrink-0 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring"
+            >
               <Link to={semantics.primaryQuickAction.path as any}>
                 {semantics.primaryQuickAction.label}
               </Link>
             </Button>
           ) : (
-            <Button asChild size="sm" className="rounded-lg text-xs font-semibold bg-primary text-primary-foreground shadow-none h-11 min-h-11 px-4 shrink-0 whitespace-nowrap">
-              <Link to="/workspace/pdv">
-                PDV
-              </Link>
+            <Button
+              asChild
+              size="sm"
+              className="rounded-lg text-xs font-semibold bg-primary text-primary-foreground h-11 min-h-11 px-4 shrink-0 whitespace-nowrap focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Link to="/workspace/pdv">Abrir PDV</Link>
             </Button>
           )}
         </div>
       </div>
 
-      {/* ── 2. Bento Grid Operacional de Alta Performance (12 Colunas) ── */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-4 lg:gap-5 items-stretch">
-        {/* Herói de Faturamento do Mês (7/8 cols no Desktop, 12 cols no Mobile) */}
-        <div className="col-span-12 lg:col-span-7 xl:col-span-8 p-5 sm:p-6 rounded-2xl bg-card flex flex-col justify-between gap-5">
-          <div className="space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Faturamento da Operação
+      {/* ── 2. Banner de Alerta Operacional Acionável (Condicional) ── */}
+      {activeOperationalBanner && (
+        <div
+          className={`rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border ${
+            activeOperationalBanner.tone === "destructive"
+              ? "bg-destructive/10 border-destructive/30 text-foreground"
+              : "bg-warning/15 border-warning/40 text-foreground"
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <AlertTriangle
+              className={`size-4 shrink-0 ${
+                activeOperationalBanner.tone === "destructive"
+                  ? "text-destructive"
+                  : "text-warning-strong"
+              }`}
+            />
+            <p className="text-xs font-semibold text-foreground">{activeOperationalBanner.title}</p>
+          </div>
+          {activeOperationalBanner.to ? (
+            <Button
+              asChild
+              size="sm"
+              variant="outline"
+              className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-4 rounded-lg text-xs font-semibold shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Link to={activeOperationalBanner.to as any}>{activeOperationalBanner.ctaLabel}</Link>
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={activeOperationalBanner.onClick || undefined}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-4 rounded-lg text-xs font-semibold shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {activeOperationalBanner.ctaLabel}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {/* Erro de Rede com Recuperação (DL-13) */}
+      {isError && (
+        <div className="rounded-2xl p-4 bg-destructive/10 border border-destructive/30 flex items-center justify-between gap-3">
+          <p className="text-xs font-semibold text-foreground">
+            Não foi possível atualizar os indicadores em tempo real.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => refetch()}
+            className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <RefreshCw className="size-3.5" />
+            <span>Tentar Novamente</span>
+          </Button>
+        </div>
+      )}
+
+      {/* ── 3. Faixa "Performance do Período" (5 KPIs Reais + Comparativo Real) ── */}
+      <div className="p-5 rounded-2xl bg-card space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <h2 className="text-sm font-bold text-foreground">Performance do Período</h2>
+            {isFetching && (
+              <Loader2 className="size-3.5 text-muted-foreground animate-spin motion-reduce:animate-none" />
+            )}
+            {updatedTimeLabel && (
+              <span className="text-2xs font-mono tabular-nums text-muted-foreground hidden sm:inline">
+                Atualizado às {updatedTimeLabel}
               </span>
-              <SegmentedControl
-                options={[
-                  { id: "today", label: "Hoje" },
-                  { id: "7d", label: "7 Dias" },
-                  { id: "30d", label: "30 Dias" },
-                  { id: "month", label: "Mês Atual" },
-                ]}
-                value={metricsPeriod}
-                onChange={setMetricsPeriod}
-                size="sm"
-              />
-            </div>
-            <div className="space-y-1">
-              <div className="text-3xl sm:text-4xl lg:text-5xl font-bold font-mono tabular-nums tracking-tight text-foreground">
-                {metricsPeriod === "today"
-                  ? formatMoney(dashboardMetrics?.salesTodayCents || 0)
-                  : formatMoney(dashboardMetrics?.salesMonthCents || 0)}
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <SegmentedControl
+              options={[
+                { id: "today", label: "Hoje" },
+                { id: "7d", label: "7 Dias" },
+                { id: "30d", label: "30 Dias" },
+                { id: "month", label: "Mês Atual" },
+                { id: "custom", label: "Período" },
+              ]}
+              value={metricsPeriod}
+              onChange={(val) => setMetricsPeriod(val as DashboardPeriod)}
+              size="sm"
+            />
+            {metricsPeriod === "custom" && (
+              <div className="flex items-center gap-2">
+                <input
+                  type="date"
+                  aria-label="Data inicial"
+                  value={customFrom}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                  className="h-11 sm:h-9 px-2 rounded-lg border border-border bg-background text-xs font-mono text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                <span className="text-xs text-muted-foreground">a</span>
+                <input
+                  type="date"
+                  aria-label="Data final"
+                  value={customTo}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                  className="h-11 sm:h-9 px-2 rounded-lg border border-border bg-background text-xs font-mono text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
               </div>
-              {dashboardMetrics?.growthPercentage != null && (
-                <div className={`inline-flex items-center gap-2 text-xs font-semibold font-mono tabular-nums ${
-                  dashboardMetrics.growthPercentage >= 0 ? "text-success-strong" : "text-destructive"
-                }`}>
-                  {dashboardMetrics.growthPercentage >= 0 ? (
-                    <TrendingUp className="size-3.5" />
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {/* KPI 1: Faturamento Bruto */}
+          <div className="p-4 rounded-xl bg-muted/40 space-y-2 min-w-0">
+            <span className="text-xs font-medium text-muted-foreground block">
+              {nicheConfig.kpiLabels.grossRevenue}
+            </span>
+            <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
+              {formatMoney(perf?.grossRevenueCents ?? 0)}
+            </div>
+            <div className="flex items-center justify-between gap-2 text-2xs font-mono tabular-nums text-muted-foreground">
+              <span>
+                {perf?.comparisonLabel || "Anterior"}: {formatMoney(perf?.prevGrossRevenueCents ?? 0)}
+              </span>
+              {perf?.grossRevenueDeltaPct != null && (
+                <span
+                  className={`inline-flex items-center gap-1 font-semibold ${
+                    perf.grossRevenueDeltaPct >= 0 ? "text-success-strong" : "text-destructive"
+                  }`}
+                >
+                  {perf.grossRevenueDeltaPct >= 0 ? (
+                    <TrendingUp className="size-3" />
                   ) : (
-                    <TrendingDown className="size-3.5" />
+                    <TrendingDown className="size-3" />
                   )}
-                  <span>
-                    {dashboardMetrics.growthPercentage >= 0 ? `+${dashboardMetrics.growthPercentage}%` : `${dashboardMetrics.growthPercentage}%`} vs período anterior
+                  {perf.grossRevenueDeltaPct >= 0
+                    ? `+${perf.grossRevenueDeltaPct}%`
+                    : `${perf.grossRevenueDeltaPct}%`}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* KPI 2: Receita Líquida */}
+          <div className="p-4 rounded-xl bg-muted/40 space-y-2 min-w-0">
+            <span className="text-xs font-medium text-muted-foreground block">
+              {nicheConfig.kpiLabels.netRevenue}
+            </span>
+            <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
+              {formatMoney(perf?.netRevenueCents ?? 0)}
+            </div>
+            <div className="text-2xs font-mono tabular-nums text-muted-foreground">
+              {perf?.comparisonLabel || "Anterior"}: {formatMoney(perf?.prevNetRevenueCents ?? 0)}
+            </div>
+          </div>
+
+          {/* KPI 3: Volume Concluído */}
+          <div className="p-4 rounded-xl bg-muted/40 space-y-2 min-w-0">
+            <span className="text-xs font-medium text-muted-foreground block">
+              {nicheConfig.kpiLabels.volume}
+            </span>
+            <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
+              {perf?.completedCount ?? 0}
+            </div>
+            <div className="flex items-center justify-between gap-2 text-2xs font-mono tabular-nums text-muted-foreground">
+              <span>
+                {perf?.comparisonLabel || "Anterior"}: {perf?.prevCompletedCount ?? 0}
+              </span>
+              {perf?.completedDeltaPct != null && (
+                <span
+                  className={`font-semibold ${
+                    perf.completedDeltaPct >= 0 ? "text-success-strong" : "text-destructive"
+                  }`}
+                >
+                  {perf.completedDeltaPct >= 0
+                    ? `+${perf.completedDeltaPct}%`
+                    : `${perf.completedDeltaPct}%`}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* KPI 4: Ticket Médio */}
+          <div className="p-4 rounded-xl bg-muted/40 space-y-2 min-w-0">
+            <span className="text-xs font-medium text-muted-foreground block">
+              {nicheConfig.kpiLabels.averageTicket}
+            </span>
+            <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
+              {formatMoney(perf?.averageTicketCents ?? 0)}
+            </div>
+            <div className="text-2xs font-mono tabular-nums text-muted-foreground">
+              {perf?.comparisonLabel || "Anterior"}: {formatMoney(perf?.prevAverageTicketCents ?? 0)}
+            </div>
+          </div>
+
+          {/* KPI 5: Cancelamentos & Perda */}
+          <div className="p-4 rounded-xl bg-muted/40 space-y-2 min-w-0">
+            <span className="text-xs font-medium text-muted-foreground block">
+              {nicheConfig.kpiLabels.cancellation}
+            </span>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
+                {perf?.cancelledCount ?? 0}
+              </span>
+              <span className="text-xs font-mono tabular-nums font-semibold text-destructive">
+                {formatMoney(perf?.cancelledLossCents ?? 0)}
+              </span>
+            </div>
+            <div className="text-2xs font-mono tabular-nums text-muted-foreground">
+              {nicheConfig.kpiLabels.cancellationLossSub} ({perf?.cancellationRatePct ?? 0}%)
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── 4. Bloco Analítico: Evolução de Vendas (8 cols) + Saúde Operacional (4 cols) ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div className="lg:col-span-8 min-w-0">
+          <DashboardSalesChart
+            series={salesSeries}
+            revenueLabel={nicheConfig.kpiLabels.grossRevenue}
+            netLabel={nicheConfig.kpiLabels.netRevenue}
+            volumeLabel={nicheConfig.kpiLabels.volume}
+            isLoading={isFetching && salesSeries.length === 0}
+          />
+        </div>
+
+        <div className="lg:col-span-4 p-5 rounded-2xl bg-card flex flex-col justify-between gap-4 min-w-0">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border/40">
+              <div className="flex items-center gap-2">
+                <Activity className="size-4 text-muted-foreground" />
+                <h2 className="text-sm font-bold text-foreground">Saúde Operacional</h2>
+              </div>
+              <Link
+                to={nicheConfig.ordersDestination as any}
+                className="text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+              >
+                Detalhes
+              </Link>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Taxa de cancelamento</span>
+                <span className="font-mono tabular-nums font-semibold text-foreground">
+                  {perf?.cancellationRatePct ?? 0}%
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">{nicheConfig.kpiLabels.slaLabel}</span>
+                <span className="font-mono tabular-nums font-semibold text-foreground">
+                  {perf?.averagePrepMinutes != null ? `${perf.averagePrepMinutes} min` : "--"}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Aguardando pagamento</span>
+                <span className="font-mono tabular-nums font-semibold text-foreground">
+                  {ordersBreakdown?.awaitingPayment ?? 0}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Em andamento / fila</span>
+                <span className="font-mono tabular-nums font-semibold text-foreground">
+                  {(ordersBreakdown?.needsSeparation ?? 0) + (ordersBreakdown?.shippedOrReady ?? 0)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">Caixa do dia</span>
+                <span className="font-mono tabular-nums font-semibold text-foreground">
+                  {dashboardMetrics?.activeCashRegister?.isOpen
+                    ? formatMoney(dashboardMetrics.activeCashRegister.currentBalanceCents || 0)
+                    : "Fechado"}
+                </span>
+              </div>
+
+              {dashboardMetrics?.financialSummary && (
+                <div className="pt-2 border-t border-border/40 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">Lucro líquido (Livro-Caixa)</span>
+                    <span
+                      className={`font-mono tabular-nums font-bold ${
+                        dashboardMetrics.financialSummary.netProfitCents >= 0
+                          ? "text-success-strong"
+                          : "text-destructive"
+                      }`}
+                    >
+                      {formatMoney(dashboardMetrics.financialSummary.netProfitCents)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-2xs text-muted-foreground font-mono tabular-nums">
+                    <span>Entradas: {formatMoney(dashboardMetrics.financialSummary.totalIncomeCents)}</span>
+                    <span>Despesas: {formatMoney(dashboardMetrics.financialSummary.totalExpenseCents)}</span>
+                  </div>
+                </div>
+              )}
+
+              {dashboardMetrics?.catalogSummary && (
+                <div className="flex items-center justify-between text-xs pt-2 border-t border-border/40">
+                  <span className="text-muted-foreground">Catálogo ativo</span>
+                  <span className="font-mono tabular-nums font-semibold text-foreground">
+                    {dashboardMetrics.catalogSummary.activeProductsCount}/{dashboardMetrics.catalogSummary.totalProductsCount}
+                    {dashboardMetrics.catalogSummary.outOfStockCount > 0
+                      ? ` (${dashboardMetrics.catalogSummary.outOfStockCount} zerados)`
+                      : ""}
                   </span>
                 </div>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 pt-3 border-t border-border/40">
-            <Button asChild variant="secondary" size="sm" className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold">
-              <Link to="/workspace/financeiro/caixa">
-                Fluxo de Caixa
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold">
-              <Link to={catalogDetails.path as any}>
-                {semantics.catalogTitle}
+          {/* Checklist Compacto se ainda incompleto */}
+          {setupProgress < 100 && pendingSetupSteps.length > 0 && (
+            <div className="pt-3 border-t border-border/40 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-foreground">
+                  Ativação da loja ({setupProgress}%)
+                </p>
+                <p className="text-2xs text-muted-foreground truncate">
+                  Próximo: {pendingSetupSteps[0]?.label}
+                </p>
+              </div>
+              <Button
+                asChild
+                size="sm"
+                variant="outline"
+                className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <Link to={(pendingSetupSteps[0]?.targetRoute || "/workspace/configuracoes") as any}>
+                  Continuar
+                </Link>
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── 5. Radar Polimórfico do Nicho + Comando Especializado das 6 Verticais ── */}
+      {(nicheId === "real_estate" || nicheId === "automotive" || nicheId === "vehicles" || nicheId === "events") && (
+        <div className="p-5 rounded-2xl bg-card flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              {nicheId === "events"
+                ? "Bilheteria & Check-ins no Período"
+                : nicheId === "automotive" || nicheId === "vehicles"
+                  ? "Valor Geral do Estoque de Veículos (VGV)"
+                  : "Valor Geral de Vendas (VGV da Carteira)"}
+            </span>
+            <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-foreground">
+              {nicheId === "events"
+                ? `${dashboardMetrics?.nicheMetrics?.eventTicketsSoldCount ?? 0} ingresso(s) • ${dashboardMetrics?.nicheMetrics?.eventCheckinsCount ?? 0} check-in(s)`
+                : formatMoney(dashboardMetrics?.nicheMetrics?.vgvActiveCents ?? 0)}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {nicheId === "events"
+                ? "Lotes, ingressos emitidos e portaria sincronizados em tempo real."
+                : `${dashboardMetrics?.nicheMetrics?.activeProposalsCount ?? 0} proposta(s) comercial(is) em negociação ativa.`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Link to={nicheId === "events" ? "/workspace/eventos" : "/workspace/orcamentos"}>
+                {nicheId === "events" ? "Abrir Eventos" : "Ver Negociações"}
               </Link>
             </Button>
           </div>
         </div>
+      )}
 
-        {/* 4 Métricas Táticas Integradas com StatTile Canônico (5/4 cols no Desktop, 12 cols no Mobile) */}
-        <div className="col-span-12 lg:col-span-5 xl:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-3 h-full">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {nicheHighlights.map((item) => (
           <Link
-            to={getOrdersDestination() as any}
-            className="group rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            key={item.label}
+            to={item.to as any}
+            className="p-4 rounded-2xl bg-card hover:bg-muted/40 transition-colors motion-reduce:transition-none space-y-1 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <StatTile
-              label={semantics.ordersLabel}
-              value={`${dashboardMetrics?.ordersTodayCount || 0} hoje`}
-              sublabel={dashboardMetrics?.ordersMonthCount ? `${dashboardMetrics.ordersMonthCount} no mês` : "Operação ativa"}
-              trend="up"
-              className="h-full hover:border-border transition-colors"
-            />
+            <span className="text-xs font-medium text-muted-foreground block">{item.label}</span>
+            <div className="text-xl font-bold font-mono tabular-nums text-foreground">
+              {item.value}
+            </div>
+            <span className="text-2xs text-muted-foreground block">{item.sub}</span>
           </Link>
-
-          <Link
-            to="/workspace/clientes"
-            className="group rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <StatTile
-              label={semantics.customerLabel}
-              value={`+${dashboardMetrics?.newCustomers30d ?? 0}`}
-              sublabel="Novos no mês"
-              trend="up"
-              className="h-full hover:border-border transition-colors"
-            />
-          </Link>
-
-          <Link
-            to="/workspace/financeiro/caixa"
-            className="group rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <StatTile
-              label="Vendas Hoje"
-              value={formatMoney(dashboardMetrics?.salesTodayCents || 0)}
-              sublabel="Receita diária"
-              trend={dashboardMetrics?.salesTodayCents ? "up" : "neutral"}
-              className="h-full hover:border-border transition-colors"
-            />
-          </Link>
-
-          <Link
-            to={catalogDetails.path as any}
-            className="group rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <StatTile
-              label={semantics.stockLabel || semantics.catalogTitle}
-              value={criticalStockCount > 0 ? `${criticalStockCount} alertas` : "Regular"}
-              sublabel={catalogDetails.subtitle}
-              trend={criticalStockCount > 0 ? "down" : "neutral"}
-              trendValue={criticalStockCount > 0 ? "Atenção" : "OK"}
-              className="h-full hover:border-border transition-colors"
-            />
-          </Link>
-        </div>
+        ))}
       </div>
 
-      {/* ── 3. Calendário Sazonal & Inteligência Comercial ── */}
+      {/* ── 5.5 Resumo Multi-Loja & Alertas Acionáveis de Ruptura ── */}
+      {((unitsSummary?.totalUnitsCount || 0) > 1 || (dashboardMetrics?.lowStockItems?.length || 0) > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {(unitsSummary?.totalUnitsCount || 0) > 1 && (
+            <div className="lg:col-span-6 p-5 rounded-2xl bg-card space-y-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/40">
+                <div className="flex items-center gap-2">
+                  <Building2 className="size-4 text-primary" />
+                  <h2 className="text-sm font-bold text-foreground">Resumo das Unidades</h2>
+                </div>
+                <Link
+                  to="/workspace/lojas"
+                  className="text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                >
+                  Gerenciar Lojas
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="p-3 rounded-xl bg-muted/40">
+                  <span className="text-2xs text-muted-foreground block">Online</span>
+                  <span className="text-lg font-bold font-mono tabular-nums text-success-strong">
+                    {unitsSummary?.onlineUnitsCount ?? 0}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl bg-muted/40">
+                  <span className="text-2xs text-muted-foreground block">Pausadas</span>
+                  <span className="text-lg font-bold font-mono tabular-nums text-foreground">
+                    {unitsSummary?.inactiveUnitsCount ?? 0}
+                  </span>
+                </div>
+                <div className="p-3 rounded-xl bg-muted/40 min-w-0">
+                  <span className="text-2xs text-muted-foreground block">Destaque</span>
+                  <span className="text-xs font-bold text-foreground truncate block mt-1">
+                    {unitsSummary?.topUnitLabel || "Empate"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {(dashboardMetrics?.lowStockItems?.length || 0) > 0 && (
+            <div
+              className={`${
+                (unitsSummary?.totalUnitsCount || 0) > 1 ? "lg:col-span-6" : "lg:col-span-12"
+              } p-5 rounded-2xl bg-card space-y-3`}
+            >
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/40">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="size-4 text-warning-strong" />
+                  <h2 className="text-sm font-bold text-foreground">
+                    Ruptura de Estoque ({criticalStockCount})
+                  </h2>
+                </div>
+                <Link
+                  to="/workspace/estoque/alertas"
+                  className="text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+                >
+                  Repor agora
+                </Link>
+              </div>
+              <div className="space-y-2">
+                {(dashboardMetrics?.lowStockItems || []).slice(0, 4).map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 p-2 rounded-xl bg-muted/40 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground truncate">{item.productTitle}</p>
+                      <p className="text-2xs font-mono text-muted-foreground">{item.sku}</p>
+                    </div>
+                    <Badge
+                      variant={item.stockOnHand <= 0 ? "destructive" : "secondary"}
+                      className="font-mono tabular-nums shrink-0"
+                    >
+                      {item.stockOnHand} un.
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── 6. Calendário Sazonal & Inteligência Comercial ── */}
       <SeasonalMarketingCalendarWidget
         cityName={activeStore?.city}
         stateCode={activeStore?.state}
         sector={semantics.nicheId}
       />
 
-      {/* ── 4. Matriz Bilateral: Atividades Reais & Vitrine / Canais Contextuais ── */}
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-4 lg:gap-5 items-stretch">
-        {/* Atividades Recentes do Banco de Dados (8 cols no Desktop, 12 cols no Mobile) */}
-        <Card className="col-span-12 lg:col-span-8 p-5 bg-card rounded-2xl flex flex-col justify-between h-full space-y-4">
+      {/* ── 7. Matriz Bilateral: Atividades Reais Multi-Fonte (8 cols) & Canais (4 cols) ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div className="lg:col-span-8 p-5 bg-card rounded-2xl flex flex-col justify-between gap-4 min-w-0">
           <div className="space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-border/40">
               <div className="flex items-center gap-2">
                 <Clock className="size-4 text-muted-foreground" />
-                <h3 className="font-bold text-sm text-foreground">Atividades</h3>
+                <h2 className="font-bold text-sm text-foreground">Atividades Recentes</h2>
               </div>
-              <Link to={getOrdersDestination() as any} className="text-xs text-foreground font-semibold hover:underline">
-                Ver todos os registros
+              <Link
+                to={nicheConfig.ordersDestination as any}
+                className="text-xs text-foreground font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+              >
+                Ver todos
               </Link>
             </div>
 
             {recentActivities.length === 0 ? (
-              <div className="py-8 text-center space-y-1 rounded-2xl bg-muted/40">
+              <div className="py-8 text-center space-y-1 rounded-xl bg-muted/40">
                 <Clock className="size-6 text-muted-foreground/40 mx-auto mb-1" />
-                <p className="text-xs font-semibold text-muted-foreground">Nenhuma atividade recente</p>
+                <p className="text-xs font-semibold text-muted-foreground">
+                  Nenhuma atividade recente neste período
+                </p>
               </div>
             ) : (
               <div className="space-y-2">
-                {recentActivities.map((act: any) => (
-                  <div
+                {recentActivities.map((act) => (
+                  <Link
                     key={act.id}
-                    className="flex items-center justify-between p-3 rounded-xl bg-muted/40 text-xs hover:bg-muted/70 transition-colors"
+                    to={(act.targetRoute || nicheConfig.ordersDestination) as any}
+                    className="flex items-center justify-between p-3 rounded-xl bg-muted/40 text-xs hover:bg-muted/70 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center shrink-0">
                         <CheckCircle2 className="size-4" />
                       </div>
-                      <div>
-                        <p className="font-semibold text-foreground">{act.title}</p>
-                        <p className="text-muted-foreground text-xs">{act.subtitle}</p>
+                      <div className="min-w-0">
+                        <p className="font-semibold text-foreground truncate">{act.title}</p>
+                        <p className="text-muted-foreground text-xs truncate">{act.subtitle}</p>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <span className="text-xs font-mono tabular-nums text-muted-foreground block">{act.timeDisplay}</span>
-                      {act.totalCents != null && (
-                        <span className="text-xs font-bold font-mono tabular-nums text-foreground">{formatMoney(act.totalCents)}</span>
+                    <div className="text-right shrink-0 pl-2">
+                      <span className="text-xs font-mono tabular-nums text-muted-foreground block">
+                        {act.timeDisplay}
+                      </span>
+                      {act.totalCents != null && act.totalCents > 0 && (
+                        <span className="text-xs font-bold font-mono tabular-nums text-foreground">
+                          {formatMoney(act.totalCents)}
+                        </span>
                       )}
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             )}
           </div>
-        </Card>
+        </div>
 
-        {/* Vitrine & Ferramentas Contextuais da Empresa (4 cols no Desktop, 12 cols no Mobile) */}
-        <Card className="col-span-12 lg:col-span-4 p-5 bg-card rounded-2xl flex flex-col justify-between h-full space-y-4">
+        <div className="lg:col-span-4 p-5 bg-card rounded-2xl flex flex-col justify-between gap-4 min-w-0">
           <div className="space-y-3">
             <div className="flex items-center justify-between pb-3 border-b border-border/40">
               <div className="flex items-center gap-2">
                 <Megaphone className="size-4 text-muted-foreground" />
-                <h3 className="font-bold text-sm text-foreground">Canais</h3>
+                <h2 className="font-bold text-sm text-foreground">Canais & Atalhos</h2>
               </div>
-              <Badge variant="secondary" className="text-xs">Ativo</Badge>
+              <Badge variant="secondary" className="text-xs">
+                Ativo
+              </Badge>
             </div>
 
             <div className="space-y-2 pt-1">
-              {channelLinks.map((link, idx) => {
+              {nicheConfig.channelLinks.map((link) => {
                 const Icon = link.icon;
                 return (
                   <Link
-                    key={idx}
+                    key={link.path + link.label}
                     to={link.path as any}
-                    className="flex items-center justify-between p-3 rounded-xl bg-muted/40 hover:bg-muted text-xs font-medium transition-colors group h-11 min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex items-center justify-between p-3 rounded-xl bg-muted/40 hover:bg-muted text-xs font-medium transition-colors motion-reduce:transition-none group h-11 min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <div className="flex items-center gap-3">
-                      <Icon className="size-4 text-muted-foreground group-hover:text-foreground transition-colors" />
-                      <span className="text-foreground">{link.label}</span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Icon className="size-4 text-muted-foreground group-hover:text-foreground transition-colors motion-reduce:transition-none shrink-0" />
+                      <span className="text-foreground truncate">{link.label}</span>
                     </div>
-                    <ArrowUpRight className="size-3.5 text-muted-foreground group-hover:text-foreground transition-colors" />
+                    <ArrowUpRight className="size-3.5 text-muted-foreground group-hover:text-foreground transition-colors motion-reduce:transition-none shrink-0" />
                   </Link>
                 );
               })}
             </div>
           </div>
-        </Card>
+
+          <Link
+            to="/workspace/lojas"
+            className="flex items-center justify-between p-3 rounded-xl bg-muted/60 hover:bg-muted text-xs font-semibold transition-colors motion-reduce:transition-none h-11 min-h-11 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Store className="size-4 text-primary shrink-0" />
+              <span className="text-foreground truncate">
+                {(unitsSummary?.totalUnitsCount || 0) > 1
+                  ? `Gerenciar ${unitsSummary?.totalUnitsCount} Lojas`
+                  : "Lojas & Unidades"}
+              </span>
+            </div>
+            <ArrowUpRight className="size-3.5 text-muted-foreground shrink-0" />
+          </Link>
+        </div>
       </div>
 
-      {/* ── 5. Departamentos Corporativos Universais (Visão 360° da Empresa) ── */}
+      {/* ── 8. Departamentos 100% Contextuais por Nicho (Zero Vazamento Semântico) ── */}
       <div className="p-5 rounded-2xl bg-card space-y-4">
         <div className="flex items-center justify-between pb-2 border-b border-border/40">
-          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+          <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <Layers className="size-4 text-muted-foreground" />
             <span>Departamentos</span>
-          </h3>
+          </h2>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 pt-1">
-          {/* 1. App Oficial & Marca */}
-          <Link
-            to="/workspace/configuracoes/pwa"
-            search={{ tab: undefined }}
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
-              <Megaphone className="size-4" />
-            </div>
-            <div>
-              <p className="font-semibold text-xs text-foreground">App Oficial</p>
-              <p className="text-xs text-muted-foreground">Marca e Catálogo</p>
-            </div>
-          </Link>
-
-          {/* 2. Comercial & Vendas */}
-          <Link
-            to={getOrdersDestination()}
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
-              <ShoppingBag className="size-4" />
-            </div>
-            <div>
-              <p className="font-semibold text-xs text-foreground">
-                {unifiedNicheId === "automotive" || unifiedNicheId === "accounting" || semantics.nicheId === "vehicles" || semantics.nicheId === "tech_repair"
-                  ? "Operação & OS"
-                  : semantics.nicheId === "tourism"
-                  ? "Comercial"
-                  : "Vendas"}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {unifiedNicheId === "automotive" || unifiedNicheId === "accounting" || semantics.nicheId === "vehicles" || semantics.nicheId === "tech_repair"
-                  ? "Ordens de Serviço"
-                  : semantics.nicheId === "tourism"
-                  ? "Funil & CRM"
-                  : "Pedidos & PDV"}
-              </p>
-            </div>
-          </Link>
-
-          {/* 3. Financeiro & Caixa */}
-          <Link
-            to="/workspace/financeiro/caixa"
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
-              <DollarSign className="size-4" />
-            </div>
-            <div>
-              <p className="font-semibold text-xs text-foreground">Financeiro</p>
-              <p className="text-xs text-muted-foreground">Caixa e Docs</p>
-            </div>
-          </Link>
-
-          {/* 4. RH & Equipe */}
-          <Link
-            to="/workspace/configuracoes/equipe"
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
-              <Users className="size-4" />
-            </div>
-            <div>
-              <p className="font-semibold text-xs text-foreground">Equipe</p>
-              <p className="text-xs text-muted-foreground">RH e Acessos</p>
-            </div>
-          </Link>
-
-          {/* 5. Operação Vertical */}
-          <Link
-            to={semantics.nicheId === "tourism" ? "/workspace/turismo/viagens" : "/workspace/estoque"}
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
-              {semantics.nicheId === "tourism" ? <Plane className="size-4" /> : <Package className="size-4" />}
-            </div>
-            <div>
-              <p className="font-semibold text-xs text-foreground">
-                {semantics.nicheId === "tourism" ? "Viagens" : "Logística"}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {semantics.nicheId === "tourism" ? "Embarques" : "Estoque"}
-              </p>
-            </div>
-          </Link>
-
-          {/* 6. Configurações */}
-          <Link
-            to="/workspace/configuracoes"
-            className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
-              <Store className="size-4" />
-            </div>
-            <div>
-              <p className="font-semibold text-xs text-foreground">Configurações</p>
-              <p className="text-xs text-muted-foreground">Empresa</p>
-            </div>
-          </Link>
+          {nicheConfig.departments.map((dept) => {
+            const DeptIcon = dept.icon;
+            return (
+              <Link
+                key={dept.id}
+                to={dept.path as any}
+                search={dept.search as any}
+                className="p-4 rounded-2xl bg-muted/40 hover:bg-muted transition-colors motion-reduce:transition-none text-left group flex flex-col justify-between min-h-24 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <div className="size-9 rounded-xl bg-card text-foreground flex items-center justify-center mb-3">
+                  <DeptIcon className="size-4" />
+                </div>
+                <div>
+                  <p className="font-semibold text-xs text-foreground">{dept.title}</p>
+                  <p className="text-xs text-muted-foreground">{dept.subtitle}</p>
+                </div>
+              </Link>
+            );
+          })}
         </div>
       </div>
 

@@ -251,6 +251,8 @@ export async function pushOrderUpdateToOriginMarketplace(params: {
   carrierName?: string;
   trackingUrl?: string;
   cancellationReason?: string;
+  extraPrepMinutes?: number;
+  removedItemsNote?: string;
   fetchImpl?: typeof fetch;
 }): Promise<{ dispatched: boolean; platform?: string; ok: boolean; message: string }> {
   const supabase = getServerClient();
@@ -304,11 +306,17 @@ export async function pushOrderUpdateToOriginMarketplace(params: {
       });
 
       if (extOrder?.id) {
+        const nextRaw = {
+          ...((extOrder.raw_payload && typeof extOrder.raw_payload === "object" ? extOrder.raw_payload : {}) as Record<string, any>),
+          ...(params.extraPrepMinutes ? { last_sla_extension_minutes: params.extraPrepMinutes, last_sla_extended_at: new Date().toISOString() } : {}),
+          ...(params.removedItemsNote ? { last_partial_cancel_note: params.removedItemsNote, last_partial_cancel_at: new Date().toISOString() } : {}),
+        };
         await supabase
           .from("marketplace_external_orders")
           .update({
             external_status: res.ok ? params.targetStatus : extOrder.external_status,
             ...(params.cancellationReason ? { cancellation_reason: params.cancellationReason } : {}),
+            raw_payload: nextRaw,
             updated_at: new Date().toISOString(),
           })
           .eq("id", extOrder.id);
@@ -318,6 +326,18 @@ export async function pushOrderUpdateToOriginMarketplace(params: {
     }
 
     if (platform === "mercadolivre") {
+      if (extOrder?.id && (params.extraPrepMinutes || params.removedItemsNote)) {
+        const nextRaw = {
+          ...((extOrder.raw_payload && typeof extOrder.raw_payload === "object" ? extOrder.raw_payload : {}) as Record<string, any>),
+          ...(params.extraPrepMinutes ? { last_sla_extension_minutes: params.extraPrepMinutes } : {}),
+          ...(params.removedItemsNote ? { last_partial_cancel_note: params.removedItemsNote } : {}),
+        };
+        await supabase
+          .from("marketplace_external_orders")
+          .update({ raw_payload: nextRaw, updated_at: new Date().toISOString() })
+          .eq("id", extOrder.id)
+          .then(() => {}, () => {});
+      }
       const st = params.targetStatus.toLowerCase();
       if (st === "cancelled" || st === "canceled") {
         const res = await fetchWithExponentialBackoff(

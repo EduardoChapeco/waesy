@@ -318,8 +318,31 @@ export const convertProposalToTrip = createServerFn({ method: "POST" })
 
     const result = rpcResult as any;
 
-    // Garante propagação complementar sem sobrescrever os campos específicos da opção aceita
+    // Propaga location_id da cotação de origem para a venda/viagem criada (Multi-Loja Turismo)
     const propAny = proposal as any;
+    if (result.trip_id) {
+      let resolvedQuoteLocationId: string | null = propAny.location_id || null;
+      if (!resolvedQuoteLocationId && propAny.quote_id) {
+        const { data: originQuote } = await supabase
+          .from("travel_quotes")
+          .select("location_id")
+          .eq("id", propAny.quote_id)
+          .eq("store_id", effectiveStoreId)
+          .maybeSingle()
+          .then((r) => r, () => ({ data: null as any }));
+        resolvedQuoteLocationId = originQuote?.location_id || null;
+      }
+      if (resolvedQuoteLocationId) {
+        await supabase
+          .from("travel_sales")
+          .update({ location_id: resolvedQuoteLocationId })
+          .eq("id", result.trip_id)
+          .eq("store_id", effectiveStoreId)
+          .then(() => {}, () => {});
+      }
+    }
+
+    // Garante propagação complementar sem sobrescrever os campos específicos da opção aceita
     const acceptedOptionId = result.selected_option_id ?? propAny.accepted_option_id ?? null;
     const acceptedOption =
       acceptedOptionId && Array.isArray(propAny.options)

@@ -152,9 +152,12 @@ export default function WorkspaceSocialStudioPage() {
     if (!prod) return;
 
     const formattedPrice = formatMoney(prod.price_cents || 0);
-    const maxInstallments = prod.attributes?.max_installments || 3;
+    const maxInstallments = Math.max(1, Number(prod.attributes?.max_installments) || 1);
     const installmentCents = Math.round((prod.price_cents || 0) / maxInstallments);
-    const formattedInstallments = `${maxInstallments}x sem juros de ${formatMoney(installmentCents)}`;
+    const formattedInstallments =
+      maxInstallments > 1
+        ? `${maxInstallments}x de ${formatMoney(installmentCents)}`
+        : `À vista ${formattedPrice}`;
     const img = prod.images?.[0] || prod.image_url || imageUrl;
 
     setTitle(prod.title || "Produto");

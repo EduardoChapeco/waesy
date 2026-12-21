@@ -9,6 +9,11 @@ import {
   Link2,
   FileText,
   ShieldAlert,
+  MapPin,
+  Eye,
+  Mail,
+  ClipboardList,
+  FolderKanban,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -18,11 +23,26 @@ import {
   SAC_FUNCTION_ROLES,
 } from "@/lib/entity-trace-hash";
 import { computeTaskSlaState, resolveTagTokenClasses } from "@/lib/tasks/pipe-engine";
-import { CONTEXT_TYPE_LABELS, type WorkspaceTask, type TaskPriority } from "./task-types";
+import {
+  CARD_COLOR_PRESETS,
+  normalizeTaskCardCover,
+  normalizeTaskLocation,
+  resolveCardColorPreset,
+  type WorkspaceTaskLabel,
+} from "@/lib/tasks/card-appearance";
+import {
+  CONTEXT_TYPE_LABELS,
+  type WorkspaceProject,
+  type WorkspaceTask,
+  type TaskPriority,
+} from "./task-types";
 
 interface TaskItemCardProps {
   task: WorkspaceTask;
   stageSlaMinutes?: number | null;
+  labelsCatalog?: WorkspaceTaskLabel[];
+  projectsCatalog?: WorkspaceProject[];
+  showProjectBadge?: boolean;
   draggableCard?: boolean;
   onToggleStatus: (task: WorkspaceTask) => void;
   onToggleMyDay: (task: WorkspaceTask) => void;
@@ -40,6 +60,9 @@ const PRIORITY_CONFIG: Record<TaskPriority, { label: string; className: string }
 export function TaskItemCard({
   task,
   stageSlaMinutes,
+  labelsCatalog = [],
+  projectsCatalog = [],
+  showProjectBadge = false,
   draggableCard = false,
   onToggleStatus,
   onToggleMyDay,
@@ -49,6 +72,47 @@ export function TaskItemCard({
   const isDone = task.status === "done";
   const priorityInfo = PRIORITY_CONFIG[task.priority] || PRIORITY_CONFIG.medium;
   const cf = (task.custom_fields || {}) as Record<string, any>;
+
+  const resolvedCover = React.useMemo(
+    () => normalizeTaskCardCover(task.card_cover || cf.card_cover),
+    [task.card_cover, cf.card_cover],
+  );
+  const coverPreset = resolvedCover?.colorToken
+    ? resolveCardColorPreset(resolvedCover.colorToken)
+    : null;
+  const isFullColorCover = Boolean(
+    resolvedCover && resolvedCover.mode === "full" && resolvedCover.kind === "color" && coverPreset,
+  );
+
+  const resolvedLocation = React.useMemo(
+    () => normalizeTaskLocation(task.location || cf.location),
+    [task.location, cf.location],
+  );
+
+  const resolvedLabels = React.useMemo(() => {
+    const ids = Array.isArray(task.label_ids) && task.label_ids.length > 0
+      ? task.label_ids
+      : Array.isArray(cf.label_ids)
+        ? cf.label_ids
+        : [];
+    if (ids.length === 0 || labelsCatalog.length === 0) return [];
+    const byId = new Map(labelsCatalog.map((l) => [l.id, l]));
+    return ids.map((id) => byId.get(id)).filter((x): x is WorkspaceTaskLabel => Boolean(x));
+  }, [task.label_ids, cf.label_ids, labelsCatalog]);
+
+  const resolvedProject = React.useMemo(() => {
+    if (!showProjectBadge) return null;
+    const pid = task.project_id || cf.project_id;
+    if (!pid) return null;
+    return projectsCatalog.find((p) => p.id === pid) || null;
+  }, [showProjectBadge, task.project_id, cf.project_id, projectsCatalog]);
+
+  const watchersCount = Array.isArray(task.watcher_ids)
+    ? task.watcher_ids.length
+    : Array.isArray(cf.watcher_ids)
+      ? cf.watcher_ids.length
+      : 0;
+  const sourceChannel = task.source_channel || cf.source_channel || "manual";
 
   const checklists = task.workspace_task_checklists || [];
   const completedChecklists = checklists.filter((c) => c.is_completed).length;
@@ -121,12 +185,42 @@ export function TaskItemCard({
       }}
       onClick={() => onClick(task)}
       className={cn(
-        "group relative flex items-start justify-between gap-2 p-4 rounded-2xl bg-card border border-border/60 hover:border-border transition-colors motion-reduce:transition-none cursor-pointer select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "group relative flex flex-col rounded-2xl border transition-colors motion-reduce:transition-none cursor-pointer select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        isFullColorCover && coverPreset
+          ? cn(coverPreset.fullCardClass, coverPreset.fullBorderClass)
+          : "bg-card border-border/60 hover:border-border",
+        task.active_editor && "border-success/50 ring-1 ring-success/30",
         draggableCard && "active:cursor-grabbing",
         isDone && "opacity-60",
         className
       )}
     >
+      {/* Capa de Imagem (aspect-video fixo => CLS = 0) */}
+      {resolvedCover && resolvedCover.kind === "image" && resolvedCover.imageUrl && (
+        <div className="w-full aspect-video bg-muted overflow-hidden border-b border-border/40">
+          <img
+            src={resolvedCover.imageUrl}
+            alt={task.title}
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />
+        </div>
+      )}
+
+      {/* Faixa de Capa de Cor no Topo (Header Strip) */}
+      {resolvedCover && resolvedCover.mode === "header" && resolvedCover.kind === "color" && coverPreset && (
+        <div className={cn("h-2 w-full", coverPreset.headerBarClass)} />
+      )}
+
+      {/* Presença em Tempo Real (absorvida do TaskCard widget) */}
+      {task.active_editor && (
+        <div className="px-4 pt-2 flex items-center gap-1 text-2xs font-mono font-semibold text-success">
+          <span className="size-2 rounded-full bg-success shrink-0" />
+          <span className="truncate">{task.active_editor.name.split(" ")[0]} editando agora</span>
+        </div>
+      )}
+
+      <div className="flex items-start justify-between gap-2 p-4">
       {/* Lado Esquerdo: Checkbox Tátil & Conteúdo */}
       <div className="flex items-start gap-2 min-w-0 flex-1">
         {/* Botão de Conclusão com Touch Target 44px */}
@@ -154,6 +248,32 @@ export function TaskItemCard({
 
         {/* Título e Metadados */}
         <div className="space-y-2 min-w-0 flex-1">
+          {/* Etiquetas (Labels) Coloridas por Token */}
+          {resolvedLabels.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              {resolvedLabels.slice(0, 4).map((lbl) => {
+                const lp = CARD_COLOR_PRESETS[lbl.color_token] || CARD_COLOR_PRESETS.primary;
+                return (
+                  <span
+                    key={lbl.id}
+                    className={cn(
+                      "inline-flex items-center gap-1 px-2 py-0 h-5 rounded-md border text-3xs font-semibold",
+                      lp.labelPillClass,
+                    )}
+                  >
+                    <span className={cn("size-1.5 rounded-full shrink-0", lp.dotClass)} />
+                    <span className="truncate max-w-28">{lbl.name}</span>
+                  </span>
+                );
+              })}
+              {resolvedLabels.length > 4 && (
+                <span className="px-2 py-0 h-5 inline-flex items-center rounded-md bg-muted text-muted-foreground text-3xs font-mono font-semibold">
+                  +{resolvedLabels.length - 4}
+                </span>
+              )}
+            </div>
+          )}
+
           <div className="flex items-start gap-1 flex-wrap">
             {task.task_code && (
               <span className="px-2 py-0 rounded bg-muted text-muted-foreground font-mono text-2xs font-semibold shrink-0">
@@ -303,6 +423,44 @@ export function TaskItemCard({
                 </span>
               )}
 
+              {resolvedLocation && (
+                <span
+                  className="inline-flex items-center gap-1 max-w-32 truncate"
+                  title={resolvedLocation.label || resolvedLocation.address}
+                >
+                  <MapPin className="size-3 shrink-0 text-primary" />
+                  <span className="truncate">{resolvedLocation.label || resolvedLocation.city || resolvedLocation.address}</span>
+                </span>
+              )}
+
+              {watchersCount > 0 && (
+                <span className="inline-flex items-center gap-1 tabular-nums" title={`${watchersCount} observador(es)`}>
+                  <Eye className="size-3" />
+                  {watchersCount}
+                </span>
+              )}
+
+              {sourceChannel === "email" && (
+                <span className="inline-flex items-center gap-1 px-2 py-0 rounded-md bg-info/15 text-info text-3xs font-semibold">
+                  <Mail className="size-3" />
+                  <span>E-mail</span>
+                </span>
+              )}
+
+              {sourceChannel === "form" && (
+                <span className="inline-flex items-center gap-1 px-2 py-0 rounded-md bg-primary/15 text-primary text-3xs font-semibold">
+                  <ClipboardList className="size-3" />
+                  <span>Formulário</span>
+                </span>
+              )}
+
+              {resolvedProject && (
+                <span className="inline-flex items-center gap-1 px-2 py-0 rounded-md bg-muted text-foreground text-3xs font-medium max-w-28">
+                  <FolderKanban className="size-3 shrink-0 text-primary" />
+                  <span className="truncate">{resolvedProject.name}</span>
+                </span>
+              )}
+
               {task.context_type !== "general" && (
                 <span className="px-2 py-0 rounded-md bg-muted/60 text-3xs text-foreground/80">
                   {CONTEXT_TYPE_LABELS[task.context_type] || task.context_type}
@@ -348,6 +506,7 @@ export function TaskItemCard({
       >
         <Star className={cn("size-4", task.is_my_day && "fill-warning text-warning-strong")} />
       </button>
+      </div>
     </div>
   );
 }

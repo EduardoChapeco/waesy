@@ -902,7 +902,135 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
     });
 
     const { loadPublicCmsCollectionsInternal } = await import("@/services/cms-collections.functions");
-    const cmsCollections = await loadPublicCmsCollectionsInternal(getServerClient(), storeId);
+    const adminDb = getServerClient();
+    const [cmsCollections, unitsQueryRes, overridesRes, franchiseNetworkRes] = await Promise.all([
+      loadPublicCmsCollectionsInternal(adminDb, storeId),
+      adminDb
+        .from("store_locations")
+        .select("*")
+        .eq("store_id", storeId)
+        .eq("is_active", true)
+        .order("is_primary", { ascending: false })
+        .order("created_at", { ascending: true })
+        .then((r) => r, () => ({ data: [] as any[] })),
+      adminDb
+        .from("location_product_overrides")
+        .select("location_id, product_id, is_available, paused_until, price_override_cents, prep_time_minutes")
+        .eq("store_id", storeId)
+        .is("variant_id", null)
+        .then((r) => r, () => ({ data: [] as any[] })),
+      adminDb
+        .from("franchise_networks")
+        .select("id, name, slug")
+        .or(`master_catalog_store_id.eq.${storeId},app_slug.eq.${storeRow.slug}`)
+        .eq("is_active", true)
+        .maybeSingle()
+        .then((r) => r, () => ({ data: null as any })),
+    ]);
+
+    const appUnits: any[] = ((unitsQueryRes?.data || []) as any[])
+      .filter((u) => u.expose_in_brand_app !== false)
+      .map((u) => {
+        const pauseUntilMs = u.emergency_pause_until ? new Date(u.emergency_pause_until).getTime() : 0;
+        const effectiveStatus =
+          u.operational_status === "inactive" || u.operational_status === "closed"
+            ? u.operational_status
+            : u.operational_status === "paused" || pauseUntilMs > Date.now()
+              ? "paused"
+              : "online";
+        return {
+          id: String(u.id),
+          label: String(u.label || storeRow.name),
+          slug: String(u.slug || u.id),
+          is_primary: Boolean(u.is_primary),
+          store_id: storeId,
+          store_slug: storeRow.slug,
+          is_franchise: false,
+          city: u.city || storeRow.city || null,
+          state: u.state || storeRow.state || null,
+          street: u.street || null,
+          number: u.number || null,
+          neighborhood: u.neighborhood || null,
+          logo_url: u.logo_url || resolvedLogo,
+          cover_url: u.cover_url || resolvedBanner,
+          description: u.description || storeRow.description || null,
+          whatsapp_number: u.whatsapp_number || settings.whatsapp_phone || storeRow.phone || null,
+          min_order_cents: typeof u.min_order_cents === "number" ? u.min_order_cents : 0,
+          operational_status: effectiveStatus,
+          accepts_delivery: u.accepts_delivery !== false,
+          accepts_pickup: u.accepts_pickup !== false,
+          inventory_location_id: u.inventory_location_id || null,
+          working_hours: u.working_hours || null,
+        };
+      });
+
+    // Se a loja for a rede Franqueadora, inclui franqueados expostos no App da Rede
+    if (franchiseNetworkRes?.data?.id) {
+      const { data: fUnits } = await adminDb
+        .from("franchise_units")
+        .select("id, unit_code, brand_label, territory_city, territory_state, status, store_id, stores(id, name, slug, logo_url, banner_url, phone, city, state, settings)")
+        .eq("network_id", franchiseNetworkRes.data.id)
+        .eq("status", "active")
+        .eq("expose_in_network_app", true)
+        .then((r) => r, () => ({ data: [] as any[] }));
+
+      for (const fu of (fUnits || []) as any[]) {
+        const fs = Array.isArray(fu.stores) ? fu.stores[0] : fu.stores;
+        if (!fs || fs.id === storeId) continue;
+        const pauseUntil = fs.settings?.emergency_pause_until;
+        const isPaused = Boolean(pauseUntil && new Date(pauseUntil).getTime() > Date.now());
+        appUnits.push({
+          id: `franchise:${fu.id}`,
+          label: String(fu.brand_label || fs.name || fu.unit_code),
+          slug: String(fs.slug || fu.unit_code),
+          is_primary: false,
+          store_id: fs.id,
+          store_slug: fs.slug,
+          is_franchise: true,
+          city: fu.territory_city || fs.city || null,
+          state: fu.territory_state || fs.state || null,
+          logo_url: fs.logo_url || resolvedLogo,
+          cover_url: fs.banner_url || resolvedBanner,
+          whatsapp_number: fs.phone || null,
+          min_order_cents: 0,
+          operational_status: isPaused ? "paused" : "online",
+          accepts_delivery: true,
+          accepts_pickup: true,
+          inventory_location_id: null,
+        });
+      }
+    }
+
+    // Mapa de overrides de produto por location_id
+    const unitOverrides: Record<string, Record<string, any>> = {};
+    for (const ov of (overridesRes?.data || []) as any[]) {
+      if (!unitOverrides[ov.location_id]) unitOverrides[ov.location_id] = {};
+      unitOverrides[ov.location_id][ov.product_id] = {
+        is_available: ov.is_available !== false,
+        paused_until: ov.paused_until || null,
+        price_override_cents: typeof ov.price_override_cents === "number" ? ov.price_override_cents : null,
+        prep_time_minutes: typeof ov.prep_time_minutes === "number" ? ov.prep_time_minutes : null,
+      };
+    }
+
+    // Mapa de saldo de estoque por inventory_location_id -> product_id
+    const invLocIds = Array.from(
+      new Set(appUnits.map((u) => u.inventory_location_id).filter(Boolean)),
+    ) as string[];
+    const unitInventories: Record<string, Record<string, number>> = {};
+    if (invLocIds.length > 0) {
+      const { data: invRows } = await adminDb
+        .from("product_location_inventories")
+        .select("location_id, product_id, stock_qty")
+        .eq("store_id", storeId)
+        .in("location_id", invLocIds)
+        .then((r) => r, () => ({ data: [] as any[] }));
+      for (const row of (invRows || []) as any[]) {
+        if (!unitInventories[row.location_id]) unitInventories[row.location_id] = {};
+        unitInventories[row.location_id][row.product_id] =
+          (unitInventories[row.location_id][row.product_id] || 0) + Number(row.stock_qty || 0);
+      }
+    }
 
     return {
       store: {
@@ -1016,6 +1144,9 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
           : [100000, 250000, 500000],
         allow_custom_amount: Boolean(g.allow_custom_amount),
       })),
+      units: appUnits,
+      unitOverrides,
+      unitInventories,
     };
   });
 

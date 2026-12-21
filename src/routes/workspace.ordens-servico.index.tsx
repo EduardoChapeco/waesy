@@ -42,6 +42,7 @@ import {
   updateServiceOrderStatus,
 } from "@/services/service-orders.functions";
 import { getStoreSettings } from "@/services/store.functions";
+import { listStoreUnitsOverviewFn } from "@/services/multi-store.functions";
 import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 import { cn } from "@/lib/utils";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
@@ -83,6 +84,8 @@ const STATUS_META: Record<
 function WorkspaceServiceOrdersPage() {
   const [orders, setOrders] = useState<any[]>([]);
   const [activeStore, setActiveStore] = useState<any>(null);
+  const [storeUnits, setStoreUnits] = useState<any[]>([]);
+  const [selectedLocationId, setSelectedLocationId] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -113,8 +116,17 @@ function WorkspaceServiceOrdersPage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const current = await getStoreSettings();
+      const [current, unitsData] = await Promise.all([
+        getStoreSettings(),
+        listStoreUnitsOverviewFn().catch(() => []),
+      ]);
       setActiveStore(current);
+      const unitsList = Array.isArray(unitsData) ? unitsData : [];
+      setStoreUnits(unitsList);
+      if (!selectedLocationId && unitsList.length > 0) {
+        const primary = unitsList.find((u: any) => u.is_primary) || unitsList[0];
+        if (primary?.id) setSelectedLocationId(primary.id);
+      }
       if (!current?.id) {
         setOrders([]);
         return;
@@ -207,6 +219,7 @@ function WorkspaceServiceOrdersPage() {
         await createServiceOrder({
           data: {
             store_id: activeStore.id,
+            location_id: selectedLocationId || null,
             client_name: customerName.trim(),
             client_phone: customerPhone.trim(),
             equipment_name:
@@ -546,6 +559,24 @@ function WorkspaceServiceOrdersPage() {
                 />
               </div>
             </div>
+
+            {!editingOrder && storeUnits.length > 1 && (
+              <div className="space-y-2">
+                <Label className="text-xs font-semibold">Unidade / Filial</Label>
+                <Select value={selectedLocationId} onValueChange={setSelectedLocationId}>
+                  <SelectTrigger className="h-11 min-h-11 text-sm">
+                    <SelectValue placeholder="Selecione a unidade" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {storeUnits.map((u: any) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.label || u.name} {u.city ? `• ${u.city}` : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             {isAutomotive ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

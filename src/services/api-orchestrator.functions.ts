@@ -793,11 +793,13 @@ export async function recordKeyUsage(keyId: string): Promise<void> {
 export async function recordAiTelemetry(entry: {
   callId?: string;
   task: string;
+  module?: string;
   provider: ApiProvider;
   model: string;
   latencyMs: number;
   inputTokens?: number;
   outputTokens?: number;
+  costUsd?: number;
   status: "success" | "error" | "fallback_recovered";
   fallbackUsed?: boolean;
   fallbackFrom?: string;
@@ -807,16 +809,25 @@ export async function recordAiTelemetry(entry: {
 }): Promise<void> {
   try {
     const supabase = getServerClient();
+    const inTokens = Math.max(0, Math.round(entry.inputTokens || 0));
+    const outTokens = Math.max(0, Math.round(entry.outputTokens || 0));
+    const totalTokens = inTokens + outTokens;
+    const computedCostUsd =
+      typeof entry.costUsd === "number" && Number.isFinite(entry.costUsd)
+        ? Number(entry.costUsd.toFixed(6))
+        : Number(((inTokens / 1_000_000) * 0.25 + (outTokens / 1_000_000) * 0.6).toFixed(6));
+
     await supabase.from("ai_telemetry_logs").insert({
       call_id: entry.callId || `call-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       task: entry.task,
-      module: "omni_mining_orchestrator",
+      module: entry.module || "unified_ai_orchestrator",
       provider: entry.provider,
       model: entry.model,
       latency_ms: entry.latencyMs,
-      input_tokens: entry.inputTokens || 0,
-      output_tokens: entry.outputTokens || 0,
-      total_tokens: (entry.inputTokens || 0) + (entry.outputTokens || 0),
+      input_tokens: inTokens,
+      output_tokens: outTokens,
+      total_tokens: totalTokens,
+      cost_usd: computedCostUsd,
       status: entry.status,
       fallback_used: entry.fallbackUsed ?? false,
       fallback_from: entry.fallbackFrom || null,
@@ -1286,14 +1297,24 @@ export async function executeUnifiedAiCall(
         content: string,
         model: string,
         parsedJson?: any,
+        usage?: { inputTokens?: number; outputTokens?: number },
       ): Promise<UnifiedAiResult> => {
         await recordKeyUsage(keyInfo.id);
         const latencyMs = Date.now() - callStartTime;
+        const estIn = Math.max(1, Math.ceil(((systemPrompt?.length || 0) + userPrompt.length) / 4));
+        const estOut = Math.max(1, Math.ceil(content.length / 4));
+        const inputTokens =
+          typeof usage?.inputTokens === "number" && usage.inputTokens > 0 ? usage.inputTokens : estIn;
+        const outputTokens =
+          typeof usage?.outputTokens === "number" && usage.outputTokens > 0 ? usage.outputTokens : estOut;
         await recordAiTelemetry({
           task: options.taskType || options.feature || "unified_call",
+          module: options.feature || options.taskType || "unified_ai_orchestrator",
           provider,
           model,
           latencyMs,
+          inputTokens,
+          outputTokens,
           status: errors.length > 0 ? "fallback_recovered" : "success",
           fallbackUsed: errors.length > 0,
           fallbackFrom: errors.length > 0 ? errors[0] : undefined,
@@ -1445,7 +1466,10 @@ export async function executeUnifiedAiCall(
               ? extractJsonFromAiText(content)
               : undefined;
 
-          return await finalizeSuccess(content, activeOrModel, parsedJson);
+          return await finalizeSuccess(content, activeOrModel, parsedJson, {
+            inputTokens: Number(data?.usage?.prompt_tokens || 0),
+            outputTokens: Number(data?.usage?.completion_tokens || 0),
+          });
         }
 
         if (provider === "groq") {
@@ -1582,7 +1606,10 @@ export async function executeUnifiedAiCall(
             }
           }
 
-          return await finalizeSuccess(content, activeGroqModel, parsedJson);
+          return await finalizeSuccess(content, activeGroqModel, parsedJson, {
+            inputTokens: Number(data?.usage?.prompt_tokens || 0),
+            outputTokens: Number(data?.usage?.completion_tokens || 0),
+          });
         }
 
         if (provider === "gemini") {
@@ -1713,7 +1740,10 @@ export async function executeUnifiedAiCall(
               ? extractJsonFromAiText(content)
               : undefined;
 
-          const finalized = await finalizeSuccess(content, activeGeminiModel, parsedJson);
+          const finalized = await finalizeSuccess(content, activeGeminiModel, parsedJson, {
+            inputTokens: Number(data?.usageMetadata?.promptTokenCount || 0),
+            outputTokens: Number(data?.usageMetadata?.candidatesTokenCount || 0),
+          });
           return groundingSources.length > 0 ? { ...finalized, groundingSources } : finalized;
         }
 
@@ -1778,7 +1808,10 @@ export async function executeUnifiedAiCall(
               ? extractJsonFromAiText(content)
               : undefined;
 
-          return await finalizeSuccess(content, model, parsedJson);
+          return await finalizeSuccess(content, model, parsedJson, {
+            inputTokens: Number(data?.usage?.prompt_tokens || 0),
+            outputTokens: Number(data?.usage?.completion_tokens || 0),
+          });
         }
 
         if (provider === "anthropic") {
@@ -1861,7 +1894,10 @@ export async function executeUnifiedAiCall(
               ? extractJsonFromAiText(content)
               : undefined;
 
-          return await finalizeSuccess(content, activeModel, parsedJson);
+          return await finalizeSuccess(content, activeModel, parsedJson, {
+            inputTokens: Number(data?.usage?.input_tokens || 0),
+            outputTokens: Number(data?.usage?.output_tokens || 0),
+          });
         }
       } catch (err: any) {
         if (keyInfo?.id) {

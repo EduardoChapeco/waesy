@@ -14,8 +14,12 @@ import {
   ArrowDown,
   ShieldAlert,
   Layers,
+  Palette,
+  MapPin,
+  FolderKanban,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SearchableSelect, type SearchableOption } from "@/components/ui/searchable-select";
@@ -25,15 +29,28 @@ import { cn } from "@/lib/utils";
 import type { KanbanStageDTO } from "@/services/kanban-config.functions";
 import type {
   TaskAttachmentItem,
+  TaskCardCover,
   TaskContextType,
   TaskLinkItem,
   TaskLinkedDocument,
+  TaskLocationData,
   TaskPriority,
   TaskQuickDocument,
   TaskWorkspaceResources,
+  WorkspaceProject,
+  WorkspaceTask,
+  WorkspaceTaskLabel,
 } from "./task-types";
+import { TaskCardCoverPicker } from "./task-card-cover-picker";
+import { TaskLabelPicker } from "./task-label-picker";
+import { TaskLocationPicker } from "./task-location-picker";
+import { CARD_COLOR_PRESETS } from "@/lib/tasks/card-appearance";
 import { CONTEXT_TYPE_LABELS } from "./task-types";
-import { createWorkspaceTask, searchTaskLinkableEntities } from "@/services/tasks.functions";
+import {
+  createTaskFromTemplate,
+  createWorkspaceTask,
+  searchTaskLinkableEntities,
+} from "@/services/tasks.functions";
 import {
   resolveCanonicalStatusForPhase,
   resolveTagTokenClasses,
@@ -57,8 +74,13 @@ interface NewTaskModalProps {
   defaultMyDay?: boolean;
   initialDueDate?: string;
   initialStageKey?: string;
+  initialProjectId?: string | null;
   stages?: KanbanStageDTO[];
   resources?: TaskWorkspaceResources;
+  projectsCatalog?: WorkspaceProject[];
+  labelsCatalog?: WorkspaceTaskLabel[];
+  savedTemplates?: WorkspaceTask[];
+  onLabelsCatalogUpdated?: (next: WorkspaceTaskLabel[]) => void;
   initialCustomerName?: string;
   initialCustomerAvatarUrl?: string | null;
   initialCustomerId?: string | null;
@@ -136,8 +158,13 @@ export function NewTaskModal({
   defaultMyDay = false,
   initialDueDate = "",
   initialStageKey = "todo",
+  initialProjectId = null,
   stages = [],
   resources,
+  projectsCatalog = [],
+  labelsCatalog = [],
+  savedTemplates = [],
+  onLabelsCatalogUpdated,
   initialCustomerName = "",
   initialCustomerAvatarUrl = null,
   initialCustomerId = null,
@@ -148,8 +175,13 @@ export function NewTaskModal({
   const [description, setDescription] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
   const [stageKey, setStageKey] = useState<string>(initialStageKey || "todo");
+  const [projectId, setProjectId] = useState<string>(initialProjectId || "");
+  const [startDate, setStartDate] = useState("");
   const [dueDateTime, setDueDateTime] = useState(initialDueDate ? `${initialDueDate}T18:00` : "");
   const [expiresAt, setExpiresAt] = useState("");
+  const [cardCover, setCardCover] = useState<TaskCardCover | null>(null);
+  const [location, setLocation] = useState<TaskLocationData | null>(null);
+  const [labelIds, setLabelIds] = useState<string[]>([]);
   const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [crmLeadId, setCrmLeadId] = useState<string>("");
   const [selectedLeadOpt, setSelectedLeadOpt] = useState<SearchableOption | null>(null);
@@ -198,8 +230,9 @@ export function NewTaskModal({
           : "",
       );
       setStageKey(initialStageKey || visibleStages[0]?.stage_key || "todo");
+      setProjectId(initialProjectId || "");
     }
-  }, [open, defaultMyDay, initialDueDate, initialStageKey]);
+  }, [open, defaultMyDay, initialDueDate, initialStageKey, initialProjectId]);
 
   const searchLeads = useCallback(
     async (query: string): Promise<SearchableOption[]> => {
@@ -238,8 +271,13 @@ export function NewTaskModal({
     setDescription("");
     setPriority("medium");
     setStageKey(initialStageKey || "todo");
+    setProjectId(initialProjectId || "");
+    setStartDate("");
     setDueDateTime("");
     setExpiresAt("");
+    setCardCover(null);
+    setLocation(null);
+    setLabelIds([]);
     setAssigneeIds([]);
     setCrmLeadId("");
     setSelectedLeadOpt(null);
@@ -336,8 +374,13 @@ export function NewTaskModal({
           priority,
           status: resolvedStatus,
           kanban_column_id: stageKey,
+          project_id: projectId || null,
+          start_date: startDate ? new Date(`${startDate}T09:00:00`).toISOString() : null,
           due_date: dueDateTime ? new Date(dueDateTime).toISOString() : null,
           expires_at: expiresAt ? new Date(`${expiresAt}T23:59:59`).toISOString() : null,
+          label_ids: labelIds,
+          card_cover: cardCover,
+          location,
           assigned_to_profile_id: assigneeIds[0] || null,
           assignee_ids: assigneeIds,
           crm_lead_id: crmLeadId || null,
@@ -427,6 +470,46 @@ export function NewTaskModal({
               <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground mr-1">
                 Modelos:
               </span>
+              {savedTemplates.length > 0 && (
+                <div className="w-full flex flex-wrap items-center gap-2 pt-1">
+                  <span className="text-2xs font-semibold uppercase tracking-wider text-primary mr-1">
+                    Salvos da Loja:
+                  </span>
+                  {savedTemplates.slice(0, 6).map((tpl) => (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      disabled={submitting}
+                      onClick={async () => {
+                        setSubmitting(true);
+                        try {
+                          await createTaskFromTemplate({
+                            data: {
+                              store_id: storeId,
+                              template_task_id: tpl.id,
+                              project_id: projectId || null,
+                              target_stage_key: stageKey || "todo",
+                              due_date: dueDateTime ? new Date(dueDateTime).toISOString() : null,
+                            },
+                          });
+                          toast.success(`Tarefa criada a partir do modelo "${tpl.title}"`);
+                          reset();
+                          onOpenChange(false);
+                          onTaskCreated();
+                        } catch (err: any) {
+                          toast.error(err?.message || "Erro ao usar modelo salvo");
+                        } finally {
+                          setSubmitting(false);
+                        }
+                      }}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/15 text-xs font-semibold text-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {tpl.title}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {QUICK_TASK_TEMPLATES.map((tpl) => (
                 <button
                   key={tpl.id}
@@ -682,8 +765,138 @@ export function NewTaskModal({
               )}
             </div>
 
-            {/* Datas: Entrega com Hora + Validade/Expiração + Recorrência + Estimativa */}
+            {/* Datas: Início + Entrega com Hora + Validade/Expiração + Recorrência + Estimativa */}
             <div className="py-4 space-y-3">
+              {/* Projeto, Capa/Cor, Etiquetas e Localização */}
+              <div className="space-y-2 pb-2 border-b border-border/50">
+                {(projectsCatalog.length > 0 || (resources?.projects?.length || 0) > 0) && (
+                  <div className="space-y-1">
+                    <label htmlFor="new-task-project" className="text-xs font-semibold text-foreground flex items-center gap-1">
+                      <FolderKanban className="size-3.5 text-muted-foreground" />
+                      <span>Projeto</span>
+                    </label>
+                    <select
+                      id="new-task-project"
+                      value={projectId}
+                      onChange={(e) => setProjectId(e.target.value)}
+                      className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <option value="">Sem projeto (Geral)</option>
+                      {(projectsCatalog.length > 0 ? projectsCatalog : resources?.projects || []).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant={cardCover ? "secondary" : "outline"}
+                        size="sm"
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-2xs font-medium gap-1 cursor-pointer"
+                      >
+                        <Palette className="size-3.5 text-primary" />
+                        <span>{cardCover ? "Capa ativa" : "Capa / Cor"}</span>
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="w-80 p-4">
+                      <TaskCardCoverPicker
+                        storeId={storeId}
+                        value={cardCover}
+                        attachments={attachments}
+                        onChange={setCardCover}
+                      />
+                    </PopoverContent>
+                  </Popover>
+
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant={labelIds.length > 0 ? "secondary" : "outline"}
+                        size="sm"
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-2xs font-medium gap-1 cursor-pointer"
+                      >
+                        <Tag className="size-3.5 text-primary" />
+                        <span>{labelIds.length > 0 ? `${labelIds.length} label(s)` : "Etiquetas"}</span>
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="w-72 p-3">
+                      <TaskLabelPicker
+                        storeId={storeId}
+                        availableLabels={labelsCatalog.length > 0 ? labelsCatalog : resources?.labels || []}
+                        selectedLabelIds={labelIds}
+                        onToggleLabel={(id) =>
+                          setLabelIds((prev) =>
+                            prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+                          )
+                        }
+                        onCatalogUpdated={(next) => onLabelsCatalogUpdated?.(next)}
+                      />
+                    </PopoverContent>
+                  </Popover>
+
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant={location ? "secondary" : "outline"}
+                        size="sm"
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-2xs font-medium gap-1 cursor-pointer"
+                      >
+                        <MapPin className="size-3.5 text-primary" />
+                        <span>{location ? "Local" : "Endereço"}</span>
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="w-80 p-4">
+                      <TaskLocationPicker value={location} onChange={setLocation} />
+                    </PopoverContent>
+                  </Popover>
+                </div>
+
+                {labelIds.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {labelIds.map((id) => {
+                      const catalog = labelsCatalog.length > 0 ? labelsCatalog : resources?.labels || [];
+                      const lbl = catalog.find((l) => l.id === id);
+                      if (!lbl) return null;
+                      const lp = CARD_COLOR_PRESETS[lbl.color_token] || CARD_COLOR_PRESETS.primary;
+                      return (
+                        <span
+                          key={lbl.id}
+                          className={cn(
+                            "inline-flex items-center gap-1 px-2 py-0 rounded-md border text-3xs font-semibold",
+                            lp.labelPillClass,
+                          )}
+                        >
+                          <span className={cn("size-1.5 rounded-full shrink-0", lp.dotClass)} />
+                          <span>{lbl.name}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1 min-w-0">
+                <label htmlFor="new-task-start" className="text-xs font-semibold text-foreground flex items-center gap-1">
+                  <Calendar className="size-3.5 text-muted-foreground" />
+                  <span>Data de Início</span>
+                </label>
+                <Input
+                  id="new-task-start"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-mono"
+                />
+              </div>
+
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                 <div className="space-y-1 min-w-0">
                   <label htmlFor="new-task-due" className="text-xs font-semibold text-foreground flex items-center gap-1">

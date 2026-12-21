@@ -138,11 +138,11 @@ function buildSynthesizedLegs(segment: FlightDirectionSegment): FlightLegItem[] 
         from_iata: segment.departure_iata,
         from_city: segment.departure_city,
         from_airport_name: segment.departure_airport,
-        departure_time: segment.departure_time || "08:00",
+        departure_time: segment.departure_time || "--:--",
         to_iata: segment.arrival_iata,
         to_city: segment.arrival_city,
         to_airport_name: segment.arrival_airport,
-        arrival_time: segment.arrival_time || "11:15",
+        arrival_time: segment.arrival_time || "--:--",
         duration_text: fallbackDurationText,
         airline: segment.airline,
         flight_number: segment.flight_number,
@@ -171,10 +171,10 @@ function buildSynthesizedLegs(segment: FlightDirectionSegment): FlightLegItem[] 
     generated.push({
       from_iata: fromCode,
       from_city: isFirst ? segment.departure_city : segment.connection_details?.[i - 1]?.city,
-      departure_time: isFirst ? segment.departure_time || "09:50" : "Conexão",
+      departure_time: isFirst ? segment.departure_time || "--:--" : "Conexão",
       to_iata: toCode,
       to_city: isLast ? segment.arrival_city : detailCity,
-      arrival_time: isLast ? segment.arrival_time || "14:15" : "Escala",
+      arrival_time: isLast ? segment.arrival_time || "--:--" : "Escala",
       duration_text: `${i + 1}º trecho de ${stopsChain.length - 1}`,
       airline: segment.airline,
       flight_number: segment.flight_number,
@@ -286,15 +286,15 @@ export function TravelFlightItineraryCard({
       direction: "ida",
       label: "Voo de Ida",
       date_text: flightDetails.outbound_date_text || departureDateText || "Embarque de Ida",
-      airline: flightDetails.airline || flightDetails.combo_airline || "Cia Aérea Regular",
+      airline: flightDetails.airline || flightDetails.combo_airline || undefined,
       flight_number: flightDetails.flight_number || flightDetails.outbound_flight_number || "",
       cabin_class: flightDetails.cabin_class || "Classe Econômica",
       departure_iata: depIata,
       departure_city: originCity,
-      departure_time: flightDetails.departure_time || "09:50",
+      departure_time: flightDetails.departure_time || undefined,
       arrival_iata: arrIata,
       arrival_city: destinationCity,
-      arrival_time: flightDetails.arrival_time || "14:15",
+      arrival_time: flightDetails.arrival_time || undefined,
       total_duration: flightDetails.duration_text || undefined,
       stops_count: resolvedLegacyStops,
       connection_wait: waitText,
@@ -322,15 +322,15 @@ export function TravelFlightItineraryCard({
           flightDetails.return_airline ||
           flightDetails.airline ||
           flightDetails.combo_airline ||
-          "Cia Aérea Regular",
+          undefined,
         flight_number: flightDetails.return_flight_number || "",
         cabin_class: flightDetails.cabin_class || "Classe Econômica",
         departure_iata: arrIata,
         departure_city: destinationCity,
-        departure_time: flightDetails.return_departure_time || "15:30",
+        departure_time: flightDetails.return_departure_time || undefined,
         arrival_iata: depIata,
         arrival_city: originCity,
-        arrival_time: flightDetails.return_arrival_time || "20:10",
+        arrival_time: flightDetails.return_arrival_time || undefined,
         total_duration: flightDetails.return_duration_text || flightDetails.duration_text || undefined,
         stops_count: resolvedLegacyStops,
         connection_wait: waitText,
@@ -512,7 +512,7 @@ export function TravelFlightItineraryCard({
                 {/* Partida */}
                 <div className="w-20 sm:w-28 shrink-0 text-left">
                   <p className="text-base sm:text-xl font-black tracking-tight text-foreground font-mono">
-                    {seg.departure_time || "09:50"}
+                    {seg.departure_time || "--:--"}
                   </p>
                   <p className="text-xs font-bold text-foreground font-mono">{depMeta.code}</p>
                   <p className="text-xs text-muted-foreground break-words">{depMeta.city}</p>
@@ -564,7 +564,7 @@ export function TravelFlightItineraryCard({
                 {/* Chegada */}
                 <div className="w-20 sm:w-28 shrink-0 text-right">
                   <p className="text-base sm:text-xl font-black tracking-tight text-foreground font-mono">
-                    {seg.arrival_time || "14:15"}
+                    {seg.arrival_time || "--:--"}
                   </p>
                   <p className="text-xs font-bold text-foreground font-mono">{arrMeta.code}</p>
                   <p className="text-xs text-muted-foreground break-words">{arrMeta.city}</p>

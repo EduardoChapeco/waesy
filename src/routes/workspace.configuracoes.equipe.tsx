@@ -55,6 +55,7 @@ import { SavedSignatureSettingsCard } from "@/components/contracts/saved-signatu
 import { listTeamSignatureStatuses } from "@/services/contracts-vault.functions";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { ConcurrencyLimitField } from "@/components/atendimento/ConcurrencyLimitField";
+import { listStoreUnitsOverviewFn } from "@/services/multi-store.functions";
 import {
   formatConcurrencyBadgeSummary,
   normalizeConcurrencyLimit,
@@ -76,7 +77,7 @@ export const Route = createFileRoute("/workspace/configuracoes/equipe")({
       const storeRes = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
       const store = (storeRes as any)?.store || storeRes || null;
       const storeId = store?.id || "";
-      const [members, jobs, contractors, departments, whatsappInstances, teamSignatureStatuses] = await Promise.all([
+      const [members, jobs, contractors, departments, whatsappInstances, teamSignatureStatuses, unitsOverview] = await Promise.all([
         listTeamMembers().catch((err: any) => {
           loadError = err?.message || "Não foi possível carregar os membros da equipe.";
           return [];
@@ -86,6 +87,7 @@ export const Route = createFileRoute("/workspace/configuracoes/equipe")({
         listChatDepartments({ data: storeId ? { storeId } : undefined }).catch(() => []),
         listWorkspaceWhatsAppInstances({ data: storeId ? { store_id: storeId } : undefined }).catch(() => []),
         listTeamSignatureStatuses().catch(() => []),
+        listStoreUnitsOverviewFn().catch(() => ({ units: [] })),
       ]);
       return {
         members: members || [],
@@ -94,6 +96,7 @@ export const Route = createFileRoute("/workspace/configuracoes/equipe")({
         departments: departments || [],
         whatsappInstances: whatsappInstances || [],
         teamSignatureStatuses: teamSignatureStatuses || [],
+        storeUnits: unitsOverview?.units || [],
         storeId,
         store,
         loadError,
@@ -106,6 +109,7 @@ export const Route = createFileRoute("/workspace/configuracoes/equipe")({
         departments: [],
         whatsappInstances: [],
         teamSignatureStatuses: [],
+        storeUnits: [],
         storeId: "",
         store: null,
         loadError: err?.message || "Não foi possível carregar os dados da equipe.",
@@ -149,6 +153,36 @@ const ROLE_DEFINITIONS: Record<
  description: "Extratos, fluxo de caixa, pagamentos e conciliação",
  color: "bg-warning/15 text-warning-strong  border-warning/30",
  },
+ accounting: {
+ label: "Contabilidade / Fiscal",
+ description: "Notas fiscais, DRE, obrigações fiscais e exportações contábeis",
+ color: "bg-info/15 text-info border-info/30",
+ },
+ rh: {
+ label: "Recursos Humanos / DP",
+ description: "Ponto, folha, escalas, admissões e documentos de colaboradores",
+ color: "bg-primary/15 text-primary border-primary/30",
+ },
+ operations: {
+ label: "Operações / Logística",
+ description: "Execução operacional, expedição, OS e acompanhamento de fila",
+ color: "bg-muted text-foreground border-border",
+ },
+ kitchen: {
+ label: "Cozinha / KDS",
+ description: "Painel KDS, tempo de preparo, praças e controle de produção",
+ color: "bg-warning/15 text-warning-strong border-warning/30",
+ },
+ cook: {
+ label: "Cozinheiro / Preparo",
+ description: "Produção de pedidos no KDS e atualização de etapas da cozinha",
+ color: "bg-warning/15 text-warning-strong border-warning/30",
+ },
+ waiter: {
+ label: "Garçom / Salão",
+ description: "Atendimento de mesas, abertura e lançamento em comandas",
+ color: "bg-success/15 text-success-strong border-success/30",
+ },
  stock: {
  label: "Estoque e Expedição",
  description: "Controle de inventário, reposição e despacho de entregas",
@@ -173,6 +207,7 @@ export default function WorkspaceTeamPage() {
     contractors,
     departments = [],
     whatsappInstances = [],
+    storeUnits = [],
     teamSignatureStatuses = [],
     storeId,
     store = null,
@@ -223,9 +258,8 @@ export default function WorkspaceTeamPage() {
   const [inviteName, setInviteName] = useState("");
   const [invitePhone, setInvitePhone] = useState("");
   const [inviteInitialPassword, setInviteInitialPassword] = useState("");
-  const [inviteRole, setInviteRole] = useState<
-    "admin" | "manager" | "seller" | "cashier" | "finance" | "content" | "stock" | "support"
-  >("seller");
+  const [inviteRole, setInviteRole] = useState<any>("seller");
+  const [inviteAllowedLocationIds, setInviteAllowedLocationIds] = useState<string[]>([]);
   const [inviteDepartmentId, setInviteDepartmentId] = useState<string>("__none__");
   const [inviteWhatsappInstanceId, setInviteWhatsappInstanceId] = useState<string>("__none__");
   const [inviteIsAttendanceAgent, setInviteIsAttendanceAgent] = useState<boolean>(true);
@@ -249,7 +283,8 @@ export default function WorkspaceTeamPage() {
     fullName: "",
     phone: "",
     newPassword: "",
-    role: "seller" as "admin" | "manager" | "seller" | "cashier" | "finance" | "content" | "stock" | "support",
+    role: "seller" as any,
+    allowedLocationIds: [] as string[],
     isOwner: false,
     departmentId: "__none__",
     whatsappInstanceId: "__none__",
@@ -333,6 +368,7 @@ export default function WorkspaceTeamPage() {
    phone: member.phone || "",
    newPassword: "",
    role: (member.role === "owner" ? "admin" : member.role || "seller") as any,
+   allowedLocationIds: Array.isArray(member.allowed_location_ids) ? member.allowed_location_ids : [],
    isOwner: member.role === "owner",
    departmentId: member.department_id || "__none__",
    whatsappInstanceId: member.whatsapp_instance_id || "__none__",
@@ -371,6 +407,7 @@ export default function WorkspaceTeamPage() {
      phone: editMemberForm.phone.trim() || null,
      newPassword: editMemberForm.newPassword.trim() || undefined,
      role: editMemberForm.isOwner ? undefined : editMemberForm.role,
+     allowedLocationIds: editMemberForm.allowedLocationIds.length > 0 ? editMemberForm.allowedLocationIds : null,
      departmentId: editMemberForm.departmentId !== "__none__" ? editMemberForm.departmentId : null,
      defaultDepartmentSlug: selectedDept?.slug || null,
      whatsappInstanceId:
@@ -435,6 +472,7 @@ export default function WorkspaceTeamPage() {
  phone: invitePhone.trim() || null,
  initialPassword: inviteInitialPassword.trim() || null,
  role: inviteRole,
+ allowedLocationIds: inviteAllowedLocationIds.length > 0 ? inviteAllowedLocationIds : null,
  departmentId: inviteDepartmentId !== "__none__" ? inviteDepartmentId : null,
  defaultDepartmentSlug: selectedDept?.slug || null,
  whatsappInstanceId:
@@ -467,6 +505,7 @@ export default function WorkspaceTeamPage() {
  setInvitePhone("");
  setInviteInitialPassword("");
  setInviteRole("seller");
+ setInviteAllowedLocationIds([]);
  setInviteDepartmentId("__none__");
  setInviteWhatsappInstanceId("__none__");
  setInviteIsAttendanceAgent(true);
@@ -1405,6 +1444,39 @@ export default function WorkspaceTeamPage() {
  </Select>
  </div>
 
+ {Array.isArray(storeUnits) && storeUnits.length > 1 && (
+   <div className="space-y-2 text-left pt-1">
+     <Label className="text-xs font-bold text-foreground">
+       Unidades / Lojas Permitidas (vazio = todas)
+     </Label>
+     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+       {storeUnits.map((unit: any) => {
+         const checked = inviteAllowedLocationIds.includes(unit.id);
+         return (
+           <label
+             key={unit.id}
+             className="flex items-center gap-2 p-2 rounded-lg bg-muted/30 text-xs cursor-pointer min-h-11"
+           >
+             <input
+               type="checkbox"
+               checked={checked}
+               onChange={(e) =>
+                 setInviteAllowedLocationIds((prev) =>
+                   e.target.checked
+                     ? [...prev, unit.id]
+                     : prev.filter((id) => id !== unit.id),
+                 )
+               }
+               className="size-4 accent-primary"
+             />
+             <span className="truncate font-medium text-foreground">{unit.label}</span>
+           </label>
+         );
+       })}
+     </div>
+   </div>
+ )}
+
  <div className="border-t border-border/50 pt-4 space-y-3 text-left">
  <p className="text-xs font-bold text-foreground">Vínculo Operacional de Atendimento</p>
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1829,6 +1901,40 @@ export default function WorkspaceTeamPage() {
                       ))}
                   </SelectContent>
                 </Select>
+              </div>
+            )}
+
+            {!editMemberForm.isOwner && Array.isArray(storeUnits) && storeUnits.length > 1 && (
+              <div className="space-y-2 text-left">
+                <Label className="text-xs font-bold">
+                  Unidades / Lojas Permitidas (vazio = todas as lojas)
+                </Label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {storeUnits.map((unit: any) => {
+                    const checked = editMemberForm.allowedLocationIds.includes(unit.id);
+                    return (
+                      <label
+                        key={unit.id}
+                        className="flex items-center gap-2 p-2 rounded-lg bg-muted/30 text-xs cursor-pointer min-h-11"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setEditMemberForm((prev) => ({
+                              ...prev,
+                              allowedLocationIds: e.target.checked
+                                ? [...prev.allowedLocationIds, unit.id]
+                                : prev.allowedLocationIds.filter((id) => id !== unit.id),
+                            }))
+                          }
+                          className="size-4 accent-primary"
+                        />
+                        <span className="truncate font-medium text-foreground">{unit.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
             )}
 

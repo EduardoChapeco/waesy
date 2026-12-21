@@ -26,7 +26,8 @@ export const createAppointmentSchema = z.object({
  scheduled_at: z.string().datetime(),
  notes: z.string().optional(),
  pass_id: z.string().uuid().optional(),
-  resource_id: z.string().uuid().optional(),
+ resource_id: z.string().uuid().optional(),
+ location_id: z.string().uuid().optional().nullable(),
 });
 
 export const rescheduleAppointmentSchema = z.object({
@@ -39,6 +40,7 @@ export const rescheduleAppointmentSchema = z.object({
 export const createManualAppointmentSchema = z.object({
   service_id: z.string().uuid(),
   resource_id: z.string().uuid().optional(),
+  location_id: z.string().uuid().optional().nullable(),
   guest_name: z.string().min(2, "Nome é obrigatório"),
   guest_phone: z.string().min(8, "Telefone é obrigatório"),
   scheduled_at: z.string().datetime(),
@@ -600,6 +602,7 @@ export const createAppointment = createServerFn({ method: "POST" })
  .from("booking_appointments")
  .insert({
  store_id: storeId,
+ location_id: input.location_id || null,
  service_id: input.service_id,
  customer_id,
  guest_name: input.guest_name,
@@ -2106,6 +2109,7 @@ export const createManualAppointment = createServerFn({ method: "POST" })
         .from("booking_appointments")
         .insert({
           store_id: storeId,
+          location_id: input.location_id || null,
           service_id: service.id,
           resource_id: input.resource_id || null,
           customer_id: null,

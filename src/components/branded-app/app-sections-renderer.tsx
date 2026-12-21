@@ -1784,6 +1784,7 @@ export function AppSectionsRenderer({
               <TourismAiCopilotSheet
                 open={copilotQuoteOpen}
                 onOpenChange={setCopilotQuoteOpen}
+                storeId={bundle.store.id}
                 agencyName={bundle.store.name}
                 agencyCatalogItems={bundle.tourismItems || []}
                 onConfirmQuote={(dest, prefill) => onOpenQuote?.(dest, prefill)}

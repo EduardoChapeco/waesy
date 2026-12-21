@@ -242,30 +242,30 @@ export interface RouteCandidate {
 
 export const CANONICAL_TASK_ROUTES: Record<AITaskType, RouteCandidate[]> = {
   chat: [
-    { provider: "groq", model: "qwen/qwen3.8-27b" },
+    { provider: "groq", model: "llama-3.3-70b-versatile" },
     { provider: "gemini", model: "gemini-2.5-flash" },
-    { provider: "groq", model: "openai/gpt-oss-120b" },
+    { provider: "groq", model: "llama-3.1-8b-instant" },
     { provider: "anthropic", model: "claude-3-5-sonnet-20241022" },
     { provider: "deepseek", model: "deepseek-chat" },
     { provider: "openrouter", model: "google/gemma-2-9b-it:free" },
   ],
   resumo: [
-    { provider: "groq", model: "qwen/qwen3.8-27b" },
+    { provider: "groq", model: "llama-3.3-70b-versatile" },
     { provider: "gemini", model: "gemini-2.5-flash" },
     { provider: "openai", model: "gpt-4o-mini" },
   ],
   classificacao: [
-    { provider: "groq", model: "qwen/qwen3.8-27b" },
+    { provider: "groq", model: "llama-3.3-70b-versatile" },
     { provider: "gemini", model: "gemini-2.5-flash" },
     { provider: "openai", model: "gpt-4o-mini" },
   ],
   extracao: [
     { provider: "gemini", model: "gemini-2.5-flash" },
-    { provider: "groq", model: "qwen/qwen3.8-27b" },
+    { provider: "groq", model: "llama-3.3-70b-versatile" },
     { provider: "openai", model: "gpt-4o-mini" },
   ],
   geracao_texto: [
-    { provider: "groq", model: "qwen/qwen3.8-27b" },
+    { provider: "groq", model: "llama-3.3-70b-versatile" },
     { provider: "gemini", model: "gemini-2.5-flash" },
     { provider: "openrouter", model: "meta-llama/llama-3.1-70b-instruct:free" },
   ],
@@ -277,8 +277,7 @@ export const CANONICAL_TASK_ROUTES: Record<AITaskType, RouteCandidate[]> = {
   ],
   codigo: [
     { provider: "gemini", model: "gemini-2.5-pro" },
-    { provider: "groq", model: "openai/gpt-oss-120b" },
-    { provider: "groq", model: "qwen/qwen3.8-27b" },
+    { provider: "groq", model: "llama-3.3-70b-versatile" },
     { provider: "deepseek", model: "deepseek-chat" },
     { provider: "anthropic", model: "claude-3-5-sonnet-20241022" },
     { provider: "openai", model: "gpt-4o" },
@@ -551,6 +550,7 @@ export function buildProviderStreamRequest(params: {
         ? { plugins: [{ id: "file-parser", pdf: { engine: "pdf-text" } }] }
         : {}),
       stream: true,
+      stream_options: { include_usage: true },
     },
   };
 }
@@ -1151,6 +1151,41 @@ export async function executeAiCoreGateway(request: AIGatewayRequest): Promise<A
 
   // 4. Modo Fila Assíncrona para Tarefas Pesadas (Imagem, Vídeo, Docs Gigantes)
   if (request.mode === "async_queue" || request.task === "video") {
+    if (request.task === "video" && request.mode !== "async_queue") {
+      const videoCandidates = CANONICAL_TASK_ROUTES.video || [];
+      const videoProviders = Array.from(new Set(videoCandidates.map((c) => c.provider)));
+      const videoKeysMap = await safeLoadBatchKeys(
+        videoProviders,
+        request.authContext?.userId || request.authContext?.storeId,
+        request.authContext?.storeId,
+      );
+      const hasAnyVideoKey = videoProviders.some((p) => (videoKeysMap?.[p]?.length || 0) > 0);
+      if (!hasAnyVideoKey) {
+        return {
+          success: false,
+          result: { text: "" },
+          metadata: {
+            callId,
+            provider: "async_queue",
+            model: "none",
+            fallbackUsed: false,
+            attemptsCount: 0,
+            latencyMs: Date.now() - startTime,
+            cacheHit: false,
+            usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+            costUsd: 0,
+            promptVersion: request.promptVersion || "v1.0",
+            fingerprint,
+          },
+          error: {
+            code: "VIDEO_PROVIDER_UNCONFIGURED",
+            message:
+              "Nenhum provedor de geração de vídeo ativo configurado no pool ou cofre (ex.: OpenRouter). Configure uma chave válida antes de enfileirar vídeos.",
+          },
+        };
+      }
+    }
+
     try {
       const { data: job, error: jobErr } = await supabase
         .from("ai_async_jobs")
@@ -1164,6 +1199,7 @@ export async function executeAiCoreGateway(request: AIGatewayRequest): Promise<A
             prompt: sandboxedUserPrompt,
             systemPrompt: hardenedSystemPrompt,
             constraints: request.constraints,
+            module: request.module || "core_gateway",
           },
         })
         .select("id")
@@ -1663,35 +1699,91 @@ export async function generateBatchEmbeddingsWithGateway(params: {
   return res;
 }
 
-/** Streaming nativo para SSE; usa o pool e a cascata do gateway canonico. */
+/** Streaming nativo para SSE; usa o pool e a cascata do gateway canonico com failover de modelo e telemetria FinOps real. */
 export async function executeAiCoreGatewayStream(
   request: AIGatewayRequest,
   onDelta: (text: string) => void,
 ): Promise<Pick<AIGatewayResponse, "success" | "metadata" | "error"> & { text: string }> {
   const callId = `stream_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
   const start = Date.now();
+  const fingerprint = generateFingerprint(request);
   const security = inspectPromptSecurity(request.prompt);
   const estInputTokens = Math.ceil(
     ((request.systemPrompt?.length || 0) +
       request.prompt.length +
       (request.messages || []).reduce((acc, m) => acc + (m.content?.length || 0), 0)) / 4,
   );
-  const baseMeta = (provider: string, model: string, attemptsCount: number, outputText = "") => {
-    const outTokens = Math.ceil(outputText.length / 4);
+  const baseMeta = (
+    provider: string,
+    model: string,
+    attemptsCount: number,
+    outputText = "",
+    realUsage?: { inputTokens?: number; outputTokens?: number },
+    fallbackFrom?: string,
+  ) => {
+    const inTokens =
+      typeof realUsage?.inputTokens === "number" && realUsage.inputTokens > 0
+        ? realUsage.inputTokens
+        : estInputTokens;
+    const outTokens =
+      typeof realUsage?.outputTokens === "number" && realUsage.outputTokens > 0
+        ? realUsage.outputTokens
+        : Math.ceil(outputText.length / 4);
     return {
       callId,
       provider,
       model,
       fallbackUsed: attemptsCount > 1,
+      ...(fallbackFrom ? { fallbackFrom } : {}),
       attemptsCount,
       latencyMs: Date.now() - start,
       cacheHit: false,
-      usage: { inputTokens: estInputTokens, outputTokens: outTokens, totalTokens: estInputTokens + outTokens },
-      costUsd: calculateCost(provider, model, estInputTokens, outTokens),
+      usage: { inputTokens: inTokens, outputTokens: outTokens, totalTokens: inTokens + outTokens },
+      costUsd: calculateCost(provider, model, inTokens, outTokens),
       promptVersion: request.promptVersion || "v1.0",
-      fingerprint: generateFingerprint(request),
+      fingerprint,
     };
   };
+
+  const persistStreamTelemetry = (
+    meta: ReturnType<typeof baseMeta>,
+    status: "success" | "fallback_recovered" | "error",
+    errorCode?: string,
+    errorMessage?: string,
+  ) => {
+    try {
+      const supabase = getServerClient();
+      Promise.resolve(
+        supabase.from("ai_telemetry_logs").insert({
+          call_id: callId,
+          task: request.task,
+          module: request.module || "copilot_stream",
+          user_id: request.authContext?.userId || null,
+          workspace_id: request.authContext?.workspaceId || null,
+          store_id: request.authContext?.storeId || null,
+          provider: meta.provider,
+          model: meta.model,
+          prompt_version: meta.promptVersion,
+          input_tokens: meta.usage.inputTokens,
+          output_tokens: meta.usage.outputTokens,
+          total_tokens: meta.usage.totalTokens,
+          cost_usd: meta.costUsd,
+          latency_ms: meta.latencyMs,
+          attempts_count: meta.attemptsCount,
+          fallback_used: meta.fallbackUsed,
+          fallback_from: meta.fallbackFrom || null,
+          status,
+          error_code: errorCode || null,
+          error_message: errorMessage ? errorMessage.slice(0, 255) : null,
+          request_fingerprint: fingerprint,
+          cache_hit: false,
+        }),
+      ).catch(() => {});
+    } catch {
+      // Telemetria nunca interrompe a entrega SSE
+    }
+  };
+
   if (!security.isSafe) {
     return {
       success: false,
@@ -1716,7 +1808,10 @@ export async function executeAiCoreGatewayStream(
   const turns = buildConversationTurns(sandboxedUserPrompt, hardenedSystemPrompt, request.messages);
 
   let attempts = 0;
+  let fallbackFrom: string | undefined;
   let lastError = "Instabilidade temporária nos serviços de transmissão";
+  const GROQ_STREAM_FALLBACK_MODELS = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"];
+
   for (const candidate of candidates) {
     if (request.signal?.aborted) break;
     if (attempts >= MAX_GATEWAY_EXTERNAL_HTTP_SUBREQUESTS) break;
@@ -1731,79 +1826,154 @@ export async function executeAiCoreGatewayStream(
           : await safeLoadProviderKeys(candidate.provider, targetOwnerId, request.authContext?.storeId);
     if (providerKeys.length === 0) continue;
 
+    let providerFailedAllAttempts = true;
+
     for (const activeKey of providerKeys) {
       if (request.signal?.aborted) break;
       if (attempts >= MAX_GATEWAY_EXTERNAL_HTTP_SUBREQUESTS) break;
       if (!activeKey?.rawKey) continue;
-      attempts++;
 
-      try {
-        const streamReq = buildProviderStreamRequest({
-          provider: candidate.provider,
-          model: candidate.model,
-          rawKey: activeKey.rawKey,
-          turns,
-          hardenedSystemPrompt,
-          images: request.images,
-          maxTokens: request.constraints?.maxTokens,
-          temperature: request.constraints?.temperature,
-        });
-        const response = await fetch(streamReq.endpoint, {
-          method: "POST",
-          headers: streamReq.headers,
-          body: JSON.stringify(streamReq.body),
-          signal: request.signal,
-        });
-        if (!response.ok || !response.body) {
-          const errStatus = response.status;
-          const errText = await response.text().catch(() => "");
-          if (isKeyQuarantineWorthyStatus(errStatus)) {
-            safeMarkKeyError(activeKey.id, `${candidate.provider} HTTP ${errStatus}`, errStatus);
-          }
-          throw new Error(`${candidate.provider} HTTP ${errStatus}${errText ? `: ${errText.slice(0, 120)}` : ""}`);
-        }
+      const modelsToTry =
+        candidate.provider === "groq"
+          ? Array.from(new Set([candidate.model, ...GROQ_STREAM_FALLBACK_MODELS]))
+          : [candidate.model];
 
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        let accumulatedText = "";
-        while (true) {
-          if (request.signal?.aborted) break;
-          const chunk = await reader.read();
-          if (chunk.done) break;
-          buffer += decoder.decode(chunk.value, { stream: true });
-          const frames = buffer.split(/\n\n|\r\n\r\n/);
-          buffer = frames.pop() || "";
-          for (const frame of frames) {
-            const data = frame.split(/\r?\n/).find((line) => line.startsWith("data:"))?.slice(5).trim();
-            if (!data || data === "[DONE]") continue;
-            try {
-              const json = JSON.parse(data);
-              const delta = candidate.provider === "anthropic" ? (json.type === "content_block_delta" ? json.delta?.text : "") : candidate.provider === "gemini" ? (json.candidates?.[0]?.content?.parts?.map((part: any) => part.text || "").join("") || "") : (json.choices?.[0]?.delta?.content || "");
-              if (delta) {
-                const safeDelta = sanitizeAiOutput(delta);
-                accumulatedText += safeDelta;
-                onDelta(safeDelta);
-              }
-            } catch { /* heartbeat ou frame parcial */ }
+      for (const activeModel of modelsToTry) {
+        if (request.signal?.aborted) break;
+        if (attempts >= MAX_GATEWAY_EXTERNAL_HTTP_SUBREQUESTS) break;
+        attempts++;
+
+        try {
+          const streamReq = buildProviderStreamRequest({
+            provider: candidate.provider,
+            model: activeModel,
+            rawKey: activeKey.rawKey,
+            turns,
+            hardenedSystemPrompt,
+            images: request.images,
+            maxTokens: request.constraints?.maxTokens,
+            temperature: request.constraints?.temperature,
+          });
+          const response = await fetch(streamReq.endpoint, {
+            method: "POST",
+            headers: streamReq.headers,
+            body: JSON.stringify(streamReq.body),
+            signal: request.signal,
+          });
+          if (!response.ok || !response.body) {
+            const errStatus = response.status;
+            const errText = await response.text().catch(() => "");
+            // Se modelo Groq não existe / 400 / 404 / 429 específico de modelo, tenta o próximo modelo antes de punir a chave/circuit breaker
+            const isGroqModelRetryable =
+              candidate.provider === "groq" &&
+              (errStatus === 400 || errStatus === 404 || (errStatus === 429 && /otpm|model|decommissioned/i.test(errText)));
+            if (isGroqModelRetryable && activeModel !== modelsToTry[modelsToTry.length - 1]) {
+              lastError = `${candidate.provider}/${activeModel} HTTP ${errStatus}${errText ? `: ${errText.slice(0, 120)}` : ""}`;
+              continue;
+            }
+            if (isKeyQuarantineWorthyStatus(errStatus)) {
+              safeMarkKeyError(activeKey.id, `${candidate.provider} HTTP ${errStatus}`, errStatus);
+            }
+            const statusErr = new Error(`${candidate.provider} HTTP ${errStatus}${errText ? `: ${errText.slice(0, 120)}` : ""}`);
+            (statusErr as any).httpStatus = errStatus;
+            throw statusErr;
           }
+
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+          let accumulatedText = "";
+          let realInputTokens = 0;
+          let realOutputTokens = 0;
+
+          while (true) {
+            if (request.signal?.aborted) break;
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            buffer += decoder.decode(chunk.value, { stream: true });
+            const frames = buffer.split(/\n\n|\r\n\r\n/);
+            buffer = frames.pop() || "";
+            for (const frame of frames) {
+              const data = frame.split(/\r?\n/).find((line) => line.startsWith("data:"))?.slice(5).trim();
+              if (!data || data === "[DONE]") continue;
+              try {
+                const json = JSON.parse(data);
+                if (candidate.provider === "anthropic") {
+                  if (json.type === "message_start" && json.message?.usage?.input_tokens) {
+                    realInputTokens = Number(json.message.usage.input_tokens) || realInputTokens;
+                  }
+                  if (json.type === "message_delta" && json.usage?.output_tokens) {
+                    realOutputTokens = Number(json.usage.output_tokens) || realOutputTokens;
+                  }
+                } else if (candidate.provider === "gemini" && json.usageMetadata) {
+                  if (json.usageMetadata.promptTokenCount) {
+                    realInputTokens = Number(json.usageMetadata.promptTokenCount) || realInputTokens;
+                  }
+                  if (json.usageMetadata.candidatesTokenCount) {
+                    realOutputTokens = Number(json.usageMetadata.candidatesTokenCount) || realOutputTokens;
+                  }
+                } else if (json.usage || json.x_groq?.usage) {
+                  const u = json.usage || json.x_groq?.usage;
+                  if (u?.prompt_tokens) realInputTokens = Number(u.prompt_tokens) || realInputTokens;
+                  if (u?.completion_tokens) realOutputTokens = Number(u.completion_tokens) || realOutputTokens;
+                }
+
+                const delta =
+                  candidate.provider === "anthropic"
+                    ? json.type === "content_block_delta"
+                      ? json.delta?.text
+                      : ""
+                    : candidate.provider === "gemini"
+                      ? json.candidates?.[0]?.content?.parts?.map((part: any) => part.text || "").join("") || ""
+                      : json.choices?.[0]?.delta?.content || "";
+                if (delta) {
+                  const safeDelta = sanitizeAiOutput(delta);
+                  accumulatedText += safeDelta;
+                  onDelta(safeDelta);
+                }
+              } catch { /* heartbeat ou frame parcial */ }
+            }
+          }
+
+          providerFailedAllAttempts = false;
+          recordCircuitSuccess(candidate.provider);
+          safeRecordKeyUsage(activeKey.id);
+          const finalMeta = baseMeta(
+            candidate.provider,
+            activeModel,
+            attempts,
+            accumulatedText,
+            { inputTokens: realInputTokens, outputTokens: realOutputTokens },
+            fallbackFrom,
+          );
+          persistStreamTelemetry(
+            finalMeta,
+            finalMeta.fallbackUsed ? "fallback_recovered" : "success",
+          );
+          return { success: true, text: accumulatedText, metadata: finalMeta };
+        } catch (error) {
+          if (request.signal?.aborted) {
+            return {
+              success: false,
+              text: "",
+              metadata: baseMeta(candidate.provider, activeModel, attempts),
+              error: { code: "ABORTED", message: "Execucao cancelada pelo usuario." },
+            };
+          }
+          lastError = error instanceof Error ? error.message : String(error);
+          // Se erro foi 401/403/429 de chave, interrompe loop de modelos desta chave e tenta próxima chave
+          break;
         }
-        recordCircuitSuccess(candidate.provider);
-        safeRecordKeyUsage(activeKey.id);
-        return { success: true, text: accumulatedText, metadata: baseMeta(candidate.provider, candidate.model, attempts, accumulatedText) };
-      } catch (error) {
-        if (request.signal?.aborted) {
-          return {
-            success: false,
-            text: "",
-            metadata: baseMeta(candidate.provider, candidate.model, attempts),
-            error: { code: "ABORTED", message: "Execucao cancelada pelo usuario." },
-          };
-        }
-        lastError = error instanceof Error ? error.message : String(error);
-        recordCircuitFailure(candidate.provider);
       }
     }
+
+    if (providerFailedAllAttempts) {
+      if (!fallbackFrom) fallbackFrom = candidate.provider;
+      recordCircuitFailure(candidate.provider, lastError);
+    }
   }
-  return { success: false, text: "", metadata: baseMeta("none", "none", attempts), error: { code: "AI_STREAM_FAILED", message: lastError } };
+
+  const failedMeta = baseMeta("none", "none", attempts, "", undefined, fallbackFrom);
+  persistStreamTelemetry(failedMeta, "error", "AI_STREAM_FAILED", lastError);
+  return { success: false, text: "", metadata: failedMeta, error: { code: "AI_STREAM_FAILED", message: lastError } };
 }

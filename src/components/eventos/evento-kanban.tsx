@@ -303,7 +303,13 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
           renderItem: (task: any) => (
             <Card
               key={task.id}
-              className="rounded-2xl bg-card p-4 transition-colors duration-200 group overflow-hidden min-w-0"
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/waesy-kanban-id", task.id);
+                e.dataTransfer.setData("text/plain", task.id);
+              }}
+              className="rounded-2xl bg-card p-4 transition-colors duration-200 group overflow-hidden min-w-0 cursor-grab active:cursor-grabbing"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="space-y-1 flex-1 min-w-0">
@@ -377,6 +383,11 @@ export function EventoKanban({ eventId }: EventoKanbanProps) {
           emptyState: <span className="text-2xs">Nenhuma tarefa nesta etapa</span>,
           };
         })}
+        onDropItem={(taskId, targetColId) => {
+          const current = tasks.find((t) => t.id === taskId);
+          if (!current || current.coluna_id === targetColId) return;
+          void handleMoveTask(taskId, targetColId);
+        }}
         className="waesy-kanban-viewport pb-2"
       />
     </div>

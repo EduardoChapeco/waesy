@@ -22,6 +22,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import {
+  normalizeTaskCardCover,
+  resolveCardColorPreset,
+  type TaskCardCover,
+} from "@/lib/tasks/card-appearance";
 
 export interface UniversalKanbanCardProps {
   id: string;
@@ -40,6 +45,7 @@ export interface UniversalKanbanCardProps {
   tags?: string[];
   followUpAt?: string | null;
   source?: string | null;
+  cardCover?: TaskCardCover | null;
   metadata?: Record<string, any>;
   onSelect?: () => void;
   onAdvance?: () => void;
@@ -63,6 +69,7 @@ export function UniversalKanbanCard({
   tags = [],
   followUpAt,
   source,
+  cardCover,
   metadata = {},
   onSelect,
   onAdvance,
@@ -94,6 +101,14 @@ export function UniversalKanbanCard({
   }, [followUpAt, metadata.follow_up_at]);
 
   const effectiveSource = source || metadata.source || metadata.channel;
+  const resolvedCover = React.useMemo(
+    () => normalizeTaskCardCover(cardCover || metadata.card_cover),
+    [cardCover, metadata.card_cover],
+  );
+  const coverPreset = resolvedCover?.colorToken
+    ? resolveCardColorPreset(resolvedCover.colorToken)
+    : null;
+  const isFullColorCover = Boolean(resolvedCover && resolvedCover.mode === "full" && resolvedCover.kind === "color" && coverPreset);
 
   return (
     <div
@@ -107,10 +122,27 @@ export function UniversalKanbanCard({
         }
       }}
       className={cn(
-        "rounded-2xl bg-card p-4 text-left transition-colors cursor-pointer select-none space-y-3 overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "rounded-2xl text-left transition-colors cursor-pointer select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring border",
+        isFullColorCover && coverPreset
+          ? cn(coverPreset.fullCardClass, coverPreset.fullBorderClass)
+          : "bg-card border-border/60 hover:border-border",
         className
       )}
     >
+      {resolvedCover && resolvedCover.kind === "image" && resolvedCover.imageUrl && (
+        <div className="w-full aspect-video bg-muted overflow-hidden border-b border-border/40">
+          <img
+            src={resolvedCover.imageUrl}
+            alt={title}
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />
+        </div>
+      )}
+      {resolvedCover && resolvedCover.mode === "header" && resolvedCover.kind === "color" && coverPreset && (
+        <div className={cn("h-2 w-full", coverPreset.headerBarClass)} />
+      )}
+      <div className="p-4 space-y-3">
       {/* ── 1. CABEÇALHO DO CARD ── */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
@@ -148,10 +180,10 @@ export function UniversalKanbanCard({
             className={cn(
               "font-mono text-3xs font-bold shrink-0 gap-1 border",
               isOverdue
-                ? "bg-red-100 text-red-900 border-red-200 dark:bg-red-950 dark:text-red-200 dark:border-red-800"
+                ? "bg-destructive/15 text-destructive border-destructive/30"
                 : isWarningSla
-                ? "bg-muted text-warning-strong border-border"
-                : "bg-emerald-100 text-emerald-900 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-200 dark:border-emerald-800"
+                ? "bg-warning/15 text-warning-strong border-warning/30"
+                : "bg-success/15 text-success border-success/30"
             )}
           >
             <Clock className="size-3" />
@@ -164,8 +196,8 @@ export function UniversalKanbanCard({
             variant="secondary"
             className={cn(
               "text-3xs font-semibold shrink-0 uppercase tracking-wide border",
-              priority === "urgent" && "bg-red-100 text-red-900 border-red-200 dark:bg-red-950 dark:text-red-200 dark:border-red-800",
-              priority === "high" && "bg-muted text-warning-strong border-border",
+              priority === "urgent" && "bg-destructive/15 text-destructive border-destructive/30",
+              priority === "high" && "bg-warning/15 text-warning-strong border-warning/30",
               priority === "medium" && "bg-muted text-muted-foreground border-border",
               priority === "low" && "bg-muted text-muted-foreground border-border"
             )}
@@ -282,9 +314,9 @@ export function UniversalKanbanCard({
           className={cn(
             "text-3xs font-mono font-bold px-2 py-1 rounded-md inline-flex items-center gap-2",
             reminderMeta.isOverdue
-              ? "bg-rose-500/10 text-rose-600 border border-rose-500/30"
+              ? "bg-destructive/10 text-destructive border border-destructive/30"
               : reminderMeta.isToday
-                ? "bg-warning/10 text-warning border border-warning/30"
+                ? "bg-warning/15 text-warning-strong border border-warning/30"
                 : "bg-muted text-muted-foreground border border-border/60",
           )}
         >
@@ -348,6 +380,7 @@ export function UniversalKanbanCard({
           <ChevronRight className="size-3.5" />
         </Button>
       )}
+      </div>
     </div>
   );
 }

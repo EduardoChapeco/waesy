@@ -46,7 +46,7 @@ function EditCollectionPage() {
     initialRules.type === "automated" ? "automated" : "manual",
   );
   const [minDiscountPercent, setMinDiscountPercent] = useState<number>(
-    initialRules.min_discount_percent ?? 20,
+    initialRules.min_discount_percent ?? 0,
   );
   const [onlyInStock, setOnlyInStock] = useState<boolean>(
     initialRules.only_in_stock ?? true,

@@ -27,14 +27,17 @@ import { getBrowserClient } from "@/lib/supabase";
 
 export interface NotificationBellProps {
   className?: string;
+  storeId?: string | null;
+  userId?: string | null;
 }
 
-export function NotificationBell({ className }: NotificationBellProps) {
+export function NotificationBell({ className, storeId, userId }: NotificationBellProps) {
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
+  const queryKey = ["workspace-notifications-bell", storeId || "active"];
 
   const { data: notifications = [], isError } = useQuery({
-    queryKey: ["workspace-notifications-bell"],
+    queryKey,
     queryFn: async () => {
       const res = await listNotificationsFn({ data: { limit: 10 } });
       return res || [];
@@ -46,18 +49,18 @@ export function NotificationBell({ className }: NotificationBellProps) {
     mutationFn: (notificationId: string) =>
       markNotificationReadFn({ data: { notificationId } }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["workspace-notifications-bell"] });
+      queryClient.invalidateQueries({ queryKey });
     },
   });
 
   const markAllReadMutation = useMutation({
     mutationFn: () => markAllNotificationsAsRead(),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["workspace-notifications-bell"] });
+      queryClient.invalidateQueries({ queryKey });
     },
   });
 
-  // Escuta reativa do canal Supabase Realtime
+  // Escuta reativa do canal Supabase Realtime com escopo estrito por tenant/usuário
   useEffect(() => {
     if (typeof window === "undefined") return;
     let supabase: any = null;
@@ -68,21 +71,29 @@ export function NotificationBell({ className }: NotificationBellProps) {
     }
     if (Boolean(supabase) === false) return;
 
+    const filterConfig: Record<string, any> = {
+      event: "INSERT",
+      schema: "public",
+      table: "notifications",
+    };
+    if (storeId) {
+      filterConfig.filter = `store_id=eq.${storeId}`;
+    } else if (userId) {
+      filterConfig.filter = `user_id=eq.${userId}`;
+    }
+
+    const channelName = `workspace_realtime_notifications_${storeId || userId || "global"}`;
     const channel = supabase
-      .channel("workspace_realtime_notifications")
-      .on(
-        "postgres_changes",
-        { event: "INSERT", schema: "public", table: "notifications" },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ["workspace-notifications-bell"] });
-        },
-      )
+      .channel(channelName)
+      .on("postgres_changes", filterConfig, () => {
+        queryClient.invalidateQueries({ queryKey });
+      })
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [queryClient]);
+  }, [queryClient, storeId, userId]);
 
   const unreadItems = notifications.filter((n: NotificationItemDTO) => Boolean(n.isRead) === false);
   const unreadCount = unreadItems.length;
@@ -93,7 +104,7 @@ export function NotificationBell({ className }: NotificationBellProps) {
         <Button
           variant="ghost"
           size="icon"
-          className="relative min-h-11 min-w-11 rounded-lg focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+          className={`relative min-h-11 min-w-11 rounded-lg focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none ${className || ""}`}
           aria-label={`Notificações${unreadCount > 0 ? ` (${unreadCount} novas)` : ""}`}
         >
           <Bell className="h-5 w-5 text-muted-foreground transition-colors hover:text-foreground" />

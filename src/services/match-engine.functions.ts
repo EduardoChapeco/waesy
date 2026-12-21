@@ -571,99 +571,119 @@ export const deleteMatchCardFn = createServerFn({ method: "POST" })
     return { success: true };
   });
 
+const GeneratedMatchCardsSchema = z.object({
+  cards: z
+    .array(
+      z.object({
+        title: z.string().trim().min(6).max(120),
+        subtitle: z.string().trim().min(10).max(240),
+        tradeOffAxis: z
+          .string()
+          .trim()
+          .min(3)
+          .max(60)
+          .transform((v) => v.toLowerCase().replace(/[^a-z0-9_]+/g, "_")),
+        positiveKey: z
+          .string()
+          .trim()
+          .min(2)
+          .max(40)
+          .transform((v) => v.toLowerCase().replace(/[^a-z0-9_]+/g, "_")),
+        negativeKey: z
+          .string()
+          .trim()
+          .min(2)
+          .max(40)
+          .transform((v) => v.toLowerCase().replace(/[^a-z0-9_]+/g, "_")),
+        badge: z.string().trim().min(2).max(40),
+      }),
+    )
+    .min(1)
+    .max(10),
+});
+
 export const generateMatchDeckAiBatchFn = createServerFn({ method: "POST" })
   .validator(
     z.object({
       deckTemplateId: z.string().uuid(),
       nicheId: z.string().default("geral"),
-      targetPersona: z.string().optional(),
+      targetPersona: z.string().max(200).optional(),
       count: z.number().int().min(2).max(10).default(4),
     })
   )
-  .handler(async ({ data: { deckTemplateId, nicheId, count } }) => {
+  .handler(async ({ data: { deckTemplateId, nicheId, targetPersona, count } }) => {
     const supabase = getServerClient();
     const auth = await requireRole(["owner", "admin", "manager"]);
     const storeId = auth.store_id;
 
-    // Seeds canônicas curadas por nicho para garantia anti-synthetic
-    const NICHE_TRADE_OFF_SEEDS: Record<string, Array<{
-      title: string;
-      subtitle: string;
-      tradeOffAxis: string;
-      axisWeights: Record<string, number>;
-      badge: string;
-    }>> = {
-      turismo: [
-        {
-          title: "Praia Tropical ou Serra Serena?",
-          subtitle: "Deslize para a direita se prefere água salgada e sol, ou esquerda para lareira e altitude.",
-          tradeOffAxis: "clima_ambiente",
-          axisWeights: { praia_sol: 1.0, serra_frio: -1.0 },
-          badge: "Estilo de Viagem",
-        },
-        {
-          title: "All-Inclusive ou Gastronomia de Rua?",
-          subtitle: "Direita para comodidade e open bar ilimitado; esquerda para explorar bistrôs locais autênticos.",
-          tradeOffAxis: "estilo_hospedagem",
-          axisWeights: { resort_luxo: 1.0, exploracao_local: -1.0 },
-          badge: "Experiência",
-        },
-        {
-          title: "Roteiro Planejado ou Aventura Espontânea?",
-          subtitle: "Direita para passeios com guia e horários marcados; esquerda para alugar um 4x4 e desbravar.",
-          tradeOffAxis: "ritmo_viagem",
-          axisWeights: { conforto_guiado: 1.0, aventura_livre: -1.0 },
-          badge: "Ritmo",
-        },
-        {
-          title: "Viagem Romântica a Dois ou Em Família?",
-          subtitle: "Direita para refúgio tranquilo e intimista; esquerda para atrações com monitores e crianças.",
-          tradeOffAxis: "companhia",
-          axisWeights: { casal_romance: 1.0, familia_criancas: -1.0 },
-          badge: "Perfil",
-        },
-      ],
-      imobiliaria: [
-        {
-          title: "Casa em Condomínio ou Apartamento Central?",
-          subtitle: "Direita para quintal amplo e segurança privativa; esquerda para conveniência e mobilidade a pé.",
-          tradeOffAxis: "tipologia_imovel",
-          axisWeights: { casa_espaco: 1.0, ap_central: -1.0 },
-          badge: "Espaço",
-        },
-        {
-          title: "Pronto para Morar ou Na Planta para Customizar?",
-          subtitle: "Direita para mudar imediatamente; esquerda para personalizar acabamentos e valorização futura.",
-          tradeOffAxis: "prazo_imovel",
-          axisWeights: { pronto_imediato: 1.0, planta_investimento: -1.0 },
-          badge: "Momento",
-        },
-      ],
-      automotivo: [
-        {
-          title: "SUV Espaçoso ou Sedã Executivo?",
-          subtitle: "Direita para posição alta de dirigir e porta-malas generoso; esquerda para elegância e dinâmica.",
-          tradeOffAxis: "carroceria",
-          axisWeights: { suv_espaco: 1.0, seda_conforto: -1.0 },
-          badge: "Design",
-        },
-        {
-          title: "Híbrido/Elétrico ou Motor Combustão Tradicional?",
-          subtitle: "Direita para economia e zero emissões na cidade; esquerda para autonomia em estradas remotas.",
-          tradeOffAxis: "propulsao",
-          axisWeights: { eletrico_eco: 1.0, combustao_raiz: -1.0 },
-          badge: "Motorização",
-        },
-      ],
-    };
+    // 1. Carrega contexto real da empresa + cartas existentes no deck (anti-duplicação)
+    const [{ data: existingCards }, companyCtx] = await Promise.all([
+      supabase
+        .from("match_cards")
+        .select("title, trade_off_axis")
+        .eq("store_id", storeId)
+        .eq("deck_template_id", deckTemplateId)
+        .limit(40),
+      import("./company-ai-context.server")
+        .then((m) =>
+          m.buildCompanyAiContext({
+            storeId,
+            includeCatalog: true,
+            includeIbge: false,
+            includeRegionalCompetitors: false,
+            includeStrategicMemory: true,
+          }),
+        )
+        .catch(() => null),
+    ]);
 
-    const seeds = NICHE_TRADE_OFF_SEEDS[nicheId] || NICHE_TRADE_OFF_SEEDS.turismo;
-    const selected = seeds.slice(0, count);
+    const existingTitles = (existingCards || []).map((c: any) => String(c.title || "")).filter(Boolean);
+    const offeringsSummary = (companyCtx?.offerings || [])
+      .slice(0, 8)
+      .map((o) => `- ${o.title}`)
+      .join("\n");
 
+    const { executeUnifiedAiCall } = await import("./api-orchestrator.functions");
+    const aiRes = await executeUnifiedAiCall({
+      storeId,
+      ownerId: auth.id,
+      feature: "match_engine_deck_generation",
+      taskType: "fast_json",
+      expectJson: true,
+      temperature: 0.55,
+      maxTokens: 1600,
+      systemPrompt:
+        'Você é especialista em descoberta de preferências (OmniMatch Swipe Engine). Crie perguntas binárias de trade-off em PT-BR para qualificar clientes sem inventar preços ou descontos. Retorne ESTRITAMENTE JSON: {"cards":[{"title":"Opção A ou Opção B?","subtitle":"Direita para ...; esquerda para ...","tradeOffAxis":"eixo_snake_case","positiveKey":"polo_direita","negativeKey":"polo_esquerda","badge":"Categoria curta"}]}. Sem emojis.',
+      userPrompt: [
+        `Empresa: ${companyCtx?.company?.name || "Loja Local"}`,
+        `Nicho: ${companyCtx?.nicheScope?.nicheLabel || nicheId}`,
+        targetPersona ? `Persona alvo: ${targetPersona}` : "",
+        offeringsSummary ? `Ofertas reais do catálogo:\n${offeringsSummary}` : "",
+        existingTitles.length > 0 ? `Evite repetir cartas já existentes:\n- ${existingTitles.join("\n- ")}` : "",
+        `Quantidade exata de cartas inéditas: ${count}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    });
+
+    const parsedRaw = aiRes?.parsedJson;
+    const validated = GeneratedMatchCardsSchema.safeParse(parsedRaw);
+    if (!validated.success) {
+      throw new Error(
+        "O modelo de IA não retornou cartas de trade-off em formato estruturado válido. Tente novamente.",
+      );
+    }
+
+    const selected = validated.data.cards.slice(0, count);
     const createdCards = [];
-    let order = 10;
+    let order = (existingCards?.length || 0) * 10 + 10;
+
     for (const s of selected) {
-      const { data: card } = await supabase
+      const axisWeights: Record<string, number> = {
+        [s.positiveKey]: 1.0,
+        [s.negativeKey]: -1.0,
+      };
+      const { data: card, error: insertErr } = await supabase
         .from("match_cards")
         .insert({
           store_id: storeId,
@@ -673,7 +693,7 @@ export const generateMatchDeckAiBatchFn = createServerFn({ method: "POST" })
           subtitle: s.subtitle,
           badge: s.badge,
           trade_off_axis: s.tradeOffAxis,
-          axis_weights: s.axisWeights,
+          axis_weights: axisWeights,
           cta_label: "Quero Este Perfil",
           display_order: order,
           active: true,
@@ -681,12 +701,16 @@ export const generateMatchDeckAiBatchFn = createServerFn({ method: "POST" })
         .select("*")
         .single();
 
+      throwIfQueryFailed(insertErr, "Falha ao persistir carta gerada pela IA.");
       if (card) createdCards.push(card);
       order += 10;
     }
 
     return {
       success: true,
+      source: "llm" as const,
+      provider: aiRes.provider,
+      model: aiRes.model,
       count: createdCards.length,
       cards: createdCards,
     };

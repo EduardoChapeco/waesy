@@ -108,12 +108,13 @@ export function ManusTaskTelemetrySheet({
   open,
   onOpenChange,
   durationLabel = '—',
-  modelLabel = 'Waesy Multi-Agent Router',
+  modelLabel = 'Aguardando execução',
   tokensUsedLabel = '0 tokens',
   creditsUsedLabel = '0 créditos',
   createdAtLabel = 'Sessão atual',
-  clusterNodeLabel = 'Infraestrutura Edge Waesy',
+  clusterNodeLabel = 'Cloudflare Workers Edge',
 }: ManusTaskTelemetrySheetProps) {
+  const hasRecordedRun = modelLabel !== 'Aguardando execução' || tokensUsedLabel !== '0 tokens' || durationLabel !== '—';
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="w-full sm:max-w-md pt-safe-modal pb-safe">
@@ -183,9 +184,15 @@ export function ManusTaskTelemetrySheet({
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Status de auditoria</span>
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+              <span
+                className={
+                  hasRecordedRun
+                    ? 'font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1'
+                    : 'font-medium text-muted-foreground flex items-center gap-1'
+                }
+              >
                 <CheckCircle2 className="size-3.5" />
-                Verificado
+                {hasRecordedRun ? 'Registrado' : 'Sem execução'}
               </span>
             </div>
           </div>

@@ -28,8 +28,8 @@ export interface TaskCardProps {
 }
 
 const PRIORITY_BADGES: Record<string, { label: string; className: string }> = {
-  urgent: { label: "Urgente", className: "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30" },
-  high: { label: "Alta", className: "bg-warning/10 text-warning-strong  border-warning/30" },
+  urgent: { label: "Urgente", className: "bg-destructive/15 text-destructive border-destructive/30" },
+  high: { label: "Alta", className: "bg-warning/15 text-warning-strong border-warning/30" },
   medium: { label: "Média", className: "bg-primary/10 text-primary border-primary/20" },
   low: { label: "Baixa", className: "bg-muted text-muted-foreground border-border/60" },
 };
@@ -84,7 +84,7 @@ export function TaskCard({
         variant === "board" && "p-4 sm:p-4 gap-3 border-border/70 hover:border-primary/40 shadow-2xs hover:shadow-xs",
         variant === "list" && "p-4 gap-3 border-border/60 hover:bg-muted/30 min-h-14",
         variant === "chat" && "p-3 gap-2 border-border/80 bg-muted/20 hover:bg-muted/40 max-w-sm",
-        activeEditor && "border-emerald-500/50 ring-1 ring-emerald-500/30",
+        activeEditor && "border-success/50 ring-1 ring-success/30",
         isDone && "opacity-60 bg-muted/10",
         className
       )}
@@ -106,8 +106,8 @@ export function TaskCard({
 
         {/* Indicador de Presença em Tempo Real */}
         {activeEditor ? (
-          <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-semibold font-mono animate-in fade-in duration-200">
-            <span className="size-1.5 rounded-full bg-emerald-500 shrink-0" />
+          <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-success/10 border border-success/30 text-success text-xs font-semibold font-mono animate-in fade-in duration-200">
+            <span className="size-1.5 rounded-full bg-success shrink-0" />
             <span className="line-clamp-1 max-w-24">
               {activeEditor.name.split(" ")[0]} editando
             </span>
@@ -141,7 +141,7 @@ export function TaskCard({
               className={cn(
                 "inline-flex items-center gap-1",
                 subtasksCount.completed === subtasksCount.total && subtasksCount.total > 0
-                  ? "text-emerald-600 dark:text-emerald-400 font-bold"
+                  ? "text-success font-bold"
                   : ""
               )}
               title="Subtarefas concluídas"

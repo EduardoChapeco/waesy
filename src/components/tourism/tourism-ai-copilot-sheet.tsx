@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import {
   parseTourismQuotePromptFn,
+  type TourismCopilotCatalogMatch,
   type TourismQuoteCopilotDraft,
 } from "@/services/tourism-quote-copilot.functions";
 import type { TourismQuotePrefill } from "@/components/tourism/tourism-dynamic-search-panel";
@@ -31,6 +32,7 @@ interface ChatMessage {
 export interface TourismAiCopilotSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  storeId?: string;
   agencyName?: string;
   agencyCatalogItems?: any[];
   onConfirmQuote: (destination?: string, prefill?: TourismQuotePrefill) => void;
@@ -39,6 +41,7 @@ export interface TourismAiCopilotSheetProps {
 export function TourismAiCopilotSheet({
   open,
   onOpenChange,
+  storeId,
   agencyName,
   agencyCatalogItems = [],
   onConfirmQuote,
@@ -46,6 +49,7 @@ export function TourismAiCopilotSheet({
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<TourismQuoteCopilotDraft>({});
+  const [serverMatches, setServerMatches] = useState<TourismCopilotCatalogMatch[]>([]);
   const [readyToSubmit, setReadyToSubmit] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
@@ -73,6 +77,7 @@ export function TourismAiCopilotSheet({
     try {
       const res = await parseTourismQuotePromptFn({
         data: {
+          storeId,
           message: text,
           currentDraft: draft,
           agencyName,
@@ -80,6 +85,9 @@ export function TourismAiCopilotSheet({
       });
       setDraft(res.draft);
       setReadyToSubmit(res.readyToSubmit);
+      if (Array.isArray(res.matchedCatalogItems)) {
+        setServerMatches(res.matchedCatalogItems);
+      }
       setMessages((prev) => [
         ...prev,
         {
@@ -128,17 +136,28 @@ export function TourismAiCopilotSheet({
   );
 
   const matchingCatalogItems = React.useMemo(() => {
-    const destQuery = (draft.destination || "").trim().toLowerCase();
-    if (!destQuery || !Array.isArray(agencyCatalogItems) || agencyCatalogItems.length === 0) {
-      return [];
+    const seen = new Set<string>();
+    const merged: any[] = [];
+    for (const m of serverMatches) {
+      if (m?.id && !seen.has(String(m.id))) {
+        seen.add(String(m.id));
+        merged.push(m);
+      }
     }
-    return agencyCatalogItems
-      .filter((item: any) => {
+    const destQuery = (draft.destination || "").trim().toLowerCase();
+    if (destQuery && Array.isArray(agencyCatalogItems) && agencyCatalogItems.length > 0) {
+      for (const item of agencyCatalogItems) {
+        const key = String(item?.id || item?.title || "");
+        if (!key || seen.has(key)) continue;
         const hay = `${item?.title || item?.name || ""} ${item?.destination || item?.location || ""} ${item?.summary || item?.description || ""}`.toLowerCase();
-        return hay.includes(destQuery);
-      })
-      .slice(0, 6);
-  }, [agencyCatalogItems, draft.destination]);
+        if (hay.includes(destQuery)) {
+          seen.add(key);
+          merged.push(item);
+        }
+      }
+    }
+    return merged.slice(0, 6);
+  }, [agencyCatalogItems, serverMatches, draft.destination]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

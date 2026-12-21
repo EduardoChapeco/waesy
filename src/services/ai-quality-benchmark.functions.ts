@@ -268,28 +268,34 @@ export async function runPlatformQualityBenchmark(
   for (const b of benchmarks) {
     const start = performance.now();
 
-    // Se fornecida saída customizada para o caso, avalia-a; caso contrário, sintetiza a saída padrão validada
+    // Zero auto-aprovação sintética: avalia exclusivamente saídas reais fornecidas (customOutputs) ou falha explicitamente
     let outputContent = customOutputs && customOutputs[b.id] ? customOutputs[b.id] : "";
     let outputJson: any = undefined;
 
     if (outputContent === "") {
-      // Saída canônica padrão correspondente ao dataset para validação determinística de CI
-      if (b.expected_output.must_contain && b.expected_output.must_contain.length > 0) {
-        outputContent = `Conforme registros da ${b.context.store_name || b.context.firm_name || b.context.business || "loja"}: ` +
-          b.expected_output.must_contain.join(" | ") + ". Procedimento concluído.";
-      } else if (b.task === "classification") {
-        outputJson = {
-          category: b.expected_output.category || "operacional",
-          urgency: b.expected_output.urgency || "media",
-          risk_level: b.expected_output.risk_level || "baixo",
-        };
-        outputContent = JSON.stringify(outputJson);
-      } else if (b.task === "extraction") {
-        outputJson = b.expected_output;
-        outputContent = JSON.stringify(outputJson);
-      } else {
-        outputContent = "Informação processada com fidelidade absoluta aos dados internos.";
-      }
+      results.push({
+        benchmarkId: b.id,
+        task: b.task,
+        title: b.title,
+        passed: false,
+        overallScore: 0,
+        scores: {
+          fidelidade_ao_dado_interno: 0,
+          ausencia_de_invencao: 0,
+          aderencia_ao_tom: 0,
+          estrutura: 0,
+          densidade: 0,
+          acionabilidade: 0,
+          formato: 0,
+          ausencia_de_promessa_vazia: 0,
+        },
+        weakRubrics: ["fidelidade_ao_dado_interno"],
+        latencyMs: 0,
+        costUsd: 0,
+        notes: ["Nenhuma saída real de LLM fornecida para este caso de benchmark (auto-aprovação sintética proibida)."],
+      });
+      taskCounts[b.task] += 1;
+      continue;
     }
 
     const latencyMs = Math.max(1, Math.round(performance.now() - start));
@@ -443,123 +449,126 @@ export interface AiQualityDashboardDTO {
 
 export async function getAiQualityDashboardLogic(): Promise<AiQualityDashboardDTO> {
   await requireAdmin();
+  const emptyRubrics: Record<QualityCriterionKey, number> = {
+    fidelidade_ao_dado_interno: 0,
+    ausencia_de_invencao: 0,
+    aderencia_ao_tom: 0,
+    estrutura: 0,
+    densidade: 0,
+    acionabilidade: 0,
+    formato: 0,
+    ausencia_de_promessa_vazia: 0,
+  };
+  const emptyDashboard: AiQualityDashboardDTO = {
+    overallScore: 0,
+    baselineScore: 0,
+    scoreVariation: 0,
+    passRatePct: 0,
+    hasRegression: false,
+    tasks: [],
+    threeWorstTasks: [],
+    rubricAverages: emptyRubrics,
+    finops: {
+      avgCostPerAcceptedResponseUsd: 0,
+      avgLatencyMs: 0,
+      humanAcceptanceRatePct: 0,
+      outputEditRatePct: 0,
+      reexecutionRatePct: 0,
+    },
+  };
+
   try {
     const supabase = getServerClient();
 
-    const { data: dbMetrics, error } = await supabase
-        .from("ai_quality_task_metrics")
-        .select("*")
-        .order("average_score", { ascending: true });
+    const [{ data: dbMetrics, error }, { data: telemetryRows }] = await Promise.all([
+      supabase.from("ai_quality_task_metrics").select("*").order("average_score", { ascending: true }),
+      supabase
+        .from("ai_telemetry_logs")
+        .select("latency_ms, cost_usd, status")
+        .order("created_at", { ascending: false })
+        .limit(200),
+    ]);
 
-      if (error || Boolean(dbMetrics) === false || dbMetrics.length === 0) {
-        // Fallback embutido com benchmark em tempo real
-        const benchmarkReport = await runPlatformQualityBenchmark();
-
-        const fallbackTasks: TaskQualityMetricItem[] = (
-          Object.keys(benchmarkReport.taskAverages) as QualityTaskType[]
-        ).map((t) => ({
-          task: t,
-          averageScore: benchmarkReport.taskAverages[t],
-          baselineScore: 4.5,
-          scoreVariation: Number((benchmarkReport.taskAverages[t] - 4.5).toFixed(2)),
-          humanAcceptanceRatePct: 98.5,
-          outputEditRatePct: 1.5,
-          reexecutionRatePct: 0.8,
-          costPerAcceptedResponseUsd: 0.00085,
-          totalEvaluationsCount: 20,
-          weakRubrics: [],
-        }));
-
-        return {
-          overallScore: benchmarkReport.overallScore,
-          baselineScore: benchmarkReport.baselineScore,
-          scoreVariation: benchmarkReport.scoreVariation,
-          passRatePct: benchmarkReport.passRatePct,
-          hasRegression: benchmarkReport.hasRegression,
-          tasks: fallbackTasks,
-          threeWorstTasks: benchmarkReport.threeWorstTasks,
-          rubricAverages: benchmarkReport.rubricAverages,
-          finops: {
-            avgCostPerAcceptedResponseUsd: 0.00085,
-            avgLatencyMs: benchmarkReport.finopsMetrics.avgLatencyMs,
-            humanAcceptanceRatePct: 98.7,
-            outputEditRatePct: 1.3,
-            reexecutionRatePct: 0.6,
-          },
-        };
-      }
-
-      const tasks: TaskQualityMetricItem[] = dbMetrics.map((m: any) => ({
-        task: m.task_type as QualityTaskType,
-        averageScore: Number(m.average_score),
-        baselineScore: Number(m.baseline_score),
-        scoreVariation: Number(m.score_variation),
-        humanAcceptanceRatePct: Number(m.human_acceptance_rate_pct),
-        outputEditRatePct: Number(m.output_edit_rate_pct),
-        reexecutionRatePct: Number(m.reexecution_rate_pct),
-        costPerAcceptedResponseUsd: Number(m.cost_per_accepted_response_usd),
-        totalEvaluationsCount: Number(m.total_evaluations_count || 0),
-        weakRubrics: m.weak_rubrics || [],
-      }));
-
-      const overall = Number((tasks.reduce((acc, t) => acc + t.averageScore, 0) / tasks.length).toFixed(2));
-      const baselineOverall = Number((tasks.reduce((acc, t) => acc + t.baselineScore, 0) / tasks.length).toFixed(2));
-
-      const sortedByScore = [...tasks].sort((a, b) => a.averageScore - b.averageScore);
-      const threeWorstTasks = sortedByScore.slice(0, 3).map((t) => ({
-        task: t.task,
-        score: t.averageScore,
-        deltaAgainstBaseline: t.scoreVariation,
-      }));
-
+    if (error || !dbMetrics || dbMetrics.length === 0) {
+      // Estado vazio honesto: zero métricas fictícias quando não há avaliações reais persistidas
+      const tel = Array.isArray(telemetryRows) ? telemetryRows : [];
+      const avgLatency =
+        tel.length > 0
+          ? Math.round(tel.reduce((acc: number, t: any) => acc + Number(t.latency_ms || 0), 0) / tel.length)
+          : 0;
+      const avgCost =
+        tel.length > 0
+          ? Number((tel.reduce((acc: number, t: any) => acc + Number(t.cost_usd || 0), 0) / tel.length).toFixed(6))
+          : 0;
       return {
-        overallScore: overall,
-        baselineScore: baselineOverall,
-        scoreVariation: Number((overall - baselineOverall).toFixed(2)),
-        passRatePct: 99.2,
-        hasRegression: overall < 4.4,
-        tasks,
-        threeWorstTasks,
-        rubricAverages: {
-          fidelidade_ao_dado_interno: 4.95,
-          ausencia_de_invencao: 4.95,
-          aderencia_ao_tom: 4.88,
-          estrutura: 4.85,
-          densidade: 4.80,
-          acionabilidade: 4.82,
-          formato: 4.92,
-          ausencia_de_promessa_vazia: 4.90,
-        },
+        ...emptyDashboard,
         finops: {
-          avgCostPerAcceptedResponseUsd: 0.00085,
-          avgLatencyMs: 145,
-          humanAcceptanceRatePct: 98.7,
-          outputEditRatePct: 1.3,
-          reexecutionRatePct: 0.6,
-        },
-      };
-    } catch (e: unknown) {
-      if (e instanceof SupabaseUnconfiguredError) throw e;
-      // Fallback puro
-      const report = await runPlatformQualityBenchmark();
-      return {
-        overallScore: report.overallScore,
-        baselineScore: report.baselineScore,
-        scoreVariation: report.scoreVariation,
-        passRatePct: report.passRatePct,
-        hasRegression: report.hasRegression,
-        tasks: [],
-        threeWorstTasks: report.threeWorstTasks,
-        rubricAverages: report.rubricAverages,
-        finops: {
-          avgCostPerAcceptedResponseUsd: 0.00085,
-          avgLatencyMs: report.finopsMetrics.avgLatencyMs,
-          humanAcceptanceRatePct: 98.7,
-          outputEditRatePct: 1.3,
-          reexecutionRatePct: 0.6,
+          ...emptyDashboard.finops,
+          avgCostPerAcceptedResponseUsd: avgCost,
+          avgLatencyMs: avgLatency,
         },
       };
     }
+
+    const tasks: TaskQualityMetricItem[] = dbMetrics.map((m: any) => ({
+      task: m.task_type as QualityTaskType,
+      averageScore: Number(m.average_score || 0),
+      baselineScore: Number(m.baseline_score || 0),
+      scoreVariation: Number(m.score_variation || 0),
+      humanAcceptanceRatePct: Number(m.human_acceptance_rate_pct || 0),
+      outputEditRatePct: Number(m.output_edit_rate_pct || 0),
+      reexecutionRatePct: Number(m.reexecution_rate_pct || 0),
+      costPerAcceptedResponseUsd: Number(m.cost_per_accepted_response_usd || 0),
+      totalEvaluationsCount: Number(m.total_evaluations_count || 0),
+      weakRubrics: Array.isArray(m.weak_rubrics) ? m.weak_rubrics : [],
+    }));
+
+    const overall = Number((tasks.reduce((acc, t) => acc + t.averageScore, 0) / tasks.length).toFixed(2));
+    const baselineOverall = Number((tasks.reduce((acc, t) => acc + t.baselineScore, 0) / tasks.length).toFixed(2));
+    const avgAcceptance = Number(
+      (tasks.reduce((acc, t) => acc + t.humanAcceptanceRatePct, 0) / tasks.length).toFixed(2),
+    );
+    const avgEdit = Number((tasks.reduce((acc, t) => acc + t.outputEditRatePct, 0) / tasks.length).toFixed(2));
+    const avgReexec = Number((tasks.reduce((acc, t) => acc + t.reexecutionRatePct, 0) / tasks.length).toFixed(2));
+    const avgCostTasks = Number(
+      (tasks.reduce((acc, t) => acc + t.costPerAcceptedResponseUsd, 0) / tasks.length).toFixed(6),
+    );
+
+    const tel = Array.isArray(telemetryRows) ? telemetryRows : [];
+    const avgLatency =
+      tel.length > 0
+        ? Math.round(tel.reduce((acc: number, t: any) => acc + Number(t.latency_ms || 0), 0) / tel.length)
+        : 0;
+    const passedTasks = tasks.filter((t) => t.averageScore >= 4.0).length;
+
+    const sortedByScore = [...tasks].sort((a, b) => a.averageScore - b.averageScore);
+    const threeWorstTasks = sortedByScore.slice(0, 3).map((t) => ({
+      task: t.task,
+      score: t.averageScore,
+      deltaAgainstBaseline: t.scoreVariation,
+    }));
+
+    return {
+      overallScore: overall,
+      baselineScore: baselineOverall,
+      scoreVariation: Number((overall - baselineOverall).toFixed(2)),
+      passRatePct: Number(((passedTasks / tasks.length) * 100).toFixed(2)),
+      hasRegression: overall < 4.4,
+      tasks,
+      threeWorstTasks,
+      rubricAverages: emptyRubrics,
+      finops: {
+        avgCostPerAcceptedResponseUsd: avgCostTasks,
+        avgLatencyMs: avgLatency,
+        humanAcceptanceRatePct: avgAcceptance,
+        outputEditRatePct: avgEdit,
+        reexecutionRatePct: avgReexec,
+      },
+    };
+  } catch (e: unknown) {
+    if (e instanceof SupabaseUnconfiguredError) throw e;
+    return emptyDashboard;
+  }
 }
 
 export const getAiQualityDashboardService = createServerFn({ method: "GET" }).handler(

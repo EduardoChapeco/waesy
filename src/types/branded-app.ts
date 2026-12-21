@@ -523,6 +523,45 @@ export interface BrandedAppRuntimeBundleDTO {
     fixed_denominations_wz: number[];
     allow_custom_amount?: boolean;
   }>;
+  units?: BrandedAppUnitSummaryDTO[];
+  unitOverrides?: Record<
+    string,
+    Record<
+      string,
+      {
+        is_available: boolean;
+        paused_until?: string | null;
+        price_override_cents?: number | null;
+        prep_time_minutes?: number | null;
+      }
+    >
+  >;
+  unitInventories?: Record<string, Record<string, number>>;
+}
+
+export interface BrandedAppUnitSummaryDTO {
+  id: string;
+  label: string;
+  slug: string;
+  is_primary: boolean;
+  store_id?: string | null;
+  store_slug?: string | null;
+  is_franchise?: boolean;
+  city?: string | null;
+  state?: string | null;
+  street?: string | null;
+  number?: string | null;
+  neighborhood?: string | null;
+  logo_url?: string | null;
+  cover_url?: string | null;
+  description?: string | null;
+  whatsapp_number?: string | null;
+  min_order_cents?: number | null;
+  operational_status: string;
+  accepts_delivery?: boolean;
+  accepts_pickup?: boolean;
+  inventory_location_id?: string | null;
+  working_hours?: Record<string, any> | null;
 }
 
 export interface CustomerAppMagicAccessDTO {

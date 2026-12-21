@@ -1567,11 +1567,11 @@ export function getClassifiedPaymentMethods(classified: any): ClassifiedPaymentM
     acceptedMethods.includes("carne_digital") ||
     acceptedMethods.includes("boleto_parcelado")
   ) {
-    const maxCarne = Number(attrs.max_carne_installments || attrs.max_boleto_installments || 12);
+    const maxCarne = Number(attrs.max_carne_installments || attrs.max_boleto_installments || 0);
     items.push({
       id: "carne",
       label: "Carnê / Parcelado",
-      badge: `Até ${maxCarne}x`,
+      badge: maxCarne > 1 ? `Até ${maxCarne}x` : "Sob consulta",
       icon: FileSpreadsheet,
       is_informative_only: true,
     });

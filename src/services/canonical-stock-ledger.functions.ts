@@ -30,6 +30,7 @@ export const recordStockMovementSchema = z.object({
   storeId: z.string().uuid(),
   movementType: stockMovementTypeSchema,
   qty: z.number().int().refine((value) => value !== 0, 'A quantidade deve ser diferente de zero.'),
+  locationId: z.string().uuid().optional(),
   referenceType: z.string().optional(),
   referenceId: z.string().uuid().optional(),
   note: z.string().optional(),
@@ -66,6 +67,50 @@ export async function _recordStockMovement(
     throw new Error(error?.message || 'Falha ao registrar movimentação no ledger imutável de estoque.');
   }
 
+  if (input.locationId) {
+    try {
+      const movementId = (movement as any)?.id || (Array.isArray(movement) ? movement[0]?.id : null);
+      if (movementId) {
+        await db
+          .from('stock_movements')
+          .update({ location_id: input.locationId })
+          .eq('id', movementId)
+          .eq('store_id', input.storeId);
+      }
+
+      const { data: variantRow } = await db
+        .from('product_variants')
+        .select('product_id')
+        .eq('id', input.variantId)
+        .maybeSingle();
+
+      if (variantRow?.product_id) {
+        const { data: existingInv } = await db
+          .from('product_location_inventories')
+          .select('stock_qty')
+          .eq('store_id', input.storeId)
+          .eq('location_id', input.locationId)
+          .eq('variant_id', input.variantId)
+          .maybeSingle();
+
+        const nextQty = Math.max(0, Number(existingInv?.stock_qty ?? 0) + Number(input.qty));
+        await db.from('product_location_inventories').upsert(
+          {
+            store_id: input.storeId,
+            location_id: input.locationId,
+            product_id: variantRow.product_id,
+            variant_id: input.variantId,
+            stock_qty: nextQty,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'location_id,product_id,variant_id' },
+        );
+      }
+    } catch (locErr) {
+      console.warn('[stock-ledger] Falha ao vincular locationId:', locErr);
+    }
+  }
+
   return movement;
 }
 
@@ -89,16 +134,27 @@ export const recordStockMovement = createServerFn({ method: 'POST' })
 /**
  * Função interna para listar o histórico auditável do ledger
  */
-export async function _listStockLedger(variantId: string, storeId: string, limit = 50) {
+export async function _listStockLedger(
+  variantId: string,
+  storeId: string,
+  limit = 50,
+  locationId?: string,
+) {
   const db = getServerClient();
 
-  const { data, error } = await db
+  let query = db
     .from('stock_movements')
     .select('*')
     .eq('variant_id', variantId)
     .eq('store_id', storeId)
     .order('created_at', { ascending: false })
     .limit(limit);
+
+  if (locationId) {
+    query = query.eq('location_id', locationId);
+  }
+
+  const { data, error } = await query;
 
   if (error) {
     console.error('[stock-ledger] Erro ao listar ledger:', error);
@@ -112,12 +168,12 @@ export async function _listStockLedger(variantId: string, storeId: string, limit
  * Server Function: Lista histórico do ledger para uma variante
  */
 export const listStockLedger = createServerFn({ method: 'GET' })
-  .validator((d: { variantId: string; storeId: string; limit?: number }) => d)
+  .validator((d: { variantId: string; storeId: string; limit?: number; locationId?: string }) => d)
   .handler(async ({ data }) => {
     try {
       const identity = await getServerIdentity();
       assertStoreAccess(identity, ['owner', 'admin', 'manager', 'seller', 'stock'], data.storeId);
-      return await _listStockLedger(data.variantId, data.storeId, data.limit);
+      return await _listStockLedger(data.variantId, data.storeId, data.limit, data.locationId);
     } catch (e) {
       if (e instanceof SupabaseUnconfiguredError) throw e;
       console.error('[stock-ledger] Erro em listStockLedger:', e);

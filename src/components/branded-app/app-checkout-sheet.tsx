@@ -53,12 +53,13 @@ import { calculateShipping } from "@/services/shipping.functions";
 import { getProfile } from "@/services/auth.functions";
 import { getMyKycStatus } from "@/services/kyc.functions";
 import { getUserAddresses, type UserAddressDTO } from "@/services/addresses.functions";
-import type { BrandedAppRuntimeBundleDTO } from "@/types/branded-app";
+import type { BrandedAppRuntimeBundleDTO, BrandedAppUnitSummaryDTO } from "@/types/branded-app";
 
 export interface AppCheckoutSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   store: BrandedAppRuntimeBundleDTO["store"];
+  activeUnit?: BrandedAppUnitSummaryDTO | null;
   appSlug: string;
   onNavigateToOrders?: () => void;
   onNavigateToCatalog?: () => void;
@@ -85,6 +86,7 @@ export function AppCheckoutSheet({
   open,
   onOpenChange,
   store,
+  activeUnit = null,
   appSlug,
   onNavigateToOrders,
   onNavigateToCatalog,
@@ -150,14 +152,17 @@ export function AppCheckoutSheet({
 
   const settings = (store.settings || {}) as Record<string, any>;
   const allowDelivery =
+    (activeUnit ? activeUnit.accepts_delivery !== false : true) &&
     settings.allow_delivery !== false &&
     settings.delivery_enabled !== false &&
     settings.order_types?.delivery !== false;
   const allowPickup =
+    (activeUnit ? activeUnit.accepts_pickup !== false : true) &&
     settings.allow_pickup !== false &&
     settings.pickup_enabled !== false &&
     settings.allow_takeaway !== false &&
     settings.order_types?.takeout !== false;
+  const minOrderCents = activeUnit?.min_order_cents ? Number(activeUnit.min_order_cents) : 0;
 
   const [customerName, setCustomerName] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
@@ -447,6 +452,10 @@ export function AppCheckoutSheet({
       toast.error("Selecione ao menos um item na sacola.");
       return;
     }
+    if (minOrderCents > 0 && subtotalCents < minOrderCents) {
+      toast.error(`Pedido mínimo desta unidade: ${formatMoney(minOrderCents)}.`);
+      return;
+    }
     if (
       customerName.trim().length < 3 ||
       !customerEmail.includes("@") ||
@@ -478,6 +487,7 @@ export function AppCheckoutSheet({
         data: {
           cartId: activeCart.id,
           selectedItemIds: selectedIds,
+          ...(activeUnit?.id && !activeUnit.is_franchise ? { locationId: activeUnit.id } : {}),
           customerName: customerName.trim(),
           customerEmail: customerEmail.trim(),
           customerPhone: customerPhone.trim(),

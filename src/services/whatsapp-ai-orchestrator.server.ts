@@ -216,11 +216,20 @@ export async function orchestrateWhatsAppAiReply(params: {
     };
   }
 
-  // 1. Resolve nicho da loja, vínculo estrito (store_id, thread_id) -> lead_id/customer_id
-  const [storeRes, threadRes] = await Promise.all([
+  // 1. Resolve nicho da loja, vínculo estrito (store_id, thread_id) -> lead_id/customer_id e unidades ativas
+  const [storeRes, threadRes, storeUnitsRes] = await Promise.all([
     db.from("stores").select("name, primary_niche_id, slug, ai_knowledge_base, settings").eq("id", storeId).maybeSingle(),
     db.from("chat_threads").select("id, lead_id, customer_id").eq("id", threadId).eq("store_id", storeId).maybeSingle(),
+    db
+      .from("store_locations")
+      .select("id, label, city, state, address, operational_status, whatsapp_phone")
+      .eq("store_id", storeId)
+      .eq("is_active", true)
+      .order("is_primary", { ascending: false })
+      .limit(12)
+      .then((r) => r, () => ({ data: [] as any[] })),
   ]);
+  const activeStoreUnits = Array.isArray(storeUnitsRes?.data) ? storeUnitsRes.data : [];
 
   const threadLeadId = (threadRes.data as any)?.lead_id || null;
   const threadCustomerId = (threadRes.data as any)?.customer_id || null;
@@ -949,6 +958,21 @@ export async function orchestrateWhatsAppAiReply(params: {
     } catch (err: any) {
       console.warn("[whatsapp-ai-orchestrator] toolGetOrderStatus failed:", err?.message || err);
     }
+  }
+
+  if (activeStoreUnits.length > 1) {
+    const unitLines = activeStoreUnits.map(
+      (u: any) =>
+        `${u.label} (${[u.city, u.state].filter(Boolean).join("/") || "unidade"} — ${(u.operational_status || "open") === "open" ? "aberta" : u.operational_status})`,
+    );
+    toolSnippets.push(
+      `UNIDADES/LOJAS ATIVAS DA MARCA (${activeStoreUnits.length}): ${unitLines.join("; ")}. Sempre pergunte ou confirme qual unidade/loja o cliente prefere antes de confirmar estoque, entrega ou atendimento presencial.`,
+    );
+  } else if (activeStoreUnits.length === 1) {
+    const u = activeStoreUnits[0];
+    toolSnippets.push(
+      `Unidade principal: ${u.label}${u.address ? ` — ${u.address}` : ""}${u.city ? ` (${u.city})` : ""}.`,
+    );
   }
 
   // Alerta de Lead "Sem Proposta" quando cliente já conversou (sondagem >= 50%) e cobra orçamento sem proposta criada

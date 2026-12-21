@@ -1,9 +1,9 @@
 {
-  "timestamp": "2026-12-18T17:07:49.412Z",
-  "totalFiles": 3495,
-  "totalImported": 2633,
-  "discoveredUnreferencedCount": 43,
-  "intentionalUnreferencedCount": 43,
+  "timestamp": "2026-12-21T14:52:29.470Z",
+  "totalFiles": 3592,
+  "totalImported": 2693,
+  "discoveredUnreferencedCount": 45,
+  "intentionalUnreferencedCount": 44,
   "intentionalUnreferencedFiles": [
     "src/components/admin/services/service-bom-card.tsx",
     "src/components/admin/working-hours-editor.tsx",
@@ -36,6 +36,7 @@
     "src/hooks/use-picking.ts",
     "src/hooks/use-pwa-telemetry.ts",
     "src/lib/ad-engine/niche-archetype-matrix.ts",
+    "src/lib/adapters.ts",
     "src/lib/constants/status.ts",
     "src/lib/contracts/public-verification-projection.ts",
     "src/lib/engines/kds.engine.ts",
@@ -51,8 +52,10 @@
   ],
   "allowlistUnknownCount": 0,
   "allowlistUnknownFiles": [],
-  "unreferencedCount": 0,
-  "unreferencedFiles": [],
+  "unreferencedCount": 1,
+  "unreferencedFiles": [
+    "src/components/gifts/source-gifts-panel.tsx"
+  ],
   "duplicateComponentsCount": 0,
   "duplicateComponents": [],
   "nameCollisionCount": 3,

@@ -934,7 +934,7 @@ const [aiInstructions, setAiInstructions] = useState("");
     isPaymentAllowed ? (initialData?.attributes?.accepts_card ?? false) : false
   );
   const [maxInstallments, setMaxInstallments] = useState(
-    initialData?.attributes?.max_installments ?? 12
+    initialData?.attributes?.max_installments ?? 1
   );
   const [cardInterestFree, setCardInterestFree] = useState(true);
   const [acceptsBoleto, setAcceptsBoleto] = useState(
@@ -942,7 +942,7 @@ const [aiInstructions, setAiInstructions] = useState("");
   );
   const [boletoDueDays, setBoletoDueDays] = useState(3);
   const [acceptsBoletoInstallments, setAcceptsBoletoInstallments] = useState(false);
-  const [maxBoletoInstallments, setMaxBoletoInstallments] = useState(12);
+  const [maxBoletoInstallments, setMaxBoletoInstallments] = useState(1);
   const [boletoMinDownPaymentCents, setBoletoMinDownPaymentCents] = useState<number | undefined>(undefined);
   const [boletoNotes, setBoletoNotes] = useState("");
   const [acceptsCarne, setAcceptsCarne] = useState(false);

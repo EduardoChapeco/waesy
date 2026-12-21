@@ -172,20 +172,22 @@ describe("Refinamento Global de Kanbans & Filtros Consolidados (Tarefas, Turismo
   });
 
   describe("3. Auditoria de Paridade em Todos os Kanbans (Tarefas, Turismo, Comercial, Orçamentos, Cotações, Suporte, Pedidos, Candidatos)", () => {
-    it("propaga KanbanEdgeScrollControls e acabamento de colunas nos quadros Kanban de alto fluxo", () => {
-      const kanbanFiles = [
-        "src/components/workspace/kanban/full-viewport-kanban.tsx",
+    it("propaga FullViewportKanban (KanbanEdgeScrollControls e acabamento de colunas) nos quadros Kanban de alto fluxo", () => {
+      const fvkSrc = readRepo("src/components/workspace/kanban/full-viewport-kanban.tsx");
+      expect(fvkSrc).toContain("KanbanEdgeScrollControls");
+      expect(fvkSrc).toContain("border-border/50 bg-muted/35");
+      expect(fvkSrc).toContain("border-b border-border/40");
+
+      const kanbanRouteFiles = [
         "src/routes/workspace.turismo.index.tsx",
         "src/routes/workspace.comercial.tsx",
         "src/routes/workspace.orcamentos.index.tsx",
         "src/routes/workspace.turismo.cotacoes.tsx",
       ];
 
-      for (const file of kanbanFiles) {
+      for (const file of kanbanRouteFiles) {
         const src = readRepo(file);
-        expect(src, `${file} deve montar KanbanEdgeScrollControls`).toContain("KanbanEdgeScrollControls");
-        expect(src, `${file} deve usar borda sutil nas colunas`).toContain("border-border/50 bg-muted/35");
-        expect(src, `${file} deve usar divisória hairline no cabeçalho`).toContain("border-b border-border/40");
+        expect(src, `${file} deve montar FullViewportKanban`).toContain("FullViewportKanban");
       }
     });
 
@@ -251,10 +253,10 @@ describe("Refinamento Global de Kanbans & Filtros Consolidados (Tarefas, Turismo
       expect(pedidosSrc).not.toContain("Select visível apenas no Desktop");
 
       const suporteSrc = readRepo("src/routes/workspace.suporte.tsx");
-      expect(suporteSrc).toContain("border-border/50 bg-muted/35");
+      expect(suporteSrc).toContain("FullViewportKanban");
 
       const candidatosSrc = readRepo("src/routes/workspace.empregos.candidatos.tsx");
-      expect(candidatosSrc).toContain("border-border/50 bg-muted/35");
+      expect(candidatosSrc).toContain("FullViewportKanban");
       expect(candidatosSrc).toContain("Sem candidatos");
 
       // Onda 2 — Auditoria do Conselho BigTech: reatividade de ref, Kanbans restantes e filtros consolidados
@@ -277,18 +279,18 @@ describe("Refinamento Global de Kanbans & Filtros Consolidados (Tarefas, Turismo
       expect(calendarioSrc).toContain('label: "Status"');
 
       const editorialKanbanSrc = readRepo("src/components/editorial/editorial-kanban-board.tsx");
-      expect(editorialKanbanSrc).toContain("border-border/50 bg-muted/35");
+      expect(editorialKanbanSrc).toContain("FullViewportKanban");
       expect(editorialKanbanSrc).toContain("Sem publicações");
 
       const afiliadosSrc = readRepo("src/routes/workspace.marketing.afiliados.tsx");
       expect(afiliadosSrc).toContain("Filtrar por status do saque");
 
       const advocaciaSrc = readRepo("src/routes/workspace.advocacia.index.tsx");
-      expect(advocaciaSrc).toContain("border-border/50 bg-muted/35");
+      expect(advocaciaSrc).toContain("FullViewportKanban");
       expect(advocaciaSrc).toContain("Sem prazos");
 
       const trocasSrc = readRepo("src/routes/workspace.pedidos.trocas.tsx");
-      expect(trocasSrc).toContain("border-border/50 bg-muted/35");
+      expect(trocasSrc).toContain("FullViewportKanban");
       expect(trocasSrc).toContain("Sem solicitações");
 
       const kdsSrc = readRepo("src/components/workspace/orders/kds-order-manager.tsx");

@@ -54,10 +54,9 @@ import { BuilderDockingMatrix, type DockingPosition } from "./builder-docking-ma
 import type { BuilderPageItem } from "./builder-pages-panel";
 import type { OmniBlockInstance, OmniPageDocument } from "@/types/omni-builder";
 import {
-  generateSectionBlockWithAi,
-  planPageArchitecture,
   validateAndSanitizeBuilderPrompt,
 } from "@/services/ai-builder-squad";
+import { orchestrateAiBuilderSquadFn } from "@/services/ai-builder-squad.functions";
 import { evaluateAgenticReadiness } from "@/lib/agentic/agentic-readiness-engine";
 import { SeoGeoOptimizationPanel } from "@/components/seo";
 import { MediaUploader } from "@/components/ui/media-uploader";
@@ -2414,8 +2413,11 @@ export function LovableAiSquadSplitPanel({
   const [promptInput, setPromptInput] = useState("");
   const [commits, setCommits] = useState<AiCommitHistoryItem[]>([]);
   const [securityWarning, setSecurityWarning] = useState<string | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [activeStage, setActiveStage] = useState<"idle" | "context" | "llm" | "validating">("idle");
 
-  const handleRunAiGeneration = (rawPrompt: string) => {
+  const handleRunAiGeneration = async (rawPrompt: string) => {
+    if (isGenerating) return;
     setSecurityWarning(null);
     const check = validateAndSanitizeBuilderPrompt(rawPrompt);
     if (!check.isValid) {
@@ -2424,29 +2426,46 @@ export function LovableAiSquadSplitPanel({
       return;
     }
 
-    const plan = planPageArchitecture(rawPrompt);
-    const res = generateSectionBlockWithAi({
-      userPrompt: rawPrompt,
-      storeContext: { storeName: document.title || "Minha Vitrine" },
-    });
+    setIsGenerating(true);
+    setActiveStage("context");
+    try {
+      setActiveStage("llm");
+      const res = await orchestrateAiBuilderSquadFn({
+        data: {
+          userPrompt: check.sanitizedPrompt,
+          storeName: document.title || undefined,
+          mode: "single_section",
+          requireRealLlm: true,
+        },
+      });
 
-    if (!res.success || !res.block) {
-      toast.error(res.error || "Não foi possível gerar o bloco.");
-      return;
+      setActiveStage("validating");
+      const generatedBlock = res.primaryBlock || res.blocks?.[0];
+      if (!res.success || !generatedBlock) {
+        toast.error(res.error || "O modelo de IA não retornou um bloco estruturado válido.");
+        return;
+      }
+
+      const commit: AiCommitHistoryItem = {
+        id: `commit_${Date.now()}`,
+        prompt: check.sanitizedPrompt,
+        niche: res.plan?.suggestedNiche || "ecommerce",
+        block: generatedBlock,
+        timestamp: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+      };
+
+      setCommits((prev) => [commit, ...prev]);
+      onAppendBlock(generatedBlock);
+      setPromptInput("");
+      toast.success("AI Squad (LLM real) gerou e injetou a nova seção no Canvas!");
+    } catch (err: any) {
+      const msg = err?.message || "Falha ao executar AI Squad no servidor.";
+      setSecurityWarning(msg);
+      toast.error(msg);
+    } finally {
+      setIsGenerating(false);
+      setActiveStage("idle");
     }
-
-    const commit: AiCommitHistoryItem = {
-      id: `commit_${Date.now()}`,
-      prompt: check.sanitizedPrompt,
-      niche: plan.suggestedNiche,
-      block: res.block,
-      timestamp: "Agora",
-    };
-
-    setCommits((prev) => [commit, ...prev]);
-    onAppendBlock(res.block);
-    setPromptInput("");
-    toast.success("AI Squad gerou e injetou a nova seção no Canvas!");
   };
 
   return (
@@ -2473,12 +2492,12 @@ export function LovableAiSquadSplitPanel({
         </Button>
       </div>
 
-      {/* Status dos 4 Agentes */}
+      {/* Status Real das Etapas do AI Squad */}
       <div className="p-3 border-b border-border bg-muted/10 grid grid-cols-2 gap-2">
         {[
-          { role: "1. Arquiteto", state: "Pronto" },
-          { role: "2. Designer", state: "Cores e Fonte" },
-          { role: "3. Código", state: "Validado" },
+          { role: "1. Contexto", state: activeStage === "context" ? "Lendo loja..." : "Servidor" },
+          { role: "2. Arquiteto IA", state: activeStage === "llm" ? "Gerando..." : "IA Real" },
+          { role: "3. Estrutura", state: activeStage === "validating" ? "Validando..." : "Validado" },
           { role: "4. Segurança", state: "Proteção Ativa" },
         ].map((ag) => (
           <div
@@ -2508,8 +2527,9 @@ export function LovableAiSquadSplitPanel({
                 <button
                   key={preset}
                   type="button"
-                  onClick={() => handleRunAiGeneration(preset)}
-                  className="w-full min-h-11 p-2 rounded-lg border border-border bg-background hover:bg-muted/50 text-left text-xs font-semibold text-foreground flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  disabled={isGenerating}
+                  onClick={() => void handleRunAiGeneration(preset)}
+                  className="w-full min-h-11 p-2 rounded-lg border border-border bg-background hover:bg-muted/50 disabled:opacity-50 text-left text-xs font-semibold text-foreground flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <span className="truncate">{preset}</span>
                   <ArrowRight className="size-3.5 text-primary shrink-0" />

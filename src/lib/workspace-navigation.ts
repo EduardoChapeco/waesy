@@ -70,11 +70,11 @@ const GROUP_ACTIVATION: NavGroup = {
 
 const GROUP_MASTER_TASKS: NavGroup = {
   id: "master-tasks",
-  label: "Tarefas",
+  label: "Tarefas & Projetos",
   icon: ClipboardList,
   section: "master",
   items: [
-    { path: "/workspace/tarefas", label: "Tarefas (Pipe)", icon: ClipboardList },
+    { path: "/workspace/tarefas", label: "Projetos & Tarefas", icon: ClipboardList },
   ],
 };
 
@@ -1078,7 +1078,6 @@ export const WORKSPACE_REDIRECT_COMPAT_ROUTES = [
   { path: "/workspace/curriculo/editor", redirectTo: "/workspace/empregos" },
   { path: "/workspace/financeiro", redirectTo: "/workspace/financeiro/caixa" },
   { path: "/workspace/configuracoes/loja", redirectTo: "/workspace/configuracoes" },
-  { path: "/workspace/lojas", redirectTo: "/auth/portal-selector" },
 ] as const;
 
 const GROUP_SETTINGS: NavGroup = {
@@ -1088,6 +1087,8 @@ const GROUP_SETTINGS: NavGroup = {
   section: "corporate",
   items: [
     { path: "/workspace/configuracoes", label: "Dados da Empresa", icon: Settings },
+    { path: "/workspace/lojas", label: "Lojas e Unidades", icon: Store },
+    { path: "/workspace/franquia", label: "Franqueadora", icon: Building2 },
     { path: "/workspace/configuracoes/planos", label: "Meu Plano", icon: Layers },
     { path: "/workspace/configuracoes/planos/escolher", label: "Escolher Plano", icon: CreditCard },
     { path: "/workspace/configuracoes/planos/modulos", label: "Módulos & Add-ons", icon: ShieldCheck },

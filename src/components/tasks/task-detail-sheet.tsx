@@ -31,8 +31,20 @@ import {
   CopyPlus,
   ExternalLink,
   Loader2,
+  Eye,
+  EyeOff,
+  Palette,
+  MapPin,
+  UserPlus,
+  FolderKanban,
+  Bookmark,
+  Share2,
+  CheckCircle2,
+  Mail,
+  ClipboardList,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/design-system/components/segmented-control";
 import { Input } from "@/components/ui/input";
@@ -56,6 +68,10 @@ import type {
   TaskQuickDocument,
   TaskWorkspaceResources,
   TaskContextType,
+  TaskCardCover,
+  TaskLocationData,
+  WorkspaceProject,
+  WorkspaceTaskLabel,
 } from "./task-types";
 import { CONTEXT_TYPE_LABELS, PRIORITY_LABELS } from "./task-types";
 import {
@@ -70,14 +86,21 @@ import {
   toggleChecklistItem,
   addChecklistItem,
   deleteChecklistItem,
+  deleteChecklistGroup,
+  renameChecklistGroup,
   reorderChecklistItems,
   addTaskComment,
   startTaskTimer,
   stopTaskTimer,
   resetTaskTimer,
   searchTaskLinkableEntities,
+  recordTaskApproval,
+  copyChecklistFromTemplate,
 } from "@/services/tasks.functions";
-import { uploadStoreMedia } from "@/services/storage.functions";
+import {
+  uploadStoreMedia,
+  promotePrivateAttachmentToPublicCover,
+} from "@/services/storage.functions";
 import { getBrowserClient } from "@/lib/supabase";
 import {
   TASK_FILE_ACCEPT_ATTR,
@@ -93,6 +116,17 @@ import {
   TaskReferenceLinksPanel,
 } from "./task-media-and-links";
 import { TaskDocumentsPanel } from "./task-documents-panel";
+import { TaskCardCoverPicker } from "./task-card-cover-picker";
+import { TaskLabelPicker } from "./task-label-picker";
+import { TaskLocationPicker } from "./task-location-picker";
+import {
+  CARD_COLOR_PRESETS,
+  buildGoogleMapsSearchUrl,
+  groupChecklistItems,
+  normalizeTaskCardCover,
+  normalizeTaskLocation,
+  resolveCardColorPreset,
+} from "@/lib/tasks/card-appearance";
 import { SAC_FUNCTION_ROLES, type SacFunctionRoleKey } from "@/lib/entity-trace-hash";
 
 interface TaskDetailSheetProps {
@@ -100,9 +134,13 @@ interface TaskDetailSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   storeId: string;
+  currentUserId?: string | null;
   stages?: KanbanStageDTO[];
   allTasks?: WorkspaceTask[];
   resources?: TaskWorkspaceResources;
+  projectsCatalog?: WorkspaceProject[];
+  labelsCatalog?: WorkspaceTaskLabel[];
+  onLabelsCatalogUpdated?: (next: WorkspaceTaskLabel[]) => void;
   canPermanentDelete?: boolean;
   onTaskUpdated: () => void;
 }
@@ -130,9 +168,13 @@ export function TaskDetailSheet({
   open,
   onOpenChange,
   storeId,
+  currentUserId = null,
   stages = [],
   allTasks = [],
   resources,
+  projectsCatalog = [],
+  labelsCatalog = [],
+  onLabelsCatalogUpdated,
   canPermanentDelete = false,
   onTaskUpdated,
 }: TaskDetailSheetProps) {
@@ -143,12 +185,21 @@ export function TaskDetailSheet({
   // Editable core fields
   const [titleDraft, setTitleDraft] = useState("");
   const [descDraft, setDescDraft] = useState("");
+  const [startDateInput, setStartDateInput] = useState("");
   const [dueDateTimeInput, setDueDateTimeInput] = useState("");
   const [expiresAtInput, setExpiresAtInput] = useState("");
   const [tagInput, setTagInput] = useState("");
 
-  // Checklist
+  // Checklists múltiplos + ocultar concluídos
   const [newChecklistTitle, setNewChecklistTitle] = useState("");
+  const [newChecklistGroup, setNewChecklistGroup] = useState("Checklist");
+  const [customChecklistGroups, setCustomChecklistGroups] = useState<string[]>([]);
+  const [addingNewGroup, setAddingNewGroup] = useState(false);
+  const [newGroupNameDraft, setNewGroupNameDraft] = useState("");
+  const [renamingGroup, setRenamingGroup] = useState<string | null>(null);
+  const [renameGroupDraft, setRenameGroupDraft] = useState("");
+  const [hideCompletedByGroup, setHideCompletedByGroup] = useState<Record<string, boolean>>({});
+  const [draftItemByGroup, setDraftItemByGroup] = useState<Record<string, string>>({});
 
   // Comments, mentions & timeline
   const [timelineFilter, setTimelineFilter] = useState<"all" | "comments" | "activity">("all");
@@ -169,6 +220,9 @@ export function TaskDetailSheet({
   const [phaseError, setPhaseError] = useState<string | null>(null);
   const [confirmPermanentDelete, setConfirmPermanentDelete] = useState(false);
   const [isDeletingPermanently, setIsDeletingPermanently] = useState(false);
+  const [activeEditors, setActiveEditors] = useState<Array<{ id: string; name: string }>>([]);
+  const [approvalNotes, setApprovalNotes] = useState("");
+  const [submittingApproval, setSubmittingApproval] = useState(false);
 
   const visibleStages = stages.length > 0
     ? stages.filter((s) => s.is_visible !== false)
@@ -226,6 +280,7 @@ export function TaskDetailSheet({
       setCurrentTask(data);
       setTitleDraft(data?.title || "");
       setDescDraft(data?.description || "");
+      setStartDateInput(data?.start_date ? String(data.start_date).slice(0, 10) : "");
       setDueDateTimeInput(toLocalDateTimeInput(data?.due_date));
       const cf = (data?.custom_fields || {}) as Record<string, any>;
       const expRaw = data?.expires_at || cf.expires_at || "";
@@ -259,7 +314,25 @@ export function TaskDetailSheet({
     if (!supabase) return;
 
     const channel = supabase
-      .channel(`task-dossier-live:${task.id}`)
+      .channel(`task-dossier-live:${task.id}`, {
+        config: { presence: { key: currentUserId || "viewer" } },
+      })
+      .on("presence", { event: "sync" }, () => {
+        try {
+          const state = channel.presenceState() || {};
+          const peers: Array<{ id: string; name: string }> = [];
+          for (const entries of Object.values(state) as any[]) {
+            for (const entry of entries || []) {
+              if (entry?.id && entry.id !== currentUserId) {
+                peers.push({ id: String(entry.id), name: String(entry.name || "Equipe") });
+              }
+            }
+          }
+          setActiveEditors(peers);
+        } catch {
+          // ignore malformed presence payload
+        }
+      })
       .on(
         "postgres_changes",
         {
@@ -284,9 +357,18 @@ export function TaskDetailSheet({
           void loadDetails(task.id);
         },
       )
-      .subscribe();
+      .subscribe((status: string) => {
+        if (status === "SUBSCRIBED" && currentUserId) {
+          const me = staffList.find((s) => s.id === currentUserId);
+          void channel.track({
+            id: currentUserId,
+            name: me?.full_name || "Equipe",
+          });
+        }
+      });
 
     return () => {
+      setActiveEditors([]);
       supabase.removeChannel(channel);
     };
   }, [open, task?.id]);
@@ -361,6 +443,40 @@ export function TaskDetailSheet({
 
   const completedCount = checklists.filter((c) => c.is_completed).length;
   const progressPercent = checklists.length > 0 ? Math.round((completedCount / checklists.length) * 100) : 0;
+
+  const resolvedCover = normalizeTaskCardCover(activeTask.card_cover || customFields.card_cover);
+  const coverPreset = resolvedCover?.colorToken ? resolveCardColorPreset(resolvedCover.colorToken) : null;
+  const resolvedLocation = normalizeTaskLocation(activeTask.location || customFields.location);
+  const effectiveLabelsCatalog = labelsCatalog.length > 0 ? labelsCatalog : (resources?.labels || []);
+  const effectiveProjectsCatalog = projectsCatalog.length > 0 ? projectsCatalog : (resources?.projects || []);
+  const activeLabelIds: string[] = Array.isArray(activeTask.label_ids) && activeTask.label_ids.length > 0
+    ? activeTask.label_ids
+    : Array.isArray(customFields.label_ids)
+      ? customFields.label_ids
+      : [];
+  const resolvedLabels = activeLabelIds
+    .map((id) => effectiveLabelsCatalog.find((l) => l.id === id))
+    .filter((x): x is WorkspaceTaskLabel => Boolean(x));
+
+  const watcherIds: string[] = Array.isArray(activeTask.watcher_ids) && activeTask.watcher_ids.length > 0
+    ? activeTask.watcher_ids
+    : Array.isArray(customFields.watcher_ids)
+      ? customFields.watcher_ids
+      : [];
+  const isWatching = Boolean(currentUserId && watcherIds.includes(currentUserId));
+  const isCurrentUserAssigned = Boolean(currentUserId && assigneeIds.includes(currentUserId));
+  const activeProjectId: string = activeTask.project_id || customFields.project_id || "";
+  const activeProject = effectiveProjectsCatalog.find((p) => p.id === activeProjectId) || null;
+  const checklistGroups = (() => {
+    const grouped = groupChecklistItems(checklists);
+    const existingNames = new Set(grouped.map((g) => g.groupName));
+    for (const extraName of customChecklistGroups) {
+      if (!existingNames.has(extraName)) {
+        grouped.push({ groupName: extraName, items: [], completedCount: 0, pct: 0 });
+      }
+    }
+    return grouped;
+  })();
 
   const filteredTimeline = comments.filter((c) => {
     const isActivity = Boolean(c.event_type && c.event_type !== "comment");
@@ -592,22 +708,169 @@ export function TaskDetailSheet({
     }
   };
 
-  const handleAddChecklist = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!newChecklistTitle.trim()) return;
+  const handleStartDateChange = async (nextDate: string) => {
+    setStartDateInput(nextDate);
+    const isoVal = nextDate ? new Date(`${nextDate}T09:00:00`).toISOString() : null;
+    try {
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, start_date: isoVal },
+      });
+      setCurrentTask((prev: any) => ({
+        ...(prev || activeTask),
+        start_date: isoVal,
+        custom_fields: { ...customFields, start_date: isoVal },
+      }));
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar data de início");
+    }
+  };
+
+  const handleToggleWatch = async () => {
+    if (!currentUserId) return;
+    const nextWatchers = isWatching
+      ? watcherIds.filter((id) => id !== currentUserId)
+      : [...watcherIds, currentUserId];
+    try {
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, watcher_ids: nextWatchers },
+      });
+      setCurrentTask((prev: any) => ({
+        ...(prev || activeTask),
+        watcher_ids: nextWatchers,
+        custom_fields: { ...customFields, watcher_ids: nextWatchers },
+      }));
+      toast.success(isWatching ? "Você deixou de observar este card" : "Observando atualizações deste card");
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar observadores");
+    }
+  };
+
+  const handleCardCoverChange = async (nextCover: TaskCardCover | null) => {
+    try {
+      setSavingField(true);
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, card_cover: nextCover },
+      });
+      setCurrentTask((prev: any) => ({
+        ...(prev || activeTask),
+        card_cover: nextCover,
+        custom_fields: { ...customFields, card_cover: nextCover },
+      }));
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar capa do card");
+    } finally {
+      setSavingField(false);
+    }
+  };
+
+  const handleToggleLabel = async (labelId: string) => {
+    const nextIds = activeLabelIds.includes(labelId)
+      ? activeLabelIds.filter((id) => id !== labelId)
+      : [...activeLabelIds, labelId];
+    try {
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, label_ids: nextIds },
+      });
+      setCurrentTask((prev: any) => ({
+        ...(prev || activeTask),
+        label_ids: nextIds,
+        custom_fields: { ...customFields, label_ids: nextIds },
+      }));
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar etiquetas");
+    }
+  };
+
+  const handleLocationChange = async (nextLocation: TaskLocationData | null) => {
+    try {
+      setSavingField(true);
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, location: nextLocation },
+      });
+      setCurrentTask((prev: any) => ({
+        ...(prev || activeTask),
+        location: nextLocation,
+        custom_fields: { ...customFields, location: nextLocation },
+      }));
+      toast.success(nextLocation ? "Localização salva" : "Localização removida");
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar localização");
+    } finally {
+      setSavingField(false);
+    }
+  };
+
+  const handleProjectChange = async (nextProjectId: string) => {
+    const resolvedId = nextProjectId || null;
+    try {
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, project_id: resolvedId },
+      });
+      setCurrentTask((prev: any) => ({
+        ...(prev || activeTask),
+        project_id: resolvedId,
+        custom_fields: { ...customFields, project_id: resolvedId },
+      }));
+      toast.success(resolvedId ? "Tarefa vinculada ao projeto" : "Tarefa desvinculada do projeto");
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar projeto");
+    }
+  };
+
+  const handleToggleTemplate = async () => {
+    const next = !activeTask.is_template;
+    try {
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: task.id, is_template: next },
+      });
+      setCurrentTask((prev: any) => ({
+        ...(prev || activeTask),
+        is_template: next,
+        custom_fields: { ...customFields, is_template: next },
+      }));
+      toast.success(next ? "Card salvo como modelo reutilizável" : "Card removido dos modelos");
+      onTaskUpdated();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao atualizar modelo");
+    }
+  };
+
+  const handleCopyShareLink = () => {
+    if (typeof window === "undefined") return;
+    const url = `${window.location.origin}/workspace/tarefas?taskId=${encodeURIComponent(task.id)}`;
+    navigator.clipboard.writeText(url);
+    toast.success("Link direto da tarefa copiado");
+  };
+
+  const handleAddChecklistToGroup = async (groupName: string, rawTitle: string) => {
+    const clean = rawTitle.trim();
+    if (!clean) return;
     try {
       const created = await addChecklistItem({
-        data: { store_id: storeId, task_id: task.id, title: newChecklistTitle.trim() },
+        data: { store_id: storeId, task_id: task.id, title: clean, group_name: groupName },
       });
       setCurrentTask((prev: any) => ({
         ...(prev || activeTask),
         workspace_task_checklists: [...(prev?.workspace_task_checklists || checklists), created],
       }));
-      setNewChecklistTitle("");
+      setDraftItemByGroup((prev) => ({ ...prev, [groupName]: "" }));
       onTaskUpdated();
     } catch (err: any) {
       toast.error(err?.message || "Erro ao adicionar subtarefa");
     }
+  };
+
+  const handleAddChecklist = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!newChecklistTitle.trim()) return;
+    await handleAddChecklistToGroup(newChecklistGroup, newChecklistTitle);
+    setNewChecklistTitle("");
   };
 
   const handleReorderChecklist = async (index: number, direction: "up" | "down") => {
@@ -914,6 +1177,44 @@ export function TaskDetailSheet({
         size="2xl"
         className="p-0 gap-0 flex flex-col h-full overflow-hidden bg-card border-l border-border/70 overscroll-contain max-sm:inset-0 max-sm:h-dvh max-sm:rounded-none"
       >
+        {/* Capa Visual do Card (Imagem aspect-video ou Faixa de Cor Semântica) */}
+        {resolvedCover && resolvedCover.kind === "image" && resolvedCover.imageUrl && (
+          <div className="relative w-full h-36 sm:h-40 bg-muted overflow-hidden border-b border-border/60 shrink-0">
+            <img
+              src={resolvedCover.imageUrl}
+              alt={activeTask.title}
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute bottom-2 left-4">
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-2 bg-background/90 text-foreground border border-border/80 cursor-pointer"
+                  >
+                    <Palette className="size-3.5" />
+                    <span>Capa</span>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="start" className="w-80 p-4">
+                  <TaskCardCoverPicker
+                    storeId={storeId}
+                    value={resolvedCover}
+                    attachments={taskAttachments}
+                    onChange={(next) => void handleCardCoverChange(next)}
+                    disabled={savingField}
+                  />
+                </PopoverContent>
+              </Popover>
+            </div>
+          </div>
+        )}
+        {resolvedCover && resolvedCover.kind === "color" && coverPreset && (
+          <div className={cn("h-3 w-full shrink-0", coverPreset.headerBarClass)} />
+        )}
+
         {/* Header com folga pr-16 e safe-area (zero colisão com botão <X>) */}
         <SheetHeader className="pl-6 pr-16 pt-4 pt-safe-modal pb-4 border-b border-border/60 bg-background flex flex-row items-center justify-between gap-3 shrink-0 space-y-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -936,9 +1237,22 @@ export function TaskDetailSheet({
             </button>
 
             <div className="flex items-center gap-2 min-w-0 flex-wrap">
-              <SheetTitle className="text-sm font-semibold text-foreground truncate">
-                {currentStage?.title || (isDone ? "Concluída" : "Dossiê da Tarefa")}
+              <SheetTitle className="sr-only">
+                {activeTask.title || "Dossiê da Tarefa"}
               </SheetTitle>
+              <select
+                aria-label="Fase atual no Pipe"
+                value={currentPhaseKey}
+                disabled={savingField}
+                onChange={(e) => void handleMovePhase(e.target.value)}
+                className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-md border border-border/80 bg-muted/40 text-xs font-semibold text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {visibleStages.map((st) => (
+                  <option key={st.stage_key} value={st.stage_key}>
+                    {st.title}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 onClick={handleCopyCode}
@@ -953,6 +1267,26 @@ export function TaskDetailSheet({
                   {slaState.label}
                 </Badge>
               )}
+              {(activeTask.source_email_thread_id || customFields.source_email_thread_id) && (
+                <a
+                  href={`/workspace/atendimento/email?threadId=${encodeURIComponent(
+                    activeTask.source_email_thread_id || customFields.source_email_thread_id,
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-info/40 bg-info/15 text-2xs font-medium text-info hover:bg-info/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Mail className="size-3" />
+                  <span>E-mail de Origem</span>
+                  <ExternalLink className="size-3" />
+                </a>
+              )}
+              {(activeTask.source_form_submission_id || customFields.source_form_submission_id) && (
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-primary/30 bg-primary/10 text-2xs font-medium text-primary">
+                  <ClipboardList className="size-3" />
+                  <span>{customFields.form_title || "Formulário"}</span>
+                </span>
+              )}
               {typeof customFields.linked_ticket_id === "string" && customFields.linked_ticket_id && (
                 <a
                   href={`/workspace/suporte?ticketId=${encodeURIComponent(customFields.linked_ticket_id)}`}
@@ -963,6 +1297,12 @@ export function TaskDetailSheet({
                   <span>Chamado {customFields.linked_ticket_code || ""}</span>
                   <ExternalLink className="size-3" />
                 </a>
+              )}
+              {activeEditors.length > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-success/10 text-success text-2xs font-mono font-semibold">
+                  <span className="size-2 rounded-full bg-success shrink-0" />
+                  <span>{activeEditors[0].name.split(" ")[0]} editando</span>
+                </span>
               )}
               {typeof customFields.thread_id === "string" && customFields.thread_id && (
                 <a
@@ -980,6 +1320,25 @@ export function TaskDetailSheet({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            {currentUserId && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="iconSm"
+                onClick={() => void handleToggleWatch()}
+                title={isWatching ? "Deixar de observar" : "Observar atualizações"}
+                aria-label={isWatching ? "Deixar de observar" : "Observar atualizações"}
+                aria-pressed={isWatching}
+                className={cn(
+                  isWatching
+                    ? "text-primary bg-primary/10 hover:bg-primary/15"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {isWatching ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
+              </Button>
+            )}
+
             <Button
               type="button"
               variant="ghost"
@@ -1125,6 +1484,193 @@ export function TaskDetailSheet({
                     isDone && "line-through text-muted-foreground",
                   )}
                 />
+
+                {/* Faixa Inline Estilo Trello: Membros, Etiquetas, Prazo, Projeto e Localização */}
+                <div className="flex flex-wrap items-start gap-4 pt-1">
+                  {/* Membros */}
+                  <div className="space-y-1">
+                    <span className="text-3xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                      Membros
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {assigneeIds.slice(0, 4).map((aid) => {
+                        const member = staffList.find((s) => s.id === aid);
+                        const name = member?.full_name || "Membro";
+                        return (
+                          <span
+                            key={aid}
+                            title={name}
+                            className="size-7 rounded-full border border-border bg-muted text-foreground text-2xs font-bold inline-flex items-center justify-center overflow-hidden"
+                          >
+                            {member?.avatar_url ? (
+                              <img src={member.avatar_url} alt={name} className="size-full object-cover" />
+                            ) : (
+                              name.slice(0, 1).toUpperCase()
+                            )}
+                          </span>
+                        );
+                      })}
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label="Gerenciar membros"
+                            className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 rounded-full border border-dashed border-border bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <Plus className="size-3.5" />
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="start" className="w-64 p-3 space-y-2">
+                          <span className="text-xs font-semibold text-foreground block">Membros da Tarefa</span>
+                          <div className="space-y-1 max-h-48 overflow-y-auto scrollbar-waesy">
+                            {staffList.map((member) => {
+                              const active = assigneeIds.includes(member.id);
+                              return (
+                                <button
+                                  key={member.id}
+                                  type="button"
+                                  onClick={() => void handleToggleAssignee(member.id)}
+                                  className={cn(
+                                    "w-full flex items-center justify-between gap-2 px-2 py-2 rounded-lg text-xs cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                    active ? "bg-primary/10 text-primary font-semibold" : "hover:bg-muted text-foreground",
+                                  )}
+                                >
+                                  <span className="truncate">{member.full_name}</span>
+                                  {active && <Check className="size-3.5 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                            {staffList.length === 0 && (
+                              <p className="text-xs text-muted-foreground py-2">Nenhum membro cadastrado.</p>
+                            )}
+                          </div>
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  </div>
+
+                  {/* Etiquetas (Labels) */}
+                  <div className="space-y-1">
+                    <span className="text-3xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                      Etiquetas
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {resolvedLabels.map((lbl) => {
+                        const lp = CARD_COLOR_PRESETS[lbl.color_token] || CARD_COLOR_PRESETS.primary;
+                        return (
+                          <span
+                            key={lbl.id}
+                            className={cn(
+                              "inline-flex items-center gap-2 px-3 h-7 rounded-md border text-xs font-semibold",
+                              lp.labelPillClass,
+                            )}
+                          >
+                            <span className={cn("size-2 rounded-full shrink-0", lp.dotClass)} />
+                            <span>{lbl.name}</span>
+                          </span>
+                        );
+                      })}
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label="Adicionar ou gerenciar etiquetas"
+                            className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 rounded-md border border-dashed border-border bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground inline-flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <Plus className="size-3.5" />
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="start" className="w-72 p-3">
+                          <TaskLabelPicker
+                            storeId={storeId}
+                            availableLabels={effectiveLabelsCatalog}
+                            selectedLabelIds={activeLabelIds}
+                            onToggleLabel={(id) => void handleToggleLabel(id)}
+                            onCatalogUpdated={(next) => onLabelsCatalogUpdated?.(next)}
+                            disabled={savingField}
+                          />
+                        </PopoverContent>
+                      </Popover>
+                    </div>
+                  </div>
+
+                  {/* Prazo Inline com Checkbox de Conclusão */}
+                  {activeTask.due_date && (
+                    <div className="space-y-1">
+                      <span className="text-3xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                        Entrega
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const doneStage = visibleStages.find((s) => s.purpose === "won" || s.stage_key === "done");
+                          const inboxStage = visibleStages.find((s) => s.purpose === "inbox" || s.stage_key === "todo");
+                          void handleMovePhase(isDone ? (inboxStage?.stage_key || "todo") : (doneStage?.stage_key || "done"));
+                        }}
+                        className="inline-flex items-center gap-2 h-11 min-h-11 sm:h-7 sm:min-h-0 px-3 rounded-md border border-border bg-muted/40 hover:bg-muted text-xs font-mono text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <CheckCircle2 className={cn("size-3.5 shrink-0", isDone ? "text-success" : "text-muted-foreground")} />
+                        <span>
+                          {new Date(activeTask.due_date).toLocaleString("pt-BR", {
+                            day: "2-digit",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                        {isDone ? (
+                          <span className="px-2 py-0 rounded bg-success/15 text-success text-3xs font-bold uppercase">
+                            Concluído
+                          </span>
+                        ) : slaState && (slaState.code === "overdue" || slaState.code === "expired") ? (
+                          <span className="px-2 py-0 rounded bg-destructive/15 text-destructive text-3xs font-bold uppercase">
+                            Atrasado
+                          </span>
+                        ) : null}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Projeto Vinculado */}
+                  {activeProject && (
+                    <div className="space-y-1">
+                      <span className="text-3xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                        Projeto
+                      </span>
+                      <span className="inline-flex items-center gap-2 h-7 px-3 rounded-md border border-border bg-muted/40 text-xs font-medium text-foreground">
+                        <FolderKanban className="size-3.5 text-primary" />
+                        <span>{activeProject.name}</span>
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Localização vinculada (se houver) */}
+                {resolvedLocation && (
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/60 bg-muted/20 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MapPin className="size-4 text-primary shrink-0" />
+                      <div className="min-w-0">
+                        {resolvedLocation.label && (
+                          <span className="font-semibold text-foreground mr-2">{resolvedLocation.label}</span>
+                        )}
+                        <span className="text-muted-foreground break-words">
+                          {[resolvedLocation.address, resolvedLocation.city].filter(Boolean).join(" · ")}
+                        </span>
+                      </div>
+                    </div>
+                    <a
+                      href={buildGoogleMapsSearchUrl(resolvedLocation)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-2xs font-semibold text-primary hover:underline shrink-0"
+                    >
+                      <span>Mapa</span>
+                      <ExternalLink className="size-3" />
+                    </a>
+                  </div>
+                )}
+
                 <Textarea
                   value={descDraft}
                   onChange={(e) => setDescDraft(e.target.value)}
@@ -1135,109 +1681,397 @@ export function TaskDetailSheet({
                 />
               </div>
 
-              {/* Checklist Reordenável */}
-              <div className="space-y-3 pt-4 border-t border-border/50">
-                <div className="flex items-center justify-between gap-2">
+              {/* Checklists Múltiplos Nomeados + Ocultar Concluídos */}
+              <div className="space-y-4 pt-4 border-t border-border/50">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-foreground flex items-center gap-2">
                     <CheckSquare className="size-4 text-primary" />
-                    <span>Checklist de Subtarefas</span>
+                    <span>Checklists ({completedCount}/{checklists.length})</span>
                   </span>
-                  {checklists.length > 0 && (
-                    <span className="text-xs font-mono font-semibold text-muted-foreground tabular-nums">
-                      {completedCount}/{checklists.length} ({progressPercent}%)
-                    </span>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {allTasks.some((t) => Boolean(t.is_template) && t.id !== activeTask.id && t.status !== "archived") && (
+                      <select
+                        aria-label="Copiar checklist de um modelo"
+                        defaultValue=""
+                        onChange={(e) => {
+                          const templateId = e.target.value;
+                          e.target.value = "";
+                          if (!templateId || !task?.id) return;
+                          void copyChecklistFromTemplate({
+                            data: {
+                              store_id: storeId,
+                              target_task_id: task.id,
+                              template_task_id: templateId,
+                            },
+                          })
+                            .then((res) => {
+                              const added = Array.isArray(res?.copied) ? res.copied : [];
+                              if (added.length === 0) {
+                                toast.info("Este modelo não possui itens de checklist.");
+                                return;
+                              }
+                              setCurrentTask((prev: any) => ({
+                                ...(prev || activeTask),
+                                workspace_task_checklists: [...checklists, ...added],
+                              }));
+                              toast.success(`${added.length} item(ns) copiado(s) do modelo`);
+                              onTaskUpdated();
+                            })
+                            .catch((err: any) => {
+                              toast.error(err?.message || "Erro ao copiar checklist do modelo");
+                            });
+                        }}
+                        className="h-11 min-h-11 sm:h-7 sm:min-h-0 px-2 rounded-md border border-border/70 bg-background text-2xs font-medium text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <option value="">Copiar de modelo...</option>
+                        {allTasks
+                          .filter((t) => Boolean(t.is_template) && t.id !== activeTask.id && t.status !== "archived")
+                          .map((tpl) => (
+                            <option key={tpl.id} value={tpl.id}>
+                              {tpl.title}
+                            </option>
+                          ))}
+                      </select>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setAddingNewGroup((v) => !v)}
+                      className="h-11 min-h-11 sm:h-7 sm:min-h-0 px-2 text-2xs font-semibold text-primary gap-1 cursor-pointer"
+                    >
+                      <Plus className="size-3" />
+                      <span>Novo Checklist</span>
+                    </Button>
+                  </div>
                 </div>
 
-                {checklists.length > 0 && (
-                  <div className="w-full h-1 rounded-full bg-muted overflow-hidden">
-                    <div
-                      className="h-full bg-primary transition-colors duration-200 rounded-full"
-                      style={{ width: `${progressPercent}%` }}
-                    />
-                  </div>
-                )}
-
-                {checklists.length > 0 && (
-                  <div className="divide-y divide-border/50 border border-border/60 rounded-xl bg-background">
-                    {checklists.map((item, idx) => (
-                      <div key={item.id} className="flex items-center gap-2 px-3 py-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleChecklist(item)}
-                          aria-label={item.is_completed ? `Desmarcar ${item.title}` : `Concluir ${item.title}`}
-                          className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
-                        >
-                          <span
-                            className={cn(
-                              "size-5 rounded border flex items-center justify-center transition-colors",
-                              item.is_completed
-                                ? "bg-primary border-primary text-primary-foreground"
-                                : "border-border bg-background text-transparent",
-                            )}
-                          >
-                            <Check className="size-3" />
-                          </span>
-                        </button>
-                        <span
-                          className={cn(
-                            "text-xs flex-1 min-w-0 break-words",
-                            item.is_completed && "line-through text-muted-foreground",
-                          )}
-                        >
-                          {item.title}
-                        </span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() => void handleReorderChecklist(idx, "up")}
-                            aria-label="Mover subtarefa para cima"
-                            className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <ArrowUp className="size-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === checklists.length - 1}
-                            onClick={() => void handleReorderChecklist(idx, "down")}
-                            aria-label="Mover subtarefa para baixo"
-                            className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <ArrowDown className="size-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteChecklistWithUndo(item)}
-                            aria-label={`Remover subtarefa ${item.title}`}
-                            className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <form onSubmit={handleAddChecklist} className="flex gap-2">
-                  <Input
-                    value={newChecklistTitle}
-                    onChange={(e) => setNewChecklistTitle(e.target.value)}
-                    placeholder="Adicionar subtarefa e pressionar Enter..."
-                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
-                  />
-                  <Button
-                    type="submit"
-                    variant="outline"
-                    size="sm"
-                    disabled={!newChecklistTitle.trim()}
-                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs shrink-0 cursor-pointer"
+                {addingNewGroup && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const cleanName = newGroupNameDraft.trim();
+                      if (!cleanName) return;
+                      setCustomChecklistGroups((prev) => (prev.includes(cleanName) ? prev : [...prev, cleanName]));
+                      setNewChecklistGroup(cleanName);
+                      setNewGroupNameDraft("");
+                      setAddingNewGroup(false);
+                    }}
+                    className="flex gap-2 p-2 rounded-lg border border-border/70 bg-muted/20"
                   >
-                    <Plus className="size-3.5 mr-1" />
-                    <span>Adicionar</span>
-                  </Button>
-                </form>
+                    <Input
+                      value={newGroupNameDraft}
+                      onChange={(e) => setNewGroupNameDraft(e.target.value)}
+                      placeholder="Nome do novo checklist (ex: Documentos, Revisão)..."
+                      autoFocus
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-xs"
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={!newGroupNameDraft.trim()}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg text-xs font-semibold"
+                    >
+                      Criar
+                    </Button>
+                  </form>
+                )}
+
+                {checklistGroups.length === 0 ? (
+                  <form onSubmit={handleAddChecklist} className="flex gap-2">
+                    <Input
+                      value={newChecklistTitle}
+                      onChange={(e) => setNewChecklistTitle(e.target.value)}
+                      placeholder="Adicionar subtarefa e pressionar Enter..."
+                      className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs"
+                    />
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      size="sm"
+                      disabled={!newChecklistTitle.trim()}
+                      className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs shrink-0 cursor-pointer"
+                    >
+                      <Plus className="size-3.5 mr-1" />
+                      <span>Adicionar</span>
+                    </Button>
+                  </form>
+                ) : (
+                  <div className="space-y-4">
+                    {checklistGroups.map((group) => {
+                      const hideDone = Boolean(hideCompletedByGroup[group.groupName]);
+                      const visibleItems = hideDone
+                        ? group.items.filter((i) => !i.is_completed)
+                        : group.items;
+                      const groupDraft = draftItemByGroup[group.groupName] || "";
+
+                      return (
+                        <div key={group.groupName} className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            {renamingGroup === group.groupName ? (
+                              <div className="flex items-center gap-2 flex-1 min-w-44">
+                                <Input
+                                  value={renameGroupDraft}
+                                  onChange={(e) => setRenameGroupDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Escape") {
+                                      setRenamingGroup(null);
+                                      setRenameGroupDraft("");
+                                    } else if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      const nextName = renameGroupDraft.trim();
+                                      if (!nextName || nextName === group.groupName) {
+                                        setRenamingGroup(null);
+                                        return;
+                                      }
+                                      void renameChecklistGroup({
+                                        data: {
+                                          store_id: storeId,
+                                          task_id: task.id,
+                                          old_group_name: group.groupName,
+                                          new_group_name: nextName,
+                                        },
+                                      })
+                                        .then(() => {
+                                          setCustomChecklistGroups((prev) =>
+                                            prev.map((g) => (g === group.groupName ? nextName : g)),
+                                          );
+                                          setCurrentTask((prev: any) => ({
+                                            ...(prev || activeTask),
+                                            workspace_task_checklists: checklists.map((c) =>
+                                              (c.group_name || "Checklist") === group.groupName
+                                                ? { ...c, group_name: nextName }
+                                                : c,
+                                            ),
+                                          }));
+                                          setRenamingGroup(null);
+                                          setRenameGroupDraft("");
+                                          toast.success(`Checklist renomeado para "${nextName}"`);
+                                          onTaskUpdated();
+                                        })
+                                        .catch((err: any) => {
+                                          toast.error(err?.message || "Erro ao renomear checklist");
+                                        });
+                                    }
+                                  }}
+                                  autoFocus
+                                  className="h-11 min-h-11 sm:h-8 sm:min-h-0 text-xs flex-1"
+                                />
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={async () => {
+                                    const nextName = renameGroupDraft.trim();
+                                    if (!nextName || nextName === group.groupName) {
+                                      setRenamingGroup(null);
+                                      return;
+                                    }
+                                    try {
+                                      await renameChecklistGroup({
+                                        data: {
+                                          store_id: storeId,
+                                          task_id: task.id,
+                                          old_group_name: group.groupName,
+                                          new_group_name: nextName,
+                                        },
+                                      });
+                                      setCustomChecklistGroups((prev) =>
+                                        prev.map((g) => (g === group.groupName ? nextName : g)),
+                                      );
+                                      setCurrentTask((prev: any) => ({
+                                        ...(prev || activeTask),
+                                        workspace_task_checklists: checklists.map((c) =>
+                                          (c.group_name || "Checklist") === group.groupName
+                                            ? { ...c, group_name: nextName }
+                                            : c,
+                                        ),
+                                      }));
+                                      setRenamingGroup(null);
+                                      setRenameGroupDraft("");
+                                      toast.success(`Checklist renomeado para "${nextName}"`);
+                                      onTaskUpdated();
+                                    } catch (err: any) {
+                                      toast.error(err?.message || "Erro ao renomear checklist");
+                                    }
+                                  }}
+                                  className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 text-2xs"
+                                >
+                                  Salvar
+                                </Button>
+                              </div>
+                            ) : (
+                              <span className="text-xs font-semibold text-foreground">{group.groupName}</span>
+                            )}
+                            <div className="flex items-center gap-2">
+                              {renamingGroup !== group.groupName && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRenamingGroup(group.groupName);
+                                    setRenameGroupDraft(group.groupName);
+                                  }}
+                                  aria-label={`Renomear checklist ${group.groupName}`}
+                                  className="h-11 min-h-11 sm:h-7 sm:min-h-0 px-2 rounded-md border border-border/70 bg-background hover:bg-muted text-2xs font-medium text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  Renomear
+                                </button>
+                              )}
+                              {group.completedCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setHideCompletedByGroup((prev) => ({
+                                      ...prev,
+                                      [group.groupName]: !prev[group.groupName],
+                                    }))
+                                  }
+                                  className="h-11 min-h-11 sm:h-7 sm:min-h-0 px-2 rounded-md border border-border/70 bg-background hover:bg-muted text-2xs font-medium text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  {hideDone
+                                    ? `Mostrar concluídos (${group.completedCount})`
+                                    : "Ocultar concluídos"}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await deleteChecklistGroup({
+                                      data: { store_id: storeId, task_id: task.id, group_name: group.groupName },
+                                    });
+                                    setCustomChecklistGroups((prev) => prev.filter((g) => g !== group.groupName));
+                                    setCurrentTask((prev: any) => ({
+                                      ...(prev || activeTask),
+                                      workspace_task_checklists: checklists.filter(
+                                        (c) => (c.group_name || "Checklist") !== group.groupName,
+                                      ),
+                                    }));
+                                    toast.success(`Checklist "${group.groupName}" removido`);
+                                    onTaskUpdated();
+                                  } catch (err: any) {
+                                    toast.error(err?.message || "Erro ao excluir checklist");
+                                  }
+                                }}
+                                aria-label={`Excluir checklist ${group.groupName}`}
+                                className="h-11 min-h-11 sm:h-7 sm:min-h-0 px-2 rounded-md border border-border/70 bg-background hover:bg-destructive/10 text-2xs font-medium text-muted-foreground hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                Excluir
+                              </button>
+                              <span className="text-xs font-mono font-semibold text-muted-foreground tabular-nums">
+                                {group.pct}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                              className={cn(
+                                "h-full transition-colors duration-200 rounded-full",
+                                group.pct === 100 ? "bg-success" : "bg-primary",
+                              )}
+                              style={{ width: `${group.pct}%` }}
+                            />
+                          </div>
+
+                          {visibleItems.length > 0 && (
+                            <div className="divide-y divide-border/50 border border-border/60 rounded-xl bg-background">
+                              {visibleItems.map((item) => {
+                                const globalIdx = checklists.findIndex((c) => c.id === item.id);
+                                return (
+                                  <div key={item.id} className="flex items-center gap-2 px-3 py-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleToggleChecklist(item)}
+                                      aria-label={item.is_completed ? `Desmarcar ${item.displayTitle}` : `Concluir ${item.displayTitle}`}
+                                      className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                                    >
+                                      <span
+                                        className={cn(
+                                          "size-5 rounded border flex items-center justify-center transition-colors",
+                                          item.is_completed
+                                            ? "bg-primary border-primary text-primary-foreground"
+                                            : "border-border bg-background text-transparent",
+                                        )}
+                                      >
+                                        <Check className="size-3" />
+                                      </span>
+                                    </button>
+                                    <span
+                                      className={cn(
+                                        "text-xs flex-1 min-w-0 break-words",
+                                        item.is_completed && "line-through text-muted-foreground",
+                                      )}
+                                    >
+                                      {item.displayTitle}
+                                    </span>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={globalIdx <= 0}
+                                        onClick={() => void handleReorderChecklist(globalIdx, "up")}
+                                        aria-label="Mover subtarefa para cima"
+                                        className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      >
+                                        <ArrowUp className="size-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={globalIdx < 0 || globalIdx >= checklists.length - 1}
+                                        onClick={() => void handleReorderChecklist(globalIdx, "down")}
+                                        aria-label="Mover subtarefa para baixo"
+                                        className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      >
+                                        <ArrowDown className="size-3.5" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleDeleteChecklistWithUndo(item)}
+                                        aria-label={`Remover subtarefa ${item.displayTitle}`}
+                                        className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center rounded text-muted-foreground hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      >
+                                        <Trash2 className="size-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void handleAddChecklistToGroup(group.groupName, groupDraft);
+                            }}
+                            className="flex gap-2"
+                          >
+                            <Input
+                              value={groupDraft}
+                              onChange={(e) =>
+                                setDraftItemByGroup((prev) => ({
+                                  ...prev,
+                                  [group.groupName]: e.target.value,
+                                }))
+                              }
+                              placeholder={`Adicionar item em ${group.groupName}...`}
+                              className="h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-xs"
+                            />
+                            <Button
+                              type="submit"
+                              variant="outline"
+                              size="sm"
+                              disabled={!groupDraft.trim()}
+                              className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg text-xs shrink-0 cursor-pointer"
+                            >
+                              <Plus className="size-3.5 mr-1" />
+                              <span>Adicionar</span>
+                            </Button>
+                          </form>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               {/* Mídias & Anexos */}
@@ -1245,6 +2079,36 @@ export function TaskDetailSheet({
                 <TaskMediaAttachmentsPanel
                   storeId={storeId}
                   attachments={taskAttachments}
+                  currentCoverUrl={resolvedCover?.kind === "image" ? resolvedCover.imageUrl : null}
+                  onSetAsCover={async (att) => {
+                    try {
+                      let permanentUrl = att.url;
+                      const isPrivateAttachment =
+                        Boolean(att.storagePath) &&
+                        (att.storageBucket === "task-attachments" ||
+                          att.url.includes("/storage/v1/object/sign/"));
+                      if (isPrivateAttachment && att.storagePath) {
+                        const promoted = await promotePrivateAttachmentToPublicCover({
+                          data: {
+                            storeId,
+                            sourceBucket: att.storageBucket || "task-attachments",
+                            sourcePath: att.storagePath,
+                            fileName: att.name || "cover",
+                          },
+                        });
+                        if (promoted?.url) permanentUrl = promoted.url;
+                      }
+                      await handleCardCoverChange({
+                        mode: "header",
+                        kind: "image",
+                        imageUrl: permanentUrl,
+                        attachmentId: att.id,
+                        colorToken: resolvedCover?.colorToken || "primary",
+                      });
+                    } catch (err: any) {
+                      toast.error(err?.message || "Erro ao definir anexo como capa");
+                    }
+                  }}
                   onChange={(next) => persistCustomFieldsPatch({ attachments: next }, "Anexos atualizados")}
                   disabled={savingField}
                 />
@@ -1276,6 +2140,138 @@ export function TaskDetailSheet({
                   }
                   disabled={savingField}
                 />
+              </div>
+
+              {/* Governança e Linha do Tempo de Aprovações (real, persistida em banco) */}
+              <div className="space-y-3 pt-4 border-t border-border/50">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground flex items-center gap-2">
+                    <ShieldCheck className="size-4 text-success" />
+                    <span>Aprovações e Governança</span>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={submittingApproval}
+                      onClick={async () => {
+                        if (!task?.id) return;
+                        setSubmittingApproval(true);
+                        try {
+                          const res = await recordTaskApproval({
+                            data: {
+                              store_id: storeId,
+                              task_id: task.id,
+                              action: "approved",
+                              notes: approvalNotes.trim() || null,
+                            },
+                          });
+                          setCurrentTask((prev: any) => ({
+                            ...(prev || activeTask),
+                            custom_fields: {
+                              ...((prev || activeTask)?.custom_fields || {}),
+                              approvals: res.approvals,
+                            },
+                          }));
+                          setApprovalNotes("");
+                          toast.success("Aprovação registrada na timeline.");
+                          onTaskUpdated();
+                        } catch (err: any) {
+                          toast.error(err?.message || "Erro ao aprovar entrega.");
+                        } finally {
+                          setSubmittingApproval(false);
+                        }
+                      }}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 text-xs font-semibold text-success border-success/40 hover:bg-success/10 gap-1"
+                    >
+                      <CheckCircle2 className="size-3.5" />
+                      <span>Aprovar</span>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={submittingApproval}
+                      onClick={async () => {
+                        if (!task?.id) return;
+                        setSubmittingApproval(true);
+                        try {
+                          const res = await recordTaskApproval({
+                            data: {
+                              store_id: storeId,
+                              task_id: task.id,
+                              action: "requested_changes",
+                              notes: approvalNotes.trim() || null,
+                            },
+                          });
+                          setCurrentTask((prev: any) => ({
+                            ...(prev || activeTask),
+                            custom_fields: {
+                              ...((prev || activeTask)?.custom_fields || {}),
+                              approvals: res.approvals,
+                            },
+                          }));
+                          setApprovalNotes("");
+                          toast.success("Solicitação de ajustes registrada.");
+                          onTaskUpdated();
+                        } catch (err: any) {
+                          toast.error(err?.message || "Erro ao registrar revisão.");
+                        } finally {
+                          setSubmittingApproval(false);
+                        }
+                      }}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 text-xs font-semibold text-warning-strong border-warning/40 hover:bg-warning/10 gap-1"
+                    >
+                      <ShieldAlert className="size-3.5" />
+                      <span>Solicitar Ajustes</span>
+                    </Button>
+                  </div>
+                </div>
+
+                <Input
+                  value={approvalNotes}
+                  onChange={(e) => setApprovalNotes(e.target.value)}
+                  placeholder="Observação opcional de aprovação ou revisão..."
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs"
+                />
+
+                {Array.isArray(customFields.approvals) && customFields.approvals.length > 0 && (
+                  <div className="space-y-2">
+                    {customFields.approvals.slice(0, 5).map((ap: any) => (
+                      <div
+                        key={ap.id}
+                        className="flex items-start justify-between gap-2 p-3 rounded-lg border border-border/60 bg-muted/20 text-xs"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-foreground">{ap.author_name}</span>
+                            <span
+                              className={cn(
+                                "px-2 py-0 h-5 inline-flex items-center rounded text-3xs font-semibold uppercase",
+                                ap.action === "approved"
+                                  ? "bg-success/15 text-success"
+                                  : ap.action === "requested_changes"
+                                    ? "bg-warning/20 text-warning-strong"
+                                    : "bg-destructive/15 text-destructive",
+                              )}
+                            >
+                              {ap.action === "approved"
+                                ? "Aprovado"
+                                : ap.action === "requested_changes"
+                                  ? "Ajustes"
+                                  : "Rejeitado"}
+                            </span>
+                          </div>
+                          {ap.notes && <p className="text-muted-foreground">{ap.notes}</p>}
+                        </div>
+                        <span className="text-3xs font-mono text-muted-foreground shrink-0">
+                          {ap.timestamp ? new Date(ap.timestamp).toLocaleDateString("pt-BR") : ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Comentários, Menções (@membro) & Timeline de Atividade */}
@@ -1550,10 +2546,137 @@ export function TaskDetailSheet({
               </div>
             </div>
 
-            {/* COLUNA DIREITA — Metadados Planos com Scroll Interno Independente */}
+            {/* COLUNA DIREITA — Adicionar ao Card & Metadados com Scroll Interno Independente */}
             <aside className="w-full lg:w-4/12 min-w-0 lg:h-full lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-waesy px-6 py-5 pb-8 divide-y divide-border/50 bg-muted/10">
+              {/* Sugerido (Join) & Adicionar ao Card (Estilo Trello) */}
+              <div className="pb-4 space-y-2">
+                {currentUserId && !isCurrentUserAssigned && (
+                  <div className="space-y-1 pb-2">
+                    <span className="text-3xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                      Sugerido
+                    </span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void handleToggleAssignee(currentUserId)}
+                      className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 justify-start gap-2 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      <UserPlus className="size-3.5 text-primary" />
+                      <span>Entrar na tarefa</span>
+                    </Button>
+                  </div>
+                )}
+
+                <span className="text-3xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                  Adicionar ao Card
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-0 justify-start gap-2 rounded-lg text-xs font-medium cursor-pointer"
+                      >
+                        <Palette className="size-3.5 text-primary" />
+                        <span>Capa e Cor</span>
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="w-80 p-4">
+                      <TaskCardCoverPicker
+                        storeId={storeId}
+                        value={resolvedCover}
+                        attachments={taskAttachments}
+                        onChange={(next) => void handleCardCoverChange(next)}
+                        disabled={savingField}
+                      />
+                    </PopoverContent>
+                  </Popover>
+
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-0 justify-start gap-2 rounded-lg text-xs font-medium cursor-pointer"
+                      >
+                        <Tag className="size-3.5 text-primary" />
+                        <span>Etiquetas</span>
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="w-72 p-3">
+                      <TaskLabelPicker
+                        storeId={storeId}
+                        availableLabels={effectiveLabelsCatalog}
+                        selectedLabelIds={activeLabelIds}
+                        onToggleLabel={(id) => void handleToggleLabel(id)}
+                        onCatalogUpdated={(next) => onLabelsCatalogUpdated?.(next)}
+                        disabled={savingField}
+                      />
+                    </PopoverContent>
+                  </Popover>
+
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-0 justify-start gap-2 rounded-lg text-xs font-medium cursor-pointer"
+                      >
+                        <MapPin className="size-3.5 text-primary" />
+                        <span>Localização</span>
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="w-80 p-4">
+                      <TaskLocationPicker
+                        value={resolvedLocation}
+                        onChange={(next) => void handleLocationChange(next)}
+                        disabled={savingField}
+                      />
+                    </PopoverContent>
+                  </Popover>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setAddingNewGroup(true)}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 justify-start gap-2 rounded-lg text-xs font-medium cursor-pointer"
+                  >
+                    <CheckSquare className="size-3.5 text-primary" />
+                    <span>Checklist</span>
+                  </Button>
+                </div>
+
+                {effectiveProjectsCatalog.length > 0 && (
+                  <div className="pt-2 space-y-1">
+                    <label htmlFor="detail-project" className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                      <FolderKanban className="size-3" />
+                      <span>Projeto</span>
+                    </label>
+                    <select
+                      id="detail-project"
+                      value={activeProjectId}
+                      onChange={(e) => void handleProjectChange(e.target.value)}
+                      className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <option value="">Sem projeto (Geral)</option>
+                      {effectiveProjectsCatalog.map((proj) => (
+                        <option key={proj.id} value={proj.id}>
+                          {proj.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
               {/* Fase do Pipe & Prioridade */}
-              <div className="pb-4 space-y-3">
+              <div className="py-4 space-y-3">
                 <div className="space-y-1">
                   <label htmlFor="detail-phase" className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                     <Layers className="size-3" />
@@ -1644,8 +2767,22 @@ export function TaskDetailSheet({
                 )}
               </div>
 
-              {/* Prazos, Validade & Recorrência */}
+              {/* Prazos, Início, Validade & Recorrência */}
               <div className="py-4 space-y-3">
+                <div className="space-y-1">
+                  <label htmlFor="detail-start" className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                    <Calendar className="size-3" />
+                    <span>Data de Início</span>
+                  </label>
+                  <Input
+                    id="detail-start"
+                    type="date"
+                    value={startDateInput}
+                    onChange={(e) => void handleStartDateChange(e.target.value)}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-mono"
+                  />
+                </div>
+
                 <div className="space-y-1">
                   <label htmlFor="detail-due" className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                     <Calendar className="size-3" />
@@ -1658,6 +2795,35 @@ export function TaskDetailSheet({
                     onChange={(e) => void handleDueDateChange(e.target.value)}
                     className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-mono"
                   />
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="detail-reminder" className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                    <Clock className="size-3" />
+                    <span>Lembrete de Prazo</span>
+                  </label>
+                  <select
+                    id="detail-reminder"
+                    value={String(customFields.due_reminder_minutes || 0)}
+                    onChange={(e) => {
+                      const mins = Number(e.target.value) || 0;
+                      void persistCustomFieldsPatch(
+                        {
+                          due_reminder_minutes: mins > 0 ? mins : null,
+                          due_reminder_notified_for: null,
+                        },
+                        mins > 0 ? "Lembrete de prazo configurado" : "Lembrete de prazo removido",
+                      );
+                    }}
+                    className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="0">Sem lembrete antecipado</option>
+                    <option value="15">15 minutos antes</option>
+                    <option value="60">1 hora antes</option>
+                    <option value="120">2 horas antes</option>
+                    <option value="1440">1 dia antes</option>
+                    <option value="2880">2 dias antes</option>
+                  </select>
                 </div>
 
                 <div className="space-y-1">
@@ -1919,6 +3085,26 @@ export function TaskDetailSheet({
 
               {/* Ações Rápidas */}
               <div className="pt-4 space-y-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCopyShareLink}
+                  className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-medium justify-start gap-2 cursor-pointer"
+                >
+                  <Share2 className="size-4" />
+                  <span>Copiar Link Direto</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant={activeTask.is_template ? "secondary" : "outline"}
+                  size="sm"
+                  onClick={() => void handleToggleTemplate()}
+                  className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-medium justify-start gap-2 cursor-pointer"
+                >
+                  <Bookmark className="size-4" />
+                  <span>{activeTask.is_template ? "Salvo como Modelo" : "Salvar como Modelo"}</span>
+                </Button>
                 <Button
                   type="button"
                   variant="outline"

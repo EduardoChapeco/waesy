@@ -26,13 +26,20 @@ export function WorkspaceAccountSwitcher({
   userEmail,
   userAvatarUrl,
   isSwitching,
+  onSwitchStore,
 }: WorkspaceAccountSwitcherProps) {
   const [open, setOpen] = useState(false);
+  const [storeSearch, setStoreSearch] = useState("");
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [storeLogoFailed, setStoreLogoFailed] = useState(false);
 
   const userInitial = (userDisplayName || "U").charAt(0).toUpperCase();
   const activeMembership = memberships.find((m) => m.store_id === activeStoreId);
+  const filteredMemberships = memberships.filter((m) => {
+    if (!storeSearch.trim()) return true;
+    const hay = `${m.name || ""} ${m.slug || ""} ${m.city || ""}`.toLowerCase();
+    return hay.includes(storeSearch.trim().toLowerCase());
+  });
   const storeLogoUrl =
     activeStore?.logo_url ||
     activeStore?.settings?.logoUrl ||
@@ -129,56 +136,112 @@ export function WorkspaceAccountSwitcher({
           </Link>
         </div>
 
-        {/* ── 2. Identidade Operacional do Tenant Isolado ── */}
+        {/* ── 2. Troca Rápida Inline de Empresas & Gestão de Lojas ── */}
         <div className="space-y-2 px-1">
           <div className="flex items-center justify-between px-1 py-1">
             <span className="text-2xs font-mono font-bold uppercase tracking-wider text-muted-foreground">
-              Empresa Conectada
+              {memberships.length > 1 ? `Minhas Empresas (${memberships.length})` : "Empresa Conectada"}
             </span>
-            {memberships.length > 1 && (
-              <Link
-                to="/auth/portal-selector"
-                onClick={() => setOpen(false)}
-                className="text-2xs font-bold text-foreground hover:underline flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span>Trocar Empresa</span>
-                <ExternalLink className="size-2.5" />
-              </Link>
-            )}
+            <Link
+              to="/workspace/lojas"
+              onClick={() => setOpen(false)}
+              className="text-2xs font-bold text-primary hover:underline flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
+            >
+              <span>Gerenciar Lojas</span>
+              <ExternalLink className="size-2.5" />
+            </Link>
           </div>
 
-          <div
-            className={cn(
-              "w-full flex items-center justify-between p-2 rounded-xl bg-muted text-foreground text-left min-h-11",
-            )}
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              {userAvatarUrl && !avatarFailed ? (
-                <img
-                  src={userAvatarUrl}
-                  alt={userDisplayName}
-                  onError={() => setAvatarFailed(true)}
-                  className="size-7 rounded-full object-cover shrink-0 bg-muted"
-                />
-              ) : (
-                <div className="size-7 rounded-full bg-foreground text-background flex items-center justify-center font-bold text-xs shrink-0">
-                  {userInitial}
-                </div>
+          {memberships.length > 3 && (
+            <input
+              type="text"
+              value={storeSearch}
+              onChange={(e) => setStoreSearch(e.target.value)}
+              placeholder="Buscar empresa..."
+              className="w-full h-9 px-3 rounded-lg bg-muted/50 border border-border/60 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          )}
+
+          {memberships.length > 1 && onSwitchStore ? (
+            <div className="max-h-48 overflow-y-auto space-y-1 pr-1">
+              {filteredMemberships.map((m) => {
+                const isCurrent = m.store_id === activeStoreId;
+                return (
+                  <button
+                    key={m.store_id}
+                    type="button"
+                    disabled={isSwitching || isCurrent}
+                    onClick={() => {
+                      setOpen(false);
+                      onSwitchStore(m.store_id);
+                    }}
+                    className={cn(
+                      "w-full flex items-center justify-between p-2 rounded-xl text-left min-h-11 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      isCurrent
+                        ? "bg-muted text-foreground"
+                        : "hover:bg-muted/60 text-foreground",
+                    )}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="size-7 rounded-lg bg-card border border-border/50 flex items-center justify-center font-bold text-2xs shrink-0 overflow-hidden">
+                        {m.logo_url ? (
+                          <img src={m.logo_url} alt={m.name || ""} className="size-full object-cover" />
+                        ) : (
+                          <span>{(m.name || "LJ").slice(0, 2).toUpperCase()}</span>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold truncate text-foreground">
+                          {m.name || "Empresa"}
+                        </p>
+                        <p className="text-2xs text-muted-foreground truncate">
+                          {m.role || "Operador"}
+                        </p>
+                      </div>
+                    </div>
+                    {isCurrent && (
+                      <div className="size-5 rounded-full bg-foreground text-background flex items-center justify-center shrink-0">
+                        <Check className="size-3" />
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div
+              className={cn(
+                "w-full flex items-center justify-between p-2 rounded-xl bg-muted text-foreground text-left min-h-11",
               )}
-              <div className="min-w-0">
-                <p className="text-xs font-bold truncate text-foreground">
-                  {userDisplayName}
-                </p>
-                <p className="text-2xs text-muted-foreground truncate">
-                  {activeMembership?.role || "Operador"}
-                  {userEmail ? ` • ${userEmail}` : ""}
-                </p>
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                {userAvatarUrl && !avatarFailed ? (
+                  <img
+                    src={userAvatarUrl}
+                    alt={userDisplayName}
+                    onError={() => setAvatarFailed(true)}
+                    className="size-7 rounded-full object-cover shrink-0 bg-muted"
+                  />
+                ) : (
+                  <div className="size-7 rounded-full bg-foreground text-background flex items-center justify-center font-bold text-xs shrink-0">
+                    {userInitial}
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-bold truncate text-foreground">
+                    {userDisplayName}
+                  </p>
+                  <p className="text-2xs text-muted-foreground truncate">
+                    {activeMembership?.role || "Operador"}
+                    {userEmail ? ` • ${userEmail}` : ""}
+                  </p>
+                </div>
+              </div>
+              <div className="size-5 rounded-full bg-foreground text-background flex items-center justify-center shrink-0">
+                <Check className="size-3" />
               </div>
             </div>
-            <div className="size-5 rounded-full bg-foreground text-background flex items-center justify-center shrink-0">
-              <Check className="size-3" />
-            </div>
-          </div>
+          )}
 
           <Link
             to="/onboarding/empresa"

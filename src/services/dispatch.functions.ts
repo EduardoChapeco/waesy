@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess, STAFF_ROLES, requireStoreVerticalAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, assertLocationAccess, getAllowedLocationIds, STAFF_ROLES, requireStoreVerticalAccess } from "@/lib/server-access";
 import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { generatePIN4, generateDeliveryToken } from "@/lib/tokens";
 
@@ -107,19 +107,33 @@ export const listDispatches = createServerFn({ method: "GET" }).handler(async ()
  });
 });
 
-export const listPendingDeliveryOrders = createServerFn({ method: "GET" }).handler(async () => {
+export const listPendingDeliveryOrders = createServerFn({ method: "GET" })
+ .validator((input?: { locationId?: string | null }) => input || {})
+ .handler(async ({ data }) => {
  const supabase = getServerClient();
  const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+ assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support", "operations", "logistics"]);
  await requireStoreVerticalAccess("retail", identity.store_id);
+ if (data?.locationId) {
+   assertLocationAccess(identity, data.locationId);
+ }
+ const allowedLocations = getAllowedLocationIds(identity);
 
- const { data: orders, error } = await supabase
+ let query = supabase
  .from("orders")
- .select("id, public_token, status, total_cents, shipping_cents, customer_snapshot, shipping_address, created_at, channel_origin")
+ .select("id, public_token, status, total_cents, shipping_cents, customer_snapshot, shipping_address, created_at, channel_origin, location_id")
  .eq("store_id", identity.store_id)
  .eq("shipping_method", "delivery")
- .in("status", ["paid", "processing", "shipped"])
+ .in("status", ["paid", "processing", "ready_for_pickup", "shipped"])
  .order("created_at", { ascending: false });
+
+ if (data?.locationId) {
+   query = query.eq("location_id", data.locationId);
+ } else if (allowedLocations && allowedLocations.length > 0) {
+   query = query.in("location_id", allowedLocations);
+ }
+
+ const { data: orders, error } = await query;
 
  if (error) {
  console.error("[dispatch] Error listing pending delivery orders:", error);

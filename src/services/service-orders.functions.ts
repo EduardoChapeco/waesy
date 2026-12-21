@@ -30,6 +30,7 @@ const inspectionChecklistItemSchema = z.object({
 
 export const createServiceOrderSchema = z.object({
  store_id: z.string().uuid(),
+ location_id: z.string().uuid().optional().nullable(),
  client_name: z.string().min(3, "Nome do cliente obrigatório"),
  client_phone: z.string().min(8, "Telefone obrigatório"),
  equipment_name: z.string().min(2, "Equipamento/Veículo obrigatório"),
@@ -81,11 +82,16 @@ export const listServiceOrders = createServerFn({ method: "GET" })
  z.object({
  store_id: z.string().uuid(),
  status: z.string().optional(),
+ location_id: z.string().uuid().optional().nullable(),
  }),
  )
  .handler(async ({ data }) => {
  const identity = await getServerIdentity();
  assertStoreAccess(identity);
+ if (data.location_id) {
+   const { assertLocationAccess } = await import("@/lib/server-access");
+   assertLocationAccess(identity, data.location_id);
+ }
 
  const supabase = getServerClient();
  let query = supabase
@@ -93,6 +99,10 @@ export const listServiceOrders = createServerFn({ method: "GET" })
  .select("*")
  .eq("store_id", identity.store_id)
  .order("created_at", { ascending: false });
+
+ if (data.location_id) {
+   query = query.eq("location_id", data.location_id);
+ }
 
  if (data.status && data.status !== "all") {
  query = query.eq("status", data.status);
@@ -144,6 +154,7 @@ export const createServiceOrder = createServerFn({ method: "POST" })
  .from("service_orders")
  .insert({
  store_id: identity.store_id,
+ location_id: data.location_id || null,
  client_name: data.client_name,
  client_phone: data.client_phone,
  equipment_name: data.equipment_name,

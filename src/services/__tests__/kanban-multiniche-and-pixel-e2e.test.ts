@@ -772,10 +772,12 @@ describe("SPEC-20261114: Multi-Niche Kanban Flows, Synonyms, Sondagem & Briefing
     expect(cotacoesSrc).toContain("WorkspaceCanonicalToolbar");
     expect(cotacoesSrc).toContain("viewModes={[");
     expect(cotacoesSrc).toContain("Sem cotações");
-    expect(cotacoesSrc).toContain("onDrop={(e) =>");
+    expect(cotacoesSrc).toContain("FullViewportKanban");
+    expect(cotacoesSrc).toContain("onDropItem");
 
     const orcamentosSrc = read("src/routes/workspace.orcamentos.index.tsx");
-    expect(orcamentosSrc).toContain("onDrop={(e) =>");
+    expect(orcamentosSrc).toContain("FullViewportKanban");
+    expect(orcamentosSrc).toContain("onDropItem");
     expect(orcamentosSrc).not.toMatch(/className="h-6 px-2/);
   });
 });

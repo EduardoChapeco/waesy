@@ -84,7 +84,6 @@ export async function handleProcessAiMediaJobs(
     let query = db
       .from("ai_async_jobs")
       .select("*")
-      .eq("task", "imagem")
       .in("status", ["queued", "failed_retryable"])
       .eq("cancel_requested", false)
       .order("created_at", { ascending: true })
@@ -144,63 +143,157 @@ export async function handleProcessAiMediaJobs(
     try {
       const payload = (claimed.payload || {}) as {
         prompt?: string;
+        systemPrompt?: string;
+        constraints?: Record<string, any>;
         module?: string;
       };
       const promptText = String(payload.prompt || "").trim();
+      const jobTask = String(claimed.task || "imagem");
       if (!promptText) {
-        throw new Error("Job sem prompt válido para geração de imagem.");
+        throw new Error(`Job (${jobTask}) sem prompt válido para processamento.`);
       }
 
-      const gatewayRes = await executeAiCoreGateway({
-        task: "imagem",
-        module: payload.module || "ai_media_worker",
-        prompt: promptText,
-        bypassCache: true,
-        authContext: {
-          userId: claimed.user_id || undefined,
-          storeId: claimed.store_id || undefined,
-        },
-      });
+      if (jobTask === "imagem") {
+        const gatewayRes = await executeAiCoreGateway({
+          task: "imagem",
+          module: payload.module || "ai_media_worker",
+          prompt: promptText,
+          bypassCache: true,
+          authContext: {
+            userId: claimed.user_id || undefined,
+            storeId: claimed.store_id || undefined,
+          },
+        });
 
-      const media = gatewayRes.result?.media;
-      let imageUrl = media?.url;
-      if (!imageUrl && media?.base64) {
-        imageUrl = await uploadGeneratedImageFallback(
-          claimed.store_id,
-          claimed.id,
-          media.base64,
-          media.mimeType || "image/png",
-        );
+        const media = gatewayRes.result?.media;
+        let imageUrl = media?.url;
+        if (!imageUrl && media?.base64) {
+          imageUrl = await uploadGeneratedImageFallback(
+            claimed.store_id,
+            claimed.id,
+            media.base64,
+            media.mimeType || "image/png",
+          );
+        }
+
+        const ok = Boolean(gatewayRes.success && imageUrl);
+        const errorMsg = ok
+          ? null
+          : gatewayRes.error?.message ||
+            "Falha ao persistir imagem gerada no provedor.";
+
+        await finalizeAiMediaJob({
+          jobId: claimed.id,
+          storeId: claimed.store_id,
+          success: ok,
+          result: ok
+            ? {
+                url: imageUrl,
+                mimeType: media?.mimeType || "image/png",
+                provider: gatewayRes.metadata.provider,
+                model: gatewayRes.metadata.model,
+                caption: gatewayRes.result?.text || undefined,
+              }
+            : null,
+          errorMessage: errorMsg,
+        });
+
+        processed.push({
+          jobId: claimed.id,
+          status: ok ? "completed" : "failed",
+          ...(imageUrl ? { url: imageUrl } : {}),
+          ...(errorMsg ? { error: errorMsg } : {}),
+        });
+      } else if (jobTask === "video") {
+        const gatewayRes = await executeAiCoreGateway({
+          task: "video",
+          mode: "sync",
+          module: payload.module || "ai_media_worker",
+          prompt: promptText,
+          systemPrompt: payload.systemPrompt,
+          bypassCache: true,
+          authContext: {
+            userId: claimed.user_id || undefined,
+            storeId: claimed.store_id || undefined,
+          },
+        });
+        const videoUrl = gatewayRes.result?.media?.url;
+        const ok = Boolean(gatewayRes.success && videoUrl);
+        const errorMsg = ok
+          ? null
+          : gatewayRes.error?.message ||
+            "Provedor de vídeo não retornou URL de mídia válida.";
+
+        await finalizeAiMediaJob({
+          jobId: claimed.id,
+          storeId: claimed.store_id,
+          success: ok,
+          result: ok
+            ? {
+                url: videoUrl,
+                mimeType: gatewayRes.result?.media?.mimeType || "video/mp4",
+                provider: gatewayRes.metadata.provider,
+                model: gatewayRes.metadata.model,
+              }
+            : null,
+          errorMessage: errorMsg,
+        });
+        processed.push({
+          jobId: claimed.id,
+          status: ok ? "completed" : "failed",
+          ...(videoUrl ? { url: videoUrl } : {}),
+          ...(errorMsg ? { error: errorMsg } : {}),
+        });
+      } else {
+        const allowedAsyncTasks = new Set([
+          "chat",
+          "resumo",
+          "classificacao",
+          "extracao",
+          "geracao_texto",
+          "codigo",
+          "ocr",
+        ]);
+        const normalizedTask = allowedAsyncTasks.has(jobTask) ? (jobTask as any) : "geracao_texto";
+        const gatewayRes = await executeAiCoreGateway({
+          task: normalizedTask,
+          mode: "sync",
+          module: payload.module || "ai_async_worker",
+          prompt: promptText,
+          systemPrompt: payload.systemPrompt,
+          constraints: payload.constraints,
+          bypassCache: true,
+          authContext: {
+            userId: claimed.user_id || undefined,
+            storeId: claimed.store_id || undefined,
+          },
+        });
+        const ok = Boolean(gatewayRes.success && gatewayRes.result?.text);
+        const errorMsg = ok
+          ? null
+          : gatewayRes.error?.message || "Falha ao concluir tarefa assíncrona no gateway de IA.";
+        await finalizeAiMediaJob({
+          jobId: claimed.id,
+          storeId: claimed.store_id,
+          success: ok,
+          result: ok
+            ? {
+                text: gatewayRes.result?.text,
+                parsedJson: gatewayRes.result?.parsedJson,
+                provider: gatewayRes.metadata.provider,
+                model: gatewayRes.metadata.model,
+                usage: gatewayRes.metadata.usage,
+                costUsd: gatewayRes.metadata.costUsd,
+              }
+            : null,
+          errorMessage: errorMsg,
+        });
+        processed.push({
+          jobId: claimed.id,
+          status: ok ? "completed" : "failed",
+          ...(errorMsg ? { error: errorMsg } : {}),
+        });
       }
-
-      const ok = Boolean(gatewayRes.success && imageUrl);
-      const errorMsg = ok
-        ? null
-        : gatewayRes.error?.message ||
-          "Falha ao persistir imagem gerada no provedor.";
-
-      await finalizeAiMediaJob({
-        jobId: claimed.id,
-        storeId: claimed.store_id,
-        success: ok,
-        result: ok
-          ? {
-              url: imageUrl,
-              mimeType: media?.mimeType || "image/png",
-              provider: gatewayRes.metadata.provider,
-              model: gatewayRes.metadata.model,
-              caption: gatewayRes.result?.text || undefined,
-            }
-          : null,
-        errorMessage: errorMsg,
-      });
-
-      processed.push({
-        jobId: claimed.id,
-        status: ok ? "completed" : "failed",
-        ...(imageUrl ? { url: imageUrl } : {}),
-        ...(errorMsg ? { error: errorMsg } : {}),
-      });
     } catch (err: any) {
       const message =
         err instanceof Error ? err.message : "Erro ao processar job de imagem.";

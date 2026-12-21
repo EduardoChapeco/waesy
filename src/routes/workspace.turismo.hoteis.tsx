@@ -707,10 +707,14 @@ function WorkspaceHotelsPage() {
  h.regime_options?.some((r) => r.toLowerCase().includes("all inclusive"))
  ).length;
  const fiveStarsCount = hotels.filter((h: HotelBankDTO) => (h.stars || 0) >= 5).length;
+ const ratedHotels = hotels.filter((h: HotelBankDTO) => (h.internal_rating || 0) > 0);
  const averageRating =
-    totalHotels > 0
-      ? (hotels.reduce((acc: number, h: HotelBankDTO) => acc + (h.internal_rating || 0), 0) / (hotels.filter((h: HotelBankDTO) => (h.internal_rating || 0) > 0).length || 1)).toFixed(1)
-      : "5.0";
+   ratedHotels.length > 0
+     ? (
+         ratedHotels.reduce((acc: number, h: HotelBankDTO) => acc + (h.internal_rating || 0), 0) /
+         ratedHotels.length
+       ).toFixed(1)
+     : "—";
   const dashboardMetrics: MetricCardItem[] = useMemo(() => [
     {
       title: "Hospedagens no Banco",

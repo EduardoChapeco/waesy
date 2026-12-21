@@ -1,28 +1,22 @@
 import { describe, it, expect, vi } from 'vitest';
-import { generateExperienceFromPrompt } from './ai-builder-generator';
+import fs from 'node:fs';
+import path from 'node:path';
+import { planPageArchitecture } from './ai-builder-squad';
 import { exportStaticHtml, triggerDeployHook } from './builder-exporter';
 import { HOME_TEMPLATES_LIBRARY } from '@/lib/builder/home-templates-library';
 
-describe('[FASE 8 AUDIT] AI Layout Generator, Niche Templates & 1-Click Exporter', () => {
- it('should infer tourism niche and generate a complete experience node tree', () => {
- const nodes = generateExperienceFromPrompt('Quero criar uma página para agência de turismo e viagens com pacotes para o Nordeste', {
- storeName: 'Nordeste Tours',
+describe('[FASE 8 AUDIT] AI Layout Architecture, Niche Templates & 1-Click Exporter', () => {
+ it('should infer tourism niche via canonical ai-builder-squad planner and confirm dead ai-builder-generator is purged', () => {
+ expect(fs.existsSync(path.resolve(process.cwd(), 'src/services/ai-builder-generator.ts'))).toBe(false);
+ const plan = planPageArchitecture('Quero criar uma página para agência de turismo e viagens com pacotes para o Nordeste');
+ expect(plan.suggestedNiche).toBe('tourism');
+ expect(plan.blockSequence.length).toBeGreaterThanOrEqual(2);
  });
 
- expect(nodes.length).toBeGreaterThanOrEqual(4);
- const sections = nodes.filter((n) => n.node_type === 'section');
- expect(sections.length).toBeGreaterThanOrEqual(2);
-
- const bento = nodes.find((n) => n.block_type === 'bento_grid');
- expect(bento).toBeDefined();
- expect(bento?.content?.title).toContain('Destinos');
- });
-
- it('should infer gastronomy niche and generate a culinary experience tree', () => {
- const nodes = generateExperienceFromPrompt('Montar um cardápio digital para restaurante italiano e pizzaria artesanal');
- expect(nodes.length).toBeGreaterThanOrEqual(4);
- const bento = nodes.find((n) => n.block_type === 'bento_grid');
- expect(bento?.content?.title).toContain('Cardápio');
+ it('should infer gastronomy niche via canonical ai-builder-squad planner', () => {
+ const plan = planPageArchitecture('Montar um cardápio digital para restaurante italiano e pizzaria artesanal');
+ expect(plan.suggestedNiche).toBe('gastronomy');
+ expect(plan.blockSequence.length).toBeGreaterThanOrEqual(2);
  });
 
  it('should register all 5 niche presets in HOME_TEMPLATES_LIBRARY', () => {

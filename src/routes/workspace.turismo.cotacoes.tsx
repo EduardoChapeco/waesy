@@ -41,6 +41,7 @@ import { formatMoney, parseReaisToCents as parseQuoteReaisToCents } from "@/lib/
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
+import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import {
   KanbanStageNavigatorBar,
   KanbanEdgeScrollControls,
@@ -52,8 +53,8 @@ import { useConfirm } from "@/hooks/use-confirm";
 const QUOTE_KANBAN_STAGES = [
   { id: "new", title: "Novas Solicitações", icon: Clock, textClass: "text-primary", color: "primary" },
   { id: "analyzing", title: "Em Análise e Cotação", icon: ChatCircleDots, textClass: "text-warning-strong", color: "warning" },
-  { id: "quoted", title: "Proposta Enviada", icon: FileText, textClass: "text-purple-500", color: "purple" },
-  { id: "won", title: "Fechadas / Ganhas", icon: CheckCircle, textClass: "text-emerald-500", color: "success" },
+  { id: "quoted", title: "Proposta Enviada", icon: FileText, textClass: "text-accent-foreground", color: "purple" },
+  { id: "won", title: "Fechadas / Ganhas", icon: CheckCircle, textClass: "text-success", color: "success" },
   { id: "lost", title: "Perdidas", icon: Trash, textClass: "text-destructive", color: "destructive" },
 ] as const;
 
@@ -723,343 +724,268 @@ export default function AgencyQuotesPage() {
             </Button>
           </div>
         ) : viewMode === "kanban" ? (
-          /* Visualização de Funil Kanban por Estágios com Viewport Lock e Scroll Independente */
-          <div className="flex-1 min-h-0 flex flex-col gap-3 sm:overflow-hidden">
-            <KanbanStageNavigatorBar
-              className="shrink-0"
-              stages={QUOTE_KANBAN_STAGES.map((col) => ({
+          /* Visualização de Funil Kanban por Estágios na Casca Canônica FullViewportKanban */
+          <FullViewportKanban
+            fitViewport
+            columnWidthClass="w-full sm:w-80 min-w-full sm:min-w-80"
+            columns={QUOTE_KANBAN_STAGES.map((col) => {
+              const colQuotes = kanbanStageBuckets[col.id] || [];
+              return {
                 id: col.id,
-                label: col.title,
-                count: (kanbanStageBuckets[col.id] || []).length,
+                title: col.title,
                 color: col.color,
-              }))}
-              activeStageId={activeKanbanStageId || mobileActiveStage}
-              canScrollLeft={canKanbanScrollLeft}
-              canScrollRight={canKanbanScrollRight}
-              hasHorizontalOverflow={hasKanbanOverflow}
-              onSelectStage={(stageId) => {
-                setMobileActiveStage(stageId);
-                scrollKanbanToColumn(stageId);
-              }}
-              onScrollLeft={() => scrollKanbanByStep("left")}
-              onScrollRight={() => scrollKanbanByStep("right")}
-            />
-
-            <div className="relative flex-1 min-h-0 flex w-full">
-              <KanbanEdgeScrollControls
-                canScrollLeft={canKanbanScrollLeft}
-                canScrollRight={canKanbanScrollRight}
-                onScrollLeft={() => scrollKanbanByStep("left")}
-                onScrollRight={() => scrollKanbanByStep("right")}
-              />
-              <div
-                ref={kanbanScrollRef}
-                role="region"
-                aria-label="Funil de cotações"
-                className="tab-list flex w-full gap-4 overflow-x-auto sm:overflow-y-hidden pb-2 flex-1 min-h-0 items-stretch scroll-area-kanban waesy-kanban-strip select-none"
-              >
-              {QUOTE_KANBAN_STAGES.map((col) => {
-                const colQuotes = kanbanStageBuckets[col.id] || [];
-                const ColIcon = col.icon;
-                const isDragOver = dragOverQuoteCol === col.id;
-                const isMobileHidden = mobileActiveStage !== col.id;
-                return (
-                  <div
-                    key={col.id}
-                    data-kanban-col={col.id}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = "move";
-                      if (dragOverQuoteCol !== col.id) setDragOverQuoteCol(col.id);
-                    }}
-                    onDragLeave={(e) => {
-                      if (dragOverQuoteCol === col.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
+                items: colQuotes,
+                emptyState: <span>Sem cotações</span>,
+                renderItem: (q: any) => {
+                  const cleanWhatsapp = (q.contact_whatsapp || "").replace(/\D/g, "");
+                  const waMessage = encodeURIComponent(
+                    `Olá ${q.contact_name}! Sou da agência de viagens no Waesy e preparei opções para ${q.destination_city}.`,
+                  );
+                  return (
+                    <Card
+                      key={q.id}
+                      role="button"
+                      tabIndex={0}
+                      draggable
+                      onClick={() => openManageModal(q)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          openManageModal(q);
+                        }
+                      }}
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("text/waesy-kanban-id", q.id);
+                        e.dataTransfer.setData("text/plain", q.id);
+                        e.dataTransfer.effectAllowed = "move";
+                        setDraggingQuoteId(q.id);
+                      }}
+                      onDragEnd={() => {
+                        setDraggingQuoteId(null);
                         setDragOverQuoteCol(null);
-                      }
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setDragOverQuoteCol(null);
-                      const droppedId = e.dataTransfer.getData("text/plain") || draggingQuoteId;
-                      setDraggingQuoteId(null);
-                      if (!droppedId) return;
-                      const quoteItem = filteredQuotes.find((q: any) => q.id === droppedId);
-                      if (!quoteItem || quoteItem.status === col.id) return;
-                      quickMoveStageMutation.mutate({
-                        id: droppedId,
-                        nextStatus: col.id as TravelQuoteRequestDTO["status"],
-                      });
-                    }}
-                    className={cn(
-                      "flex-none w-full sm:w-80 sm:h-full sm:min-h-0 border border-border/50 bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col overflow-hidden transition-colors motion-reduce:transition-none",
-                      isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5",
-                      isMobileHidden && "hidden sm:flex",
-                    )}
-                  >
-                    {/* Cabeçalho da Coluna */}
-                    <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between shrink-0">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <ColIcon size={16} className={cn(col.textClass, "shrink-0")} weight="bold" />
-                        <h3 className="text-xs font-semibold text-foreground truncate">{col.title}</h3>
-                      </div>
-                      <Badge variant="outline" className="font-mono text-2xs h-5 px-2 rounded-md border-border/50 bg-background/80 text-muted-foreground tabular-nums shrink-0">
-                        {colQuotes.length}
-                      </Badge>
-                    </div>
-
-                    {/* Cards da Coluna (Scroll Vertical Independente no Desktop; Nativo no Mobile) */}
-                    <div className="flex-none sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:overscroll-contain scrollbar-waesy p-3 space-y-3 min-w-0">
-                    {colQuotes.length === 0 ? (
-                      <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 text-center py-6 px-3 select-none">
-                        Sem cotações
-                      </div>
-                    ) : (
-                      colQuotes.map((q: any) => {
-                        const cleanWhatsapp = (q.contact_whatsapp || "").replace(/\D/g, "");
-                        const waMessage = encodeURIComponent(
-                          `Olá ${q.contact_name}! Sou da agência de viagens no Waesy e preparei opções para ${q.destination_city}.`,
-                        );
-                        return (
-                          <Card
-                            key={q.id}
-                            role="button"
-                            tabIndex={0}
-                            draggable
-                            onClick={() => openManageModal(q)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" || e.key === " ") {
-                                e.preventDefault();
-                                openManageModal(q);
-                              }
-                            }}
-                            onDragStart={(e) => {
-                              e.dataTransfer.setData("text/plain", q.id);
-                              e.dataTransfer.effectAllowed = "move";
-                              setDraggingQuoteId(q.id);
-                            }}
-                            onDragEnd={() => {
-                              setDraggingQuoteId(null);
-                              setDragOverQuoteCol(null);
-                            }}
-                            className={cn(
-                              "p-4 rounded-2xl bg-card space-y-3 transition-colors duration-150 flex flex-col justify-between select-none cursor-grab active:cursor-grabbing overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                              draggingQuoteId === q.id && "opacity-50 ring-2 ring-primary/40"
-                            )}
+                      }}
+                      className={cn(
+                        "p-4 rounded-2xl bg-card space-y-3 transition-colors duration-150 flex flex-col justify-between select-none cursor-grab active:cursor-grabbing overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        draggingQuoteId === q.id && "opacity-50 ring-2 ring-primary/40",
+                      )}
+                    >
+                      <div className="space-y-2 min-w-0">
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                          <span className="text-xs font-mono font-bold px-2 py-1 rounded-md bg-muted text-foreground truncate min-w-0">
+                            {q.destination_city}
+                          </span>
+                          <div
+                            /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex items-center gap-1 shrink-0"
                           >
-                            <div className="space-y-2 min-w-0">
-                              <div className="flex items-center justify-between gap-2 min-w-0">
-                                <span className="text-xs font-mono font-bold px-2 py-1 rounded-md bg-muted text-foreground truncate min-w-0">
-                                  {q.destination_city}
-                                </span>
-                                <div
-                                  /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="flex items-center gap-1 shrink-0"
-                                >
-                                  {q.quote_amount_cents && q.quote_amount_cents > 0 ? (
-                                    <span className="text-xs font-mono font-black text-foreground shrink-0 whitespace-nowrap tabular-nums">
-                                      {formatMoney(q.quote_amount_cents)}
-                                    </span>
-                                  ) : null}
-                                  <CrudActionsMenu
-                                    entityName="Cotação"
-                                    triggerClassName="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8"
-                                    onEdit={() => openManageModal(q)}
-                                    onDuplicate={() => duplicateQuoteMutation.mutate(q)}
-                                    onDelete={() => deleteQuoteMutation.mutate(q.id)}
-                                    deleteTitle="Excluir cotação?"
-                                    deleteDescription={`Remover permanentemente a cotação de ${q.contact_name} (${q.destination_city})?`}
-                                    customActions={[
-                                      {
-                                        id: "create-proposal",
-                                        label: "Criar Lâmina no Studio",
-                                        icon: FileText,
-                                        onClick: () => createProposalMutation.mutate(q),
-                                      },
-                                    ]}
-                                  />
-                                </div>
-                              </div>
+                            {q.quote_amount_cents && q.quote_amount_cents > 0 ? (
+                              <span className="text-xs font-mono font-black text-foreground shrink-0 whitespace-nowrap tabular-nums">
+                                {formatMoney(q.quote_amount_cents)}
+                              </span>
+                            ) : null}
+                            <CrudActionsMenu
+                              entityName="Cotação"
+                              triggerClassName="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8"
+                              onEdit={() => openManageModal(q)}
+                              onDuplicate={() => duplicateQuoteMutation.mutate(q)}
+                              onDelete={() => deleteQuoteMutation.mutate(q.id)}
+                              deleteTitle="Excluir cotação?"
+                              deleteDescription={`Remover permanentemente a cotação de ${q.contact_name} (${q.destination_city})?`}
+                              customActions={[
+                                {
+                                  id: "create-proposal",
+                                  label: "Criar Lâmina no Studio",
+                                  icon: FileText,
+                                  onClick: () => createProposalMutation.mutate(q),
+                                },
+                              ]}
+                            />
+                          </div>
+                        </div>
 
-                              <div className="text-xs font-bold text-foreground truncate">
-                                {q.contact_name}
-                              </div>
+                        <div className="text-xs font-bold text-foreground truncate">
+                          {q.contact_name}
+                        </div>
 
-                              <div className="text-xs text-muted-foreground flex items-center gap-1 font-mono min-w-0">
-                                <MapPin size={11} className="shrink-0" />
-                                <span className="truncate">{q.origin_city} → {q.destination_city}</span>
-                              </div>
+                        <div className="text-xs text-muted-foreground flex items-center gap-1 font-mono min-w-0">
+                          <MapPin size={11} className="shrink-0" />
+                          <span className="truncate">{q.origin_city} → {q.destination_city}</span>
+                        </div>
 
-                              {(() => {
-                                const roomsArr = Array.isArray((q as any).room_occupancies)
-                                  ? (q as any).room_occupancies
-                                  : Array.isArray((q as any).rooms_distribution)
-                                    ? (q as any).rooms_distribution
-                                    : [];
-                                const roomsCount = roomsArr.length;
-                                const totalPax = Number(q.adults_count || 0) + Number(q.children_count || 0);
-                                return (
-                                  <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-2 font-mono">
-                                    <Users size={11} className="shrink-0" />
-                                    {roomsCount > 0 && (
-                                      <span>{roomsCount} qto{roomsCount > 1 ? "s" : ""}</span>
-                                    )}
-                                    <span>
-                                      {q.adults_count} ad
-                                      {q.children_count > 0
-                                        ? `, ${q.children_count} ch${
-                                            Array.isArray(q.children_ages) && q.children_ages.length > 0
-                                              ? ` (${q.children_ages.join(", ")}a)`
-                                              : ""
-                                          }`
-                                        : ""}
-                                    </span>
-                                    {totalPax >= 10 && (
-                                      <Badge variant="secondary" className="text-3xs py-0 px-2">
-                                        Grupo / Excursão
-                                      </Badge>
-                                    )}
-                                    <span>•</span>
-                                    <span className="capitalize">{q.budget_tier}</span>
-                                  </div>
-                                );
-                              })()}
-
-                              {(q.linked_proposals_count || 0) > 0 && Array.isArray(q.linked_proposals) && (
-                                <div
-                                  /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="mt-2 pt-2 border-t border-border/40 flex items-center justify-between gap-2"
-                                >
-                                  <Link
-                                    to="/workspace/turismo/propostas/$id"
-                                    params={{ id: q.linked_proposals[0].id }}
-                                    className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 min-h-11 -my-2 py-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                  >
-                                    <FileText size={12} weight="bold" />
-                                    <span>
-                                      {q.linked_proposals_count === 1
-                                        ? "1 lâmina vinculada"
-                                        : `${q.linked_proposals_count} lâminas vinculadas`}
-                                    </span>
-                                  </Link>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="iconSm"
-                                    title="Copiar link da última proposta"
-                                    aria-label="Copiar link da última proposta"
-                                    onClick={() => {
-                                      const token = q.linked_proposals?.[0]?.public_token;
-                                      if (!token) return;
-                                      const url = `${window.location.origin}/proposta/${token}`;
-                                      navigator.clipboard.writeText(url);
-                                      toast.success("Link da proposta vinculada copiado!");
-                                    }}
-                                    className="-my-2 text-muted-foreground hover:text-foreground"
-                                  >
-                                    <Copy className="size-3.5" />
-                                  </Button>
-                                </div>
+                        {(() => {
+                          const roomsArr = Array.isArray((q as any).room_occupancies)
+                            ? (q as any).room_occupancies
+                            : Array.isArray((q as any).rooms_distribution)
+                              ? (q as any).rooms_distribution
+                              : [];
+                          const roomsCount = roomsArr.length;
+                          const totalPax = Number(q.adults_count || 0) + Number(q.children_count || 0);
+                          return (
+                            <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-2 font-mono">
+                              <Users size={11} className="shrink-0" />
+                              {roomsCount > 0 && (
+                                <span>{roomsCount} qto{roomsCount > 1 ? "s" : ""}</span>
                               )}
+                              <span>
+                                {q.adults_count} ad
+                                {q.children_count > 0
+                                  ? `, ${q.children_count} ch${
+                                      Array.isArray(q.children_ages) && q.children_ages.length > 0
+                                        ? ` (${q.children_ages.join(", ")}a)`
+                                        : ""
+                                    }`
+                                  : ""}
+                              </span>
+                              {totalPax >= 10 && (
+                                <Badge variant="secondary" className="text-3xs py-0 px-2">
+                                  Grupo / Excursão
+                                </Badge>
+                              )}
+                              <span>•</span>
+                              <span className="capitalize">{q.budget_tier}</span>
                             </div>
+                          );
+                        })()}
 
-                            {/* Ações Rápidas no Card */}
-                            <div
-                              /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
-                              onClick={(e) => e.stopPropagation()}
-                              className="pt-2 border-t border-border/40 flex flex-wrap items-center justify-between gap-2 min-w-0"
+                        {(q.linked_proposals_count || 0) > 0 && Array.isArray(q.linked_proposals) && (
+                          <div
+                            /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-2 pt-2 border-t border-border/40 flex items-center justify-between gap-2"
+                          >
+                            <Link
+                              to="/workspace/turismo/propostas/$id"
+                              params={{ id: q.linked_proposals[0].id }}
+                              className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 min-h-11 -my-2 py-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
-                              {/* Mover para trás / frente */}
-                              <div className="flex items-center gap-1 shrink-0">
-                                {col.id !== "new" && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="iconSm"
-                                    title="Voltar etapa"
-                                    aria-label="Voltar etapa"
-                                    onClick={() => {
-                                      const prev: Record<string, TravelQuoteRequestDTO["status"]> = {
-                                        analyzing: "new",
-                                        quoted: "analyzing",
-                                        won: "quoted",
-                                        lost: "quoted",
-                                      };
-                                      quickMoveStageMutation.mutate({ id: q.id, nextStatus: prev[col.id] || "new" });
-                                    }}
-                                    className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 text-muted-foreground hover:text-foreground"
-                                  >
-                                    <CaretLeft size={13} weight="bold" />
-                                  </Button>
-                                )}
-                                {col.id !== "won" && col.id !== "lost" && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="iconSm"
-                                    title="Avançar etapa"
-                                    aria-label="Avançar etapa"
-                                    onClick={() => {
-                                      const next: Record<string, TravelQuoteRequestDTO["status"]> = {
-                                        new: "analyzing",
-                                        analyzing: "quoted",
-                                        quoted: "won",
-                                      };
-                                      quickMoveStageMutation.mutate({ id: q.id, nextStatus: next[col.id] || "won" });
-                                    }}
-                                    className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 text-muted-foreground hover:text-foreground"
-                                  >
-                                    <CaretRight size={13} weight="bold" />
-                                  </Button>
-                                )}
-                              </div>
+                              <FileText size={12} weight="bold" />
+                              <span>
+                                {q.linked_proposals_count === 1
+                                  ? "1 lâmina vinculada"
+                                  : `${q.linked_proposals_count} lâminas vinculadas`}
+                              </span>
+                            </Link>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="iconSm"
+                              title="Copiar link da última proposta"
+                              aria-label="Copiar link da última proposta"
+                              onClick={() => {
+                                const token = q.linked_proposals?.[0]?.public_token;
+                                if (!token) return;
+                                const url = `${window.location.origin}/proposta/${token}`;
+                                navigator.clipboard.writeText(url);
+                                toast.success("Link da proposta vinculada copiado!");
+                              }}
+                              className="-my-2 text-muted-foreground hover:text-foreground"
+                            >
+                              <Copy className="size-3.5" />
+                            </Button>
+                          </div>
+                        )}
+                      </div>
 
-                              <div className="flex flex-wrap items-center justify-end gap-1 min-w-0 ml-auto">
-                                {cleanWhatsapp && (
-                                  <a
-                                    href={`https://wa.me/55${cleanWhatsapp}?text=${waMessage}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border border-border/60 text-emerald-600 hover:bg-emerald-500/10 inline-flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                    title="WhatsApp"
-                                    aria-label={`Conversar no WhatsApp com ${q.contact_name}`}
-                                  >
-                                    <WhatsappLogo size={14} weight="bold" />
-                                  </a>
-                                )}
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => createProposalMutation.mutate(q)}
-                                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 sm:min-w-0 px-2 text-xs rounded-lg font-medium text-primary hover:bg-primary/10 shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
-                                  title="Criar Proposta no Studio"
-                                >
-                                  Lâmina
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => openManageModal(q)}
-                                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 sm:min-w-0 px-2 text-xs rounded-lg border-border/70 font-medium gap-1 shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
-                                >
-                                  Gerenciar
-                                </Button>
-                              </div>
-                            </div>
-                          </Card>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              );
+                      <div
+                        /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */
+                        onClick={(e) => e.stopPropagation()}
+                        className="pt-2 border-t border-border/40 flex flex-wrap items-center justify-between gap-2 min-w-0"
+                      >
+                        <div className="flex items-center gap-1 shrink-0">
+                          {col.id !== "new" && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="iconSm"
+                              title="Voltar etapa"
+                              aria-label="Voltar etapa"
+                              onClick={() => {
+                                const prev: Record<string, TravelQuoteRequestDTO["status"]> = {
+                                  analyzing: "new",
+                                  quoted: "analyzing",
+                                  won: "quoted",
+                                  lost: "quoted",
+                                };
+                                quickMoveStageMutation.mutate({ id: q.id, nextStatus: prev[col.id] || "new" });
+                              }}
+                              className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 text-muted-foreground hover:text-foreground"
+                            >
+                              <CaretLeft size={13} weight="bold" />
+                            </Button>
+                          )}
+                          {col.id !== "won" && col.id !== "lost" && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="iconSm"
+                              title="Avançar etapa"
+                              aria-label="Avançar etapa"
+                              onClick={() => {
+                                const next: Record<string, TravelQuoteRequestDTO["status"]> = {
+                                  new: "analyzing",
+                                  analyzing: "quoted",
+                                  quoted: "won",
+                                };
+                                quickMoveStageMutation.mutate({ id: q.id, nextStatus: next[col.id] || "won" });
+                              }}
+                              className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 text-muted-foreground hover:text-foreground"
+                            >
+                              <CaretRight size={13} weight="bold" />
+                            </Button>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-1 min-w-0 ml-auto">
+                          {cleanWhatsapp && (
+                            <a
+                              href={`https://wa.me/55${cleanWhatsapp}?text=${waMessage}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border border-border/60 text-success hover:bg-success/10 inline-flex items-center justify-center shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              title="WhatsApp"
+                              aria-label={`Conversar no WhatsApp com ${q.contact_name}`}
+                            >
+                              <WhatsappLogo size={14} weight="bold" />
+                            </a>
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => createProposalMutation.mutate(q)}
+                            className="h-11 min-h-11 sm:h-8 sm:min-h-8 sm:min-w-0 px-2 text-xs rounded-lg font-medium text-primary hover:bg-primary/10 shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                            title="Criar Proposta no Studio"
+                          >
+                            Lâmina
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => openManageModal(q)}
+                            className="h-11 min-h-11 sm:h-8 sm:min-h-8 sm:min-w-0 px-2 text-xs rounded-lg border-border/70 font-medium gap-1 shrink-0 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            Gerenciar
+                          </Button>
+                        </div>
+                      </div>
+                    </Card>
+                  );
+                },
+              };
             })}
-              </div>
-            </div>
-          </div>
+            onDropItem={(droppedId, targetColId) => {
+              setDraggingQuoteId(null);
+              setDragOverQuoteCol(null);
+              const quoteItem = filteredQuotes.find((q: any) => q.id === droppedId);
+              if (!quoteItem || quoteItem.status === targetColId) return;
+              quickMoveStageMutation.mutate({
+                id: droppedId,
+                nextStatus: targetColId as TravelQuoteRequestDTO["status"],
+              });
+            }}
+          />
         ) : viewMode === "list" ? (
           <div className="rounded-2xl border border-border/70 bg-card overflow-hidden">
             <div className="overflow-x-auto scroll-area-carousel native-scroll">
@@ -1109,7 +1035,7 @@ export default function AgencyQuotesPage() {
                                 href={`https://wa.me/${cleanWhatsapp.startsWith("55") ? cleanWhatsapp : `55${cleanWhatsapp}`}?text=${waMessage}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-xs font-mono text-emerald-700 dark:text-emerald-300 hover:underline inline-flex items-center gap-1 min-h-11 -my-2 py-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                className="text-xs font-mono text-success hover:underline inline-flex items-center gap-1 min-h-11 -my-2 py-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                               >
                                 <WhatsappLogo size={14} weight="fill" />
                                 <span>{q.contact_whatsapp}</span>
@@ -1239,13 +1165,13 @@ export default function AgencyQuotesPage() {
 
  const statusBadgeVariant =
  q.status === "won"
- ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
+ ? "bg-success/10 text-success border-success/30"
  : q.status === "quoted"
- ? "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border-blue-200 dark:border-blue-800"
+ ? "bg-info/10 text-info border-info/30"
  : q.status === "analyzing"
- ? "bg-warning/10 text-warning-strong   border-warning/30 "
+ ? "bg-warning/10 text-warning-strong border-warning/30"
  : q.status === "lost"
- ? "bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border-rose-200 dark:border-rose-800"
+ ? "bg-destructive/10 text-destructive border-destructive/30"
  : "bg-muted text-muted-foreground";
 
  const statusLabel =
@@ -2082,7 +2008,7 @@ export default function AgencyQuotesPage() {
  label: "Pacote Completo (Aéreo + Hotel)",
  value: (quotes || []).filter((q: any) => q.trip_type === "air_package").length,
  total: Math.max((quotes || []).length, 1),
- color: "bg-sky-500",
+ color: "bg-info",
  },
  {
  label: "Somente Hotel / Resort",
@@ -2094,19 +2020,19 @@ export default function AgencyQuotesPage() {
  label: "Cruzeiro Marítimo",
  value: (quotes || []).filter((q: any) => q.trip_type === "cruise").length,
  total: Math.max((quotes || []).length, 1),
- color: "bg-indigo-500",
+ color: "bg-primary",
  },
  {
  label: "Excursão Rodoviária",
  value: (quotes || []).filter((q: any) => q.trip_type === "bus").length,
  total: Math.max((quotes || []).length, 1),
- color: "bg-emerald-500",
+ color: "bg-success",
  },
  {
  label: "Outros / Vistos",
  value: (quotes || []).filter((q: any) => q.trip_type === "visa_assistance" || !q.trip_type).length,
  total: Math.max((quotes || []).length, 1),
- color: "bg-slate-400",
+ color: "bg-muted-foreground",
  },
  ],
  }}

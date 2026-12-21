@@ -247,10 +247,108 @@ export async function auditFiscalInconsistencyLogic(input: z.input<typeof auditF
 
 export const fiscalCalendarAlertsSchema = z.object({ referenceMonth: z.number().int().min(1).max(12), referenceYear: z.number().int().min(2000).max(2200), companyRegime: z.enum(["mei", "simples_nacional", "lucro_presumido"]) });
 export interface FiscalObligation { obligationName: string; dueDate: string; description: string; priority: "urgente" | "regular" }
-export interface FiscalCalendarResult { regime: string; obligations: FiscalObligation[]; assessmentStatus: "not_evaluated" }
-export async function getFiscalCalendarAlertsLogic(input: z.input<typeof fiscalCalendarAlertsSchema>): Promise<VerticalAiResult<FiscalCalendarResult>> {
+export interface FiscalCalendarResult {
+  regime: string;
+  obligations: FiscalObligation[];
+  assessmentStatus: "evaluated" | "not_evaluated";
+  note?: string;
+}
+
+function adjustToNextBusinessDay(year: number, month1Based: number, day: number): string {
+  const dt = new Date(Date.UTC(year, month1Based - 1, day));
+  const dow = dt.getUTCDay();
+  if (dow === 6) dt.setUTCDate(dt.getUTCDate() + 2);
+  else if (dow === 0) dt.setUTCDate(dt.getUTCDate() + 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+export async function getFiscalCalendarAlertsLogic(
+  input: z.input<typeof fiscalCalendarAlertsSchema>,
+): Promise<VerticalAiResult<FiscalCalendarResult>> {
   const data = validateInput(fiscalCalendarAlertsSchema, input);
-  return makeResult("contabil", "fiscal_calendar_alerts", { regime: data.companyRegime, obligations: [], assessmentStatus: "not_evaluated" }, `Calendário de ${data.referenceMonth}/${data.referenceYear} não avaliado: não há fonte/regra validada de obrigações por regime nesta função.`, true, "deterministic_engine", false);
+  const { referenceMonth: m, referenceYear: y, companyRegime } = data;
+  const obligations: FiscalObligation[] = [];
+
+  if (companyRegime === "mei") {
+    obligations.push({
+      obligationName: "DAS-MEI Mensal",
+      dueDate: adjustToNextBusinessDay(y, m, 20),
+      description: `Contribuição mensal unificada do MEI (INSS + ICMS/ISS) referente à competência anterior.`,
+      priority: "urgente",
+    });
+    if (m === 5) {
+      obligations.push({
+        obligationName: "DASN-SIMEI Anual",
+        dueDate: adjustToNextBusinessDay(y, 5, 31),
+        description: `Declaração Anual do Simples Nacional para o MEI referente ao ano-calendário ${y - 1}.`,
+        priority: "urgente",
+      });
+    }
+  } else if (companyRegime === "simples_nacional") {
+    obligations.push({
+      obligationName: "PGDAS-D / DAS Simples Nacional",
+      dueDate: adjustToNextBusinessDay(y, m, 20),
+      description: `Apuração e recolhimento mensal do Documento de Arrecadação do Simples Nacional.`,
+      priority: "urgente",
+    });
+    obligations.push({
+      obligationName: "DCTFWeb & FGTS Digital",
+      dueDate: adjustToNextBusinessDay(y, m, 15),
+      description: `Confissão de débitos previdenciários e recolhimento de FGTS sobre folha (se houver empregados).`,
+      priority: "regular",
+    });
+    if (m === 3) {
+      obligations.push({
+        obligationName: "DEFIS Anual",
+        dueDate: adjustToNextBusinessDay(y, 3, 31),
+        description: `Declaração de Informações Socioeconômicas e Fiscais referente ao ano-calendário ${y - 1}.`,
+        priority: "urgente",
+      });
+    }
+  } else {
+    // lucro_presumido
+    obligations.push({
+      obligationName: "EFD-Contribuições (PIS/COFINS)",
+      dueDate: adjustToNextBusinessDay(y, m, 14),
+      description: `Escrituração Fiscal Digital das contribuições PIS/Pasep e Cofins.`,
+      priority: "regular",
+    });
+    obligations.push({
+      obligationName: "DCTFWeb & DARF Previdenciário",
+      dueDate: adjustToNextBusinessDay(y, m, 15),
+      description: `Declaração de Débitos e Créditos Tributários Federais Previdenciários.`,
+      priority: "urgente",
+    });
+    obligations.push({
+      obligationName: "PIS / COFINS Mensal (DARF)",
+      dueDate: adjustToNextBusinessDay(y, m, 25),
+      description: `Recolhimento mensal de PIS e COFINS no regime cumulativo.`,
+      priority: "urgente",
+    });
+    if ([1, 4, 7, 10].includes(m)) {
+      obligations.push({
+        obligationName: "IRPJ / CSLL Trimestral",
+        dueDate: adjustToNextBusinessDay(y, m, 30),
+        description: `Apuração e vencimento da 1ª quota ou quota única trimestral de IRPJ e CSLL.`,
+        priority: "urgente",
+      });
+    }
+  }
+
+  return makeResult(
+    "contabil",
+    "fiscal_calendar_alerts",
+    {
+      regime: companyRegime,
+      obligations,
+      assessmentStatus: "evaluated",
+      note: "Prazos federais padrão ajustados para próximo dia útil; confirme eventuais feriados municipais/estaduais com seu contador.",
+    },
+    `Calendário fiscal de ${String(m).padStart(2, "0")}/${y} (${companyRegime}): ${obligations.length} obrigação(ões) federal(is) mapeada(s).`,
+    true,
+    "deterministic_engine",
+    false,
+  );
 }
 
 // ── FINANCEIRO ───────────────────────────────────────────────────────────────

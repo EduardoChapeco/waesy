@@ -358,6 +358,7 @@ import { Route as WorkspaceFinanceiroPagamentosRouteImport } from './routes/work
 import { Route as WorkspaceFinanceiroRecebiveisRouteImport } from './routes/workspace.financeiro.recebiveis'
 import { Route as WorkspaceFinanceiroRelatoriosCanalRouteImport } from './routes/workspace.financeiro.relatorios-canal'
 import { Route as WorkspaceFiscalNfeRouteImport } from './routes/workspace.fiscal.nfe'
+import { Route as WorkspaceFranquiaIndexRouteImport } from './routes/workspace.franquia.index'
 import { Route as WorkspaceImoveisManutencoesRouteImport } from './routes/workspace.imoveis.manutencoes'
 import { Route as WorkspaceIntegracoesMarketplacesRouteImport } from './routes/workspace.integracoes.marketplaces'
 import { Route as WorkspaceInteligenciaRadarRouteImport } from './routes/workspace.inteligencia.radar'
@@ -365,6 +366,7 @@ import { Route as WorkspaceLogisticaFaturasRouteImport } from './routes/workspac
 import { Route as WorkspaceLogisticaPudoRouteImport } from './routes/workspace.logistica.pudo'
 import { Route as WorkspaceLogisticaTabelasRouteImport } from './routes/workspace.logistica.tabelas'
 import { Route as WorkspaceLojasIndexRouteImport } from './routes/workspace.lojas.index'
+import { Route as WorkspaceLojasLocationIdRouteImport } from './routes/workspace.lojas.$locationId'
 import { Route as WorkspaceMarketingAfiliadosRouteImport } from './routes/workspace.marketing.afiliados'
 import { Route as WorkspaceMarketingAnunciosRouteImport } from './routes/workspace.marketing.anuncios'
 import { Route as WorkspaceMarketingBannersRouteImport } from './routes/workspace.marketing.banners'
@@ -2308,6 +2310,11 @@ const WorkspaceFiscalNfeRoute = WorkspaceFiscalNfeRouteImport.update({
   path: '/fiscal/nfe',
   getParentRoute: () => WorkspaceRoute,
 } as any)
+const WorkspaceFranquiaIndexRoute = WorkspaceFranquiaIndexRouteImport.update({
+  id: '/franquia/',
+  path: '/franquia/',
+  getParentRoute: () => WorkspaceRoute,
+} as any)
 const WorkspaceImoveisManutencoesRoute =
   WorkspaceImoveisManutencoesRouteImport.update({
     id: '/imoveis/manutencoes',
@@ -2348,6 +2355,12 @@ const WorkspaceLojasIndexRoute = WorkspaceLojasIndexRouteImport.update({
   path: '/lojas/',
   getParentRoute: () => WorkspaceRoute,
 } as any)
+const WorkspaceLojasLocationIdRoute =
+  WorkspaceLojasLocationIdRouteImport.update({
+    id: '/lojas/$locationId',
+    path: '/lojas/$locationId',
+    getParentRoute: () => WorkspaceRoute,
+  } as any)
 const WorkspaceMarketingAfiliadosRoute =
   WorkspaceMarketingAfiliadosRouteImport.update({
     id: '/marketing/afiliados',
@@ -3503,6 +3516,7 @@ export interface FileRoutesByFullPath {
   '/workspace/logistica/faturas': typeof WorkspaceLogisticaFaturasRoute
   '/workspace/logistica/pudo': typeof WorkspaceLogisticaPudoRoute
   '/workspace/logistica/tabelas': typeof WorkspaceLogisticaTabelasRoute
+  '/workspace/lojas/$locationId': typeof WorkspaceLojasLocationIdRoute
   '/workspace/marketing/afiliados': typeof WorkspaceMarketingAfiliadosRoute
   '/workspace/marketing/anuncios': typeof WorkspaceMarketingAnunciosRouteWithChildren
   '/workspace/marketing/banners': typeof WorkspaceMarketingBannersRoute
@@ -3597,6 +3611,7 @@ export interface FileRoutesByFullPath {
   '/workspace/estudio/': typeof WorkspaceEstudioIndexRoute
   '/workspace/eventos/': typeof WorkspaceEventosIndexRoute
   '/workspace/financeiro/': typeof WorkspaceFinanceiroIndexRoute
+  '/workspace/franquia/': typeof WorkspaceFranquiaIndexRoute
   '/workspace/lojas/': typeof WorkspaceLojasIndexRoute
   '/workspace/moderacao/': typeof WorkspaceModeracaoIndexRoute
   '/workspace/noticias/': typeof WorkspaceNoticiasIndexRoute
@@ -3997,6 +4012,7 @@ export interface FileRoutesByTo {
   '/workspace/logistica/faturas': typeof WorkspaceLogisticaFaturasRoute
   '/workspace/logistica/pudo': typeof WorkspaceLogisticaPudoRoute
   '/workspace/logistica/tabelas': typeof WorkspaceLogisticaTabelasRoute
+  '/workspace/lojas/$locationId': typeof WorkspaceLojasLocationIdRoute
   '/workspace/marketing/afiliados': typeof WorkspaceMarketingAfiliadosRoute
   '/workspace/marketing/anuncios': typeof WorkspaceMarketingAnunciosRouteWithChildren
   '/workspace/marketing/banners': typeof WorkspaceMarketingBannersRoute
@@ -4091,6 +4107,7 @@ export interface FileRoutesByTo {
   '/workspace/estudio': typeof WorkspaceEstudioIndexRoute
   '/workspace/eventos': typeof WorkspaceEventosIndexRoute
   '/workspace/financeiro': typeof WorkspaceFinanceiroIndexRoute
+  '/workspace/franquia': typeof WorkspaceFranquiaIndexRoute
   '/workspace/lojas': typeof WorkspaceLojasIndexRoute
   '/workspace/moderacao': typeof WorkspaceModeracaoIndexRoute
   '/workspace/noticias': typeof WorkspaceNoticiasIndexRoute
@@ -4502,6 +4519,7 @@ export interface FileRoutesById {
   '/workspace/logistica/faturas': typeof WorkspaceLogisticaFaturasRoute
   '/workspace/logistica/pudo': typeof WorkspaceLogisticaPudoRoute
   '/workspace/logistica/tabelas': typeof WorkspaceLogisticaTabelasRoute
+  '/workspace/lojas/$locationId': typeof WorkspaceLojasLocationIdRoute
   '/workspace/marketing/afiliados': typeof WorkspaceMarketingAfiliadosRoute
   '/workspace/marketing/anuncios': typeof WorkspaceMarketingAnunciosRouteWithChildren
   '/workspace/marketing/banners': typeof WorkspaceMarketingBannersRoute
@@ -4596,6 +4614,7 @@ export interface FileRoutesById {
   '/workspace/estudio/': typeof WorkspaceEstudioIndexRoute
   '/workspace/eventos/': typeof WorkspaceEventosIndexRoute
   '/workspace/financeiro/': typeof WorkspaceFinanceiroIndexRoute
+  '/workspace/franquia/': typeof WorkspaceFranquiaIndexRoute
   '/workspace/lojas/': typeof WorkspaceLojasIndexRoute
   '/workspace/moderacao/': typeof WorkspaceModeracaoIndexRoute
   '/workspace/noticias/': typeof WorkspaceNoticiasIndexRoute
@@ -5007,6 +5026,7 @@ export interface FileRouteTypes {
     | '/workspace/logistica/faturas'
     | '/workspace/logistica/pudo'
     | '/workspace/logistica/tabelas'
+    | '/workspace/lojas/$locationId'
     | '/workspace/marketing/afiliados'
     | '/workspace/marketing/anuncios'
     | '/workspace/marketing/banners'
@@ -5101,6 +5121,7 @@ export interface FileRouteTypes {
     | '/workspace/estudio/'
     | '/workspace/eventos/'
     | '/workspace/financeiro/'
+    | '/workspace/franquia/'
     | '/workspace/lojas/'
     | '/workspace/moderacao/'
     | '/workspace/noticias/'
@@ -5501,6 +5522,7 @@ export interface FileRouteTypes {
     | '/workspace/logistica/faturas'
     | '/workspace/logistica/pudo'
     | '/workspace/logistica/tabelas'
+    | '/workspace/lojas/$locationId'
     | '/workspace/marketing/afiliados'
     | '/workspace/marketing/anuncios'
     | '/workspace/marketing/banners'
@@ -5595,6 +5617,7 @@ export interface FileRouteTypes {
     | '/workspace/estudio'
     | '/workspace/eventos'
     | '/workspace/financeiro'
+    | '/workspace/franquia'
     | '/workspace/lojas'
     | '/workspace/moderacao'
     | '/workspace/noticias'
@@ -6005,6 +6028,7 @@ export interface FileRouteTypes {
     | '/workspace/logistica/faturas'
     | '/workspace/logistica/pudo'
     | '/workspace/logistica/tabelas'
+    | '/workspace/lojas/$locationId'
     | '/workspace/marketing/afiliados'
     | '/workspace/marketing/anuncios'
     | '/workspace/marketing/banners'
@@ -6099,6 +6123,7 @@ export interface FileRouteTypes {
     | '/workspace/estudio/'
     | '/workspace/eventos/'
     | '/workspace/financeiro/'
+    | '/workspace/franquia/'
     | '/workspace/lojas/'
     | '/workspace/moderacao/'
     | '/workspace/noticias/'
@@ -8709,6 +8734,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceFiscalNfeRouteImport
       parentRoute: typeof WorkspaceRoute
     }
+    '/workspace/franquia/': {
+      id: '/workspace/franquia/'
+      path: '/franquia'
+      fullPath: '/workspace/franquia/'
+      preLoaderRoute: typeof WorkspaceFranquiaIndexRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
     '/workspace/imoveis/manutencoes': {
       id: '/workspace/imoveis/manutencoes'
       path: '/imoveis/manutencoes'
@@ -8756,6 +8788,13 @@ declare module '@tanstack/react-router' {
       path: '/lojas'
       fullPath: '/workspace/lojas/'
       preLoaderRoute: typeof WorkspaceLojasIndexRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
+    '/workspace/lojas/$locationId': {
+      id: '/workspace/lojas/$locationId'
+      path: '/lojas/$locationId'
+      fullPath: '/workspace/lojas/$locationId'
+      preLoaderRoute: typeof WorkspaceLojasLocationIdRouteImport
       parentRoute: typeof WorkspaceRoute
     }
     '/workspace/marketing/afiliados': {
@@ -10527,6 +10566,7 @@ interface WorkspaceRouteChildren {
   WorkspaceLogisticaFaturasRoute: typeof WorkspaceLogisticaFaturasRoute
   WorkspaceLogisticaPudoRoute: typeof WorkspaceLogisticaPudoRoute
   WorkspaceLogisticaTabelasRoute: typeof WorkspaceLogisticaTabelasRoute
+  WorkspaceLojasLocationIdRoute: typeof WorkspaceLojasLocationIdRoute
   WorkspaceMarketingAfiliadosRoute: typeof WorkspaceMarketingAfiliadosRoute
   WorkspaceMarketingAnunciosRoute: typeof WorkspaceMarketingAnunciosRouteWithChildren
   WorkspaceMarketingBannersRoute: typeof WorkspaceMarketingBannersRoute
@@ -10605,6 +10645,7 @@ interface WorkspaceRouteChildren {
   WorkspaceEstudioIndexRoute: typeof WorkspaceEstudioIndexRoute
   WorkspaceEventosIndexRoute: typeof WorkspaceEventosIndexRoute
   WorkspaceFinanceiroIndexRoute: typeof WorkspaceFinanceiroIndexRoute
+  WorkspaceFranquiaIndexRoute: typeof WorkspaceFranquiaIndexRoute
   WorkspaceLojasIndexRoute: typeof WorkspaceLojasIndexRoute
   WorkspaceModeracaoIndexRoute: typeof WorkspaceModeracaoIndexRoute
   WorkspaceNoticiasIndexRoute: typeof WorkspaceNoticiasIndexRoute
@@ -10734,6 +10775,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceLogisticaFaturasRoute: WorkspaceLogisticaFaturasRoute,
   WorkspaceLogisticaPudoRoute: WorkspaceLogisticaPudoRoute,
   WorkspaceLogisticaTabelasRoute: WorkspaceLogisticaTabelasRoute,
+  WorkspaceLojasLocationIdRoute: WorkspaceLojasLocationIdRoute,
   WorkspaceMarketingAfiliadosRoute: WorkspaceMarketingAfiliadosRoute,
   WorkspaceMarketingAnunciosRoute: WorkspaceMarketingAnunciosRouteWithChildren,
   WorkspaceMarketingBannersRoute: WorkspaceMarketingBannersRoute,
@@ -10812,6 +10854,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceEstudioIndexRoute: WorkspaceEstudioIndexRoute,
   WorkspaceEventosIndexRoute: WorkspaceEventosIndexRoute,
   WorkspaceFinanceiroIndexRoute: WorkspaceFinanceiroIndexRoute,
+  WorkspaceFranquiaIndexRoute: WorkspaceFranquiaIndexRoute,
   WorkspaceLojasIndexRoute: WorkspaceLojasIndexRoute,
   WorkspaceModeracaoIndexRoute: WorkspaceModeracaoIndexRoute,
   WorkspaceNoticiasIndexRoute: WorkspaceNoticiasIndexRoute,

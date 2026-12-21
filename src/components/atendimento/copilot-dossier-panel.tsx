@@ -1,7 +1,16 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
-import { ExternalLink, FileCheck2, FileText, Image as ImageIcon, Receipt, ShieldAlert } from "lucide-react";
+import { ExternalLink, FileCheck2, FileText, Image as ImageIcon, Mail, Receipt, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+
+export interface CopilotDossierEmailItem {
+  id: string;
+  subject: string;
+  fromEmail?: string | null;
+  aiUrgency?: string | null;
+  aiSummary?: string | null;
+  lastMessageAt?: string | null;
+}
 
 export interface CopilotDossierPanelProps {
   dossier?: {
@@ -27,6 +36,7 @@ export interface CopilotDossierPanelProps {
     recommendedNextAction?: string;
     sondagemPct?: number;
   } | null;
+  recentEmails?: CopilotDossierEmailItem[];
   onOpenProposal?: () => void;
   onOpenFlyer?: () => void;
   onOpenCharge?: () => void;
@@ -36,6 +46,7 @@ export function CopilotDossierPanel({
   dossier,
   sondagemChecklist,
   handoffSummary,
+  recentEmails = [],
   onOpenProposal,
   onOpenFlyer,
   onOpenCharge,
@@ -134,6 +145,31 @@ export function CopilotDossierPanel({
               {key}: {val?.completed ? "OK" : "Pendente"}
             </span>
           ))}
+        </div>
+      )}
+
+      {/* E-mails Corporativos Vinculados (Omnichannel Unificado) */}
+      {recentEmails.length > 0 && (
+        <div className="space-y-2 pt-2 border-t border-border/50">
+          <p className="font-semibold text-foreground inline-flex items-center gap-2">
+            <Mail className="size-3.5 text-primary shrink-0" />
+            <span>E-mails Corporativos ({recentEmails.length})</span>
+          </p>
+          <div className="space-y-2">
+            {recentEmails.slice(0, 3).map((em) => (
+              <Link
+                key={em.id}
+                to="/workspace/atendimento/email"
+                search={{ threadId: em.id } as any}
+                className="block rounded-lg border border-border/60 bg-background p-2 hover:bg-muted/40 transition-colors"
+              >
+                <p className="font-medium text-foreground truncate">{em.subject}</p>
+                {em.aiSummary && (
+                  <p className="text-muted-foreground truncate mt-1">{em.aiSummary}</p>
+                )}
+              </Link>
+            ))}
+          </div>
         </div>
       )}
 

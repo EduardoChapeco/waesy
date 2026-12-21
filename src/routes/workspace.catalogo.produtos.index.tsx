@@ -1,11 +1,14 @@
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
-import { Plus, Search, MoreVertical, Copy, Eye, Edit3, Archive, CheckCircle2, FileText, Trash2, Download, Package, Filter, Layers, Palette, Globe, ArrowUpRight, List, LayoutGrid, Star } from "lucide-react";
+import { Plus, Search, MoreVertical, Copy, Eye, Edit3, Archive, CheckCircle2, FileText, Trash2, Download, Package, Filter, Layers, Palette, Globe, ArrowUpRight, List, LayoutGrid, Star, Store, Columns2 } from "lucide-react";
 import { ClassifiedImportModal } from "@/components/workspace/classified-import-modal";
 import { StoreHighlightsSheet } from "@/components/admin/catalog/StoreHighlightsSheet";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Label } from "@/components/ui/label";
 
 import { ModuleTourModal, type TourSlide } from "@/components/ui/module-tour-modal";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
@@ -23,7 +26,9 @@ import { Switch } from "@/components/ui/switch";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { CatalogComplementsTab } from "@/components/commerce/catalog-complements-tab";
 import { ImportCatalogModal } from "@/components/admin/catalog/import-catalog-modal";
-import { listAdminProducts, duplicateProduct, toggleProductStatus, bulkUpdateProductStatus, updateProduct } from "@/services/admin-catalog.functions";
+import { listAdminProducts, listCategories, createCategory, duplicateProduct, toggleProductStatus, bulkUpdateProductStatus, updateProduct, replicateCatalogToStores } from "@/services/admin-catalog.functions";
+import { listStoreUnitsOverviewFn, listLocationProductOverridesFn, upsertLocationProductOverrideFn } from "@/services/multi-store.functions";
+import { getMyStoresList } from "@/services/store.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { getNicheCatalogContext } from "@/lib/niches/catalog-niche-context";
@@ -37,13 +42,19 @@ export const Route = createFileRoute("/workspace/catalogo/produtos/")({
  head: () => ({ meta: [{ title: "Produtos | Workspace Waesy" }] }),
  loader: async ({ context } = {} as any) => {
    try {
- const [products, store] = await Promise.all([
+ const [products, store, categories, storeUnits, myStores] = await Promise.all([
  listAdminProducts(),
  ensureWorkspaceStoreSettings((context as any)?.queryClient),
+ listCategories().catch(() => []),
+ listStoreUnitsOverviewFn().catch(() => []),
+ getMyStoresList().catch(() => []),
  ]);
  return {
  products: products || [],
  store: store || null,
+ categories: categories || [],
+ storeUnits: storeUnits || [],
+ myStores: myStores || [],
  loadError: null as string | null,
  };
    } catch (err: any) {
@@ -51,6 +62,9 @@ export const Route = createFileRoute("/workspace/catalogo/produtos/")({
      return {
        products: [],
        store: null,
+       categories: [],
+       storeUnits: [],
+       myStores: [],
        loadError: err?.message || "Não foi possível carregar os produtos do catálogo.",
      };
    }
@@ -213,13 +227,16 @@ const CATALOGO_TOUR_SLIDES: TourSlide[] = [
 ];
 
 function AdminProductsPage() {
-  const { products: initialProducts, store, loadError } = ((Route.useLoaderData?.() as any) || {});
+  const { products: initialProducts, store, categories: initialCategories = [], storeUnits = [], myStores = [], loadError } = ((Route.useLoaderData?.() as any) || {});
   const router = useRouter();
   const semantics = getNicheSemantics(store);
   const nicheCtx = getNicheCatalogContext(store);
 
   const [products, setProducts] = useState<AdminProductRow[]>(Array.isArray(initialProducts) ? initialProducts : []);
-  const [mainTab, setMainTab] = useState<"products" | "complements">("products");
+  const [categories, setCategories] = useState<any[]>(Array.isArray(initialCategories) ? initialCategories : []);
+  const [mainTab, setMainTab] = useState<"online_menu" | "products" | "complements">(
+    semantics.nicheId === "gastronomy" ? "online_menu" : "products",
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("active");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -231,6 +248,162 @@ function AdminProductsPage() {
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const navigate = useNavigate();
   const { isCompact: isMobile } = useWindowSizeClass();
+
+  // Split-View Cardápio/Catálogo Online state
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>("all");
+  const [menuUnitId, setMenuUnitId] = useState<string>("all");
+  const [menuStatusFilter, setMenuStatusFilter] = useState<"all" | "published" | "draft">("all");
+  const [unitOverridesMap, setUnitOverridesMap] = useState<Record<string, { isAvailable: boolean; priceOverrideCents: number | null; unitStockQty: number | null }>>({});
+  const [newCategoryOpen, setNewCategoryOpen] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [creatingCategory, setCreatingCategory] = useState(false);
+
+  // Modal Replicar Catálogo para Lojas
+  const [replicateOpen, setReplicateOpen] = useState(false);
+  const [replicateTargetIds, setReplicateTargetIds] = useState<string[]>([]);
+  const [replicating, setReplicating] = useState(false);
+
+  const siblingStores = useMemo(
+    () => ((myStores || []) as any[]).filter((s) => s.id && s.id !== (store as any)?.id),
+    [myStores, store],
+  );
+
+  useEffect(() => {
+    if (menuUnitId === "all") {
+      setUnitOverridesMap({});
+      return;
+    }
+    let cancelled = false;
+    listLocationProductOverridesFn({ data: { locationId: menuUnitId } })
+      .then((rows: any[]) => {
+        if (cancelled) return;
+        const next: Record<string, { isAvailable: boolean; priceOverrideCents: number | null; unitStockQty: number | null }> = {};
+        for (const r of rows || []) {
+          next[r.productId] = {
+            isAvailable: r.isAvailable !== false,
+            priceOverrideCents: r.priceOverrideCents ?? null,
+            unitStockQty: r.unitStockQty ?? null,
+          };
+        }
+        setUnitOverridesMap(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [menuUnitId]);
+
+  const handleCreateQuickCategory = async () => {
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    setCreatingCategory(true);
+    try {
+      const slug =
+        trimmed
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "") || `cat-${Date.now()}`;
+      const created = await createCategory({
+        data: { name: trimmed, slug, status: "active" },
+      });
+      setCategories((prev) => [...prev, created]);
+      setSelectedCategoryId((created as any).id);
+      setNewCategoryName("");
+      setNewCategoryOpen(false);
+      toast.success("Categoria criada com sucesso.");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao criar categoria.");
+    } finally {
+      setCreatingCategory(false);
+    }
+  };
+
+  const handleToggleUnitAvailability = async (product: AdminProductRow, active: boolean) => {
+    if (menuUnitId === "all") {
+      await handleToggleActive(product, active);
+      return;
+    }
+    const prevOverride = unitOverridesMap[product.id];
+    setUnitOverridesMap((prev) => ({
+      ...prev,
+      [product.id]: {
+        isAvailable: active,
+        priceOverrideCents: prev[product.id]?.priceOverrideCents ?? null,
+        unitStockQty: prev[product.id]?.unitStockQty ?? null,
+      },
+    }));
+    try {
+      await upsertLocationProductOverrideFn({
+        data: {
+          locationId: menuUnitId,
+          productId: product.id,
+          isAvailable: active,
+          priceOverrideCents: prevOverride?.priceOverrideCents ?? null,
+        },
+      });
+      toast.success(active ? "Item disponibilizado nesta unidade." : "Item pausado nesta unidade.");
+    } catch (err: any) {
+      setUnitOverridesMap((prev) => ({
+        ...prev,
+        [product.id]: prevOverride || { isAvailable: !active, priceOverrideCents: null, unitStockQty: null },
+      }));
+      toast.error(err?.message || "Erro ao atualizar disponibilidade na unidade.");
+    }
+  };
+
+  const handleReplicateCatalog = async () => {
+    if (replicateTargetIds.length === 0) {
+      toast.error("Selecione ao menos uma loja de destino.");
+      return;
+    }
+    setReplicating(true);
+    try {
+      await replicateCatalogToStores({
+        data: {
+          target_store_ids: replicateTargetIds,
+          product_ids: selectedIds.length > 0 ? selectedIds : undefined,
+          replicate_categories: true,
+          replicate_option_groups: true,
+        },
+      });
+      toast.success(`Catálogo replicado com sucesso para ${replicateTargetIds.length} loja(s).`);
+      setReplicateOpen(false);
+      setReplicateTargetIds([]);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao replicar catálogo.");
+    } finally {
+      setReplicating(false);
+    }
+  };
+
+  const splitMenuItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return products.filter((p: any) => {
+      if (p.status === "archived") return false;
+      if (q && !p.title.toLowerCase().includes(q) && !p.slug.toLowerCase().includes(q)) return false;
+      if (selectedCategoryId !== "all") {
+        const catIds = Array.isArray(p.product_categories)
+          ? p.product_categories.map((pc: any) => pc.category_id)
+          : [];
+        if (selectedCategoryId === "uncategorized") {
+          if (catIds.length > 0) return false;
+        } else if (!catIds.includes(selectedCategoryId)) {
+          return false;
+        }
+      }
+      if (menuStatusFilter !== "all") {
+        const effectiveActive =
+          menuUnitId === "all"
+            ? p.status === "published"
+            : unitOverridesMap[p.id]?.isAvailable !== false && p.status === "published";
+        if (menuStatusFilter === "published" && !effectiveActive) return false;
+        if (menuStatusFilter === "draft" && effectiveActive) return false;
+      }
+      return true;
+    });
+  }, [products, searchQuery, selectedCategoryId, menuStatusFilter, menuUnitId, unitOverridesMap]);
 
   const handleToggleActive = async (product: AdminProductRow, active: boolean) => {
     const newStatus: "published" | "draft" = active ? "published" : "draft";
@@ -450,17 +623,231 @@ function AdminProductsPage() {
 
  return (
     <div className="space-y-6">
-      {/* Abas Principais do Catálogo via SegmentedControl */}
+      {/* 3 Abas Canônicas do Catálogo (Cardápio/Catálogo Online | Itens & Combos | Grupos de Adicionais) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <SegmentedControl
           options={[
-            { id: "products", label: semantics.catalogTitle, icon: <Package className="size-4" /> },
-            { id: "complements", label: semantics.modifiersLabel || "Complementos & Adicionais", icon: <Layers className="size-4" /> },
+            {
+              id: "online_menu",
+              label: semantics.nicheId === "gastronomy" ? "Cardápio Online" : "Catálogo Online",
+              icon: <Columns2 className="size-4" />,
+            },
+            { id: "products", label: "Itens & Combos", icon: <Package className="size-4" /> },
+            {
+              id: "complements",
+              label: semantics.modifiersLabel || "Grupos de Adicionais",
+              icon: <Layers className="size-4" />,
+            },
           ]}
           value={mainTab}
           onChange={(val) => setMainTab(val as any)}
         />
+        {siblingStores.length > 0 && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setReplicateOpen(true)}
+            className="h-11 sm:h-9 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Store className="size-4 text-primary" />
+            <span>Replicar para Lojas</span>
+          </Button>
+        )}
       </div>
+
+      {mainTab === "online_menu" ? (
+        <div className="rounded-2xl bg-card border border-border/60 overflow-hidden">
+          <div className="p-4 border-b border-border/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={semantics.searchItemPlaceholder}
+                className="h-11 sm:h-9 pl-9 rounded-lg text-xs"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Select value={menuStatusFilter} onValueChange={(v: any) => setMenuStatusFilter(v)}>
+                <SelectTrigger className="h-11 sm:h-9 w-44 rounded-lg text-xs">
+                  <SelectValue placeholder="Status do item" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Todos os status</SelectItem>
+                  <SelectItem value="published">Disponíveis</SelectItem>
+                  <SelectItem value="draft">Pausados</SelectItem>
+                </SelectContent>
+              </Select>
+              {(storeUnits as any[]).length > 0 && (
+                <Select value={menuUnitId} onValueChange={setMenuUnitId}>
+                  <SelectTrigger className="h-11 sm:h-9 w-52 rounded-lg text-xs">
+                    <SelectValue placeholder="Escopo de loja" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Catálogo Global (Todas)</SelectItem>
+                    {(storeUnits as any[]).map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        Unidade: {u.label || u.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => navigate({ to: "/workspace/catalogo/produtos/novo" })}
+                className="h-11 sm:h-9 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+              >
+                <Plus className="size-4" />
+                <span>{semantics.newItemAction}</span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 min-h-96">
+            <aside className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-border/50 p-3 space-y-1">
+              <div className="flex items-center justify-between px-2 py-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Categorias ({categories.length})
+                </h2>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  aria-label="Nova categoria"
+                  onClick={() => setNewCategoryOpen(true)}
+                  className="size-11 min-h-11 min-w-11 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Plus className="size-4" />
+                </Button>
+              </div>
+              {[
+                {
+                  id: "all",
+                  name: "Todos os itens",
+                  count: products.filter((p) => p.status !== "archived").length,
+                },
+                ...categories.map((c: any) => ({
+                  id: c.id,
+                  name: c.name,
+                  count: products.filter(
+                    (p: any) =>
+                      p.status !== "archived" &&
+                      Array.isArray(p.product_categories) &&
+                      p.product_categories.some((pc: any) => pc.category_id === c.id),
+                  ).length,
+                })),
+                {
+                  id: "uncategorized",
+                  name: "Sem categoria",
+                  count: products.filter(
+                    (p: any) =>
+                      p.status !== "archived" &&
+                      (!Array.isArray(p.product_categories) || p.product_categories.length === 0),
+                  ).length,
+                },
+              ].map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setSelectedCategoryId(cat.id)}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-2 px-3 min-h-11 rounded-xl text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    selectedCategoryId === cat.id
+                      ? "bg-primary/10 text-primary"
+                      : "text-foreground hover:bg-muted/50",
+                  )}
+                >
+                  <span className="truncate">{cat.name}</span>
+                  <span className="font-mono tabular-nums text-muted-foreground shrink-0">
+                    {cat.count}
+                  </span>
+                </button>
+              ))}
+            </aside>
+
+            <div className="lg:col-span-8 divide-y divide-border/40">
+              {splitMenuItems.length === 0 ? (
+                <div className="p-12 text-center space-y-2 text-muted-foreground">
+                  <Package className="size-8 mx-auto opacity-40" />
+                  <p className="text-xs font-semibold">Nenhum item encontrado nesta categoria</p>
+                </div>
+              ) : (
+                splitMenuItems.map((product: any) => {
+                  const cover = product.product_media?.[0]?.url;
+                  const ov = unitOverridesMap[product.id];
+                  const isAvailableHere =
+                    menuUnitId === "all"
+                      ? product.status === "published"
+                      : ov
+                        ? ov.isAvailable && product.status === "published"
+                        : product.status === "published";
+                  const displayPrice =
+                    menuUnitId !== "all" && ov?.priceOverrideCents != null
+                      ? ov.priceOverrideCents
+                      : product.price_cents;
+
+                  return (
+                    <div
+                      key={product.id}
+                      className="p-4 flex items-center justify-between gap-4 hover:bg-muted/30 transition-colors"
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        {cover ? (
+                          <img
+                            src={cover}
+                            alt=""
+                            className="size-12 rounded-xl object-cover shrink-0 bg-muted"
+                          />
+                        ) : (
+                          <div className="size-12 rounded-xl bg-muted flex items-center justify-center shrink-0">
+                            <Package className="size-5 text-muted-foreground" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <Link
+                            to="/workspace/catalogo/produtos/$id"
+                            params={{ id: product.id }}
+                            className="text-sm font-bold text-foreground hover:underline block truncate"
+                          >
+                            {product.title}
+                          </Link>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground font-mono tabular-nums">
+                            <span className="font-bold text-foreground">
+                              {formatMoney(displayPrice || 0)}
+                            </span>
+                            {menuUnitId !== "all" && ov?.unitStockQty != null && (
+                              <span>• Saldo unidade: {ov.unitStockQty}</span>
+                            )}
+                            {menuUnitId === "all" && (
+                              <span>• Estoque: {(product as any).stock ?? 0}</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <label className="flex items-center gap-2 text-xs font-semibold cursor-pointer min-h-11">
+                          <Switch
+                            checked={isAvailableHere}
+                            onCheckedChange={(c) => handleToggleUnitAvailability(product, c)}
+                            aria-label={`Disponibilidade de ${product.title}`}
+                          />
+                          <span className={isAvailableHere ? "text-success-strong" : "text-muted-foreground"}>
+                            {isAvailableHere ? "Ativo" : "Pausado"}
+                          </span>
+                        </label>
+                        <ProductActionsMenu product={product} />
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {mainTab === "products" && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -495,7 +882,7 @@ function AdminProductsPage() {
 
       {mainTab === "complements" ? (
         <CatalogComplementsTab store={store} />
-      ) : (
+      ) : mainTab === "products" ? (
         <>
           {/* ── TOOLBAR CANÔNICA SOBERANA Waesy ── */}
           <WorkspaceCanonicalToolbar
@@ -901,7 +1288,104 @@ function AdminProductsPage() {
               </div>
             )}
  </>
- )}
+ ) : null}
+
+      {/* Modal Nova Categoria Rápida (Cardápio / Catálogo Online) */}
+      <Dialog open={newCategoryOpen} onOpenChange={setNewCategoryOpen}>
+        <DialogContent className="max-w-sm pt-safe-modal rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">Nova Categoria</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <Label htmlFor="quick-cat-name" className="text-xs font-semibold">
+              Nome da categoria
+            </Label>
+            <Input
+              id="quick-cat-name"
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+              placeholder="Ex: Pizzas, Bebidas, Pacotes Nacionais..."
+              className="h-11 rounded-xl text-xs"
+            />
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setNewCategoryOpen(false)}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={creatingCategory || !newCategoryName.trim()}
+              onClick={handleCreateQuickCategory}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold"
+            >
+              {creatingCategory ? "Criando..." : "Criar Categoria"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Replicação Multi-Loja */}
+      <Dialog open={replicateOpen} onOpenChange={setReplicateOpen}>
+        <DialogContent className="max-w-md pt-safe-modal rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">Replicar Catálogo para Lojas</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <p className="text-xs text-muted-foreground">
+              {selectedIds.length > 0
+                ? `Serão replicados ${selectedIds.length} item(ns) selecionado(s), suas categorias, variantes e grupos de adicionais.`
+                : "Será replicado todo o catálogo ativo desta loja (categorias, variantes, mídias e grupos de adicionais)."}
+            </p>
+            <div className="space-y-2 max-h-56 overflow-y-auto">
+              {siblingStores.map((st: any) => {
+                const checked = replicateTargetIds.includes(st.id);
+                return (
+                  <label
+                    key={st.id}
+                    className="flex items-center gap-3 p-3 rounded-xl bg-muted/40 cursor-pointer min-h-11"
+                  >
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={(c) =>
+                        setReplicateTargetIds((prev) =>
+                          c ? [...prev, st.id] : prev.filter((id) => id !== st.id),
+                        )
+                      }
+                    />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-foreground truncate">{st.name}</p>
+                      <p className="text-2xs text-muted-foreground truncate">/{st.slug}</p>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReplicateOpen(false)}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={replicating || replicateTargetIds.length === 0}
+              onClick={handleReplicateCatalog}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold"
+            >
+              {replicating ? "Replicando..." : `Replicar para ${replicateTargetIds.length} loja(s)`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
  {/* ── MODAL DE IMPORTAÇÃO DE CARDÁPIO / CATÁLOGO (iFood & IA) ── */}
  <ImportCatalogModal

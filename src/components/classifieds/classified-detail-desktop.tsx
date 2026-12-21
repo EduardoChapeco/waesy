@@ -1096,7 +1096,9 @@ export function ClassifiedDetailDesktop({
                         <span>Carnê Digital</span>
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Até {attrs.max_carne_installments || 12}x facilitado
+                        {Number(attrs.max_carne_installments) > 1
+                          ? `Até ${Number(attrs.max_carne_installments)}x facilitado`
+                          : "Parcelamento sob consulta"}
                       </p>
                     </div>
                   )}

@@ -708,11 +708,13 @@ function ProductPage() {
             default_stage: "maduro",
           } : undefined,
           progressiveDiscountTiers: foodSpecs.progressive_discounts && foodSpecs.progressive_discounts.length > 0
-            ? foodSpecs.progressive_discounts.map((d: any) => ({
-                min_quantity: d.min_qty || d.min_quantity || 2,
-                discount_type: (d.type || d.discount_type || "percentage") as "percentage" | "fixed_cents",
-                discount_value: d.value || d.discount_value || 10,
-              }))
+            ? foodSpecs.progressive_discounts
+                .map((d: any) => ({
+                  min_quantity: Number(d.min_qty || d.min_quantity || 2),
+                  discount_type: (d.type || d.discount_type || "percentage") as "percentage" | "fixed_cents",
+                  discount_value: Number(d.value ?? d.discount_value ?? 0),
+                }))
+                .filter((d: any) => d.discount_value > 0)
             : undefined,
         }}
         isOwner={isOwner}

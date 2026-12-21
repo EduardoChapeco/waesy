@@ -348,11 +348,11 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
     handler: MCP_WORKSPACE_ANALYTICS_HANDLERS.sales_get_performance_report,
   },
 
-  // ─── 6. TAREFAS OPERACIONAIS ──────────────────────────────────────────────
+  // ─── 6. TAREFAS OPERACIONAIS, PROJETOS & INBOX OMNICHANNEL ────────────────
   tasks_list_and_manage: {
     name: "tasks_list_and_manage",
     module: "tasks",
-    description: "Lista, cria ou atualiza tarefas operacionais em workspace_tasks (Meu Dia, pendências por prioridade e prazos).",
+    description: "Lista, cria ou atualiza tarefas operacionais em workspace_tasks com suporte a projeto, etiquetas, capa, localização, observadores, datas e múltiplos checklists.",
     tier: "store_staff",
     requiredScope: "store:tasks:write",
     permission: { action: "update", resource: "reports" },
@@ -364,10 +364,44 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
       status: z.enum(["todo", "in_progress", "review", "done", "archived"]).optional(),
       priority: z.enum(["low", "medium", "high", "urgent"]).optional(),
       taskId: z.string().uuid().optional(),
+      projectId: z.string().uuid().optional().nullable(),
+      labelIds: z.array(z.string().uuid()).max(12).optional(),
+      labelId: z.string().uuid().optional(),
       title: z.string().min(2).max(160).optional(),
       description: z.string().max(1000).optional(),
+      startDateIso: z.string().optional(),
       dueDateIso: z.string().optional(),
       isMyDay: z.boolean().optional(),
+      cardCover: z
+        .object({
+          type: z.enum(["color", "image"]),
+          colorToken: z.string().max(40).optional(),
+          imageUrl: z.string().url().optional(),
+          size: z.enum(["header", "full"]).optional(),
+        })
+        .optional()
+        .nullable(),
+      location: z
+        .object({
+          label: z.string().max(240),
+          address: z.string().max(320).optional(),
+          city: z.string().max(120).optional(),
+          state: z.string().max(16).optional(),
+          lat: z.number().optional(),
+          lng: z.number().optional(),
+        })
+        .optional()
+        .nullable(),
+      watcherIds: z.array(z.string().uuid()).max(30).optional(),
+      checklists: z
+        .array(
+          z.object({
+            groupName: z.string().min(1).max(80).default("Checklist"),
+            title: z.string().min(1).max(200),
+          }),
+        )
+        .max(30)
+        .optional(),
       limit: z.number().int().min(1).max(100).default(30),
     }),
     inputSchema: {
@@ -378,15 +412,107 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
         status: { type: "string", enum: ["todo", "in_progress", "review", "done", "archived"] },
         priority: { type: "string", enum: ["low", "medium", "high", "urgent"] },
         taskId: { type: "string" },
+        projectId: { type: "string", description: "UUID do projeto em workspace_projects" },
+        labelIds: { type: "array", items: { type: "string" } },
+        labelId: { type: "string" },
         title: { type: "string" },
         description: { type: "string" },
+        startDateIso: { type: "string" },
         dueDateIso: { type: "string" },
         isMyDay: { type: "boolean" },
+        cardCover: { type: "object" },
+        location: { type: "object" },
+        watcherIds: { type: "array", items: { type: "string" } },
+        checklists: { type: "array", items: { type: "object" } },
         limit: { type: "integer" },
       },
       required: ["storeId"],
     },
     handler: MCP_WORKSPACE_ANALYTICS_HANDLERS.tasks_list_and_manage,
+  },
+
+  workspace_projects_manage: {
+    name: "workspace_projects_manage",
+    module: "tasks",
+    description: "Lista, cria, atualiza ou arquiva projetos em workspace_projects da loja autorizada.",
+    tier: "store_staff",
+    requiredScope: "store:tasks:write",
+    permission: { action: "update", resource: "reports" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      action: z.enum(["list", "create", "update", "archive"]).default("list"),
+      projectId: z.string().uuid().optional(),
+      name: z.string().min(2).max(120).optional(),
+      description: z.string().max(1000).optional().nullable(),
+      colorToken: z.string().max(40).optional(),
+      status: z.enum(["active", "paused", "completed", "archived"]).optional(),
+      startDateIso: z.string().optional().nullable(),
+      dueDateIso: z.string().optional().nullable(),
+      memberIds: z.array(z.string().uuid()).max(30).optional(),
+      linkedTravelProjectId: z.string().uuid().optional().nullable(),
+      linkedCopilotProjectId: z.string().uuid().optional().nullable(),
+      linkedStudioProjectId: z.string().uuid().optional().nullable(),
+      limit: z.number().int().min(1).max(100).default(50),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja autorizada" },
+        action: { type: "string", enum: ["list", "create", "update", "archive"] },
+        projectId: { type: "string" },
+        name: { type: "string" },
+        description: { type: "string" },
+        colorToken: { type: "string" },
+        status: { type: "string", enum: ["active", "paused", "completed", "archived"] },
+        startDateIso: { type: "string" },
+        dueDateIso: { type: "string" },
+        memberIds: { type: "array", items: { type: "string" } },
+        linkedTravelProjectId: { type: "string" },
+        linkedCopilotProjectId: { type: "string" },
+        linkedStudioProjectId: { type: "string" },
+        limit: { type: "integer" },
+      },
+      required: ["storeId"],
+    },
+    handler: MCP_WORKSPACE_ANALYTICS_HANDLERS.workspace_projects_manage,
+  },
+
+  workspace_inbox_triage: {
+    name: "workspace_inbox_triage",
+    module: "tasks",
+    description: "Lista demandas pendentes do Inbox de Tarefas (e-mails, formulários, capturas), converte item em tarefa no Pipe ou dispensa item de forma persistente.",
+    tier: "store_staff",
+    requiredScope: "store:tasks:write",
+    permission: { action: "update", resource: "reports" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      action: z.enum(["list", "convert_to_task", "dismiss"]).default("list"),
+      sourceChannel: z.enum(["email", "form", "manual"]).optional(),
+      sourceId: z.string().uuid().optional(),
+      projectId: z.string().uuid().optional().nullable(),
+      targetStageKey: z.string().max(60).optional(),
+      dueDateIso: z.string().optional().nullable(),
+      limit: z.number().int().min(1).max(50).default(25),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja autorizada" },
+        action: { type: "string", enum: ["list", "convert_to_task", "dismiss"] },
+        sourceChannel: { type: "string", enum: ["email", "form", "manual"] },
+        sourceId: { type: "string" },
+        projectId: { type: "string" },
+        targetStageKey: { type: "string" },
+        dueDateIso: { type: "string" },
+        limit: { type: "integer" },
+      },
+      required: ["storeId"],
+    },
+    handler: MCP_WORKSPACE_ANALYTICS_HANDLERS.workspace_inbox_triage,
   },
 
   // ─── 7. E-MAIL CORPORATIVO ────────────────────────────────────────────────

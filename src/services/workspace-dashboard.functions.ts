@@ -18,6 +18,7 @@ import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 export const workspaceDashboardKpisInputSchema = z.object({
   period: z.enum(["today", "7d", "30d"]).default("30d"),
   storeId: z.string().uuid().optional(),
+  locationId: z.string().uuid().nullable().optional(),
 });
 
 export type WorkspaceDashboardKpisInput = z.infer<typeof workspaceDashboardKpisInputSchema>;
@@ -97,11 +98,15 @@ export const getWorkspaceDashboardKpisFn = createServerFn({ method: "GET" })
     const startDateIso = startDate.toISOString();
 
     // 1. Consulta transacional de Pedidos (orders)
-    const { data: ordersData } = await supabase
+    let ordersQuery = supabase
       .from("orders")
       .select("id, status, total_cents, created_at")
       .eq("store_id", targetStoreId)
       .gte("created_at", startDateIso);
+    if (data?.locationId) {
+      ordersQuery = ordersQuery.eq("location_id", data.locationId);
+    }
+    const { data: ordersData } = await ordersQuery;
 
     const orders = ordersData || [];
     let totalRevenueCents = 0;

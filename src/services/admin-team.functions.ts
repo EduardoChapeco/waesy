@@ -69,17 +69,36 @@ export const teamMemberOperationalFieldsSchema = z.object({
   autoDeductSupplies: z.boolean().optional(),
 });
 
+export const CANONICAL_INVITE_ROLES = [
+  "admin",
+  "manager",
+  "seller",
+  "cashier",
+  "finance",
+  "accounting",
+  "rh",
+  "operations",
+  "kitchen",
+  "cook",
+  "waiter",
+  "content",
+  "stock",
+  "support",
+] as const;
+
 export const inviteTeamMemberSchema = teamMemberOperationalFieldsSchema.extend({
   email: z.string().email(),
   fullName: z.string().min(1),
-  role: z.enum(["admin", "manager", "seller", "cashier", "finance", "content", "stock", "support"]),
+  role: z.enum(CANONICAL_INVITE_ROLES),
+  allowedLocationIds: z.array(z.string().uuid()).nullable().optional(),
   initialPassword: z.string().min(6, "A senha inicial deve ter no mínimo 6 caracteres.").max(120).optional().nullable(),
 });
 
 export const updateTeamMemberProfileSchema = teamMemberOperationalFieldsSchema.extend({
   profileId: z.string().uuid(),
   fullName: z.string().min(1).optional(),
-  role: z.enum(["owner", "admin", "manager", "seller", "cashier", "finance", "content", "stock", "support"]).optional(),
+  role: z.enum(["owner", ...CANONICAL_INVITE_ROLES]).optional(),
+  allowedLocationIds: z.array(z.string().uuid()).nullable().optional(),
   newPassword: z.string().min(6, "A nova senha deve ter no mínimo 6 caracteres.").max(120).optional().nullable(),
 });
 
@@ -383,17 +402,17 @@ export async function _listTeamMembers(deps?: { db?: any; identity?: any }) {
       db
         .from("workspace_members")
         .select(
-          "profile_id, role, created_at, department_id, default_department_slug, whatsapp_instance_id, is_attendance_agent, attendance_presence, max_concurrent_chats, max_concurrent_tickets, attendance_schedule, can_transfer_chats, can_close_chats, can_manage_whatsapp_qr, only_assigned_or_sector, contract_type, commission_percent, commission_enabled, include_in_goals, fee_bearer, can_view_unmasked_contacts, auto_deduct_supplies, profiles(id, full_name, avatar_url, phone)",
+          "id, profile_id, role, allowed_location_ids, created_at, department_id, default_department_slug, whatsapp_instance_id, is_attendance_agent, attendance_presence, max_concurrent_chats, max_concurrent_tickets, attendance_schedule, can_transfer_chats, can_close_chats, can_manage_whatsapp_qr, only_assigned_or_sector, contract_type, commission_percent, commission_enabled, include_in_goals, fee_bearer, can_view_unmasked_contacts, auto_deduct_supplies, profiles(id, full_name, avatar_url, phone)",
         )
         .eq("store_id", identity.store_id)
         .in("role", [...STAFF_MEMBER_ROLES])
         .order("created_at", { ascending: true })
         .then(async (res: any) => {
-          if (res.error && /commission_enabled|include_in_goals/i.test(res.error.message)) {
+          if (res.error && /commission_enabled|include_in_goals|allowed_location_ids/i.test(res.error.message)) {
             return db
               .from("workspace_members")
               .select(
-                "profile_id, role, created_at, department_id, default_department_slug, whatsapp_instance_id, is_attendance_agent, attendance_presence, max_concurrent_chats, max_concurrent_tickets, attendance_schedule, can_transfer_chats, can_close_chats, can_manage_whatsapp_qr, only_assigned_or_sector, contract_type, commission_percent, fee_bearer, can_view_unmasked_contacts, auto_deduct_supplies, profiles(id, full_name, avatar_url, phone)",
+                "id, profile_id, role, created_at, department_id, default_department_slug, whatsapp_instance_id, is_attendance_agent, attendance_presence, max_concurrent_chats, max_concurrent_tickets, attendance_schedule, can_transfer_chats, can_close_chats, can_manage_whatsapp_qr, only_assigned_or_sector, contract_type, commission_percent, fee_bearer, can_view_unmasked_contacts, auto_deduct_supplies, profiles(id, full_name, avatar_url, phone)",
               )
               .eq("store_id", identity.store_id)
               .in("role", [...STAFF_MEMBER_ROLES])
@@ -449,7 +468,11 @@ export async function _listTeamMembers(deps?: { db?: any; identity?: any }) {
       );
       return {
         id: m.profile_id,
+        member_id: m.id || null,
         role: m.role,
+        allowed_location_ids: Array.isArray(m.allowed_location_ids)
+          ? m.allowed_location_ids
+          : null,
         created_at: m.created_at,
         full_name: m.profiles?.full_name || "",
         avatar_url: m.profiles?.avatar_url || null,
@@ -593,7 +616,7 @@ export const updateTeamMemberRole = createServerFn({ method: "POST" })
  .validator(
  z.object({
  id: z.string().uuid(),
- role: z.enum(["owner", "admin", "manager", "seller", "cashier", "finance", "content", "customer"]),
+ role: z.enum(["owner", ...CANONICAL_INVITE_ROLES, "customer"]),
  }),
  )
  .handler(async ({ data: input }) => {
@@ -804,6 +827,14 @@ export async function _inviteTeamMember(
     fee_bearer: input.feeBearer ?? "proportional",
     can_view_unmasked_contacts: input.canViewUnmaskedContacts ?? false,
     auto_deduct_supplies: input.autoDeductSupplies ?? true,
+    ...(input.allowedLocationIds !== undefined
+      ? {
+          allowed_location_ids:
+            input.allowedLocationIds && input.allowedLocationIds.length > 0
+              ? input.allowedLocationIds
+              : null,
+        }
+      : {}),
   };
 
   let { data: savedMember, error: memberError } = await db
@@ -815,13 +846,16 @@ export async function _inviteTeamMember(
   if (
     memberError &&
     (isLegacyConcurrencyConstraintOrColumnError(memberError) ||
-      /commission_enabled|include_in_goals/i.test(memberError.message))
+      /commission_enabled|include_in_goals|allowed_location_ids/i.test(memberError.message))
   ) {
     const legacyBase = isLegacyConcurrencyConstraintOrColumnError(memberError)
       ? buildLegacySafeMemberConcurrencyPayload(memberPayload, memberError)
       : { ...memberPayload };
     delete (legacyBase as any).commission_enabled;
     delete (legacyBase as any).include_in_goals;
+    if (/allowed_location_ids/i.test(memberError.message)) {
+      delete (legacyBase as any).allowed_location_ids;
+    }
     const retryRes = await db
       .from("workspace_members")
       .upsert(legacyBase, { onConflict: "profile_id,store_id" })
@@ -1003,6 +1037,12 @@ export async function _updateTeamMemberProfile(
   if (input.feeBearer !== undefined) memberPatch.fee_bearer = input.feeBearer;
   if (input.canViewUnmaskedContacts !== undefined) memberPatch.can_view_unmasked_contacts = input.canViewUnmaskedContacts;
   if (input.autoDeductSupplies !== undefined) memberPatch.auto_deduct_supplies = input.autoDeductSupplies;
+  if (input.allowedLocationIds !== undefined) {
+    memberPatch.allowed_location_ids =
+      input.allowedLocationIds && input.allowedLocationIds.length > 0
+        ? input.allowedLocationIds
+        : null;
+  }
 
   let updatedMember = targetMember;
   if (Object.keys(memberPatch).length > 0) {
@@ -1017,13 +1057,16 @@ export async function _updateTeamMemberProfile(
     if (
       memberUpdateError &&
       (isLegacyConcurrencyConstraintOrColumnError(memberUpdateError) ||
-        /commission_enabled|include_in_goals/i.test(memberUpdateError.message))
+        /commission_enabled|include_in_goals|allowed_location_ids/i.test(memberUpdateError.message))
     ) {
       const legacyPatch = isLegacyConcurrencyConstraintOrColumnError(memberUpdateError)
         ? buildLegacySafeMemberConcurrencyPayload(memberPatch, memberUpdateError)
         : { ...memberPatch };
       delete (legacyPatch as any).commission_enabled;
       delete (legacyPatch as any).include_in_goals;
+      if (/allowed_location_ids/i.test(memberUpdateError.message)) {
+        delete (legacyPatch as any).allowed_location_ids;
+      }
       if (Object.keys(legacyPatch).length > 0) {
         const retryRes = await db
           .from("workspace_members")

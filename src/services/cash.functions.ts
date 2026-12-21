@@ -232,10 +232,15 @@ export async function _openRegister(
   initialBalanceCents: number,
   notes?: string,
   terminalName?: string,
+  locationId?: string | null,
 ): Promise<{ status: "success"; registerId: string }> {
   const supabase = getServerClient();
   const identity = await getServerIdentity();
   assertStoreAccess(identity, ["owner", "admin", "manager", "finance", "seller"]);
+  if (locationId) {
+    const { assertLocationAccess } = await import("@/lib/server-access");
+    assertLocationAccess(identity, locationId);
+  }
 
   // Validação: o mesmo operador não pode ter dois caixas abertos simultaneamente
   const { data: existingUserOpen } = await supabase
@@ -256,6 +261,7 @@ export async function _openRegister(
 
   const { data: inserted, error } = await supabase.from("cash_registers").insert({
     store_id: identity.store_id,
+    location_id: locationId || null,
     opened_by: identity.id,
     initial_balance_cents: initialBalanceCents,
     notes: composedNotes,
@@ -505,10 +511,11 @@ export const openRegister = createServerFn({ method: "POST" })
       initialBalanceCents: z.number().int().min(0),
       notes: z.string().optional(),
       terminalName: z.string().optional(),
+      locationId: z.string().uuid().optional().nullable(),
     }),
   )
-  .handler(async ({ data: { initialBalanceCents, notes, terminalName } }) => {
-    return await _openRegister(initialBalanceCents, notes, terminalName);
+  .handler(async ({ data: { initialBalanceCents, notes, terminalName, locationId } }) => {
+    return await _openRegister(initialBalanceCents, notes, terminalName, locationId);
   });
 
 export const closeRegister = createServerFn({ method: "POST" })
@@ -570,7 +577,7 @@ export async function _processPOSSale(input: {
  // 1. Validate open register
  const { data: register, error: regErr } = await supabase
  .from("cash_registers")
- .select("id, status, opened_at")
+ .select("id, status, opened_at, location_id")
  .eq("id", input.registerId)
  .eq("store_id", identity.store_id)
  .single();
@@ -644,6 +651,15 @@ export async function _processPOSSale(input: {
 
  if (rpcError) {
  throw new Error("Erro ao finalizar venda no PDV: " + rpcError.message);
+ }
+
+ if (rpcResult?.orderId && (register as any)?.location_id) {
+   await supabase
+     .from("orders")
+     .update({ location_id: (register as any).location_id })
+     .eq("id", rpcResult.orderId)
+     .eq("store_id", identity.store_id)
+     .then(() => {}, () => {});
  }
 
   // Sincronização em background E2E com Marketplaces e Fiscal

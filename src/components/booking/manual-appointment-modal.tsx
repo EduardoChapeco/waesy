@@ -15,6 +15,7 @@ import {
   getAvailableSlots,
   createManualAppointment,
 } from "@/services/booking.functions";
+import { listStoreUnitsOverviewFn } from "@/services/multi-store.functions";
 
 export interface ManualAppointmentModalProps {
   isOpen: boolean;
@@ -33,6 +34,7 @@ export function ManualAppointmentModal({
 
   const [selectedServiceId, setSelectedServiceId] = useState<string>("");
   const [selectedResourceId, setSelectedResourceId] = useState<string>("");
+  const [selectedLocationId, setSelectedLocationId] = useState<string>("");
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [selectedDate, setSelectedDate] = useState(() => {
@@ -56,6 +58,20 @@ export function ManualAppointmentModal({
       setSelectedServiceId(services[0].id);
     }
   }, [services, selectedServiceId]);
+
+  const { data: storeUnits = [] } = useQuery({
+    queryKey: ["booking-modal-store-units"],
+    queryFn: () => listStoreUnitsOverviewFn().catch(() => []),
+    enabled: isOpen,
+    staleTime: 120_000,
+  });
+
+  React.useEffect(() => {
+    if (!selectedLocationId && (storeUnits as any[]).length > 0) {
+      const primary = (storeUnits as any[]).find((u) => u.is_primary) || (storeUnits as any[])[0];
+      if (primary?.id) setSelectedLocationId(primary.id);
+    }
+  }, [storeUnits, selectedLocationId]);
 
   // 2. Carregar recursos / profissionais da loja
   const { data: resourcesRes } = useQuery({
@@ -93,6 +109,7 @@ export function ManualAppointmentModal({
         data: {
           service_id: selectedServiceId,
           resource_id: selectedResourceId || undefined,
+          location_id: selectedLocationId || null,
           guest_name: guestName.trim(),
           guest_phone: guestPhone.trim(),
           scheduled_at: scheduledIso,
@@ -161,6 +178,24 @@ export function ManualAppointmentModal({
               </div>
             </div>
           </div>
+
+          {/* Unidade / Loja (quando Multi-Unidade) */}
+          {(storeUnits as any[]).length > 1 && (
+            <div className="space-y-2">
+              <Label className="text-xs font-bold text-foreground">Unidade / Filial</Label>
+              <select
+                value={selectedLocationId}
+                onChange={(e) => setSelectedLocationId(e.target.value)}
+                className="w-full h-11 min-h-11 px-3 rounded-lg border border-border bg-background text-xs font-semibold text-foreground"
+              >
+                {(storeUnits as any[]).map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.label || u.name} {u.city ? `— ${u.city}` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           {/* Seleção do Serviço e Profissional */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

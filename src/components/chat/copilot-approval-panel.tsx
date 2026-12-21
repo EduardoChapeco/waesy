@@ -9,7 +9,10 @@ import { cn } from "@/lib/utils";
 
 type ApprovalRow = {
   id: string;
-  action_type: "request_travel_quote" | "submit_legal_demand" | "publish_ad";
+  action_type: string;
+  tool_name?: string | null;
+  action_tier?: string | null;
+  target_ref?: string | null;
   payload: Record<string, unknown>;
   status: "pending" | "approved" | "rejected" | "expired" | "failed";
   requested_at: string;
@@ -18,11 +21,23 @@ type ApprovalRow = {
   user_id: string;
 };
 
-const ACTION_LABELS: Record<ApprovalRow["action_type"], string> = {
+const ACTION_LABELS: Record<string, string> = {
   request_travel_quote: "Solicitação de cotação",
   submit_legal_demand: "Demanda jurídica",
   publish_ad: "Publicação de anúncio",
+  email_send_corporate: "Envio de e-mail corporativo",
+  email_forward_to_whatsapp: "Encaminhar e-mail para WhatsApp",
+  connector_github_ops: "Operação no GitHub",
+  connector_vercel_deploy: "Deploy na Vercel",
+  connector_slack_post: "Mensagem no Slack",
+  connector_notion_ops: "Escrita no Notion",
+  transact_unified_listing: "Transação em anúncio unificado",
 };
+
+function getActionLabel(actionType: string, toolName?: string | null): string {
+  const key = toolName || actionType;
+  return ACTION_LABELS[key] || ACTION_LABELS[actionType] || key.replaceAll("_", " ");
+}
 
 const SENSITIVE_KEYS = /token|secret|password|credential|authorization|apikey|api_key/i;
 
@@ -37,20 +52,32 @@ function summarizePayload(payload: Record<string, unknown>) {
     demand_title: "Título da Demanda",
     area: "Área Jurídica",
     campaign_name: "Campanha",
+    toEmails: "Destinatários",
+    fromEmail: "Remetente",
+    subject: "Assunto",
+    bodyText: "Mensagem",
+    repoName: "Repositório",
+    projectName: "Projeto",
+    channel: "Canal",
+    pageTitle: "Página",
+    chatThreadId: "Atendimento",
+    action: "Operação",
   };
 
   return Object.entries(payload)
     .filter(([key, value]) => !SENSITIVE_KEYS.test(key) && value !== null && value !== undefined && value !== "")
-    .filter(([key]) => key !== "days" && key !== "checklist" && key !== "documents")
+    .filter(([key]) => key !== "days" && key !== "checklist" && key !== "documents" && key !== "storeId" && key !== "approvedExecution")
     .slice(0, 4)
     .map(([key, value]) => {
       let text = "";
       if (key.includes("cents") && typeof value === "number") {
         text = `R$ ${(value / 100).toFixed(2).replace(".", ",")}`;
+      } else if (Array.isArray(value)) {
+        text = value.map((item) => String(item)).join(", ").slice(0, 100);
       } else if (typeof value === "object") {
         text = JSON.stringify(value).slice(0, 80);
       } else {
-        text = String(value).slice(0, 80);
+        text = String(value).slice(0, 100);
       }
       return { key: FRIENDLY_KEYS[key] || key.replaceAll("_", " "), value: text };
     });
@@ -163,7 +190,7 @@ export function CopilotApprovalPanel({ currentUserId }: { currentUserId?: string
           <article key={approval.id} className="rounded-lg border border-border/70 bg-background/80 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h3 className="text-xs font-semibold text-foreground">{ACTION_LABELS[approval.action_type]}</h3>
+                <h3 className="text-xs font-semibold text-foreground">{getActionLabel(approval.action_type, approval.tool_name)}</h3>
                 <Badge variant="outline" className="text-2xs">Pendente</Badge>
               </div>
               <span className={cn("inline-flex items-center gap-1 text-2xs", new Date(approval.expires_at).getTime() <= Date.now() ? "text-destructive" : "text-muted-foreground")}>

@@ -247,13 +247,22 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
 
       const wmProfilePromise = serverClient
         .from("workspace_members")
-        .select("store_id, role")
-        .eq("profile_id", user.id);
+        .select("store_id, role, allowed_location_ids")
+        .eq("profile_id", user.id)
+        .then(async (res: any) => {
+          if (res?.error && /allowed_location_ids/i.test(res.error.message)) {
+            return serverClient
+              .from("workspace_members")
+              .select("store_id, role")
+              .eq("profile_id", user.id);
+          }
+          return res;
+        });
 
       const wmUserPromise = Promise.resolve(
         serverClient
           .from("workspace_members")
-          .select("store_id, role")
+          .select("store_id, role, allowed_location_ids")
           .eq("user_id", user.id),
       ).catch(() => ({ data: [] }));
 
@@ -369,6 +378,9 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
                 vertical_sku: s.vertical_sku || null,
                 brand_origin: s.brand_origin || settings.brand_origin || null,
                 enabled_modules: s.enabled_modules || [],
+                allowed_location_ids: Array.isArray(m.allowed_location_ids)
+                  ? m.allowed_location_ids
+                  : null,
                 settings: settings,
               });
             }

@@ -141,6 +141,33 @@ export function KDSPage({
  const cancelled = orders.filter((o) => ["cancelled", "refunded"].includes(o.status));
  const revenue = completed.reduce((acc, o) => acc + (o.total_cents || 0), 0);
  const avgTicket = completed.length > 0 ? Math.round(revenue / completed.length) : 0;
+
+ const prepDurations: number[] = [];
+ const deliveryDurations: number[] = [];
+ for (const o of orders) {
+   if (o.prep_started_at && (o.ready_at || o.shipped_at)) {
+     const startMs = new Date(o.prep_started_at).getTime();
+     const endMs = new Date(o.ready_at || o.shipped_at).getTime();
+     const mins = Math.round((endMs - startMs) / 60000);
+     if (mins > 0 && mins <= 240) prepDurations.push(mins);
+   }
+   if (o.created_at && o.delivered_at) {
+     const startMs = new Date(o.created_at).getTime();
+     const endMs = new Date(o.delivered_at).getTime();
+     const mins = Math.round((endMs - startMs) / 60000);
+     if (mins > 0 && mins <= 360) deliveryDurations.push(mins);
+   }
+ }
+
+ const avgPrepTime =
+   prepDurations.length > 0
+     ? Math.round(prepDurations.reduce((a, b) => a + b, 0) / prepDurations.length)
+     : null;
+ const avgDeliveryTime =
+   deliveryDurations.length > 0
+     ? Math.round(deliveryDurations.reduce((a, b) => a + b, 0) / deliveryDurations.length)
+     : null;
+
  return {
  total: orders.length,
  completed: completed.length,
@@ -148,8 +175,8 @@ export function KDSPage({
  cancelled: cancelled.length,
  revenue,
  avgTicket,
- avgPrepTime: 21,
- avgDeliveryTime: 32,
+ avgPrepTime,
+ avgDeliveryTime,
  };
  }, [orders]);
 
@@ -672,11 +699,15 @@ export function KDSPage({
  </div>
  <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
  <span className="text-xs text-muted-foreground/75 font-bold text-warning-strong uppercase">TMP (Preparo)</span>
- <p className="text-xl font-black text-foreground font-mono">~{kpis.avgPrepTime}m</p>
+ <p className="text-xl font-black text-foreground font-mono tabular-nums">
+   {kpis.avgPrepTime != null ? `${kpis.avgPrepTime}m` : "--"}
+ </p>
  </div>
  <div className="p-4 rounded-lg bg-card border border-border/80 space-y-1">
- <span className="text-xs text-muted-foreground/75 font-bold text-purple-600 uppercase">TME (Entrega)</span>
- <p className="text-xl font-black text-foreground font-mono">~{kpis.avgDeliveryTime}m</p>
+ <span className="text-xs text-muted-foreground/75 font-bold text-info uppercase">TME (Entrega)</span>
+ <p className="text-xl font-black text-foreground font-mono tabular-nums">
+   {kpis.avgDeliveryTime != null ? `${kpis.avgDeliveryTime}m` : "--"}
+ </p>
  </div>
  </div>
 

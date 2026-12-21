@@ -17,6 +17,7 @@ import { SheetPage } from "@/components/ui/sheet-page";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/state/states";
+import { listStoreUnitsOverviewFn } from "@/services/multi-store.functions";
 import { getStockLevels, adjustStock, transferStock } from "@/services/stock.functions";
 import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { listInventoryLocations, type InventoryLocationDTO } from "@/services/marketplace-hub.functions";
@@ -32,14 +33,25 @@ export const Route = createFileRoute("/workspace/estoque/")({
   head: () => ({ meta: [{ title: "Estoque Operacional | Workspace Waesy" }] }),
   loader: async ({ context }) => {
     try {
-      const [resStock, resLocations, resStore] = await Promise.all([
+      const [resStock, resLocations, resStore, resUnits] = await Promise.all([
         getStockLevels({ data: {} }).catch(() => []),
         listInventoryLocations().catch(() => []),
         ensureWorkspaceStoreSettings((context as any)?.queryClient),
+        listStoreUnitsOverviewFn().catch(() => ({ units: [] })),
       ]);
+      const unitByInvId = new Map<string, string>();
+      for (const u of (resUnits?.units || []) as any[]) {
+        if (u?.inventory_location_id && u?.label) {
+          unitByInvId.set(u.inventory_location_id, u.label);
+        }
+      }
+      const enrichedLocations = (Array.isArray(resLocations) ? resLocations : []).map((loc: any) => ({
+        ...loc,
+        store_unit_label: unitByInvId.get(loc.id) || null,
+      }));
       return {
         stock: Array.isArray(resStock) ? resStock : [],
-        locations: Array.isArray(resLocations) ? resLocations : [],
+        locations: enrichedLocations,
         store: resStore || null,
       };
     } catch (err) {
@@ -52,10 +64,11 @@ export const Route = createFileRoute("/workspace/estoque/")({
 
 interface StockViewProps {
   filteredStock: any[];
+  selectedLocationId?: string;
   onOpenMovementModal: (variant: any, defaultType?: any) => void;
 }
 
-function StockMobileView({ filteredStock, onOpenMovementModal }: StockViewProps) {
+function StockMobileView({ filteredStock, selectedLocationId, onOpenMovementModal }: StockViewProps) {
   if (filteredStock.length === 0) {
     return (
       <div className="rounded-lg border border-border/60 bg-card p-6 text-center text-sm text-muted-foreground mb-6">
@@ -140,6 +153,7 @@ function StockMobileView({ filteredStock, onOpenMovementModal }: StockViewProps)
 
               <StockAuditDialog
                 variant={variant}
+                locationId={selectedLocationId}
                 className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold border-border/60 hover:bg-muted/40 cursor-pointer"
               />
             </div>
@@ -150,7 +164,7 @@ function StockMobileView({ filteredStock, onOpenMovementModal }: StockViewProps)
   );
 }
 
-function StockDesktopView({ filteredStock, onOpenMovementModal }: StockViewProps) {
+function StockDesktopView({ filteredStock, selectedLocationId, onOpenMovementModal }: StockViewProps) {
   return (
     <div className="bg-card rounded-lg border border-border/60 overflow-hidden mb-6">
       <Table>
@@ -221,7 +235,7 @@ function StockDesktopView({ filteredStock, onOpenMovementModal }: StockViewProps
                     >
                       <Minus className="size-3.5 mr-1" /> Avaria
                     </Button>
-                    <StockAuditDialog variant={variant} />
+                    <StockAuditDialog variant={variant} locationId={selectedLocationId} />
                   </div>
                 </TableCell>
               </TableRow>
@@ -507,7 +521,7 @@ function AdminStockPage() {
                   : "border-border/60 bg-card hover:bg-muted/40 text-muted-foreground"
               )}
             >
-              <span>{loc.name}</span>
+              <span>{loc.store_unit_label ? `${loc.store_unit_label} (${loc.name})` : loc.name}</span>
               {loc.is_default && (
                 <span className="text-xs opacity-75 font-mono">(Principal)</span>
               )}
@@ -555,11 +569,13 @@ function AdminStockPage() {
         isMobile ? (
         <StockMobileView
           filteredStock={filteredStock}
+          selectedLocationId={selectedLocationId}
           onOpenMovementModal={handleOpenMovementModal}
         />
       ) : (
         <StockDesktopView
           filteredStock={filteredStock}
+          selectedLocationId={selectedLocationId}
           onOpenMovementModal={handleOpenMovementModal}
         />
       )

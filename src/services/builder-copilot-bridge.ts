@@ -202,7 +202,7 @@ export function buildWebsitePayload(title: string, userPrompt: string): {
           items: [
             { title: "Atendimento Rápido", description: "Atendimento humano com suporte via WhatsApp." },
             { title: "Entrega Garantida", description: "Rastreio e pontualidade na sua região." },
-            { title: "Qualidade Comprovada", description: "Produtos e serviços selecionados com nota máxima." },
+            { title: "Qualidade Comprovada", description: "Produtos e serviços selecionados para o seu negócio." },
           ],
         },
       },

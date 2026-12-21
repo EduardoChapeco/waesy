@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { Building2, MapPin, Plus, Trash2 } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { Building2, ExternalLink, MapPin, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import {
-  deleteStoreLocation,
-  listStoreLocations,
-  upsertStoreLocation,
-} from "@/services/store-operations-setup.functions";
+  listStoreUnitsOverviewFn,
+  upsertStoreUnitProfileFn,
+  toggleStoreUnitStatusFn,
+} from "@/services/multi-store.functions";
 import { toast } from "sonner";
 
 export function WorkspaceLocationsPanel() {
@@ -26,8 +27,8 @@ export function WorkspaceLocationsPanel() {
 
   const loadLocations = async () => {
     try {
-      const rows = await listStoreLocations();
-      setLocations(rows || []);
+      const overview = await listStoreUnitsOverviewFn();
+      setLocations(overview?.units || []);
     } catch (e: any) {
       toast.error(e?.message || "Erro ao carregar unidades.");
     } finally {
@@ -46,7 +47,7 @@ export function WorkspaceLocationsPanel() {
     }
     setSaving(true);
     try {
-      await upsertStoreLocation({
+      await upsertStoreUnitProfileFn({
         data: {
           label: label.trim(),
           isPrimary: locations.length === 0,
@@ -57,13 +58,20 @@ export function WorkspaceLocationsPanel() {
           zipcode: zipcode.replace(/\D/g, "") || null,
           acceptsPickup,
           acceptsDelivery,
+          operationalStatus: "online",
+          minOrderCents: 0,
+          autoAcceptOrders: false,
+          autoPrintOrders: false,
+          deliveryRadiusKm: 10,
+          exposeInBrandApp: true,
+          contactPhones: [],
         },
       });
       setLabel("");
       setStreet("");
       setNumber("");
       setZipcode("");
-      toast.success("Unidade salva com sucesso.");
+      toast.success("Unidade salva com estoque vinculado.");
       await loadLocations();
     } catch (e: any) {
       toast.error(e?.message || "Erro ao salvar unidade.");
@@ -72,13 +80,16 @@ export function WorkspaceLocationsPanel() {
     }
   };
 
-  const handleDelete = async (id: string) => {
+  const handleTogglePause = async (loc: any) => {
     try {
-      await deleteStoreLocation({ data: { id } });
-      toast.success("Unidade removida.");
+      const nextStatus = loc.effective_status === "online" ? "paused" : "online";
+      await toggleStoreUnitStatusFn({
+        data: { locationId: loc.id, operationalStatus: nextStatus },
+      });
+      toast.success(nextStatus === "online" ? "Unidade ativada." : "Unidade pausada.");
       await loadLocations();
     } catch (e: any) {
-      toast.error(e?.message || "Erro ao remover unidade.");
+      toast.error(e?.message || "Erro ao atualizar status da unidade.");
     }
   };
 
@@ -89,9 +100,22 @@ export function WorkspaceLocationsPanel() {
           <Building2 className="size-4 text-primary" />
           <h3 className="text-sm font-semibold text-foreground">Unidades &amp; Filiais da Empresa</h3>
         </div>
-        <Badge variant="outline" className="text-xs">
-          {loading ? "..." : `${locations.length} unidade(s)`}
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="text-xs">
+            {loading ? "..." : `${locations.length} unidade(s)`}
+          </Badge>
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-1 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Link to="/workspace/lojas">
+              <span>Central de Lojas</span>
+              <ExternalLink className="size-3.5" />
+            </Link>
+          </Button>
+        </div>
       </div>
 
       {locations.length > 0 && (
@@ -103,6 +127,12 @@ export function WorkspaceLocationsPanel() {
                   <MapPin className="size-3.5 text-primary shrink-0" />
                   <span className="text-xs font-semibold text-foreground truncate">{loc.label}</span>
                   {loc.is_primary && <Badge variant="secondary" className="text-2xs">Matriz</Badge>}
+                  <Badge
+                    variant={loc.effective_status === "online" ? "outline" : "destructive"}
+                    className="text-2xs"
+                  >
+                    {loc.effective_status === "online" ? "Online" : "Pausada"}
+                  </Badge>
                 </div>
                 <p className="text-2xs text-muted-foreground truncate">
                   {[loc.street, loc.number, loc.neighborhood, `${loc.city}/${loc.state}`]
@@ -110,18 +140,27 @@ export function WorkspaceLocationsPanel() {
                     .join(", ")}
                 </p>
               </div>
-              {!loc.is_primary && (
+              <div className="flex items-center gap-2 shrink-0">
                 <Button
                   type="button"
                   variant="ghost"
-                  size="icon"
-                  onClick={() => handleDelete(loc.id)}
-                  aria-label={`Remover ${loc.label}`}
-                  className="h-11 w-11 min-h-11 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  size="sm"
+                  onClick={() => handleTogglePause(loc)}
+                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Trash2 className="size-4" />
+                  {loc.effective_status === "online" ? "Pausar" : "Ativar"}
                 </Button>
-              )}
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Link to="/workspace/lojas/$locationId" params={{ locationId: loc.id }}>
+                    Detalhes
+                  </Link>
+                </Button>
+              </div>
             </div>
           ))}
         </div>

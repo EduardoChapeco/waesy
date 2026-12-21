@@ -71,6 +71,7 @@ import {
   HeartPulse,
   BookOpen,
   Image as ImageIcon,
+  Palette,
 } from "lucide-react";
 import { sanitizeLeadCustomFieldsForProposal } from "@/lib/tourism/proposal-custom-fields";
 import {
@@ -169,6 +170,13 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { TaskCardCoverPicker } from "@/components/tasks/task-card-cover-picker";
+import {
+  normalizeTaskCardCover,
+  resolveCardColorPreset,
+  type TaskCardCover,
+} from "@/lib/tasks/card-appearance";
 import { Customer360PrintableDossier } from "@/components/dossier/customer-360-printable-dossier";
 import { Customer360EditableCard } from "@/components/dossier/customer-360-editable-card";
 import { QuickCustomerProfileModal } from "@/components/crm/QuickCustomerProfileModal";
@@ -606,7 +614,7 @@ export function TourismPipeCardDossier({
 
     const resolvedInst = resolveMaxInstallmentsFromOptions(
       optionsList,
-      Number(pricing.max_installments || prop.max_installments || prop.installments_card || 10),
+      Number(pricing.max_installments || prop.max_installments || prop.installments_card || 1),
     );
 
     const explicitInstallments = Number(
@@ -618,9 +626,9 @@ export function TourismPipeCardDossier({
       pricing.max_installments ||
       prop.max_installments ||
       prop.installments_card ||
-      10,
+      1,
     );
-    const safeInstallments = clampInstallments(explicitInstallments, 10);
+    const safeInstallments = clampInstallments(explicitInstallments, 1);
 
     // Resolução de Entrada / Sinal configurado na proposta
     let downPaymentCents = Number(
@@ -2660,7 +2668,7 @@ export function TourismPipeCardDossier({
           hotel_cents: hotelSum > 0 ? hotelSum : nextPaymentPlan.hotel_cents,
           boarding_tax_cents: q.taxes_cents || nextPaymentPlan.boarding_tax_cents || 0,
           commission_cents: q.suggested_commission_cents || nextPaymentPlan.commission_cents || 0,
-          installments_count: q.max_installments || nextPaymentPlan.installments_count || 10,
+          installments_count: q.max_installments || nextPaymentPlan.installments_count || 1,
           notes: q.max_installments ? `Até ${q.max_installments}x de ${formatMoney(q.installment_cents || Math.round((q.gross_price_cents || 0) / q.max_installments))}` : nextPaymentPlan.notes,
         };
         setPaymentPlan(nextPaymentPlan);
@@ -3101,8 +3109,42 @@ export function TourismPipeCardDossier({
     toast.success("Link da ficha de anamnese e acompanhantes copiado!");
   };
 
+  const leadCardCover = useMemo<TaskCardCover | null>(
+    () => normalizeTaskCardCover((lead as any)?.card_cover || lead.custom_fields?.card_cover),
+    [(lead as any)?.card_cover, lead.custom_fields?.card_cover],
+  );
+  const leadCoverPreset = leadCardCover?.colorToken
+    ? resolveCardColorPreset(leadCardCover.colorToken)
+    : null;
+
+  const handleLeadCardCoverChange = async (nextCover: TaskCardCover | null) => {
+    try {
+      await onSaveLead({
+        custom_fields: {
+          ...(lead.custom_fields || {}),
+          card_cover: nextCover,
+        },
+      });
+      toast.success(nextCover ? "Capa do card atualizada" : "Capa do card removida");
+    } catch {
+      toast.error("Não foi possível salvar a capa do card.");
+    }
+  };
+
   return (
     <div className="dossier-container flex flex-col h-full bg-background overflow-hidden text-foreground">
+      {leadCardCover?.kind === "image" && leadCardCover.imageUrl && (
+        <div className="w-full aspect-video max-h-36 bg-muted overflow-hidden border-b border-border/50 shrink-0">
+          <img
+            src={leadCardCover.imageUrl}
+            alt={formData.name || "Capa da oportunidade"}
+            className="w-full h-full object-cover"
+          />
+        </div>
+      )}
+      {leadCardCover?.kind === "color" && leadCoverPreset && (
+        <div className={cn("h-2 w-full shrink-0", leadCoverPreset.headerBarClass)} />
+      )}
       {/* ── HEADER SOBERANO DO CARD (PIPEFY STYLE) ── */}
       <SheetHeader className="px-4 sm:px-6 py-3 pr-14 sm:pr-16 border-b border-border/50 shrink-0 space-y-2 bg-background">
         <div className="dossier-header-row">
@@ -3204,6 +3246,27 @@ export function TourismPipeCardDossier({
 
           {/* Cluster de Ações Primárias (Wrap limpo sem colisão em telas comprimidas) */}
           <div className="flex items-center gap-2 flex-wrap min-w-0">
+            {/* Capa e Cor do Card */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium gap-1 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Palette className="size-3.5 text-primary" />
+                  <span>{leadCardCover ? "Capa ativa" : "Capa"}</span>
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-72 p-3">
+                <TaskCardCoverPicker
+                  storeId={storeId}
+                  value={leadCardCover}
+                  onChange={(nextCover) => void handleLeadCardCoverChange(nextCover)}
+                />
+              </PopoverContent>
+            </Popover>
+
             {/* WhatsApp Dropdown */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -3213,7 +3276,7 @@ export function TourismPipeCardDossier({
                   disabled={!cleanPhone && !onOpenInternalWhatsAppChat}
                   className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium gap-1 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <MessageSquare className="size-3.5 text-emerald-600" />
+                  <MessageSquare className="size-3.5 text-success" />
                   <span>WhatsApp</span>
                   <ChevronDown className="size-3 text-muted-foreground" />
                 </Button>
@@ -6063,13 +6126,13 @@ export function TourismPipeCardDossier({
                     {(paymentPlanNiche === "turismo"
                       ? [
                           { id: "pix_cash", label: "PIX à Vista (com desconto)" },
-                          { id: "credit_card", label: `Cartão de Crédito (${paymentPlan.installments_count || 10}x)` },
-                          { id: "operator_boleto", label: `Boleto Operadora (${paymentPlan.installments_count || 10}x)` },
-                          { id: "split_deposit", label: `Entrada + Saldo (${paymentPlan.installments_count || 10}x)` },
+                          { id: "credit_card", label: `Cartão de Crédito (${paymentPlan.installments_count || 1}x)` },
+                          { id: "operator_boleto", label: `Boleto Operadora (${paymentPlan.installments_count || 1}x)` },
+                          { id: "split_deposit", label: `Entrada + Saldo (${paymentPlan.installments_count || 1}x)` },
                         ]
                       : [
                           { id: "pix_cash", label: "PIX à Vista" },
-                          { id: "credit_card", label: `Cartão até ${paymentPlan.installments_count || 12}x` },
+                          { id: "credit_card", label: `Cartão até ${paymentPlan.installments_count || 1}x` },
                           { id: "bank_slip", label: `Boleto PJ (${paymentPlan.installments_count || 1}x)` },
                           { id: "entry_plus_installments", label: `Sinal + Saldo (${paymentPlan.installments_count || 2}x)` },
                         ]
@@ -6164,11 +6227,11 @@ export function TourismPipeCardDossier({
                               Qtd. de Parcelas (1 a 36)
                             </Label>
                             <Select
-                              value={String(paymentPlan.installments_count || 10)}
+                              value={String(paymentPlan.installments_count || 1)}
                               onValueChange={(val) =>
                                 setPaymentPlan((prev) => ({
                                   ...prev,
-                                  installments_count: clampInstallments(val, 10),
+                                  installments_count: clampInstallments(val, 1),
                                 }))
                               }
                             >

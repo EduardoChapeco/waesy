@@ -1114,3 +1114,77 @@ export const ingestExternalMediaUrl = createServerFn({ method: "POST" })
       byteSize: buffer.byteLength,
     };
   });
+
+/**
+ * Promove uma imagem já salva em bucket privado da loja (ex: task-attachments)
+ * para o bucket público estável `store-assets`, garantindo URL permanente (Storage F7)
+ * para capas de cards e projetos sem expor signed URLs efêmeras no banco.
+ */
+export const promotePrivateAttachmentToPublicCover = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      storeId: z.string().uuid(),
+      sourceBucket: z.string().min(1).default("task-attachments"),
+      sourcePath: z.string().min(1).max(500),
+      fileName: z.string().min(1).max(240).default("cover.webp"),
+    }),
+  )
+  .handler(async ({ data }) => {
+    assertAllowedBffBucket(data.sourceBucket);
+    assertSafeFolder(data.sourcePath);
+
+    const { getServerIdentity, assertStoreAccess, STAFF_ROLES } = await import("@/lib/server-access");
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+
+    const allowedPrefixes = [
+      data.storeId,
+      `stores/${data.storeId}`,
+      identity.id,
+      `profiles/${identity.id}`,
+    ].filter(Boolean) as string[];
+    if (!allowedPrefixes.some((p) => data.sourcePath === p || data.sourcePath.startsWith(`${p}/`))) {
+      throw new Error("Acesso negado: anexo não pertence à loja autorizada.");
+    }
+
+    const supabase = getServerClient();
+    const { data: blob, error: dlErr } = await supabase.storage
+      .from(data.sourceBucket)
+      .download(data.sourcePath);
+    if (dlErr || !blob) {
+      throw new Error(`Falha ao ler anexo para capa: ${dlErr?.message || "objeto não encontrado"}`);
+    }
+
+    const mime = (blob.type || "image/jpeg").split(";")[0].trim().toLowerCase();
+    if (!mime.startsWith("image/")) {
+      throw new Error("Apenas anexos de imagem podem ser promovidos para capa.");
+    }
+    validateMimeType(mime);
+
+    const arrayBuffer = await blob.arrayBuffer();
+    if (arrayBuffer.byteLength <= 0 || arrayBuffer.byteLength > 10 * 1024 * 1024) {
+      throw new Error("A imagem de capa deve ter até 10 MB.");
+    }
+
+    const ext = extensionForMime(mime);
+    const safeBase = data.fileName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 60);
+    const targetPath = `stores/${data.storeId}/covers/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeBase}.${ext}`;
+
+    const { error: upErr } = await supabase.storage
+      .from("store-assets")
+      .upload(targetPath, Buffer.from(arrayBuffer), {
+        contentType: mime,
+        upsert: false,
+      });
+
+    if (upErr) {
+      throw new Error(`Falha ao publicar capa no bucket store-assets: ${upErr.message}`);
+    }
+
+    const { data: pubData } = supabase.storage.from("store-assets").getPublicUrl(targetPath);
+    return {
+      url: pubData.publicUrl,
+      bucket: "store-assets",
+      path: targetPath,
+    };
+  });

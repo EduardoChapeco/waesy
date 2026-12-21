@@ -294,7 +294,7 @@ export const listCorporateEmailThreads = createServerFn({ method: "GET" })
       db
         .from("corporate_email_threads")
         .select(
-          "id, store_id, mailbox_id, mailbox_address, trace_hash, subject, snippet, from_email, from_name, to_emails, folder, ai_category, ai_urgency, ai_summary, is_read, is_starred, is_urgent_notified, customer_id, ticket_id, ticket_code, chat_thread_id, pnr_locator, operator_name, labels, security_threat_level, security_score, security_flags, is_quarantined, prompt_injection_detected, trackers_blocked_count, last_message_at, created_at",
+          "id, store_id, mailbox_id, mailbox_address, trace_hash, subject, snippet, from_email, from_name, to_emails, folder, ai_category, ai_urgency, ai_summary, is_read, is_starred, is_urgent_notified, customer_id, ticket_id, ticket_code, task_id, chat_thread_id, pnr_locator, operator_name, labels, security_threat_level, security_score, security_flags, is_quarantined, prompt_injection_detected, trackers_blocked_count, last_message_at, created_at",
         )
         .eq("store_id", storeId)
         .order("last_message_at", { ascending: false })
@@ -1118,6 +1118,73 @@ export async function ingestInboundCorporateEmail(params: {
         message: `[Resposta de E-mail ${traceHash} de ${params.fromEmail}]\n${params.bodyText.slice(0, 1500)}`,
       })
       .then(() => null, () => null);
+  }
+
+  // Roteamento contextualizado para Inbox de Tarefas (caixas tarefas@/demandas@/projetos@/tasks@ ou urgentes configurados)
+  const recipientPool = [
+    params.mailboxAddress || "",
+    ...(Array.isArray(params.toEmails) ? params.toEmails : []),
+  ]
+    .join(" ")
+    .toLowerCase();
+  const isTaskMailboxRouted = /\b(tarefas|demandas|projetos|tasks|inbox)@/i.test(recipientPool);
+  if (
+    folder === "inbox" &&
+    !isAutomatedSender &&
+    !securityReport.shouldQuarantine &&
+    threadId &&
+    isTaskMailboxRouted &&
+    !matchedThread?.task_id
+  ) {
+    try {
+      const { data: existingTask } = await db
+        .from("workspace_tasks")
+        .select("id")
+        .eq("store_id", storeId)
+        .eq("source_email_thread_id", threadId)
+        .maybeSingle();
+
+      if (!existingTask) {
+        const taskCode = `TSK-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+        const derivedPriority =
+          aiResult?.urgency === "critical" || aiResult?.urgency === "high"
+            ? "urgent"
+            : aiResult?.category === "urgent"
+              ? "high"
+              : "medium";
+        const { data: createdTask } = await db
+          .from("workspace_tasks")
+          .insert({
+            store_id: storeId,
+            task_code: taskCode,
+            title: (cleanSubject || "Demanda via E-mail").slice(0, 200),
+            description: (aiResult?.summary || effectiveBodyText || snippet || "").slice(0, 4000),
+            priority: derivedPriority,
+            status: "todo",
+            kanban_column_id: "todo",
+            inbox_status: "inbox",
+            source_channel: "email",
+            source_email_thread_id: threadId,
+            linked_customer_id: matchedCustomer?.id || null,
+            linked_ticket_id: matchedTicket?.id || null,
+            context_type: "email",
+            context_id: threadId,
+            context_label: `${params.fromName || params.fromEmail} · ${traceHash}`,
+          })
+          .select("id")
+          .single();
+
+        if (createdTask?.id) {
+          await db
+            .from("corporate_email_threads")
+            .update({ task_id: createdTask.id })
+            .eq("id", threadId)
+            .eq("store_id", storeId);
+        }
+      }
+    } catch (taskRouteErr) {
+      console.warn("[corporate-email] Aviso ao rotear e-mail para Inbox de Tarefas:", taskRouteErr);
+    }
   }
 
   const isUrgent = aiResult?.urgency === "high" || aiResult?.urgency === "critical" || aiResult?.category === "urgent";

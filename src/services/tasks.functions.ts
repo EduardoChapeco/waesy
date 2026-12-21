@@ -196,10 +196,19 @@ export const CreateTaskInputSchema = z.object({
  description: z.string().optional(),
  priority: TaskPriorityEnum.default("medium"),
  status: TaskStatusEnum.default("todo"),
+ start_date: z.string().optional().nullable(),
  due_date: z.string().optional().nullable(),
  expires_at: z.string().optional().nullable(),
+ project_id: z.string().uuid().optional().nullable(),
  assigned_to_profile_id: z.string().uuid().optional().nullable(),
  assignee_ids: z.array(z.string().uuid()).optional(),
+ watcher_ids: z.array(z.string().uuid()).optional(),
+ label_ids: z.array(z.string()).optional(),
+ card_cover: z.record(z.any()).optional().nullable(),
+ location: z.record(z.any()).optional().nullable(),
+ is_template: z.boolean().optional(),
+ inbox_status: z.enum(["inbox", "board", "dismissed"]).optional(),
+ source_channel: z.string().max(40).optional(),
  crm_lead_id: z.string().uuid().optional().nullable(),
  customer_id: z.string().uuid().optional().nullable(),
  context_type: TaskContextTypeEnum.default("general"),
@@ -241,10 +250,18 @@ export const UpdateTaskInputSchema = z.object({
  title: z.string().min(1).max(200).optional(),
  description: z.string().optional().nullable(),
  priority: TaskPriorityEnum.optional(),
+ start_date: z.string().optional().nullable(),
  due_date: z.string().optional().nullable(),
  expires_at: z.string().optional().nullable(),
+ project_id: z.string().uuid().optional().nullable(),
  assigned_to_profile_id: z.string().uuid().optional().nullable(),
  assignee_ids: z.array(z.string().uuid()).optional(),
+ watcher_ids: z.array(z.string().uuid()).optional(),
+ label_ids: z.array(z.string()).optional(),
+ card_cover: z.record(z.any()).optional().nullable(),
+ location: z.record(z.any()).optional().nullable(),
+ is_template: z.boolean().optional(),
+ inbox_status: z.enum(["inbox", "board", "dismissed"]).optional(),
  crm_lead_id: z.string().uuid().optional().nullable(),
  customer_id: z.string().uuid().optional().nullable(),
  context_type: TaskContextTypeEnum.optional(),
@@ -265,6 +282,7 @@ export const ChecklistActionSchema = z.object({
  task_id: z.string().uuid(),
  checklist_id: z.string().uuid().optional(),
  title: z.string().min(1).optional(),
+ group_name: z.string().max(60).optional(),
  is_completed: z.boolean().optional(),
 });
 
@@ -288,6 +306,9 @@ export const ListWorkspaceTasksSchema = z.object({
  view: z.string().optional(),
  search: z.string().optional(),
  tag: z.string().optional(),
+ project_id: z.string().uuid().optional().nullable(),
+ label_id: z.string().uuid().optional(),
+ only_templates: z.boolean().optional(),
  include_archived: z.boolean().optional(),
 });
 
@@ -316,57 +337,48 @@ export const listWorkspaceTasks = createServerFn({ method: "GET" })
  await requireTaskStoreAccess(data.store_id);
 
  const db = getServerClient();
- const runListQuery = (includeExtended: boolean) => {
-   const selectCols: string = includeExtended
-     ? `
-       id, store_id, task_code, title, description, priority, status, due_date, expires_at, phase_entered_at, completed_at,
-       context_type, context_id, context_label, tags, is_my_day, sort_order, created_at, updated_at,
-       assigned_to_profile_id, assignee_ids, crm_lead_id, customer_id,
-       timer_seconds, timer_started_at, is_timer_running, estimated_minutes,
-       recurrence, custom_fields, kanban_column_id,
-       workspace_task_checklists ( id, title, is_completed, sort_order ),
-       workspace_task_comments ( id, event_type )
-     `
-     : `
-       id, store_id, task_code, title, description, priority, status, due_date, completed_at,
-       context_type, context_id, context_label, tags, is_my_day, sort_order, created_at, updated_at,
-       assigned_to_profile_id, timer_seconds, timer_started_at, is_timer_running, estimated_minutes,
-       recurrence, custom_fields, kanban_column_id,
-       workspace_task_checklists ( id, title, is_completed, sort_order ),
-       workspace_task_comments ( id )
-     `;
+ let q: any = (db as any)
+   .from("workspace_tasks")
+   .select(`
+     id, store_id, task_code, title, description, priority, status, start_date, due_date, expires_at, phase_entered_at, completed_at,
+     project_id, watcher_ids, label_ids, card_cover, location, is_template, inbox_status, source_channel, source_email_thread_id, source_form_submission_id,
+     context_type, context_id, context_label, tags, is_my_day, sort_order, created_at, updated_at,
+     assigned_to_profile_id, assignee_ids, crm_lead_id, customer_id,
+     timer_seconds, timer_started_at, is_timer_running, estimated_minutes,
+     recurrence, custom_fields, kanban_column_id,
+     workspace_task_checklists ( id, title, group_name, is_completed, sort_order ),
+     workspace_task_comments ( id, event_type )
+   `)
+   .eq("store_id", data.store_id)
+   .order("sort_order", { ascending: true })
+   .order("created_at", { ascending: false });
 
-   let q: any = (db as any)
-     .from("workspace_tasks")
-     .select(selectCols)
-     .eq("store_id", data.store_id)
-     .order("sort_order", { ascending: true })
-     .order("created_at", { ascending: false });
-
-   if (data.view === "archived") {
-     q = q.eq("status", "archived");
-   } else if (!data.include_archived) {
-     q = q.neq("status", "archived");
-   }
-
-   if (data.view === "my-day") {
-     q = q.eq("is_my_day", true);
-   }
-   if (data.search && data.search.trim()) {
-     q = q.ilike("title", `%${data.search.trim()}%`);
-   }
-   if (data.tag && data.tag.trim()) {
-     q = q.contains("tags", [data.tag.trim()]);
-   }
-   return q;
- };
-
- let { data: tasks, error } = await runListQuery(true);
- if (error && /column .* does not exist/i.test(error.message || "")) {
-   const fallback = await runListQuery(false);
-   tasks = fallback.data;
-   error = fallback.error;
+ if (data.view === "archived") {
+   q = q.eq("status", "archived");
+ } else if (!data.include_archived) {
+   q = q.neq("status", "archived");
  }
+
+ if (data.view === "my-day") {
+   q = q.eq("is_my_day", true);
+ }
+ if (data.project_id) {
+   q = q.eq("project_id", data.project_id);
+ }
+ if (data.label_id) {
+   q = q.contains("label_ids", [data.label_id]);
+ }
+ if (data.only_templates) {
+   q = q.eq("is_template", true);
+ }
+ if (data.search && data.search.trim()) {
+   q = q.ilike("title", `%${data.search.trim()}%`);
+ }
+ if (data.tag && data.tag.trim()) {
+   q = q.contains("tags", [data.tag.trim()]);
+ }
+
+ const { data: tasks, error } = await q;
  if (error) throw error;
  const rawTasks = (tasks || []) as any[];
 
@@ -425,8 +437,27 @@ export const listWorkspaceTasks = createServerFn({ method: "GET" })
 
    return {
      ...t,
+     start_date: t.start_date ?? cf.start_date ?? null,
      expires_at: t.expires_at ?? cf.expires_at ?? null,
      phase_entered_at: t.phase_entered_at ?? cf.phase_entered_at ?? t.updated_at,
+     project_id: t.project_id ?? cf.project_id ?? null,
+     watcher_ids: Array.isArray(t.watcher_ids)
+       ? t.watcher_ids
+       : Array.isArray(cf.watcher_ids)
+         ? cf.watcher_ids
+         : [],
+     label_ids: Array.isArray(t.label_ids)
+       ? t.label_ids
+       : Array.isArray(cf.label_ids)
+         ? cf.label_ids
+         : [],
+     card_cover: (t.card_cover && Object.keys(t.card_cover).length > 0 ? t.card_cover : cf.card_cover) ?? null,
+     location: t.location ?? cf.location ?? null,
+     is_template: Boolean(t.is_template ?? cf.is_template ?? false),
+     inbox_status: t.inbox_status ?? cf.inbox_status ?? "board",
+     source_channel: t.source_channel ?? cf.source_channel ?? "manual",
+     source_email_thread_id: t.source_email_thread_id ?? cf.source_email_thread_id ?? null,
+     source_form_submission_id: t.source_form_submission_id ?? cf.source_form_submission_id ?? null,
      crm_lead_id: t.crm_lead_id ?? cf.crm_lead_id ?? null,
      customer_id: t.customer_id ?? cf.customer_id ?? null,
      assignee_ids: resolvedAssigneeIds,
@@ -450,31 +481,16 @@ export const getTaskDetails = createServerFn({ method: "GET" })
  await requireTaskStoreAccess(data.store_id);
 
  const db = getServerClient();
- let { data: task, error } = await db
+ const { data: task, error } = await db
    .from("workspace_tasks")
    .select(`
      *,
-     workspace_task_checklists ( id, title, is_completed, sort_order, created_at ),
+     workspace_task_checklists ( id, title, group_name, is_completed, sort_order, created_at ),
      workspace_task_comments ( id, comment_text, created_at, author_profile_id, event_type, mentions, attachments, links, metadata )
    `)
    .eq("id", data.task_id)
    .eq("store_id", data.store_id)
    .single();
-
- if (error && /column .* does not exist/i.test(error.message || "")) {
-   const fallback = await db
-     .from("workspace_tasks")
-     .select(`
-       *,
-       workspace_task_checklists ( id, title, is_completed, sort_order, created_at ),
-       workspace_task_comments ( id, comment_text, created_at, author_profile_id )
-     `)
-     .eq("id", data.task_id)
-     .eq("store_id", data.store_id)
-     .single();
-   task = fallback.data;
-   error = fallback.error;
- }
 
  if (error) throw error;
 
@@ -550,8 +566,30 @@ export const getTaskDetails = createServerFn({ method: "GET" })
 
  return {
    ...task,
+   start_date: (task as any)?.start_date ?? cf.start_date ?? null,
    expires_at: (task as any)?.expires_at ?? cf.expires_at ?? null,
    phase_entered_at: (task as any)?.phase_entered_at ?? cf.phase_entered_at ?? (task as any)?.updated_at,
+   project_id: (task as any)?.project_id ?? cf.project_id ?? null,
+   watcher_ids: Array.isArray((task as any)?.watcher_ids)
+     ? (task as any).watcher_ids
+     : Array.isArray(cf.watcher_ids)
+       ? cf.watcher_ids
+       : [],
+   label_ids: Array.isArray((task as any)?.label_ids)
+     ? (task as any).label_ids
+     : Array.isArray(cf.label_ids)
+       ? cf.label_ids
+       : [],
+   card_cover:
+     ((task as any)?.card_cover && Object.keys((task as any).card_cover).length > 0
+       ? (task as any).card_cover
+       : cf.card_cover) ?? null,
+   location: (task as any)?.location ?? cf.location ?? null,
+   is_template: Boolean((task as any)?.is_template ?? cf.is_template ?? false),
+   inbox_status: (task as any)?.inbox_status ?? cf.inbox_status ?? "board",
+   source_channel: (task as any)?.source_channel ?? cf.source_channel ?? "manual",
+   source_email_thread_id: (task as any)?.source_email_thread_id ?? cf.source_email_thread_id ?? null,
+   source_form_submission_id: (task as any)?.source_form_submission_id ?? cf.source_form_submission_id ?? null,
    crm_lead_id: (task as any)?.crm_lead_id ?? cf.crm_lead_id ?? null,
    customer_id: (task as any)?.customer_id ?? cf.customer_id ?? null,
    assignee_ids: resolvedAssigneeIds,
@@ -597,7 +635,16 @@ export const createWorkspaceTask = createServerFn({ method: "POST" })
  const mergedCustomFields: Record<string, any> = {
    ...(data.custom_fields || {}),
    assignee_ids: normalizedAssigneeIds,
+   start_date: data.start_date ? new Date(data.start_date).toISOString() : (data.custom_fields?.start_date || null),
    expires_at: data.expires_at ? new Date(data.expires_at).toISOString() : (data.custom_fields?.expires_at || null),
+   project_id: data.project_id || data.custom_fields?.project_id || null,
+   watcher_ids: data.watcher_ids || data.custom_fields?.watcher_ids || [],
+   label_ids: data.label_ids || data.custom_fields?.label_ids || [],
+   card_cover: data.card_cover ?? data.custom_fields?.card_cover ?? null,
+   location: data.location ?? data.custom_fields?.location ?? null,
+   is_template: Boolean(data.is_template ?? data.custom_fields?.is_template ?? false),
+   inbox_status: data.inbox_status || data.custom_fields?.inbox_status || "board",
+   source_channel: data.source_channel || data.custom_fields?.source_channel || "manual",
    phase_entered_at: nowIso,
    crm_lead_id: data.crm_lead_id || data.custom_fields?.crm_lead_id || null,
    customer_id: data.customer_id || data.custom_fields?.customer_id || null,
@@ -629,8 +676,17 @@ export const createWorkspaceTask = createServerFn({ method: "POST" })
    .from("workspace_tasks")
    .insert({
      ...baseInsert,
+     start_date: data.start_date ? new Date(data.start_date).toISOString() : null,
      expires_at: data.expires_at ? new Date(data.expires_at).toISOString() : null,
+     project_id: data.project_id || null,
      assignee_ids: normalizedAssigneeIds,
+     watcher_ids: data.watcher_ids || [],
+     label_ids: (data.label_ids || []).filter(isUuid),
+     card_cover: data.card_cover || {},
+     location: data.location || null,
+     is_template: Boolean(data.is_template),
+     inbox_status: data.inbox_status || "board",
+     source_channel: data.source_channel || "manual",
      phase_entered_at: nowIso,
      crm_lead_id: data.crm_lead_id || null,
      customer_id: data.customer_id || null,
@@ -877,17 +933,31 @@ async function executePhaseTransitionOnServer(params: {
     ),
   );
 
-  // 1. Notificação interna para responsáveis
-  if (assigneeIds.length > 0 && (automations.notify_assignees === true || nextStatus === "done")) {
+  const watcherIds: string[] = Array.from(
+    new Set(
+      (Array.isArray((fullTask as any).watcher_ids) ? (fullTask as any).watcher_ids : []).filter(isUuid),
+    ),
+  );
+  const phaseNotificationRecipients = Array.from(new Set([...assigneeIds, ...watcherIds]));
+
+  // 1. Notificação interna para responsáveis e observadores (watchers)
+  if (
+    phaseNotificationRecipients.length > 0 &&
+    (automations.notify_assignees === true || nextStatus === "done" || watcherIds.length > 0)
+  ) {
+    const targets =
+      automations.notify_assignees === true || nextStatus === "done"
+        ? phaseNotificationRecipients
+        : watcherIds;
     await notifyProfileRecipients(db, {
-      recipientIds: assigneeIds,
+      recipientIds: targets,
       actorId,
       title: `Tarefa movida para ${targetTitle}`,
       message: `${(fullTask as any).task_code || ""} ${(fullTask as any).title}`.trim(),
-      linkUrl: `/workspace/tarefas`,
+      linkUrl: `/workspace/tarefas?taskId=${encodeURIComponent(taskId)}`,
       authorName: actorName || null,
     });
-    automationsTriggered.push("notified_assignees");
+    automationsTriggered.push("notified_assignees_and_watchers");
   }
 
   // 2. Notificação via WhatsApp Outbox (quando habilitado na fase)
@@ -1316,11 +1386,35 @@ export const updateWorkspaceTask = createServerFn({ method: "POST" })
    ...prevCf,
    ...(data.custom_fields || {}),
  };
+ if (data.start_date !== undefined) {
+   nextCf.start_date = data.start_date ? new Date(data.start_date).toISOString() : null;
+ }
  if (data.expires_at !== undefined) {
    nextCf.expires_at = data.expires_at ? new Date(data.expires_at).toISOString() : null;
  }
+ if (data.project_id !== undefined) {
+   nextCf.project_id = data.project_id;
+ }
  if (data.assignee_ids !== undefined) {
    nextCf.assignee_ids = data.assignee_ids;
+ }
+ if (data.watcher_ids !== undefined) {
+   nextCf.watcher_ids = data.watcher_ids;
+ }
+ if (data.label_ids !== undefined) {
+   nextCf.label_ids = data.label_ids;
+ }
+ if (data.card_cover !== undefined) {
+   nextCf.card_cover = data.card_cover;
+ }
+ if (data.location !== undefined) {
+   nextCf.location = data.location;
+ }
+ if (data.is_template !== undefined) {
+   nextCf.is_template = data.is_template;
+ }
+ if (data.inbox_status !== undefined) {
+   nextCf.inbox_status = data.inbox_status;
  }
  if (data.crm_lead_id !== undefined) {
    nextCf.crm_lead_id = data.crm_lead_id;
@@ -1359,11 +1453,35 @@ export const updateWorkspaceTask = createServerFn({ method: "POST" })
  if (data.kanban_column_id !== undefined) basePayload.kanban_column_id = data.kanban_column_id;
 
  const extendedPayload: Record<string, any> = { ...basePayload };
+ if (data.start_date !== undefined) {
+   extendedPayload.start_date = data.start_date ? new Date(data.start_date).toISOString() : null;
+ }
  if (data.expires_at !== undefined) {
    extendedPayload.expires_at = data.expires_at ? new Date(data.expires_at).toISOString() : null;
  }
+ if (data.project_id !== undefined) {
+   extendedPayload.project_id = data.project_id;
+ }
  if (data.assignee_ids !== undefined) {
    extendedPayload.assignee_ids = data.assignee_ids;
+ }
+ if (data.watcher_ids !== undefined) {
+   extendedPayload.watcher_ids = data.watcher_ids;
+ }
+ if (data.label_ids !== undefined) {
+   extendedPayload.label_ids = data.label_ids.filter(isUuid);
+ }
+ if (data.card_cover !== undefined) {
+   extendedPayload.card_cover = data.card_cover || {};
+ }
+ if (data.location !== undefined) {
+   extendedPayload.location = data.location;
+ }
+ if (data.is_template !== undefined) {
+   extendedPayload.is_template = data.is_template;
+ }
+ if (data.inbox_status !== undefined) {
+   extendedPayload.inbox_status = data.inbox_status;
  }
  if (data.crm_lead_id !== undefined) {
    extendedPayload.crm_lead_id = data.crm_lead_id;
@@ -1431,6 +1549,23 @@ export const updateWorkspaceTask = createServerFn({ method: "POST" })
      eventType: "due_change",
      commentText: `Datas atualizadas: ${parts.join(" · ")}.`,
    }).catch(() => null);
+
+   const dueNotificationRecipients = Array.from(
+     new Set([
+       ...(Array.isArray((updated as any)?.assignee_ids) ? (updated as any).assignee_ids : []),
+       ...(Array.isArray((updated as any)?.watcher_ids) ? (updated as any).watcher_ids : []),
+     ].filter(isUuid)),
+   );
+   if (dueNotificationRecipients.length > 0) {
+     await notifyProfileRecipients(db, {
+       recipientIds: dueNotificationRecipients,
+       actorId: identity.id,
+       title: `Prazo atualizado: ${(updated as any)?.title || "Tarefa"}`,
+       message: parts.join(" · "),
+       linkUrl: `/workspace/tarefas?taskId=${encodeURIComponent(data.task_id)}`,
+       authorName: identity.name || identity.fullName || null,
+     });
+   }
  }
 
  if (data.assignee_ids !== undefined) {
@@ -1469,7 +1604,7 @@ export const processOverdueTaskAutomations = createServerFn({ method: "POST" })
  const [tasksRes, stagesRes] = await Promise.all([
    (db as any)
      .from("workspace_tasks")
-     .select("id, task_code, title, status, kanban_column_id, due_date, created_by_profile_id, assigned_to_profile_id, custom_fields")
+     .select("id, task_code, title, status, kanban_column_id, due_date, created_by_profile_id, assigned_to_profile_id, watcher_ids, custom_fields")
      .eq("store_id", data.store_id)
      .neq("status", "done")
      .neq("status", "archived")
@@ -1508,25 +1643,64 @@ export const processOverdueTaskAutomations = createServerFn({ method: "POST" })
 
  for (const t of activeTasks) {
    const cf = (t.custom_fields || {}) as Record<string, any>;
-   if (cf.overdue_notified_day === todayKey) continue;
-
    const dueMs = t.due_date ? new Date(t.due_date).getTime() : null;
    const expRaw = cf.expires_at || null;
    const expMs = expRaw ? new Date(expRaw).getTime() : null;
    const isDueExpired = dueMs !== null && Number.isFinite(dueMs) && dueMs < nowMs;
    const isValidityExpired = expMs !== null && Number.isFinite(expMs) && expMs < nowMs;
 
-   if (!isDueExpired && !isValidityExpired) continue;
-
    const recipients = Array.from(
      new Set(
        [
          ...(Array.isArray(cf.assignee_ids) ? cf.assignee_ids : []),
+         ...(Array.isArray((t as any).watcher_ids) ? (t as any).watcher_ids : []),
          ...(t.assigned_to_profile_id ? [t.assigned_to_profile_id] : []),
          ...(t.created_by_profile_id ? [t.created_by_profile_id] : []),
        ].filter(isUuid),
      ),
    );
+
+   // Lembrete antecipado configurável (due_reminder_minutes antes do prazo)
+   const reminderMinutes = Number(cf.due_reminder_minutes || 0);
+   if (
+     reminderMinutes > 0 &&
+     dueMs !== null &&
+     Number.isFinite(dueMs) &&
+     !isDueExpired &&
+     nowMs >= dueMs - reminderMinutes * 60_000 &&
+     cf.due_reminder_notified_for !== t.due_date
+   ) {
+     if (recipients.length > 0) {
+       const minsLeft = Math.max(1, Math.round((dueMs - nowMs) / 60_000));
+       const humanLeft =
+         minsLeft >= 1440
+           ? `${Math.round(minsLeft / 1440)} dia(s)`
+           : minsLeft >= 60
+             ? `${Math.round(minsLeft / 60)} hora(s)`
+             : `${minsLeft} min`;
+       await notifyProfileRecipients(db, {
+         recipientIds: recipients,
+         actorId: null,
+         title: `Lembrete de prazo (${t.task_code || "Tarefa"})`,
+         message: `"${t.title}" vence em ${humanLeft}.`,
+         linkUrl: `/workspace/tarefas?taskId=${t.id}`,
+         authorName: "Lembrete Waesy",
+       });
+       notified += 1;
+     }
+     await db
+       .from("workspace_tasks")
+       .update({
+         custom_fields: { ...cf, due_reminder_notified_for: t.due_date, due_reminder_notified_at: nowIso },
+         updated_at: nowIso,
+       })
+       .eq("id", t.id)
+       .eq("store_id", data.store_id);
+     continue;
+   }
+
+   if (cf.overdue_notified_day === todayKey) continue;
+   if (!isDueExpired && !isValidityExpired) continue;
 
    const reasonLabel = isValidityExpired ? "validade expirada" : "prazo de entrega vencido";
 
@@ -1931,15 +2105,17 @@ export const addChecklistItem = createServerFn({ method: "POST" })
    .select("id", { count: "exact", head: true })
    .eq("task_id", data.task_id);
 
+ const cleanGroup = data.group_name?.trim() || "Checklist";
  const { data: created, error } = await db
- .from("workspace_task_checklists")
- .insert({
- task_id: data.task_id,
- title: data.title.trim(),
- sort_order: count ?? 0,
- })
- .select()
- .single();
+   .from("workspace_task_checklists")
+   .insert({
+     task_id: data.task_id,
+     title: data.title.trim(),
+     group_name: cleanGroup,
+     sort_order: count ?? 0,
+   })
+   .select()
+   .single();
 
  if (error) throw error;
  return created;
@@ -1988,6 +2164,156 @@ export const reorderChecklistItems = createServerFn({ method: "POST" })
  return { success: true };
  });
 
+export const deleteChecklistGroup = createServerFn({ method: "POST" })
+ .validator(
+   z.object({
+     store_id: z.string().uuid(),
+     task_id: z.string().uuid(),
+     group_name: z.string().trim().min(1).max(60),
+   }),
+ )
+ .handler(async ({ data }) => {
+   await requireTaskStoreAccess(data.store_id);
+   const db = getServerClient();
+   await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+
+   const { error } = await db
+     .from("workspace_task_checklists")
+     .delete()
+     .eq("task_id", data.task_id)
+     .eq("group_name", data.group_name);
+
+   if (error) throw error;
+   return { success: true };
+ });
+
+export const renameChecklistGroup = createServerFn({ method: "POST" })
+ .validator(
+   z.object({
+     store_id: z.string().uuid(),
+     task_id: z.string().uuid(),
+     old_group_name: z.string().trim().min(1).max(60),
+     new_group_name: z.string().trim().min(1).max(60),
+   }),
+ )
+ .handler(async ({ data }) => {
+   await requireTaskStoreAccess(data.store_id);
+   const db = getServerClient();
+   await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+
+   const { error } = await db
+     .from("workspace_task_checklists")
+     .update({ group_name: data.new_group_name })
+     .eq("task_id", data.task_id)
+     .eq("group_name", data.old_group_name);
+
+   if (error) throw error;
+   return { success: true };
+ });
+
+export const reorderTasksInColumn = createServerFn({ method: "POST" })
+ .validator(
+   z.object({
+     store_id: z.string().uuid(),
+     stage_key: z.string().min(1),
+     ordered_task_ids: z.array(z.string().uuid()).min(1).max(200),
+   }),
+ )
+ .handler(async ({ data }) => {
+   await requireTaskStoreAccess(data.store_id);
+   const db = getServerClient();
+   const nowIso = new Date().toISOString();
+
+   await Promise.all(
+     data.ordered_task_ids.map((id, idx) =>
+       db
+         .from("workspace_tasks")
+         .update({ sort_order: idx, kanban_column_id: data.stage_key, updated_at: nowIso })
+         .eq("id", id)
+         .eq("store_id", data.store_id),
+     ),
+   );
+   return { success: true, count: data.ordered_task_ids.length };
+ });
+
+export const createTaskFromTemplate = createServerFn({ method: "POST" })
+ .validator(
+   z.object({
+     store_id: z.string().uuid(),
+     template_task_id: z.string().uuid(),
+     title: z.string().trim().min(1).max(200).optional(),
+     project_id: z.string().uuid().optional().nullable(),
+     target_stage_key: z.string().default("todo"),
+     due_date: z.string().optional().nullable(),
+   }),
+ )
+ .handler(async ({ data }) => {
+   const identity = await requireTaskStoreAccess(data.store_id);
+   const db = getServerClient();
+
+   const { data: tpl, error: tplErr } = await db
+     .from("workspace_tasks")
+     .select("*, workspace_task_checklists ( title, group_name, sort_order )")
+     .eq("id", data.template_task_id)
+     .eq("store_id", data.store_id)
+     .single();
+
+   if (tplErr || !tpl) throw new Error("Modelo de tarefa não encontrado nesta loja.");
+
+   const nowIso = new Date().toISOString();
+   const taskCode = `TSK-${Math.floor(1000 + Math.random() * 9000)}`;
+   const { data: created, error: insErr } = await (db as any)
+     .from("workspace_tasks")
+     .insert({
+       store_id: data.store_id,
+       task_code: taskCode,
+       created_by_profile_id: identity.id,
+       assigned_to_profile_id: (tpl as any).assigned_to_profile_id || identity.id,
+       assignee_ids: Array.isArray((tpl as any).assignee_ids) && (tpl as any).assignee_ids.length > 0
+         ? (tpl as any).assignee_ids
+         : [identity.id],
+       project_id: data.project_id ?? (tpl as any).project_id ?? null,
+       title: data.title || (tpl as any).title,
+       description: (tpl as any).description || null,
+       priority: (tpl as any).priority || "medium",
+       status: data.target_stage_key === "done" ? "done" : "todo",
+       kanban_column_id: data.target_stage_key || "todo",
+       due_date: data.due_date ? new Date(data.due_date).toISOString() : null,
+       tags: Array.isArray((tpl as any).tags) ? (tpl as any).tags : [],
+       label_ids: Array.isArray((tpl as any).label_ids) ? (tpl as any).label_ids : [],
+       card_cover: (tpl as any).card_cover || {},
+       location: (tpl as any).location || null,
+       estimated_minutes: (tpl as any).estimated_minutes ?? 0,
+       recurrence: (tpl as any).recurrence || "none",
+       context_type: (tpl as any).context_type || "general",
+       is_template: false,
+       inbox_status: "board",
+       source_channel: "template",
+       phase_entered_at: nowIso,
+     })
+     .select("*")
+     .single();
+
+   if (insErr || !created) throw insErr || new Error("Erro ao instanciar tarefa a partir do modelo.");
+
+   const tplChecklists = Array.isArray((tpl as any).workspace_task_checklists)
+     ? (tpl as any).workspace_task_checklists
+     : [];
+   if (tplChecklists.length > 0) {
+     await db.from("workspace_task_checklists").insert(
+       tplChecklists.map((c: any, idx: number) => ({
+         task_id: created.id,
+         title: c.title,
+         group_name: c.group_name || "Checklist",
+         is_completed: false,
+         sort_order: c.sort_order ?? idx,
+       })),
+     );
+   }
+
+   return created;
+ });
+
 export const addTaskComment = createServerFn({ method: "POST" })
  .validator(AddCommentSchema)
  .handler(async ({ data }) => {
@@ -2013,14 +2339,43 @@ export const addTaskComment = createServerFn({ method: "POST" })
    : { data: null };
 
  const authorName = authorProf?.full_name || identity.name || identity.fullName || "Operador";
+ const mentionedSet = new Set<string>((data.mentions || []).filter(isUuid));
 
- if (data.mentions && data.mentions.length > 0) {
+ if (mentionedSet.size > 0) {
    await notifyProfileRecipients(db, {
-     recipientIds: data.mentions,
+     recipientIds: Array.from(mentionedSet),
      actorId: identity.id,
      title: `${authorName} mencionou você em uma tarefa`,
      message: `${(task as any).title}: "${data.comment_text.trim().slice(0, 120)}"`,
-     linkUrl: `/workspace/tarefas`,
+     linkUrl: `/workspace/tarefas?taskId=${encodeURIComponent(data.task_id)}`,
+     authorName,
+   });
+ }
+
+ const { data: taskMembers } = await (db as any)
+   .from("workspace_tasks")
+   .select("assignee_ids, assigned_to_profile_id, watcher_ids")
+   .eq("id", data.task_id)
+   .eq("store_id", data.store_id)
+   .maybeSingle();
+
+ const passiveRecipients = Array.from(
+   new Set(
+     [
+       ...(Array.isArray(taskMembers?.assignee_ids) ? taskMembers.assignee_ids : []),
+       ...(Array.isArray(taskMembers?.watcher_ids) ? taskMembers.watcher_ids : []),
+       ...(taskMembers?.assigned_to_profile_id ? [taskMembers.assigned_to_profile_id] : []),
+     ].filter((id) => isUuid(id) && !mentionedSet.has(id)),
+   ),
+ );
+
+ if (passiveRecipients.length > 0) {
+   await notifyProfileRecipients(db, {
+     recipientIds: passiveRecipients,
+     actorId: identity.id,
+     title: `Novo comentário em ${(task as any).title}`,
+     message: `${authorName}: "${data.comment_text.trim().slice(0, 120)}"`,
+     linkUrl: `/workspace/tarefas?taskId=${encodeURIComponent(data.task_id)}`,
      authorName,
    });
  }
@@ -2404,3 +2759,159 @@ export const saveTaskColumns = createServerFn({ method: "POST" })
  }
  return { success: true };
  });
+
+export const recordTaskApproval = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+      task_id: z.string().uuid(),
+      action: z.enum(["approved", "requested_changes", "rejected"]),
+      notes: z.string().trim().max(500).optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await requireTaskStoreAccess(data.store_id);
+    const db = getServerClient();
+
+    const { data: current, error: fetchErr } = await (db as any)
+      .from("workspace_tasks")
+      .select("id, title, task_code, assigned_to_profile_id, watcher_ids, custom_fields")
+      .eq("id", data.task_id)
+      .eq("store_id", data.store_id)
+      .single();
+
+    if (fetchErr || !current) throw new Error("Tarefa não encontrada.");
+
+    const nowIso = new Date().toISOString();
+    const authorName = identity.fullName || identity.name || "Equipe";
+    const approvalEntry = {
+      id: crypto.randomUUID(),
+      author_profile_id: identity.id,
+      author_name: authorName,
+      action: data.action,
+      notes: data.notes || null,
+      timestamp: nowIso,
+    };
+
+    const cf = (current.custom_fields && typeof current.custom_fields === "object"
+      ? current.custom_fields
+      : {}) as Record<string, any>;
+    const prevApprovals = Array.isArray(cf.approvals) ? cf.approvals : [];
+    const nextApprovals = [approvalEntry, ...prevApprovals].slice(0, 50);
+
+    const { error: updateErr } = await (db as any)
+      .from("workspace_tasks")
+      .update({
+        custom_fields: { ...cf, approvals: nextApprovals },
+        updated_at: nowIso,
+      })
+      .eq("id", data.task_id)
+      .eq("store_id", data.store_id);
+
+    if (updateErr) throw updateErr;
+
+    const actionLabel =
+      data.action === "approved"
+        ? "aprovou a entrega"
+        : data.action === "requested_changes"
+          ? "solicitou ajustes"
+          : "rejeitou a entrega";
+
+    await insertTaskTimelineEvent(db, {
+      taskId: data.task_id,
+      authorProfileId: identity.id,
+      eventType: "approval",
+      commentText: `${authorName} ${actionLabel}${data.notes ? `: ${data.notes}` : "."}`,
+      metadata: { approval: approvalEntry },
+    }).catch(() => null);
+
+    const recipients = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(cf.assignee_ids) ? cf.assignee_ids : []),
+          ...(Array.isArray(current.watcher_ids) ? current.watcher_ids : []),
+          ...(current.assigned_to_profile_id ? [current.assigned_to_profile_id] : []),
+        ].filter((id) => typeof id === "string" && id !== identity.id),
+      ),
+    );
+
+    if (recipients.length > 0) {
+      await notifyProfileRecipients(db, {
+        storeId: data.store_id,
+        recipientIds: recipients,
+        title: `Governança: ${current.title}`,
+        body: `${authorName} ${actionLabel}${data.notes ? ` — ${data.notes}` : ""}`,
+        linkUrl: `/workspace/tarefas?taskId=${data.task_id}`,
+        authorName,
+      }).catch(() => null);
+    }
+
+    return { approval: approvalEntry, approvals: nextApprovals };
+  });
+
+export const copyChecklistFromTemplate = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+      target_task_id: z.string().uuid(),
+      template_task_id: z.string().uuid(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    await requireTaskStoreAccess(data.store_id);
+    const db = getServerClient();
+
+    const [{ data: targetTask }, { data: templateTask }] = await Promise.all([
+      (db as any)
+        .from("workspace_tasks")
+        .select("id")
+        .eq("id", data.target_task_id)
+        .eq("store_id", data.store_id)
+        .maybeSingle(),
+      (db as any)
+        .from("workspace_tasks")
+        .select("id, title, is_template")
+        .eq("id", data.template_task_id)
+        .eq("store_id", data.store_id)
+        .maybeSingle(),
+    ]);
+
+    if (!targetTask) throw new Error("Tarefa destino não encontrada nesta loja.");
+    if (!templateTask) throw new Error("Modelo de tarefa não encontrado nesta loja.");
+
+    const [{ data: srcItems, error: srcErr }, { data: existingItems }] = await Promise.all([
+      (db as any)
+        .from("workspace_task_checklists")
+        .select("title, group_name, sort_order")
+        .eq("task_id", data.template_task_id)
+        .order("sort_order", { ascending: true }),
+      (db as any)
+        .from("workspace_task_checklists")
+        .select("sort_order")
+        .eq("task_id", data.target_task_id),
+    ]);
+
+    if (srcErr) throw srcErr;
+    const rows = (srcItems || []) as Array<{ title: string; group_name?: string | null; sort_order?: number }>;
+    if (rows.length === 0) {
+      return { copied: [] };
+    }
+
+    const baseOrder = Array.isArray(existingItems) ? existingItems.length : 0;
+    const { data: inserted, error: insErr } = await (db as any)
+      .from("workspace_task_checklists")
+      .insert(
+        rows.map((r, idx) => ({
+          task_id: data.target_task_id,
+          store_id: data.store_id,
+          title: r.title,
+          group_name: r.group_name || templateTask.title || "Checklist",
+          is_completed: false,
+          sort_order: baseOrder + idx,
+        })),
+      )
+      .select("*");
+
+    if (insErr) throw insErr;
+    return { copied: inserted || [] };
+  });

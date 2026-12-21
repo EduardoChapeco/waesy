@@ -348,6 +348,22 @@ export async function readMcpResource(
       };
     }
 
+    if (resourcePath.includes("/units")) {
+      const { data: units } = await supabase
+        .from("store_locations")
+        .select("id, label, slug, city, state, address, whatsapp_phone, operational_status, working_hours, accepts_delivery, accepts_pickup, min_order_cents, auto_accept_orders")
+        .eq("store_id", resolvedStoreId)
+        .eq("is_active", true)
+        .order("is_primary", { ascending: false })
+        .limit(50);
+
+      return {
+        uri,
+        mimeType: "application/json",
+        content: { storeId: resolvedStoreId, units: units || [] },
+      };
+    }
+
     if (resourcePath.includes("/financial-summary")) {
       const { data: openRegister } = await supabase
         .from("cash_registers")
@@ -656,6 +672,76 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
       };
     }
     validatedArgs = parseResult.data;
+  }
+
+  // 🛡️ GATE HITL GLOBAL (EARS-14): tools EXTERNAL_WRITE / FINANCIAL / IRREVERSIBLE exigem aprovação humana explícita
+  // (Exceto email_send_corporate e email_forward_to_whatsapp que já gerenciam seu próprio upsert HITL interno com preview)
+  const selfManagedHitlTools = new Set(["email_send_corporate", "email_forward_to_whatsapp"]);
+  if (!selfManagedHitlTools.has(data.tool) && validatedArgs?.approvedExecution !== true) {
+    const { AI_TOOLS_RISK_REGISTRY } = await import("@/registries/ai-tools-risk-registry");
+    const riskDef = AI_TOOLS_RISK_REGISTRY[data.tool];
+    if (
+      riskDef &&
+      (riskDef.riskTier === "EXTERNAL_WRITE" ||
+        riskDef.riskTier === "FINANCIAL" ||
+        riskDef.riskTier === "IRREVERSIBLE") &&
+      riskDef.requiresExplicitConfirmation &&
+      process.env.NODE_ENV !== "test"
+    ) {
+      const { createHash } = await import("node:crypto");
+      const supabaseHitl = getServerClient();
+      const payloadHash = createHash("sha256")
+        .update(JSON.stringify({ tool: data.tool, storeId: targetStoreId || null, args: validatedArgs }))
+        .digest("hex");
+      const idempotencyKey = `mcp_${data.tool}_${payloadHash.slice(0, 20)}`;
+      const { data: approvalRow } = await supabaseHitl
+        .from("copilot_action_approvals")
+        .upsert(
+          {
+            user_id: callerIdentity?.id || data.serverUserId,
+            actor_id: callerIdentity?.id || data.serverUserId,
+            store_id: targetStoreId || null,
+            action_type: data.tool.slice(0, 120),
+            tool_name: data.tool,
+            action_tier: riskDef.riskTier === "IRREVERSIBLE" ? "EXTERNAL_WRITE" : riskDef.riskTier,
+            target_ref: targetStoreId || data.tool,
+            payload: validatedArgs,
+            payload_sha256: payloadHash,
+            status: "pending",
+            idempotency_key: idempotencyKey,
+          },
+          { onConflict: "user_id,idempotency_key" },
+        )
+        .select("id, status, expires_at")
+        .maybeSingle();
+
+      const durationMs = Date.now() - startTime;
+      return {
+        tool: data.tool,
+        status: "success",
+        content: [
+          {
+            type: "text" as const,
+            text: `Ação "${data.tool}" (${riskDef.riskTier}) pausada aguardando aprovação humana explícita.`,
+          },
+          {
+            type: "json" as const,
+            data: {
+              status: "awaiting_approval",
+              requiresHumanApproval: true,
+              approvalId: approvalRow?.id || null,
+              riskTier: riskDef.riskTier,
+              preview: validatedArgs,
+            },
+          },
+        ],
+        executionMetrics: {
+          durationMs,
+          tier: toolEntry.tier,
+          tenantValidated,
+        },
+      };
+    }
   }
 
   // 🚀 EXECUÇÃO VIA REGISTRY HANDLER COM CONTEXTO ESCOPO

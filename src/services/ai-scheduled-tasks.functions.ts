@@ -11,36 +11,124 @@ import { assertStoreAccess, getServerIdentity, STAFF_ROLES } from "@/lib/server-
 import { executeAiCoreGateway } from "./ai-core-gateway.functions";
 import { runCopilotReactOrchestrator } from "./copilot-react-orchestrator";
 
+function parseCronField(field: string, min: number, max: number, normalizeDow = false): Set<number> | null {
+  const result = new Set<number>();
+  const trimmed = field.trim();
+  if (!trimmed) return null;
+
+  for (const part of trimmed.split(",")) {
+    const token = part.trim();
+    if (!token) return null;
+
+    const [rangePart, stepStr] = token.split("/");
+    const step = stepStr !== undefined ? Number(stepStr) : 1;
+    if (!Number.isInteger(step) || step <= 0) return null;
+
+    let start = min;
+    let end = max;
+    if (rangePart !== "*") {
+      if (rangePart.includes("-")) {
+        const [sStr, eStr] = rangePart.split("-");
+        start = Number(sStr);
+        end = Number(eStr);
+      } else {
+        start = Number(rangePart);
+        end = stepStr !== undefined ? max : start;
+      }
+    }
+
+    if (!Number.isInteger(start) || !Number.isInteger(end)) return null;
+    if (normalizeDow) {
+      if (start === 7) start = 0;
+      if (end === 7) end = 7; // allow 5-7 -> Fri..Sun
+    }
+    if (start < min || start > (normalizeDow ? 7 : max) || end < min || end > (normalizeDow ? 7 : max)) {
+      return null;
+    }
+    if (start > end) return null;
+
+    for (let v = start; v <= end; v += step) {
+      result.add(normalizeDow && v === 7 ? 0 : v);
+    }
+  }
+
+  return result.size > 0 ? result : null;
+}
+
+/**
+ * Avaliador canônico de cron de 5 campos (minuto, hora, dia-do-mês, mês, dia-da-semana).
+ * Suporta curinga (*), passo (step/n), listas (1,3,5), intervalos (1-5) e 7 como Domingo.
+ */
 export function computeNextRunFromCron(cronExpression: string, fromDate = new Date()): string {
   const parts = String(cronExpression || "").trim().split(/\s+/);
   const baseMs = fromDate.getTime();
-  if (parts.length === 5) {
-    const [minStr, hourStr, domStr] = parts;
-    const stepMin = minStr.match(/^\*\/(\d+)$/);
-    if (stepMin && hourStr === "*") {
-      const n = Math.max(1, Math.min(59, Number(stepMin[1])));
-      return new Date(baseMs + n * 60_000).toISOString();
-    }
-    const stepHour = hourStr.match(/^\*\/(\d+)$/);
-    if (stepHour) {
-      const h = Math.max(1, Math.min(23, Number(stepHour[1])));
-      return new Date(baseMs + h * 3_600_000).toISOString();
-    }
-    if (/^\d+$/.test(minStr) && hourStr === "*") {
-      const target = new Date(fromDate);
-      target.setUTCSeconds(0, 0);
-      target.setUTCMinutes(Number(minStr));
-      if (target.getTime() <= baseMs) target.setUTCHours(target.getUTCHours() + 1);
-      return target.toISOString();
-    }
-    if (/^\d+$/.test(minStr) && /^\d+$/.test(hourStr) && domStr === "*") {
-      const target = new Date(fromDate);
-      target.setUTCSeconds(0, 0);
-      target.setUTCHours(Number(hourStr), Number(minStr), 0, 0);
-      if (target.getTime() <= baseMs) target.setUTCDate(target.getUTCDate() + 1);
-      return target.toISOString();
-    }
+  if (parts.length !== 5) {
+    throw new Error(`Expressão cron inválida ("${cronExpression}"). Use 5 campos: minuto hora dia-mês mês dia-semana.`);
   }
+
+  const [minStr, hourStr, domStr, monthStr, dowStr] = parts;
+  const minutes = parseCronField(minStr, 0, 59);
+  const hours = parseCronField(hourStr, 0, 23);
+  const doms = parseCronField(domStr, 1, 31);
+  const months = parseCronField(monthStr, 1, 12);
+  const dows = parseCronField(dowStr, 0, 6, true);
+
+  if (!minutes || !hours || !doms || !months || !dows) {
+    throw new Error(`Expressão cron inválida ("${cronExpression}"). Verifique os intervalos numéricos.`);
+  }
+
+  const domWildcard = domStr.trim() === "*";
+  const dowWildcard = dowStr.trim() === "*";
+
+  // Avança para o próximo minuto fechado após fromDate
+  const candidate = new Date(baseMs);
+  candidate.setUTCSeconds(0, 0);
+  candidate.setUTCMinutes(candidate.getUTCMinutes() + 1);
+
+  // Varredura determinística eficiente (pula meses/dias/horas fora do conjunto, máximo 366 dias)
+  const limitMs = baseMs + 366 * 86_400_000;
+  let guard = 0;
+  while (candidate.getTime() <= limitMs && guard < 100_000) {
+    guard++;
+    const m = candidate.getUTCMonth() + 1;
+    if (!months.has(m)) {
+      candidate.setUTCMonth(candidate.getUTCMonth() + 1, 1);
+      candidate.setUTCHours(0, 0, 0, 0);
+      continue;
+    }
+
+    const dom = candidate.getUTCDate();
+    const dow = candidate.getUTCDay();
+    const dayMatches =
+      domWildcard && dowWildcard
+        ? true
+        : domWildcard
+          ? dows.has(dow)
+          : dowWildcard
+            ? doms.has(dom)
+            : doms.has(dom) || dows.has(dow);
+
+    if (!dayMatches) {
+      candidate.setUTCDate(candidate.getUTCDate() + 1);
+      candidate.setUTCHours(0, 0, 0, 0);
+      continue;
+    }
+
+    const h = candidate.getUTCHours();
+    if (!hours.has(h)) {
+      candidate.setUTCHours(h + 1, 0, 0, 0);
+      continue;
+    }
+
+    const min = candidate.getUTCMinutes();
+    if (!minutes.has(min)) {
+      candidate.setUTCMinutes(min + 1, 0, 0);
+      continue;
+    }
+
+    return candidate.toISOString();
+  }
+
   return new Date(baseMs + 86_400_000).toISOString();
 }
 
@@ -90,6 +178,8 @@ export const createAiScheduledTask = createServerFn({ method: "POST" })
       assertStoreAccess(identity, STAFF_ROLES, data.workspaceId);
     }
 
+    const nextRunAt = computeNextRunFromCron(data.cronExpression);
+
     const { data: scheduled, error } = await db
       .from("ai_scheduled_tasks")
       .insert({
@@ -101,7 +191,7 @@ export const createAiScheduledTask = createServerFn({ method: "POST" })
         task_type: data.taskType,
         input_payload: data.inputPayload,
         is_active: true,
-        next_run_at: new Date(Date.now() + 86400000).toISOString(), // Previsão inicial
+        next_run_at: nextRunAt,
       })
       .select()
       .single();
@@ -177,7 +267,10 @@ export const updateAiScheduledTask = createServerFn({ method: "POST" })
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (data.title !== undefined) patch.title = data.title;
     if (data.prompt !== undefined) patch.prompt = data.prompt;
-    if (data.cronExpression !== undefined) patch.cron_expression = data.cronExpression;
+    if (data.cronExpression !== undefined) {
+      patch.cron_expression = data.cronExpression;
+      patch.next_run_at = computeNextRunFromCron(data.cronExpression);
+    }
     if (data.isActive !== undefined) patch.is_active = data.isActive;
 
     const { data: updated, error } = await db
@@ -262,24 +355,50 @@ export async function executeSingleScheduledTaskRecord(
   let providerLabel = "copilot_react";
 
   try {
-    const reactOutcome = await runCopilotReactOrchestrator({
-      userPrompt: String(scheduled.prompt),
-      context: {
-        userId: scheduled.user_id,
+    if (
+      (scheduled.task_type === "email_triage" || scheduled.task_type === "email_digest") &&
+      resolvedStoreId
+    ) {
+      const { handleEmailTriageInboxAi, handleEmailGetMailboxHealth } = await import(
+        "./mcp-tools-email.server"
+      );
+      const mcpCtx = {
+        supabase: db,
         storeId: resolvedStoreId,
-        threadId: scheduled.input_payload?.threadId || undefined,
-        streamReact: false,
-      },
-    });
-    outputText = reactOutcome.responseMessage || "";
-    artifactId = reactOutcome.artifact?.id;
-    const sumTokens = (reactOutcome.activitySteps || []).reduce(
-      (acc, st) => acc + Number(st.tokensUsed || 0),
-      0,
-    );
-    totalTokens = sumTokens;
+        identity: { id: scheduled.user_id, role: opts?.userRole || "admin", store_id: resolvedStoreId },
+      };
+      if (scheduled.task_type === "email_triage") {
+        const res = await handleEmailTriageInboxAi(mcpCtx, {
+          storeId: resolvedStoreId,
+          limit: Number(scheduled.input_payload?.limit || 10),
+        });
+        outputText = res._summary;
+      } else {
+        const health = await handleEmailGetMailboxHealth(mcpCtx, { storeId: resolvedStoreId });
+        outputText = health._summary;
+      }
+      providerLabel = "corporate_email_native";
+    } else {
+      const reactOutcome = await runCopilotReactOrchestrator({
+        userPrompt: String(scheduled.prompt),
+        context: {
+          userId: scheduled.user_id,
+          storeId: resolvedStoreId,
+          threadId: scheduled.input_payload?.threadId || undefined,
+          streamReact: false,
+        },
+      });
+      outputText = reactOutcome.responseMessage || "";
+      artifactId = reactOutcome.artifact?.id;
+      const sumTokens = (reactOutcome.activitySteps || []).reduce(
+        (acc, st) => acc + Number(st.tokensUsed || 0),
+        0,
+      );
+      const metaTokens = Number((reactOutcome as any).executionMetadata?.totalTokens || 0);
+      totalTokens = Math.max(sumTokens, metaTokens);
+    }
 
-    if (!outputText || reactOutcome.fsmPhase === "FAILED_FINAL") {
+    if (!outputText) {
       const gwFallback = await executeAiCoreGateway({
         task: "geracao_texto",
         prompt: String(scheduled.prompt),

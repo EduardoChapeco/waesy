@@ -259,6 +259,7 @@ export const CheckoutSchema = z
   doorDeliveryFeeCents: z.number().int().optional(),
   deliveryLocationType: z.enum(["reception", "apartment_door", "direct_hand", "apartment_reception"]).optional(),
   selectedItemIds: z.array(z.string().uuid()).optional(),
+  locationId: z.string().uuid().optional(),
   attribution: z
     .object({
       deviceId: z.string().optional(),
@@ -365,15 +366,83 @@ export const processCheckout = createServerFn({ method: "POST" })
   throw new Error("Carrinho não pertence à sessão atual.");
  }
 
- // Validação Zero-Trust da Política Global de Pagamentos & Onboarding da Loja
+ // Validação Zero-Trust da Política Global de Pagamentos & Unidade/Filial da Loja
+ let resolvedStoreLocation: {
+   id: string;
+   label?: string | null;
+   inventory_location_id?: string | null;
+   operational_status?: string | null;
+   emergency_pause_until?: string | null;
+   min_order_cents?: number | null;
+   accepts_delivery?: boolean | null;
+   accepts_pickup?: boolean | null;
+   auto_accept_orders?: boolean | null;
+ } | null = null;
+ let storeAutoAcceptOrders = false;
+
  if (ownedCart.store_id) {
-  const { data: policyStore } = await db
-   .from("stores")
-   .select("id, pix_key, payment_instructions, settings")
-   .eq("id", ownedCart.store_id)
-   .maybeSingle();
+  const [{ data: policyStore }, { data: candidateLocations }] = await Promise.all([
+    db
+      .from("stores")
+      .select("id, pix_key, payment_instructions, settings")
+      .eq("id", ownedCart.store_id)
+      .maybeSingle(),
+    db
+      .from("store_locations")
+      .select(
+        "id, label, is_primary, inventory_location_id, operational_status, emergency_pause_until, min_order_cents, accepts_delivery, accepts_pickup, auto_accept_orders",
+      )
+      .eq("store_id", ownedCart.store_id)
+      .eq("is_active", true)
+      .order("is_primary", { ascending: false })
+      .then((r) => r, () => ({ data: [] as any[] })),
+  ]);
+
+  if (Array.isArray(candidateLocations) && candidateLocations.length > 0) {
+    resolvedStoreLocation = params.locationId
+      ? (candidateLocations.find((l: any) => l.id === params.locationId) || null)
+      : (candidateLocations[0] || null);
+    if (params.locationId && !resolvedStoreLocation) {
+      return {
+        status: "error" as const,
+        message: "Unidade selecionada não encontrada ou inativa para esta loja.",
+      };
+    }
+    if (resolvedStoreLocation) {
+      const pauseMs = resolvedStoreLocation.emergency_pause_until
+        ? new Date(resolvedStoreLocation.emergency_pause_until).getTime()
+        : 0;
+      const unitClosed =
+        resolvedStoreLocation.operational_status === "inactive" ||
+        resolvedStoreLocation.operational_status === "closed" ||
+        resolvedStoreLocation.operational_status === "paused" ||
+        pauseMs > Date.now();
+      if (unitClosed) {
+        return {
+          status: "error" as const,
+          message: `A unidade ${resolvedStoreLocation.label || "selecionada"} está pausada ou fechada no momento.`,
+        };
+      }
+      if (params.shippingMethod === "pickup" && resolvedStoreLocation.accepts_pickup === false) {
+        return {
+          status: "error" as const,
+          message: "Esta unidade não aceita retirada no local no momento.",
+        };
+      }
+      if (
+        (params.shippingMethod === "manual_table" || params.shippingMethod === "provider") &&
+        resolvedStoreLocation.accepts_delivery === false
+      ) {
+        return {
+          status: "error" as const,
+          message: "Esta unidade não aceita entregas (delivery) no momento.",
+        };
+      }
+    }
+  }
 
   if (policyStore) {
+   storeAutoAcceptOrders = Boolean((policyStore.settings as any)?.auto_accept_orders);
    const storePolicy = resolveStorePaymentPolicy(policyStore);
    const normalizedCpfOnReceipt =
     typeof params.cpfOnReceipt === "string"
@@ -646,12 +715,16 @@ export const processCheckout = createServerFn({ method: "POST" })
  }
  const humanOrderId = systemicOrderNumber || result.orderToken;
 
-    // Persist channel_origin, notes, custom fields, and V10 Multi-Nicho dynamic metadata on the created order
+    // Persist channel_origin, location_id, auto_accept_orders, notes, custom fields, and V10 Multi-Nicho dynamic metadata on the created order
     if (result.orderId) {
       try {
+        const metaChannel = String((params.checkoutNicheMetadata as any)?.channel || "").trim();
         const updatePayload: Record<string, any> = {
-          channel_origin: "vitrine_online",
+          channel_origin: metaChannel === "branded_app" ? "waesy_app" : "vitrine_online",
         };
+        if (resolvedStoreLocation?.id) {
+          updatePayload.location_id = resolvedStoreLocation.id;
+        }
         if (params.notes) updatePayload.notes = params.notes;
         const currentCustomFields = params.customFields || {};
         updatePayload.custom_fields = {
@@ -889,12 +962,27 @@ export const processCheckout = createServerFn({ method: "POST" })
           }
         }
 
+        // Auto-aceite nativo configurado na unidade ou na loja
+        const shouldAutoAccept = Boolean(
+          resolvedStoreLocation?.auto_accept_orders || storeAutoAcceptOrders,
+        );
+        if (shouldAutoAccept && (!updatePayload.status || updatePayload.status === "confirmed")) {
+          updatePayload.status = "processing";
+          updatePayload.prep_started_at = new Date().toISOString();
+        }
+
         const { error: orderMetaUpdateErr } = await db
           .from("orders")
           .update(updatePayload)
           .eq("id", result.orderId);
         if (orderMetaUpdateErr) {
-          console.warn("[checkout.functions] Erro SQL ao atualizar metadados do pedido:", orderMetaUpdateErr.message);
+          // Graceful retry without location_id if column not migrated yet
+          if (/location_id/i.test(orderMetaUpdateErr.message) && "location_id" in updatePayload) {
+            const { location_id: _drop, ...fallbackPayload } = updatePayload;
+            await db.from("orders").update(fallbackPayload).eq("id", result.orderId);
+          } else {
+            console.warn("[checkout.functions] Erro SQL ao atualizar metadados do pedido:", orderMetaUpdateErr.message);
+          }
         } else if (updatePayload.total_cents !== undefined || wzDeductedCents > 0) {
           await db
             .from("payments")
@@ -905,6 +993,69 @@ export const processCheckout = createServerFn({ method: "POST" })
             })
             .eq("order_id", result.orderId)
             .eq("status", "pending");
+        }
+
+        if (shouldAutoAccept && ownedCart?.store_id) {
+          await db
+            .from("order_events")
+            .insert({
+              order_id: result.orderId,
+              store_id: ownedCart.store_id,
+              actor_type: "system",
+              event_type: "auto_accepted",
+              from_status: curOrd?.status || "awaiting_payment",
+              to_status: "processing",
+              note: resolvedStoreLocation?.label
+                ? `Pedido aceito automaticamente pela unidade ${resolvedStoreLocation.label}`
+                : "Pedido aceito automaticamente pela loja",
+            })
+            .then(() => {}, () => {});
+        }
+
+        // Baixa segregada de estoque na unidade (product_location_inventories + stock_movements.location_id)
+        if (resolvedStoreLocation?.inventory_location_id && ownedCart?.store_id) {
+          try {
+            const { data: createdItems } = await db
+              .from("order_items")
+              .select("variant_id, qty, product_variants(product_id)")
+              .eq("order_id", result.orderId);
+
+            for (const it of (createdItems || []) as any[]) {
+              if (!it.variant_id || !it.qty) continue;
+              const pv = Array.isArray(it.product_variants) ? it.product_variants[0] : it.product_variants;
+              const prodId = pv?.product_id;
+              if (!prodId) continue;
+
+              const { data: curInv } = await db
+                .from("product_location_inventories")
+                .select("stock_qty")
+                .eq("store_id", ownedCart.store_id)
+                .eq("location_id", resolvedStoreLocation.inventory_location_id)
+                .eq("variant_id", it.variant_id)
+                .maybeSingle();
+
+              if (curInv) {
+                await db
+                  .from("product_location_inventories")
+                  .update({
+                    stock_qty: Math.max(0, Number(curInv.stock_qty || 0) - Number(it.qty || 0)),
+                    updated_at: new Date().toISOString(),
+                  })
+                  .eq("store_id", ownedCart.store_id)
+                  .eq("location_id", resolvedStoreLocation.inventory_location_id)
+                  .eq("variant_id", it.variant_id);
+              }
+            }
+
+            await db
+              .from("stock_movements")
+              .update({ location_id: resolvedStoreLocation.inventory_location_id })
+              .eq("store_id", ownedCart.store_id)
+              .eq("reference_id", result.orderId)
+              .is("location_id", null);
+          } catch (locInvErr) {
+            console.warn("[checkout.functions] Falha não impeditiva na baixa de estoque por unidade:", locInvErr);
+          }
         }
 
         // Persistência de Atribuição de Marketing (Meta CAPI / Google Data Manager / ROAS Fechado) + Baixa de Carrinho Abandonado

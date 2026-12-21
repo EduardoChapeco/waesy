@@ -2,6 +2,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useState, useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -67,19 +68,19 @@ function getExchangeChannelBadge(channel?: string) {
       );
     case "ifood":
       return (
-        <Badge variant="outline" className="text-xs font-medium bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/30">
+        <Badge variant="outline" className="text-xs font-medium bg-destructive/10 text-destructive border-destructive/30">
           iFood
         </Badge>
       );
     case "amazon":
       return (
-        <Badge variant="outline" className="text-xs font-medium bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-500/30">
+        <Badge variant="outline" className="text-xs font-medium bg-warning/15 text-warning-strong border-warning/30">
           Amazon
         </Badge>
       );
     case "whatsapp":
       return (
-        <Badge variant="outline" className="text-xs font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30">
+        <Badge variant="outline" className="text-xs font-medium bg-success/10 text-success border-success/30">
           WhatsApp
         </Badge>
       );
@@ -234,8 +235,8 @@ function ResolutionDrawer({
                       </p>
                     </div>
                   ) : (
-                    <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-lg text-xs space-y-1">
-                      <div className="flex items-center gap-2 font-bold text-emerald-700 dark:text-emerald-400">
+                    <div className="p-3 bg-success/10 border border-success/20 rounded-lg text-xs space-y-1">
+                      <div className="flex items-center gap-2 font-bold text-success">
                         <ShieldCheck className="size-4 shrink-0" />
                         <span>Selo de Autenticidade: Foto Autêntica Verificada</span>
                       </div>
@@ -557,7 +558,7 @@ function ExchangesDashboardPage() {
           <Button
             size="sm"
             variant="outline"
-            className="rounded-lg h-8 text-xs font-semibold bg-emerald-600 text-foreground hover:bg-emerald-700 cursor-pointer min-h-11 sm:min-h-0"
+            className="rounded-lg h-8 text-xs font-semibold bg-success text-success-foreground hover:bg-success/90 cursor-pointer min-h-11 sm:min-h-0"
             onClick={() => setResolvingExchange(exchange)}
             disabled={processingId === exchange.id}
           >
@@ -621,7 +622,7 @@ function ExchangesDashboardPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-4 rounded-2xl bg-card border border-border/80 space-y-1">
               <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-                <RotateCcw className="size-3.5 text-blue-600" />
+                <RotateCcw className="size-3.5 text-info" />
                 Total de Solicitações
               </span>
               <div className="text-2xl font-mono font-bold text-foreground">
@@ -647,10 +648,10 @@ function ExchangesDashboardPage() {
 
             <div className="p-4 rounded-2xl bg-card border border-border/80 space-y-1">
               <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-                <Gift className="size-3.5 text-purple-600" />
+                <Gift className="size-3.5 text-accent-foreground" />
                 Vale-Compras Gerados
               </span>
-              <div className="text-2xl font-mono font-bold text-purple-600 dark:text-purple-400">
+              <div className="text-2xl font-mono font-bold text-accent-foreground">
                 {formatMoney(kpis.storeCreditCents)}
               </div>
               <p className="text-xs text-muted-foreground font-mono">
@@ -660,10 +661,10 @@ function ExchangesDashboardPage() {
 
             <div className="p-4 rounded-2xl bg-card border border-border/80 space-y-1">
               <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
-                <Banknote className="size-3.5 text-rose-600" />
+                <Banknote className="size-3.5 text-destructive" />
                 Total Estornado
               </span>
-              <div className="text-2xl font-mono font-bold text-rose-600 dark:text-rose-400">
+              <div className="text-2xl font-mono font-bold text-destructive">
                 {formatMoney(kpis.refundedCents)}
               </div>
               <p className="text-xs text-muted-foreground font-mono">
@@ -723,7 +724,7 @@ function ExchangesDashboardPage() {
                       {ex.forensicStatus === "flagged" ? (
                         <ShieldAlert className="size-4 text-destructive shrink-0" />
                       ) : ex.forensicStatus === "verified" ? (
-                        <ShieldCheck className="size-4 text-emerald-600 shrink-0" />
+                        <ShieldCheck className="size-4 text-success shrink-0" />
                       ) : null}
                       <span className="truncate">{ex.reason}</span>
                     </div>
@@ -748,93 +749,105 @@ function ExchangesDashboardPage() {
           </Table>
         </div>
       ) : (
-        <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip pb-2 flex-1 min-h-0 items-stretch">
-          {KANBAN_COLUMNS.map((col, colIdx) => {
+        <FullViewportKanban
+          fitViewport
+          columns={KANBAN_COLUMNS.map((col, colIdx) => {
             const knownExchangeStatuses = new Set(KANBAN_COLUMNS.map((c) => c.id));
             const columnExchanges = filteredExchanges.filter(
               (r: any) => r.status === col.id || (colIdx === 0 && !knownExchangeStatuses.has(r.status)),
             );
-            return (
-              <div
-                key={col.id}
-                className="min-w-72 sm:min-w-80 w-72 sm:w-80 min-h-96 sm:min-h-0 sm:h-full border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col rounded-2xl overflow-hidden"
-              >
-                <div className="flex justify-between items-center px-4 py-3 border-b border-border/40 shrink-0">
-                  <span className="font-semibold text-xs text-foreground">{col.title}</span>
-                  <Badge variant="outline" className="bg-background/80 border-border/50 text-muted-foreground font-mono text-2xs tabular-nums h-5 px-2 rounded-md">
-                    {columnExchanges.length}
-                  </Badge>
+            const colColor =
+              col.id === "completed"
+                ? "var(--success)"
+                : col.id === "rejected"
+                  ? "var(--destructive)"
+                  : col.id === "approved"
+                    ? "var(--primary)"
+                    : "var(--warning)";
+            return {
+              id: col.id,
+              title: col.title,
+              color: colColor,
+              items: columnExchanges,
+              emptyState: (
+                <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
+                  Sem solicitações
                 </div>
-                <div className="p-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
-                {columnExchanges.length === 0 ? (
-                  <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
-                    Sem solicitações
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {columnExchanges.map((ex: any) => (
-                      <div
-                        key={ex.id}
-                        className="bg-card p-4 rounded-2xl space-y-3 overflow-hidden min-w-0"
-                      >
-                        <div className="flex justify-between items-start gap-2 min-w-0">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2 mb-1">
-                              <span className="font-bold font-mono text-xs text-foreground">#{ex.orderToken}</span>
-                              {getExchangeChannelBadge(ex.channel || ex.origin_channel)}
-                            </div>
-                            <p className="text-xs text-muted-foreground font-medium truncate">{ex.customerName}</p>
-                          </div>
-                          <Badge variant={getStatusBadge(ex.status)} className="text-xs shrink-0">
-                            {translateStatus(ex.status)}
-                          </Badge>
-                        </div>
-
-                        <div className="text-xs text-foreground p-2 bg-muted/50 rounded-xl space-y-1">
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-muted-foreground">Motivo:</span>
-                            {ex.forensicStatus === "flagged" ? (
-                              <Badge variant="destructive" className="text-xs px-2 py-0 h-4 font-semibold">
-                                <ShieldAlert className="size-3 mr-1" /> IA Suspeita
-                              </Badge>
-                            ) : ex.forensicStatus === "verified" ? (
-                              <Badge variant="outline" className="text-xs px-2 py-0 h-4 font-semibold text-emerald-600 bg-muted">
-                                <ShieldCheck className="size-3 mr-1" /> Foto Real
-                              </Badge>
-                            ) : null}
-                          </div>
-                          <p className="line-clamp-2">{ex.reason}</p>
-                          {ex.claimPhotoUrl && (
-                            <div className="pt-1 flex items-center gap-2">
-                              <img
-                                src={ex.claimPhotoUrl}
-                                alt="Avaria"
-                                className="size-8 rounded object-cover shrink-0"
-                              />
-                              <span className="text-xs text-muted-foreground truncate">Foto anexada</span>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex justify-between items-center text-xs text-muted-foreground font-mono">
-                          <span>{formatMoney(ex.orderTotal || 0)}</span>
-                          <span>{formatDate(ex.requestedAt)}</span>
-                        </div>
-
-                        {ex.status !== "completed" && ex.status !== "rejected" && (
-                          <div className="pt-2 border-t border-border/40 flex flex-col gap-2">
-                            {getActionButtons(ex)}
-                          </div>
-                        )}
+              ),
+              renderItem: (ex: any) => (
+                <div
+                  key={ex.id}
+                  draggable={ex.status !== "completed" && ex.status !== "rejected"}
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData("text/waesy-kanban-id", ex.id);
+                    e.dataTransfer.setData("text/plain", ex.id);
+                    e.dataTransfer.effectAllowed = "move";
+                  }}
+                  className="bg-card p-4 rounded-2xl space-y-3 overflow-hidden min-w-0 cursor-grab active:cursor-grabbing"
+                >
+                  <div className="flex justify-between items-start gap-2 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <span className="font-bold font-mono text-xs text-foreground">#{ex.orderToken}</span>
+                        {getExchangeChannelBadge(ex.channel || ex.origin_channel)}
                       </div>
-                    ))}
+                      <p className="text-xs text-muted-foreground font-medium truncate">{ex.customerName}</p>
+                    </div>
+                    <Badge variant={getStatusBadge(ex.status)} className="text-xs shrink-0">
+                      {translateStatus(ex.status)}
+                    </Badge>
                   </div>
-                )}
+
+                  <div className="text-xs text-foreground p-2 bg-muted/50 rounded-xl space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-muted-foreground">Motivo:</span>
+                      {ex.forensicStatus === "flagged" ? (
+                        <Badge variant="destructive" className="text-xs px-2 py-0 h-4 font-semibold">
+                          <ShieldAlert className="size-3 mr-1" /> IA Suspeita
+                        </Badge>
+                      ) : ex.forensicStatus === "verified" ? (
+                        <Badge variant="outline" className="text-xs px-2 py-0 h-4 font-semibold text-success bg-muted">
+                          <ShieldCheck className="size-3 mr-1" /> Foto Real
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <p className="line-clamp-2">{ex.reason}</p>
+                    {ex.claimPhotoUrl && (
+                      <div className="pt-1 flex items-center gap-2">
+                        <img
+                          src={ex.claimPhotoUrl}
+                          alt="Avaria"
+                          className="size-8 rounded object-cover shrink-0"
+                        />
+                        <span className="text-xs text-muted-foreground truncate">Foto anexada</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex justify-between items-center text-xs text-muted-foreground font-mono">
+                    <span>{formatMoney(ex.orderTotal || 0)}</span>
+                    <span>{formatDate(ex.requestedAt)}</span>
+                  </div>
+
+                  {ex.status !== "completed" && ex.status !== "rejected" && (
+                    <div className="pt-2 border-t border-border/40 flex flex-col gap-2">
+                      {getActionButtons(ex)}
+                    </div>
+                  )}
                 </div>
-              </div>
-            );
+              ),
+            };
           })}
-        </div>
+          onDropItem={(exId, targetStatus) => {
+            const ex = filteredExchanges.find((r: any) => r.id === exId);
+            if (!ex || ex.status === targetStatus) return;
+            if (targetStatus === "completed") {
+              setResolvingExchange(ex);
+            } else if (targetStatus === "approved" || targetStatus === "rejected") {
+              void handleUpdateStatus(ex.id, targetStatus as any);
+            }
+          }}
+        />
       )}
         </>
       )}

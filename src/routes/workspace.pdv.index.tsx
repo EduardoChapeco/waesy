@@ -65,12 +65,28 @@ import { getNicheSemantics, isFoodDeliveryNiche } from "@/lib/niches/niche-seman
 import { resolveStorePaymentPolicy } from "@/lib/pricing/payment-policy";
 import { BarcodeScannerModal, useUSBScanner } from "@/components/scanner/barcode-scanner-modal";
 import { calcWeightedItemPriceCents, parseWeighableEan13 } from "@/lib/pos/weighable-barcode";
+import { listStoreUnitsOverviewFn } from "@/services/multi-store.functions";
+import { parseReaisToCents } from "@/lib/money";
 
 function QuickOpenRegisterInlineCard() {
  const router = useRouter();
  const [initialAmountStr, setInitialAmountStr] = useState("100,00");
  const [notes, setNotes] = useState("");
+ const [selectedUnitId, setSelectedUnitId] = useState<string>("");
  const [isOpening, setIsOpening] = useState(false);
+
+ const { data: storeUnits = [] } = useQuery({
+   queryKey: ["pdv-open-register-units"],
+   queryFn: () => listStoreUnitsOverviewFn().catch(() => []),
+   staleTime: 120_000,
+ });
+
+ useEffect(() => {
+   if (!selectedUnitId && (storeUnits as any[]).length > 0) {
+     const primary = (storeUnits as any[]).find((u) => u.is_primary) || (storeUnits as any[])[0];
+     if (primary?.id) setSelectedUnitId(primary.id);
+   }
+ }, [storeUnits, selectedUnitId]);
 
  const presets = ["0,00", "50,00", "100,00", "200,00"];
 
@@ -78,13 +94,13 @@ function QuickOpenRegisterInlineCard() {
  e.preventDefault();
  setIsOpening(true);
  try {
- const cleanNum = parseFloat(initialAmountStr.replace(/\./g, "").replace(",", ".")) || 0;
- const initialBalanceCents = Math.round(cleanNum * 100);
+ const initialBalanceCents = parseReaisToCents(initialAmountStr, false) ?? 0;
 
  await openRegister({
  data: {
  initialBalanceCents,
  notes: notes.trim() || "Abertura rápida no terminal PDV",
+ locationId: selectedUnitId || null,
  },
  });
 
@@ -139,6 +155,24 @@ function QuickOpenRegisterInlineCard() {
  </button>
  ))}
  </div>
+
+ {(storeUnits as any[]).length > 1 && (
+ <div className="space-y-2">
+ <Label className="text-xs font-bold text-muted-foreground">Unidade / Loja do Terminal</Label>
+ <Select value={selectedUnitId} onValueChange={setSelectedUnitId}>
+ <SelectTrigger className="h-11 min-h-11 rounded-lg text-xs">
+ <SelectValue placeholder="Selecione a unidade" />
+ </SelectTrigger>
+ <SelectContent>
+ {(storeUnits as any[]).map((u) => (
+ <SelectItem key={u.id} value={u.id}>
+ {u.label || u.name} {u.city ? `• ${u.city}` : ""}
+ </SelectItem>
+ ))}
+ </SelectContent>
+ </Select>
+ </div>
+ )}
 
  <div className="space-y-2">
  <Label className="text-xs font-bold text-muted-foreground">Observação (Opcional)</Label>

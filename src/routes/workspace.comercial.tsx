@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-r
 import { openOrCreateWhatsAppThreadForLead } from "@/services/chat-quick-actions.functions";
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Kanban, Bus, MessageSquare, Pencil, Users, Plus, Search, DollarSign, Phone, Mail, UserCheck, CheckCircle2, Clock, MoreVertical, Plane, Edit3, Calendar, MapPin, Tag, CheckSquare, Square, AlertTriangle, ChevronRight, ChevronLeft, X, Trash2, Layers, Upload, Calculator, FileText, ExternalLink, BarChart3, Settings2, Brain, FileSignature, History, Copy, Check, Star, EyeOff, List } from "lucide-react";
+import { Kanban, Bus, MessageSquare, Pencil, Users, Plus, Search, DollarSign, Phone, Mail, UserCheck, CheckCircle2, Clock, MoreVertical, Plane, Edit3, Calendar, MapPin, Tag, CheckSquare, Square, AlertTriangle, ChevronRight, ChevronLeft, X, Trash2, Layers, Upload, Calculator, FileText, ExternalLink, BarChart3, Settings2, Brain, FileSignature, History, Copy, Check, Star, EyeOff, List, Inbox } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ModuleTourModal, type TourSlide } from "@/components/ui/module-tour-modal";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +32,7 @@ import {
   useKanbanHorizontalScroll,
 } from "@/components/workspace/kanban/kanban-stage-navigator";
 import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
+import { CommercialOmnichannelInboxSheet } from "@/components/workspace/crm/commercial-omnichannel-inbox-sheet";
 import { LeadImportModal } from "@/components/commercial/lead-import-modal";
 import { UnifiedProposalWorkspace } from "@/components/tourism/unified-proposal-workspace";
 import { LeadCommissionCalculatorSheet } from "@/components/commercial/lead-commission-calculator-sheet";
@@ -41,6 +42,7 @@ import { Customer360PrintableDossier } from "@/components/dossier/customer-360-p
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { CommercialBudgetPadSheet } from "@/components/documents/CommercialBudgetPadSheet";
 import { TourismPipeCardDossier } from "@/components/tourism/crm/TourismPipeCardDossier";
+import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import { UniversalKanbanCard } from "@/components/workspace/kanban/universal-kanban-card";
 import { listAgencyTravelProposals } from "@/services/travel-proposal.functions";
 import { DestinationTagsPicker } from "@/components/tourism/shared/destination-tags-picker";
@@ -133,8 +135,8 @@ const STAGES: StageColConfig[] = [
   {
     id: "new",
     title: "Novos Leads",
-    dotColor: "bg-blue-500",
-    badgeClass: "bg-blue-500/10 text-blue-600 border-blue-500/20",
+    dotColor: "bg-info",
+    badgeClass: "bg-info/10 text-info border-info/20",
     description: "Contatos recém-chegados aguardando abordagem",
   },
   {
@@ -147,36 +149,36 @@ const STAGES: StageColConfig[] = [
   {
     id: "qualified",
     title: "Qualificação",
-    dotColor: "bg-purple-500",
-    badgeClass: "bg-purple-500/10 text-purple-600 border-purple-500/20",
+    dotColor: "bg-accent-foreground",
+    badgeClass: "bg-accent text-accent-foreground border-border",
     description: "Perfil, destino e orçamento validados",
   },
   {
     id: "proposal",
     title: "Proposta Enviada",
-    dotColor: "bg-indigo-500",
-    badgeClass: "bg-indigo-500/10 text-indigo-600 border-indigo-500/20",
+    dotColor: "bg-primary",
+    badgeClass: "bg-primary/10 text-primary border-primary/20",
     description: "Cotação / lâmina visual apresentada ao cliente",
   },
   {
     id: "negotiation",
     title: "Negociação",
-    dotColor: "bg-orange-500",
-    badgeClass: "bg-orange-500/10 text-orange-600 border-orange-500/20",
+    dotColor: "bg-warning",
+    badgeClass: "bg-warning/15 text-warning-strong border-warning/30",
     description: "Ajuste de condições de pagamento e quartos",
   },
   {
     id: "won",
     title: "Fechado / Ganho",
-    dotColor: "bg-emerald-500",
-    badgeClass: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
+    dotColor: "bg-success",
+    badgeClass: "bg-success/10 text-success border-success/20",
     description: "Venda confirmada pronta para emissão e voucher",
   },
   {
     id: "lost",
     title: "Perdido",
-    dotColor: "bg-rose-500",
-    badgeClass: "bg-rose-500/10 text-rose-600 border-rose-500/20",
+    dotColor: "bg-destructive",
+    badgeClass: "bg-destructive/10 text-destructive border-destructive/20",
     description: "Negociação declinada ou sem retorno",
   },
 ];
@@ -411,6 +413,7 @@ function WorkspaceComercialPage() {
 
   const [mobileActiveStage, setMobileActiveStage] = useState<string>("new");
   const [isIgnoredDrawerOpen, setIsIgnoredDrawerOpen] = useState(false);
+  const [isInboxSheetOpen, setIsInboxSheetOpen] = useState(false);
   const {
     scrollContainerRef,
     canScrollLeft,
@@ -1154,6 +1157,12 @@ function WorkspaceComercialPage() {
         onColumnsClick={viewMode === "kanban" ? () => setIsCustomizerOpen(true) : undefined}
         secondaryActions={[
           {
+            label: "Inbox",
+            icon: Inbox,
+            onClick: () => setIsInboxSheetOpen(true),
+            variant: "outline",
+          },
+          {
             label: "Importar Leads",
             icon: Upload,
             onClick: () => setIsImportModalOpen(true),
@@ -1266,214 +1275,48 @@ function WorkspaceComercialPage() {
           )}
         </div>
       ) : (
-        <>
-      {/* ── BARRA DE NAVEGAÇÃO RÁPIDA DE ETAPAS (MOBILE) ── */}
-      <KanbanStageNavigatorBar
-        stages={renderedStages.map((s: any) => ({
-          id: s.id,
-          label: s.title,
-          count: (leadsByStage[s.id] || []).length,
-          color: s.dotColor,
-        }))}
-        activeStageId={mobileActiveStage}
-        onSelectStage={(stageId) => {
-          setMobileActiveStage(stageId);
-          scrollToColumn(stageId);
-        }}
-        canScrollLeft={canScrollLeft}
-        canScrollRight={canScrollRight}
-        onScrollLeft={() => scrollByStep("left")}
-        onScrollRight={() => scrollByStep("right")}
-      />
+        <FullViewportKanban
+          fitViewport
+          columnWidthClass="w-full sm:w-80 min-w-full sm:min-w-80"
+          columns={renderedStages.map((stage: any, stageIndex: number) => {
+            const stageLeads = leadsByStage[stage.id] || [];
+            const stageTotalCents = stageLeads.reduce(
+              (sum: number, l: any) => sum + (l.estimated_value_cents || 0),
+              0,
+            );
+            const prevStage = stageIndex > 0 ? renderedStages[stageIndex - 1] : null;
+            const nextStage = stageIndex < renderedStages.length - 1 ? renderedStages[stageIndex + 1] : null;
 
-      {/* ── KANBAN BOARD FULL VERTICAL & HORIZONTAL (COLUNAS ALTAS & SETAS LATERAIS) ── */}
-      <div className="relative flex-1 min-h-0 flex w-full">
-        <KanbanEdgeScrollControls
-          canScrollLeft={canScrollLeft}
-          canScrollRight={canScrollRight}
-          onScrollLeft={() => scrollByStep("left")}
-          onScrollRight={() => scrollByStep("right")}
-        />
-        <div
-          ref={scrollContainerRef}
-          className="flex-1 min-h-0 flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban pb-2 pt-1 items-stretch snap-x snap-mandatory scroll-smooth waesy-kanban-strip"
-        >
-        {renderedStages.map((stage: any, stageIndex: number) => {
-          const stageLeads = leadsByStage[stage.id] || [];
-
-          const stageTotalCents = stageLeads.reduce(
-            (sum: number, l: any) => sum + (l.estimated_value_cents || 0),
-            0
-          );
-
-          const prevStage = stageIndex > 0 ? renderedStages[stageIndex - 1] : null;
-          const nextStage = stageIndex < renderedStages.length - 1 ? renderedStages[stageIndex + 1] : null;
-          const isDragOver = dragOverStageId === stage.id;
-
-          return (
-            <div
-              key={stage.id}
-              id={`kanban-col-${stage.id}`}
-              data-kanban-col={stage.id}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                if (dragOverStageId !== stage.id) setDragOverStageId(stage.id);
-              }}
-              onDragLeave={(e) => {
-                if (dragOverStageId === stage.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
-                  setDragOverStageId(null);
-                }
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDragOverStageId(null);
-                const droppedLeadId =
-                  e.dataTransfer.getData("text/waesy-kanban-id") ||
-                  e.dataTransfer.getData("text/plain");
-                if (droppedLeadId) {
-                  void handleMoveStage(droppedLeadId, stage.id);
-                }
-              }}
-              className={cn(
-                "flex flex-col rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 w-full sm:w-80 min-w-full sm:min-w-80 shrink-0 min-h-96 sm:min-h-0 sm:h-full transition-colors motion-reduce:transition-none duration-200 snap-center overflow-hidden",
-                isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5"
-              )}
-            >
-              {/* Header da Coluna com Somatório e Ação Rápida sem Corte */}
-              <div className="px-4 py-3 border-b border-border/40 bg-transparent shrink-0">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <span className={cn("size-2 rounded-full shrink-0", stage.dotColor)} />
-                    <h3 className="text-xs font-semibold text-foreground leading-tight break-words line-clamp-2" title={stage.title}>
-                      {stage.title}
-                    </h3>
-                    <span className="text-2xs font-mono tabular-nums font-semibold px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 bg-background/80 text-muted-foreground shrink-0">
-                      {stageLeads.length}
+            return {
+              id: stage.id,
+              title: stage.title,
+              color: stage.dotColor || stage.color,
+              items: stageLeads,
+              headerAction: (
+                <div className="flex items-center gap-1 shrink-0">
+                  {stageTotalCents > 0 && (
+                    <span className="text-2xs font-mono tabular-nums font-semibold text-muted-foreground px-2 py-0 h-5 inline-flex items-center rounded-md bg-background/80">
+                      {formatMoney(stageTotalCents)}
                     </span>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    {stageTotalCents > 0 && (
-                      <span className="text-2xs font-mono tabular-nums font-semibold text-muted-foreground px-2 py-0 h-5 inline-flex items-center rounded-md bg-background/80">
-                        {formatMoney(stageTotalCents)}
-                      </span>
-                    )}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => {
-                        setNewLeadTargetStage(stage.id);
-                        setIsNewLeadOpen(true);
-                      }}
-                      /* design-lint-ignore DL-14 reason:"Gatilho compacto de adicao rapida no header de coluna desktop" expiry:"2027-12-31" */
-                      className="size-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-card cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
-                      title={`Novo em ${stage.title}`}
-                    >
-                      <Plus className="size-4" />
-                    </Button>
-                  </div>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => {
+                      setNewLeadTargetStage(stage.id);
+                      setIsNewLeadOpen(true);
+                    }}
+                    /* design-lint-ignore DL-14 reason:"Gatilho compacto de adicao rapida no header de coluna desktop" expiry:"2027-12-31" */
+                    className="size-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-card cursor-pointer min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
+                    title={`Novo em ${stage.title}`}
+                  >
+                    <Plus className="size-4" />
+                  </Button>
                 </div>
-              </div>
-
-              {/* Lista de Cards da Coluna (Altura Total sem corte max-h-96) */}
-              <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
-                {stageLeads.length === 0 ? (
-                  <div className="min-h-24 flex flex-col items-center justify-center px-3 py-6 text-center text-muted-foreground/70 text-xs select-none">
-                    <span>Sem oportunidades</span>
-                  </div>
-                ) : (
-                  stageLeads.map((lead: any) =>
-                    nicheBlueprint.isTourism ? (
-                      <LeadCard
-                        key={lead.id}
-                        lead={lead}
-                        currentStageId={stage.id}
-                        stages={visibleStages.map((s: any) => ({ id: s.id, title: s.title }))}
-                        team={team}
-                        onOpenDetails={openLeadDetails}
-                        onGenerateProposal={handleOpenProposalOrBudget}
-                        onCalculateCommission={setCalculatorLead}
-                        onOpenFlightGrid={setFlightLead}
-                        onStageChange={(leadId, newStage) => handleMoveStage(leadId, newStage as any)}
-                        onPromote={handlePromoteToCustomer}
-                        onIgnoreLead={handleIgnoreLead}
-                        onDelete={handleDeleteLead}
-                        prevStageId={prevStage?.id}
-                        nextStageId={nextStage?.id}
-                      />
-                    ) : (
-                      <div
-                        key={lead.id}
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData("text/waesy-kanban-id", String(lead.id));
-                          e.dataTransfer.setData("text/plain", String(lead.id));
-                          e.dataTransfer.effectAllowed = "move";
-                        }}
-                        className="cursor-grab active:cursor-grabbing"
-                      >
-                        <UniversalKanbanCard
-                          id={lead.id}
-                          variant={nichePreset.cardVariant || "standard"}
-                          title={sanitizeKanbanLeadTitle(lead.full_name, lead.phone)}
-                          subtitle={
-                            sanitizeKanbanLeadDestination(lead.destination, lead.destination_tags) !== "Destino a definir"
-                              ? sanitizeKanbanLeadDestination(lead.destination, lead.destination_tags)
-                              : lead.custom_fields?.source_listing_title ||
-                                lead.source_detail ||
-                                lead.phone ||
-                                nicheTerminology.interestFieldLabel
-                          }
-                          description={
-                            lead.notes && !looksLikeRawImportedTranscript(lead.notes)
-                              ? lead.notes
-                              : lead.message && !looksLikeRawImportedTranscript(lead.message)
-                                ? lead.message
-                                : undefined
-                          }
-                          valueCents={lead.estimated_value_cents || undefined}
-                          assigneeName={
-                            team.find((m: any) => (m.profile_id || m.id) === lead.assigned_to)?.full_name ||
-                            team.find((m: any) => (m.profile_id || m.id) === lead.assigned_to)?.name
-                          }
-                          checklistTotal={Array.isArray(lead.checklist) ? lead.checklist.length : 0}
-                          checklistDone={
-                            Array.isArray(lead.checklist)
-                              ? lead.checklist.filter((it: any) => it?.done).length
-                              : 0
-                          }
-                          tags={(() => {
-                            const dynamicTags = buildStructuredCustomFieldsSummaryRows(lead.custom_fields)
-                              .slice(0, 2)
-                              .map((row) => `${row.label}: ${row.value}`);
-                            const cf = (lead.custom_fields || {}) as Record<string, any>;
-                            const adLabel =
-                              cf.utm_campaign ||
-                              cf.campaign ||
-                              (cf.ctwa_clid ? "Anúncio CTWA" : cf.gclid || cf.gbraid || cf.wbraid ? "Google Ads" : cf.meta_ad_id || cf.ad_id ? `Anúncio #${cf.meta_ad_id || cf.ad_id}` : cf.fbclid ? "Meta Ads" : null);
-                            const attrTags = adLabel ? [`Origem: ${adLabel}`] : [];
-                            const baseTags = Array.isArray(lead.tags) ? lead.tags : [];
-                            return [...attrTags, ...baseTags, ...dynamicTags].slice(0, 4);
-                          })()}
-                          onSelect={() => openLeadDetails(lead)}
-                          onIgnore={() => void handleIgnoreLead(lead.id, "ignored")}
-                          onAdvance={
-                            nextStage
-                              ? () => handleMoveStage(lead.id, nextStage.id as any)
-                              : undefined
-                          }
-                          advanceLabel={nextStage ? `Mover: ${nextStage.title}` : undefined}
-                        />
-                      </div>
-                    ),
-                  )
-                )}
-              </div>
-
-              {/* Rodapé Ghost Discreto de Adição na Etapa */}
-              <div className="p-2 border-t border-border/40 bg-transparent shrink-0">
+              ),
+              emptyState: <span>Sem oportunidades</span>,
+              footerAction: (
                 <Button
                   type="button"
                   variant="ghost"
@@ -1487,13 +1330,98 @@ function WorkspaceComercialPage() {
                   <Plus className="size-3.5 shrink-0" />
                   <span>Adicionar</span>
                 </Button>
-              </div>
-            </div>
-          );
-        })}
-        </div>
-      </div>
-        </>
+              ),
+              renderItem: (lead: any) =>
+                nicheBlueprint.isTourism ? (
+                  <LeadCard
+                    key={lead.id}
+                    lead={lead}
+                    currentStageId={stage.id}
+                    stages={visibleStages.map((s: any) => ({ id: s.id, title: s.title }))}
+                    team={team}
+                    onOpenDetails={openLeadDetails}
+                    onGenerateProposal={handleOpenProposalOrBudget}
+                    onCalculateCommission={setCalculatorLead}
+                    onOpenFlightGrid={setFlightLead}
+                    onStageChange={(leadId, newStage) => handleMoveStage(leadId, newStage as any)}
+                    onPromote={handlePromoteToCustomer}
+                    onIgnoreLead={handleIgnoreLead}
+                    onDelete={handleDeleteLead}
+                    prevStageId={prevStage?.id}
+                    nextStageId={nextStage?.id}
+                  />
+                ) : (
+                  <div
+                    key={lead.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData("text/waesy-kanban-id", String(lead.id));
+                      e.dataTransfer.setData("text/plain", String(lead.id));
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                    className="cursor-grab active:cursor-grabbing"
+                  >
+                    <UniversalKanbanCard
+                      id={lead.id}
+                      variant={nichePreset.cardVariant || "standard"}
+                      cardCover={lead.card_cover || lead.custom_fields?.card_cover || null}
+                      title={sanitizeKanbanLeadTitle(lead.full_name, lead.phone)}
+                      subtitle={
+                        sanitizeKanbanLeadDestination(lead.destination, lead.destination_tags) !== "Destino a definir"
+                          ? sanitizeKanbanLeadDestination(lead.destination, lead.destination_tags)
+                          : lead.custom_fields?.source_listing_title ||
+                            lead.source_detail ||
+                            lead.phone ||
+                            nicheTerminology.interestFieldLabel
+                      }
+                      description={
+                        lead.notes && !looksLikeRawImportedTranscript(lead.notes)
+                          ? lead.notes
+                          : lead.message && !looksLikeRawImportedTranscript(lead.message)
+                            ? lead.message
+                            : undefined
+                      }
+                      valueCents={lead.estimated_value_cents || undefined}
+                      assigneeName={
+                        team.find((m: any) => (m.profile_id || m.id) === lead.assigned_to)?.full_name ||
+                        team.find((m: any) => (m.profile_id || m.id) === lead.assigned_to)?.name
+                      }
+                      checklistTotal={Array.isArray(lead.checklist) ? lead.checklist.length : 0}
+                      checklistDone={
+                        Array.isArray(lead.checklist)
+                          ? lead.checklist.filter((it: any) => it?.done).length
+                          : 0
+                      }
+                      tags={(() => {
+                        const dynamicTags = buildStructuredCustomFieldsSummaryRows(lead.custom_fields)
+                          .slice(0, 2)
+                          .map((row) => `${row.label}: ${row.value}`);
+                        const cf = (lead.custom_fields || {}) as Record<string, any>;
+                        const adLabel =
+                          cf.utm_campaign ||
+                          cf.campaign ||
+                          (cf.ctwa_clid ? "Anúncio CTWA" : cf.gclid || cf.gbraid || cf.wbraid ? "Google Ads" : cf.meta_ad_id || cf.ad_id ? `Anúncio #${cf.meta_ad_id || cf.ad_id}` : cf.fbclid ? "Meta Ads" : null);
+                        const attrTags = adLabel ? [`Origem: ${adLabel}`] : [];
+                        const baseTags = Array.isArray(lead.tags) ? lead.tags : [];
+                        return [...attrTags, ...baseTags, ...dynamicTags].slice(0, 4);
+                      })()}
+                      onSelect={() => openLeadDetails(lead)}
+                      onIgnore={() => void handleIgnoreLead(lead.id, "ignored")}
+                      onAdvance={
+                        nextStage
+                          ? () => handleMoveStage(lead.id, nextStage.id as any)
+                          : undefined
+                      }
+                      advanceLabel={nextStage ? `Mover: ${nextStage.title}` : undefined}
+                    />
+                  </div>
+                ),
+            };
+          })}
+          onDropItem={(droppedLeadId, targetStageId) => {
+            void handleMoveStage(droppedLeadId, targetStageId as any);
+          }}
+        />
       )}
 
       {/* ── MODAL / SHEET LATERAL DE NOVA OPORTUNIDADE (PADRÃO ENTERPRISE) ── */}
@@ -1570,7 +1498,7 @@ function WorkspaceComercialPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-700 dark:text-emerald-400">
+                <div className="flex items-center gap-2 p-2 rounded-lg bg-success/10 border border-success/20 text-xs text-success">
                   <UserCheck className="size-4 shrink-0" />
                   <span>Contato sincronizado diretamente com a Carteira de Clientes da loja.</span>
                 </div>
@@ -1878,7 +1806,7 @@ function WorkspaceComercialPage() {
             label: src.label,
             value: leads.filter((l: any) => l.source === src.value).length,
             total: Math.max(leads.length, 1),
-            color: src.value === "whatsapp" ? "bg-emerald-500" : src.value === "instagram" ? "bg-pink-500" : "bg-primary",
+            color: src.value === "whatsapp" ? "bg-success" : src.value === "instagram" ? "bg-accent-foreground" : "bg-primary",
           })),
         }}
       />
@@ -1918,6 +1846,16 @@ function WorkspaceComercialPage() {
         open={isIgnoredDrawerOpen}
         onOpenChange={setIsIgnoredDrawerOpen}
         onRestoredOrCleaned={() => {
+          router.invalidate();
+        }}
+      />
+
+      <CommercialOmnichannelInboxSheet
+        open={isInboxSheetOpen}
+        onOpenChange={setIsInboxSheetOpen}
+        storeId={storeId}
+        title="Inbox Comercial"
+        onLeadCreated={() => {
           router.invalidate();
         }}
       />

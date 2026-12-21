@@ -406,7 +406,7 @@ export function useProductEditor(
         allow_cash_on_delivery: data.allow_cash_on_delivery ?? true,
         max_installments: isTravelPackageMode && travelData.payment_conditions?.installments_max
           ? Number(travelData.payment_conditions.installments_max)
-          : Number(data.max_installments || 12),
+          : Math.max(1, Number(data.max_installments || 1)),
         allow_delivery: data.allow_delivery ?? true,
         allow_takeaway: data.allow_takeaway ?? true,
         allow_dine_in: data.allow_dine_in ?? false,
@@ -529,7 +529,7 @@ export function useProductEditor(
         allow_cash_on_delivery: data.allow_cash_on_delivery ?? true,
         max_installments: isTravelPackageMode && travelData.payment_conditions?.installments_max
           ? Number(travelData.payment_conditions.installments_max)
-          : Number(data.max_installments || 12),
+          : Math.max(1, Number(data.max_installments || 1)),
         allow_delivery: data.allow_delivery ?? true,
         allow_takeaway: data.allow_takeaway ?? true,
         allow_dine_in: data.allow_dine_in ?? false,

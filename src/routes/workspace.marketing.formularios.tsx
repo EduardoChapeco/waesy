@@ -102,6 +102,9 @@ function WorkspaceLeadFormsPage() {
   const [builderAfterSubmitAction, setBuilderAfterSubmitAction] = useState<
     "start_sdr_chat" | "whatsapp_redirect" | "show_success_message" | "external_redirect"
   >("start_sdr_chat");
+  const [builderRoutingTarget, setBuilderRoutingTarget] = useState<
+    "crm_lead" | "task_inbox" | "both"
+  >("crm_lead");
   const [builderWhatsappPhone, setBuilderWhatsappPhone] = useState(store?.phone || "");
   const [builderWhatsappTemplate, setBuilderWhatsappTemplate] = useState(
     "Olá! Gostaria de mais informações sobre {formulario}."
@@ -153,6 +156,7 @@ function WorkspaceLeadFormsPage() {
     setBuilderBackgroundImageUrl("");
     setBuilderSubmitButtonText("Receber Proposta Grátis");
     setBuilderAfterSubmitAction("start_sdr_chat");
+    setBuilderRoutingTarget("crm_lead");
     setBuilderWhatsappPhone(store?.phone || "");
     setBuilderWhatsappTemplate("Olá! Gostaria de receber a cotação da viagem {formulario}.");
     setBuilderSuccessMessage("Recebemos sua solicitação! Entraremos em contato via WhatsApp.");
@@ -220,6 +224,7 @@ function WorkspaceLeadFormsPage() {
     setBuilderBackgroundImageUrl(form.background_image_url || "");
     setBuilderSubmitButtonText(form.submit_button_text);
     setBuilderAfterSubmitAction(form.after_submit_action || "start_sdr_chat");
+    setBuilderRoutingTarget(form.routing_target || "crm_lead");
     setBuilderWhatsappPhone(form.whatsapp_target_phone || store?.phone || "");
     setBuilderWhatsappTemplate(form.whatsapp_message_template || "");
     setBuilderSuccessMessage(form.success_message || "");
@@ -340,6 +345,7 @@ function WorkspaceLeadFormsPage() {
           background_image_url: builderBackgroundImageUrl.trim() || null,
           submit_button_text: builderSubmitButtonText.trim(),
           after_submit_action: builderAfterSubmitAction,
+          routing_target: builderRoutingTarget,
           whatsapp_target_phone: builderWhatsappPhone.trim() || null,
           whatsapp_message_template: builderWhatsappTemplate.trim() || null,
           success_message: builderSuccessMessage.trim() || null,
@@ -817,6 +823,25 @@ function WorkspaceLeadFormsPage() {
                 </div>
               </div>
 
+              {/* Destino das Respostas (CRM / Inbox de Tarefas / Ambos) */}
+              <div className="p-4 rounded-lg border border-border/50 bg-muted/20 space-y-2">
+                <Label htmlFor="lead-form-routing-target" className="text-xs font-semibold text-foreground">
+                  Destino das Respostas
+                </Label>
+                <select
+                  id="lead-form-routing-target"
+                  value={builderRoutingTarget}
+                  onChange={(e) =>
+                    setBuilderRoutingTarget(e.target.value as "crm_lead" | "task_inbox" | "both")
+                  }
+                  className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg border border-input bg-background text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="crm_lead">Lead no CRM</option>
+                  <option value="task_inbox">Inbox de Tarefas</option>
+                  <option value="both">CRM + Inbox de Tarefas</option>
+                </select>
+              </div>
+
               {/* Automação Pós-Envio */}
               <div className="p-4 rounded-lg border border-border/50 bg-muted/20 space-y-3">
                 <Label className="text-xs font-semibold text-foreground">Automação Pós-Envio</Label>
@@ -846,7 +871,7 @@ function WorkspaceLeadFormsPage() {
                     }`}
                   >
                     <div className="flex items-center gap-2 font-semibold text-foreground">
-                      <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                      <Phone className="w-3.5 h-3.5 text-success" />
                       <span>WhatsApp</span>
                     </div>
                     <span className="text-xs leading-tight text-muted-foreground">Redirecionar Direto</span>
@@ -861,7 +886,7 @@ function WorkspaceLeadFormsPage() {
                     }`}
                   >
                     <div className="flex items-center gap-2 font-semibold text-foreground">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-blue-500" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-info" />
                       <span>Mensagem</span>
                     </div>
                     <span className="text-xs leading-tight text-muted-foreground">Sucesso na Tela</span>

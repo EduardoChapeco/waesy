@@ -75,6 +75,7 @@ export const ChatBookingSlotsQuerySchema = z.object({
 export const CreateChatAppointmentSchema = z.object({
   serviceId: z.string().uuid(),
   storeId: z.string().uuid(),
+  locationId: z.string().uuid().optional().nullable(),
   scheduledAt: z.string().min(1),
   guestName: z.string().optional(),
   guestPhone: z.string().optional(),
@@ -751,6 +752,7 @@ export const createChatAppointment = createServerFn({ method: "POST" })
       .from("booking_appointments")
       .insert({
         store_id: data.storeId,
+        location_id: data.locationId || null,
         service_id: data.serviceId,
         customer_id: identity?.id || null,
         guest_name: data.guestName || identity?.email?.split("@")[0] || "Cliente Waesy",

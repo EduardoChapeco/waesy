@@ -98,4 +98,21 @@ describe("Lote 2 — Fallbacks Zero-Fake & Gift Checkout Guardrails", () => {
       expect(content).not.toContain("max_card_installments ?? 12");
     }
   });
+
+  it("guardrail estático: entrega de brinde lança despesa real no DRE (financial_transactions) e pedidos montam SourceGiftsPanel", () => {
+    const giftFn = fs.readFileSync(
+      path.resolve(process.cwd(), "src/services/gift-campaigns.functions.ts"),
+      "utf8",
+    );
+    expect(giftFn).toContain('.from("financial_transactions").insert(');
+    expect(giftFn).toContain('category: "marketing_brindes"');
+    expect(giftFn).toContain("export const listGiftsForSource");
+
+    const orderRoute = fs.readFileSync(
+      path.resolve(process.cwd(), "src/routes/workspace.pedidos.$id.tsx"),
+      "utf8",
+    );
+    expect(orderRoute).toContain("SourceGiftsPanel");
+    expect(orderRoute).toContain('sourceType="order"');
+  });
 });

@@ -78,11 +78,11 @@ const SUPPORTED_CONNECTORS: ConnectorCardMeta[] = [
   },
   {
     provider: "email",
-    name: "Serviço de E-mail (IMAP / SMTP)",
+    name: "Waesy Mail Corporativo (Nativo)",
     category: "Comunicação",
-    description: "Busca de mensagens, redação de rascunhos e disparo assistido de e-mails.",
+    description: "Conecta nativamente ao módulo de E-mail Corporativo da loja (/workspace/atendimento/email): triagem IA, leitura sanitizada, rascunhos, CRM e envio com aprovação HITL.",
     icon: Mail,
-    defaultScopes: ["email.read", "email.draft", "email.send_with_confirm"],
+    defaultScopes: ["email.read", "email.triage", "email.draft", "email.send_with_confirm"],
   },
   {
     provider: "notion",
@@ -123,6 +123,8 @@ const API_TOKEN_REQUIRED_PROVIDERS = new Set<ConnectorProvider>([
   "vercel",
   "notion",
   "slack",
+  "google",
+  "microsoft",
 ]);
 
 export function CopilotConnectorsCenter({ className }: CopilotConnectorsCenterProps) {
@@ -208,7 +210,9 @@ export function CopilotConnectorsCenter({ className }: CopilotConnectorsCenterPr
     e.preventDefault();
     if (!selectedConnector) return;
 
-    const account = emailIdentifier.trim();
+    const rawAccount = emailIdentifier.trim();
+    const isNativeEmail = selectedConnector.provider === "email";
+    const account = rawAccount || (isNativeEmail ? "Waesy Mail da loja" : "");
     const token = apiTokenInput.trim();
     if (!account) {
       toast.error("Informe a conta ou identificador do conector.");
@@ -811,15 +815,33 @@ export function CopilotConnectorsCenter({ className }: CopilotConnectorsCenterPr
             <form onSubmit={handleConfirmConnect} className="space-y-4 pt-2">
               <div>
                 <label className="text-xs font-semibold text-foreground mb-1 block">
-                  Identificador da Conta ou E-mail
+                  {selectedConnector.provider === "email"
+                    ? "Caixa ou Alias da Loja (Opcional)"
+                    : "Identificador da Conta ou E-mail"}
                 </label>
                 <Input
                   value={emailIdentifier}
                   onChange={(e) => setEmailIdentifier(e.target.value)}
-                  placeholder="Ex: usuario@empresa.com ou meu-workspace"
+                  placeholder={
+                    selectedConnector.provider === "email"
+                      ? "Opcional — detecta automaticamente a caixa do Waesy Mail"
+                      : "Ex: usuario@empresa.com ou meu-workspace"
+                  }
                   className="h-11 min-h-11 rounded-xl text-xs bg-muted/40"
-                  required
+                  required={selectedConnector.provider !== "email"}
                 />
+                {selectedConnector.provider === "email" && (
+                  <p className="mt-2 text-2xs text-muted-foreground leading-relaxed">
+                    Este conector utiliza o módulo nativo Waesy Mail da sua loja. Se nenhuma caixa estiver configurada,{" "}
+                    <a
+                      href="/workspace/atendimento/email?tab=settings"
+                      className="font-semibold text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded"
+                    >
+                      configure em E-mail Corporativo
+                    </a>
+                    .
+                  </p>
+                )}
               </div>
 
               <div>

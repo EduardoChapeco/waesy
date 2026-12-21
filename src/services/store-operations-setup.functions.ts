@@ -42,87 +42,8 @@ export const CondoPartnerRulesSchema = z.object({
   notes: z.string().max(500).optional().nullable(),
 });
 
-export const listStoreLocations = createServerFn({ method: "GET" }).handler(async () => {
-  const db = getServerClient();
-  const identity = await getServerIdentity();
-  assertStoreAccess(identity);
-
-  const { data, error } = await db
-    .from("store_locations")
-    .select("*")
-    .eq("store_id", identity.store_id)
-    .eq("is_active", true)
-    .order("is_primary", { ascending: false })
-    .order("created_at", { ascending: true });
-
-  if (error) throw new Error("Erro ao listar unidades da empresa: " + error.message);
-  return data || [];
-});
-
-export const upsertStoreLocation = createServerFn({ method: "POST" })
-  .validator(StoreLocationInputSchema)
-  .handler(async ({ data }) => {
-    const db = getServerClient();
-    const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager"]);
-
-    const payload = {
-      store_id: identity.store_id,
-      label: data.label.trim(),
-      is_primary: data.isPrimary,
-      zipcode: data.zipcode || null,
-      street: data.street || null,
-      number: data.number || null,
-      complement: data.complement || null,
-      neighborhood: data.neighborhood || null,
-      city: data.city.trim(),
-      state: data.state.trim().toUpperCase().slice(0, 2),
-      latitude: data.latitude ?? null,
-      longitude: data.longitude ?? null,
-      reference_point: data.referencePoint || null,
-      accepts_pickup: data.acceptsPickup,
-      accepts_delivery: data.acceptsDelivery,
-      is_active: true,
-      updated_at: new Date().toISOString(),
-    };
-
-    if (data.id) {
-      const { data: updated, error } = await db
-        .from("store_locations")
-        .update(payload)
-        .eq("id", data.id)
-        .eq("store_id", identity.store_id)
-        .select("*")
-        .single();
-      if (error) throw new Error("Erro ao atualizar unidade: " + error.message);
-      return updated;
-    }
-
-    const { data: inserted, error } = await db
-      .from("store_locations")
-      .insert(payload)
-      .select("*")
-      .single();
-    if (error) throw new Error("Erro ao criar unidade: " + error.message);
-    return inserted;
-  });
-
-export const deleteStoreLocation = createServerFn({ method: "POST" })
-  .validator(z.object({ id: z.string().uuid() }))
-  .handler(async ({ data }) => {
-    const db = getServerClient();
-    const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager"]);
-
-    const { error } = await db
-      .from("store_locations")
-      .update({ is_active: false, updated_at: new Date().toISOString() })
-      .eq("id", data.id)
-      .eq("store_id", identity.store_id)
-      .eq("is_primary", false);
-    if (error) throw new Error("Erro ao remover unidade: " + error.message);
-    return { success: true };
-  });
+// CRUD de filiais/unidades consolidado na SSOT `src/services/multi-store.functions.ts`.
+// Este módulo mantém apenas governança de salas e modelo Condo Salon Partner.
 
 export const getCondoOperationsConfig = createServerFn({ method: "GET" }).handler(async () => {
   const db = getServerClient();

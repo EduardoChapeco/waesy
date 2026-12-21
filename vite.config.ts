@@ -510,6 +510,7 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/eventos/ticket-purchase-modal" },
   { subpath: "components/chat/copilot-project-knowledge-panel" },
   { subpath: "components/workspace/quick-store-editor-dialog" },
+  { subpath: "components/gifts/source-gifts-panel" },
 ];
 
 const isSsrClientOnlyComponent = createSsrClientOnlyMatcher(SSR_CLIENT_ONLY_COMPONENTS);

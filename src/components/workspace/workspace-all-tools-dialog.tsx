@@ -382,6 +382,8 @@ const SECTOR_TOOL_GROUPS: SectorGroup[] = [
     description: "Dados da loja, planos, chaves IA e integrações",
     tools: [
       { title: "Preferências e Empresa", path: "/workspace/configuracoes", icon: Settings },
+      { title: "Lojas e Unidades", path: "/workspace/lojas", icon: Store },
+      { title: "Franqueadora", path: "/workspace/franquia", icon: Building2 },
       { title: "Planos", path: "/workspace/configuracoes/planos", icon: Layers },
       { title: "Escolher Plano", path: "/workspace/configuracoes/planos/escolher", icon: Layers },
       { title: "Módulos & Add-ons", path: "/workspace/configuracoes/planos/modulos", icon: ShieldCheck },

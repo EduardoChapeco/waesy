@@ -13,12 +13,18 @@ interface CorporateEmailWorkspaceProps {
   storeId?: string;
   initialTab?: CorporateEmailTab;
   initialThreadId?: string;
+  initialCompose?: boolean;
+  initialComposeSubject?: string;
+  initialComposeBody?: string;
 }
 
 export function CorporateEmailWorkspace({
   storeId,
   initialTab = "inbox",
   initialThreadId,
+  initialCompose,
+  initialComposeSubject,
+  initialComposeBody,
 }: CorporateEmailWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<CorporateEmailTab>(initialTab);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -100,6 +106,9 @@ export function CorporateEmailWorkspace({
         <CorporateEmailInboxPane
           storeId={storeId}
           initialThreadId={initialThreadId}
+          initialCompose={initialCompose}
+          initialComposeSubject={initialComposeSubject}
+          initialComposeBody={initialComposeBody}
           onCountsChange={setCounts}
         />
       )}

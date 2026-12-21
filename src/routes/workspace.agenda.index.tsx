@@ -17,6 +17,7 @@ import { ManualAppointmentModal } from "@/components/booking/manual-appointment-
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import { ErrorState } from "@/components/state/states";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -318,7 +319,7 @@ function AdminAppointmentsPage() {
  );
  case "completed":
  return (
- <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 text-xs font-bold">
+ <Badge variant="outline" className="bg-success/10 text-success border-success/20 text-xs font-bold">
  Concluído
  </Badge>
  );
@@ -330,7 +331,7 @@ function AdminAppointmentsPage() {
  );
  case "cancelled":
  return (
- <Badge variant="outline" className="bg-rose-500/10 text-rose-600 border-rose-500/20 text-xs font-bold">
+ <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/20 text-xs font-bold">
  Cancelado
  </Badge>
  );
@@ -464,121 +465,246 @@ function AdminAppointmentsPage() {
           </Table>
         </div>
       ) : viewMode === "kanban" ? (
-        /* ── MODO KANBAN (FILA DE ATENDIMENTO) ── */
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-          {[
+        /* ── MODO KANBAN (FILA DE ATENDIMENTO CANÔNICO) ── */
+        <FullViewportKanban
+          columns={[
             {
-              id: "scheduled",
+              id: "confirmed",
               title: "Agendados",
-              description: "Aguardando chegada",
+              color: "var(--warning)",
+              headerMeta: <p className="text-2xs text-muted-foreground">Aguardando chegada</p>,
               items: appointments.filter((a: any) => a.status === "pending" || a.status === "confirmed"),
-              badgeClass: "bg-warning/10 text-warning-strong border-warning/20",
+              emptyState: (
+                <div className="py-8 text-center text-xs text-muted-foreground">
+                  Nenhum agendamento nesta fila
+                </div>
+              ),
+              renderItem: (appt: any) => {
+                const resourceName = appt.booking_resources?.name || "Geral";
+                return (
+                  <div
+                    key={appt.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData("text/waesy-kanban-id", appt.id);
+                      e.dataTransfer.setData("text/plain", appt.id);
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                    className="p-4 rounded-xl border border-border/60 bg-card shadow-2xs hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-bold text-xs text-foreground truncate">
+                        {appt.guest_name || "Cliente"}
+                      </span>
+                      <span className="text-xs font-mono font-bold text-muted-foreground shrink-0">
+                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "HH:mm") : ""}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {appt.booking_services?.title || "Serviço"} • {resourceName}
+                    </p>
+                    <div className="flex items-center gap-2 pt-1 border-t border-border/30">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md cursor-pointer focus-visible:ring-2"
+                        onClick={() => statusMutation.mutate({ id: appt.id, status: "checked_in" })}
+                      >
+                        Check-in Recepção
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-11 min-h-11 min-w-11 rounded-md cursor-pointer focus-visible:ring-2"
+                        onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })}
+                        title="Prontuário"
+                        aria-label={`Prontuário de ${appt.guest_name || "Cliente"}`}
+                      >
+                        <FileText className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              },
             },
             {
-              id: "reception",
+              id: "checked_in",
               title: "Na Recepção",
-              description: "Check-in realizado",
+              color: "var(--info)",
+              headerMeta: <p className="text-2xs text-muted-foreground">Check-in realizado</p>,
               items: appointments.filter((a: any) => a.status === "checked_in"),
-              badgeClass: "bg-info/10 text-info border-info/20",
+              emptyState: (
+                <div className="py-8 text-center text-xs text-muted-foreground">
+                  Nenhum agendamento nesta fila
+                </div>
+              ),
+              renderItem: (appt: any) => {
+                const resourceName = appt.booking_resources?.name || "Geral";
+                return (
+                  <div
+                    key={appt.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData("text/waesy-kanban-id", appt.id);
+                      e.dataTransfer.setData("text/plain", appt.id);
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                    className="p-4 rounded-xl border border-border/60 bg-card shadow-2xs hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-bold text-xs text-foreground truncate">
+                        {appt.guest_name || "Cliente"}
+                      </span>
+                      <span className="text-xs font-mono font-bold text-muted-foreground shrink-0">
+                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "HH:mm") : ""}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {appt.booking_services?.title || "Serviço"} • {resourceName}
+                    </p>
+                    <div className="flex items-center gap-2 pt-1 border-t border-border/30">
+                      <Button
+                        size="sm"
+                        className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2"
+                        onClick={() => statusMutation.mutate({ id: appt.id, status: "in_service" })}
+                      >
+                        Iniciar Atendimento
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-11 min-h-11 min-w-11 rounded-md cursor-pointer focus-visible:ring-2"
+                        onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })}
+                        title="Prontuário"
+                        aria-label={`Prontuário de ${appt.guest_name || "Cliente"}`}
+                      >
+                        <FileText className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              },
             },
             {
               id: "in_service",
               title: "Em Atendimento",
-              description: "Com especialista",
+              color: "var(--primary)",
+              headerMeta: <p className="text-2xs text-muted-foreground">Com especialista</p>,
               items: appointments.filter((a: any) => a.status === "in_service"),
-              badgeClass: "bg-primary/10 text-primary border-primary/20",
+              emptyState: (
+                <div className="py-8 text-center text-xs text-muted-foreground">
+                  Nenhum agendamento nesta fila
+                </div>
+              ),
+              renderItem: (appt: any) => {
+                const resourceName = appt.booking_resources?.name || "Geral";
+                return (
+                  <div
+                    key={appt.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData("text/waesy-kanban-id", appt.id);
+                      e.dataTransfer.setData("text/plain", appt.id);
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                    className="p-4 rounded-xl border border-border/60 bg-card shadow-2xs hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-bold text-xs text-foreground truncate">
+                        {appt.guest_name || "Cliente"}
+                      </span>
+                      <span className="text-xs font-mono font-bold text-muted-foreground shrink-0">
+                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "HH:mm") : ""}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {appt.booking_services?.title || "Serviço"} • {resourceName}
+                    </p>
+                    <div className="flex items-center gap-2 pt-1 border-t border-border/30">
+                      <Button
+                        size="sm"
+                        className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md bg-success hover:bg-success/90 text-success-foreground cursor-pointer focus-visible:ring-2"
+                        onClick={() => statusMutation.mutate({ id: appt.id, status: "completed", passId: appt.pass_id })}
+                      >
+                        Concluir Atendimento
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-11 min-h-11 min-w-11 rounded-md cursor-pointer focus-visible:ring-2"
+                        onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })}
+                        title="Prontuário"
+                        aria-label={`Prontuário de ${appt.guest_name || "Cliente"}`}
+                      >
+                        <FileText className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              },
             },
             {
               id: "completed",
               title: "Concluídos",
-              description: "Atendimento finalizado",
+              color: "var(--success)",
+              headerMeta: <p className="text-2xs text-muted-foreground">Atendimento finalizado</p>,
               items: appointments.filter((a: any) => a.status === "completed"),
-              badgeClass: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
-            },
-          ].map((col) => (
-            <div
-              key={col.id}
-              className="p-4 rounded-2xl border border-border/70 bg-card/60 flex flex-col space-y-3 min-h-96"
-            >
-              <div className="flex items-center justify-between pb-2 border-b border-border/40">
-                <div>
-                  <h4 className="text-sm font-bold text-foreground">{col.title}</h4>
-                  <p className="text-xs text-muted-foreground">{col.description}</p>
+              emptyState: (
+                <div className="py-8 text-center text-xs text-muted-foreground">
+                  Nenhum agendamento nesta fila
                 </div>
-                <Badge variant="outline" className={`text-xs font-bold font-mono px-2 py-1 rounded-full ${col.badgeClass}`}>
-                  {col.items.length}
-                </Badge>
-              </div>
-              <div className="space-y-2 flex-1 overflow-y-auto no-scrollbar">
-                {col.items.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-muted-foreground">
-                    Nenhum agendamento nesta fila
-                  </div>
-                ) : (
-                  col.items.map((appt: any) => {
-                    const resourceName = appt.booking_resources?.name || "Geral";
-                    return (
-                      <div
-                        key={appt.id}
-                        className="p-4 rounded-xl border border-border/60 bg-card shadow-2xs hover:border-primary/40 transition-colors space-y-2"
+              ),
+              renderItem: (appt: any) => {
+                const resourceName = appt.booking_resources?.name || "Geral";
+                return (
+                  <div
+                    key={appt.id}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData("text/waesy-kanban-id", appt.id);
+                      e.dataTransfer.setData("text/plain", appt.id);
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                    className="p-4 rounded-xl border border-border/60 bg-card shadow-2xs hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-bold text-xs text-foreground truncate">
+                        {appt.guest_name || "Cliente"}
+                      </span>
+                      <span className="text-xs font-mono font-bold text-muted-foreground shrink-0">
+                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "HH:mm") : ""}
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {appt.booking_services?.title || "Serviço"} • {resourceName}
+                    </p>
+                    <div className="flex items-center justify-end gap-2 pt-1 border-t border-border/30">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-11 min-h-11 min-w-11 rounded-md cursor-pointer focus-visible:ring-2"
+                        onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })}
+                        title="Prontuário"
+                        aria-label={`Prontuário de ${appt.guest_name || "Cliente"}`}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="font-bold text-xs text-foreground truncate">
-                            {appt.guest_name || "Cliente"}
-                          </span>
-                          <span className="text-xs font-mono font-bold text-muted-foreground shrink-0">
-                            {appt.scheduled_at ? format(new Date(appt.scheduled_at), "HH:mm") : ""}
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground truncate">
-                          {appt.booking_services?.title || "Serviço"} • {resourceName}
-                        </p>
-                        <div className="flex items-center gap-2 pt-1 border-t border-border/30">
-                          {appt.status === "pending" || appt.status === "confirmed" ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md cursor-pointer focus-visible:ring-2"
-                              onClick={() => statusMutation.mutate({ id: appt.id, status: "checked_in" })}
-                            >
-                              Check-in Recepção
-                            </Button>
-                          ) : appt.status === "checked_in" ? (
-                            <Button
-                              size="sm"
-                              className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2"
-                              onClick={() => statusMutation.mutate({ id: appt.id, status: "in_service" })}
-                            >
-                              Iniciar Atendimento
-                            </Button>
-                          ) : appt.status === "in_service" ? (
-                            <Button
-                              size="sm"
-                              className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-primary-foreground cursor-pointer focus-visible:ring-2"
-                              onClick={() => statusMutation.mutate({ id: appt.id, status: "completed", passId: appt.pass_id })}
-                            >
-                              Concluir Atendimento
-                            </Button>
-                          ) : null}
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="size-11 min-h-11 min-w-11 rounded-md cursor-pointer focus-visible:ring-2"
-                            onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })}
-                            title="Prontuário"
-                            aria-label={`Prontuário de ${appt.guest_name || "Cliente"}`}
-                          >
-                            <FileText className="size-4" />
-                          </Button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+                        <FileText className="size-4" />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              },
+            },
+          ]}
+          onDropItem={(apptId, targetStatus) => {
+            const appt = appointments.find((a: any) => a.id === apptId);
+            if (!appt || appt.status === targetStatus) return;
+            statusMutation.mutate({
+              id: appt.id,
+              status: targetStatus,
+              ...(targetStatus === "completed" ? { passId: appt.pass_id } : {}),
+            });
+          }}
+        />
       ) : (
         <>
  <div className="flex items-center justify-between gap-2 p-3 bg-card rounded-lg ">
@@ -751,7 +877,7 @@ function AdminAppointmentsPage() {
  )}`}
  target="_blank"
  rel="noopener noreferrer"
- className="size-11 min-h-11 min-w-11 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10 flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="size-11 min-h-11 min-w-11 rounded-lg text-success hover:text-success hover:bg-success/10 flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  title="Enviar Lembrete"
  >
  <MessageCircle className="size-3.5" />
@@ -760,7 +886,7 @@ function AdminAppointmentsPage() {
  <Button
  variant="ghost"
  size="icon"
- className="size-11 min-h-11 min-w-11 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ className="size-11 min-h-11 min-w-11 rounded-lg text-success hover:text-success hover:bg-success/10 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
  title="Abrir Cartão Digital 9:16 (WhatsApp)"
  onClick={() => handleOpenCompanion(appt, resourceName)}
  >
@@ -868,7 +994,7 @@ function AdminAppointmentsPage() {
  <DialogContent className="max-w-md p-0 overflow-hidden border-border bg-card rounded-lg sm:max-w-lg">
  <DialogHeader className="p-4 border-b border-border/70 bg-muted/30">
  <DialogTitle className="text-sm font-bold flex items-center gap-2">
- <Smartphone className="size-4 text-emerald-600" />
+ <Smartphone className="size-4 text-success" />
  Cartão Digital de Atendimento 9:16 (WhatsApp)
  </DialogTitle>
  </DialogHeader>

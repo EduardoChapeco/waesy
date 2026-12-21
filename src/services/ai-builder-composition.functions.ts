@@ -902,7 +902,7 @@ Público-alvo: "${input.targetAudience || 'Clientes exigentes'}"`,
       } catch (aiErr: any) {
         generationSource = "deterministic";
         aiFallbackReason = String(aiErr?.message || aiErr || "LLM fallback");
-        console.warn("[ai-builder-composition] Fallback para blueprint determinístico:", aiErr);
+        console.warn("[ai-builder-composition] Degraded fallback acionado:", aiErr);
         const fallback = composeAiArtifactDocument({
           briefing: input.briefing,
           storeName: input.storeName,
@@ -910,7 +910,14 @@ Público-alvo: "${input.targetAudience || 'Clientes exigentes'}"`,
           archetype: input.archetype,
           targetAudience: input.targetAudience,
         });
-        document = fallback.document;
+        document = {
+          ...fallback.document,
+          metadata: {
+            ...((fallback.document as any).metadata || {}),
+            degradedFallback: true,
+            llmError: aiFallbackReason,
+          },
+        } as any;
         rubric = fallback.rubric;
       }
 

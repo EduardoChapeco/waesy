@@ -2260,10 +2260,7 @@ export const BRANDED_APP_SECTIONS_REGISTRY: Record<
     defaultStyle: DEFAULT_STYLE_CLEAN,
     defaultConfig: {
       subtitle: "Deslize para explorar imagens em destaque",
-      cards: [
-        { id: "mg-1", title: "Destaque 1", subtitle: "Adicione foto e legenda no inspetor" },
-        { id: "mg-2", title: "Destaque 2", subtitle: "Adicione foto e legenda no inspetor" },
-      ],
+      cards: [],
     },
   },
   mixed_media_spotlight: {
@@ -2282,8 +2279,8 @@ export const BRANDED_APP_SECTIONS_REGISTRY: Record<
     supportsCta: true,
     defaultStyle: DEFAULT_STYLE_CLEAN,
     defaultConfig: {
-      badge: "Em Destaque",
-      subtitle: "Adicione um vídeo ou imagem, escreva sua chamada e direcione o cliente para a ação principal.",
+      badge: "",
+      subtitle: "",
       ctaLabel: "Saiba Mais",
     },
   },
@@ -2303,10 +2300,7 @@ export const BRANDED_APP_SECTIONS_REGISTRY: Record<
     supportsCta: true,
     defaultStyle: DEFAULT_STYLE_HERO,
     defaultConfig: {
-      cards: [
-        { id: "es-1", tag: "Destaque", title: "Experiência Personalizada", subtitle: "Configure cada slide com imagem, texto e link." },
-        { id: "es-2", tag: "Novidade", title: "Atendimento Consultivo", subtitle: "Converse direto com nossa equipe pelo app." },
-      ],
+      cards: [],
     },
   },
   video_story_reel: {
@@ -2325,10 +2319,8 @@ export const BRANDED_APP_SECTIONS_REGISTRY: Record<
     supportsCta: true,
     defaultStyle: DEFAULT_STYLE_CLEAN,
     defaultConfig: {
-      subtitle: "Conteúdo em vídeo para inspirar e apresentar detalhes reais",
-      cards: [
-        { id: "vr-1", title: "Vídeo 1", subtitle: "Informe a URL de um vídeo .mp4" },
-      ],
+      subtitle: "",
+      cards: [],
     },
   },
 };

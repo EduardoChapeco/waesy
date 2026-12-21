@@ -2990,14 +2990,7 @@ export const publishBuilderVersion = createServerFn({ method: "POST" })
       const docStoreId = (version as any)?.experience_documents?.store_id;
       const storeId = await resolveStoreContext(identity, docStoreId, version.document_id);
 
-      // 2. Arquiva versões publicadas anteriores do mesmo documento
-      await db
-        .from("experience_versions")
-        .update({ status: "archived" })
-        .eq("document_id", version.document_id)
-        .eq("status", "published");
-
-      // 3. Substitui os nós desta versão de forma atômica com ordenação topológica
+      // 2. Salva os nós desta versão PRIMEIRO (preserva a versão publicada anterior caso falhe)
       const nodesToInsert = input.nodes.map((node: any) => ({
         id: node.id,
         version_id: input.version_id,
@@ -3042,11 +3035,26 @@ export const publishBuilderVersion = createServerFn({ method: "POST" })
       });
 
       if (rpcError) {
-        await db.from("experience_nodes").delete().eq("version_id", input.version_id);
+        const { error: delError } = await db.from("experience_nodes").delete().eq("version_id", input.version_id);
+        if (delError) {
+          throw new Error(`Falha ao preparar nós da versão para publicação: ${delError.message}`);
+        }
         if (sortedNodes.length > 0) {
           const { error: insError } = await db.from("experience_nodes").insert(sortedNodes);
           if (insError) throw insError;
         }
+      }
+
+      // 3. Arquiva versões publicadas anteriores somente após os nós novos estarem confirmados
+      const { error: archiveError } = await db
+        .from("experience_versions")
+        .update({ status: "archived" })
+        .eq("document_id", version.document_id)
+        .eq("status", "published")
+        .neq("id", input.version_id);
+
+      if (archiveError) {
+        throw new Error(`Falha ao arquivar versão publicada anterior: ${archiveError.message}`);
       }
 
       // 4. Marca esta versão como published

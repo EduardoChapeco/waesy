@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
 import { KanbanColumnCustomizerModal } from "@/components/workspace/kanban/kanban-column-customizer-modal";
+import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import {
   KanbanStageNavigatorBar,
   KanbanEdgeScrollControls,
@@ -50,9 +51,9 @@ const STATUS_CONFIG: Record<
   { label: string; variant: "default" | "secondary" | "destructive" | "outline"; icon: any; color: string }
 > = {
   draft: { label: "Rascunho", variant: "outline", icon: FileText, color: "border-border text-muted-foreground" },
-  sent: { label: "Enviado", variant: "secondary", icon: Send, color: "border-blue-500/30 text-blue-600 dark:text-blue-400 bg-blue-500/10" },
+  sent: { label: "Enviado", variant: "secondary", icon: Send, color: "border-info/30 text-info bg-info/10" },
   negotiating: { label: "Em Negociação", variant: "secondary", icon: Clock, color: "border-warning/30 text-warning-strong  bg-warning/10" },
-  approved: { label: "Aprovado", variant: "default", icon: CheckCircle2, color: "border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10" },
+  approved: { label: "Aprovado", variant: "default", icon: CheckCircle2, color: "border-success/30 text-success bg-success/10" },
   rejected: { label: "Recusado", variant: "destructive", icon: XCircle, color: "border-destructive/30 text-destructive bg-destructive/10" },
   expired: { label: "Expirado", variant: "destructive", icon: AlertTriangle, color: "border-destructive/30 text-destructive bg-destructive/10" },
   converted: { label: "Convertido em Pedido", variant: "default", icon: CheckCircle2, color: "border-primary/30 text-primary bg-primary/10" },
@@ -70,11 +71,11 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 const KANBAN_COLUMNS = [
-  { id: "draft", title: "Rascunhos e Leads", statuses: ["draft"], color: "bg-blue-500" },
-  { id: "sent", title: "Enviados", statuses: ["sent"], color: "bg-indigo-500" },
+  { id: "draft", title: "Rascunhos e Leads", statuses: ["draft"], color: "bg-info" },
+  { id: "sent", title: "Enviados", statuses: ["sent"], color: "bg-primary" },
   { id: "negotiating", title: "Em Negociação", statuses: ["negotiating"], color: "bg-warning" },
-  { id: "won", title: "Ganhos / Fechados", statuses: ["approved", "converted"], color: "bg-emerald-500" },
-  { id: "rejected", title: "Recusados / Expirados", statuses: ["rejected", "expired"], color: "bg-rose-500" },
+  { id: "won", title: "Ganhos / Fechados", statuses: ["approved", "converted"], color: "bg-success" },
+  { id: "rejected", title: "Recusados / Expirados", statuses: ["rejected", "expired"], color: "bg-destructive" },
 ];
 
 function QuotesListPage() {
@@ -269,179 +270,114 @@ function QuotesListPage() {
       )}
 
       {!isLoading && !isError && quotes.length > 0 && viewMode === "kanban" && (
-        <div className="flex flex-col gap-3 flex-1 min-h-0 sm:overflow-hidden">
-          <KanbanStageNavigatorBar
-            className="shrink-0"
-            stages={visibleStages.map((col: any, idx: number) => {
-              const allVisibleStatuses = new Set(visibleStages.flatMap((c: any) => c.statuses || []));
-              const count = quotes.filter((q: QuoteSummaryDTO) =>
-                col.statuses.includes(q.status) || (idx === 0 && !allVisibleStatuses.has(q.status)),
-              ).length;
-              return {
-                id: col.id,
-                label: col.title,
-                count,
-                color: getKanbanColumnDotClass(col.color),
-              };
-            })}
-            onSelectStage={(stageId) => scrollToColumn(stageId)}
-            canScrollLeft={canScrollLeft}
-            canScrollRight={canScrollRight}
-            onScrollLeft={() => scrollByStep("left")}
-            onScrollRight={() => scrollByStep("right")}
-          />
-          <div className="relative flex-1 min-h-0 flex w-full">
-            <KanbanEdgeScrollControls
-              canScrollLeft={canScrollLeft}
-              canScrollRight={canScrollRight}
-              onScrollLeft={() => scrollByStep("left")}
-              onScrollRight={() => scrollByStep("right")}
-            />
-            <div
-              ref={scrollContainerRef}
-              className="flex gap-4 items-stretch pb-2 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban scroll-smooth flex-1 min-h-0 select-none waesy-kanban-strip"
-            >
-            {visibleStages.map((col: any, colIdx: number) => {
-              const allVisibleStatuses = new Set(visibleStages.flatMap((c: any) => c.statuses || []));
-              const colQuotes = quotes.filter(
-                (q: QuoteSummaryDTO) =>
-                  col.statuses.includes(q.status) || (colIdx === 0 && !allVisibleStatuses.has(q.status)),
-              );
-              const colTotalCents = colQuotes.reduce((acc: number, q: QuoteSummaryDTO) => acc + q.total_cents, 0);
-              const isDragOver = dragOverColumnId === col.id;
-
-              return (
-                <div
-                  key={col.id}
-                  data-kanban-col={col.id}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = "move";
-                  if (dragOverColumnId !== col.id) setDragOverColumnId(col.id);
-                }}
-                onDragLeave={(e) => {
-                  if (dragOverColumnId === col.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
-                    setDragOverColumnId(null);
-                  }
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOverColumnId(null);
-                  const droppedId = e.dataTransfer.getData("text/plain") || draggingQuoteId;
-                  setDraggingQuoteId(null);
-                  if (!droppedId) return;
-                  const targetQuote = quotes.find((q: QuoteSummaryDTO) => q.id === droppedId);
-                  if (!targetQuote || col.statuses.includes(targetQuote.status)) return;
-                  if (col.id === "sent" || col.id === "negotiating" || col.id === "rejected") {
-                    updateStatusMutation.mutate({ quote_id: droppedId, status: col.id });
-                  } else {
-                    toast.info("Aprovação ou reabertura é realizada nos detalhes do orçamento.");
-                  }
-                }}
-                className={cn(
-                  "border border-border/50 bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col w-78 min-w-78 sm:w-83 sm:min-w-83 shrink-0 min-h-96 sm:min-h-0 sm:h-full overflow-hidden transition-colors motion-reduce:transition-none",
-                  isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5"
-                )}
-              >
-                {/* Header da Coluna */}
-                <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-foreground">{col.title}</span>
-                    <Badge variant="secondary" className="text-2xs font-mono px-2 py-0 h-5 rounded-md border border-border/50 bg-background/80 text-muted-foreground tabular-nums">
-                      {colQuotes.length}
-                    </Badge>
-                  </div>
-                  <span className="text-xs font-mono font-semibold text-muted-foreground tabular-nums">
-                    {formatMoney(colTotalCents)}
-                  </span>
-                </div>
-
-                {/* Cards com scroll interno */}
-                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
-                  {colQuotes.length === 0 ? (
-                    <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
-                      Sem orçamentos
-                    </div>
-                  ) : (
-                    colQuotes.map((q: QuoteSummaryDTO) => (
-                      <div
-                        key={q.id}
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.setData("text/plain", q.id);
-                          e.dataTransfer.effectAllowed = "move";
-                          setDraggingQuoteId(q.id);
-                        }}
-                        onDragEnd={() => {
-                          setDraggingQuoteId(null);
-                          setDragOverColumnId(null);
-                        }}
-                        className={cn(
-                          "bg-card rounded-2xl p-4 space-y-2 transition-colors group cursor-grab active:cursor-grabbing overflow-hidden min-w-0",
-                          draggingQuoteId === q.id && "opacity-50 ring-2 ring-primary/40"
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <Link
-                            to="/workspace/orcamentos/$id"
-                            params={{ id: q.id }}
-                            className="text-xs font-mono font-bold text-foreground hover:text-primary transition-colors"
-                          >
-                            {q.quote_number}
-                          </Link>
-                          <StatusBadge status={q.status} />
-                        </div>
-
-                        <p className="text-xs text-muted-foreground truncate">
-                          {q.customer_name ?? q.customer_email ?? "Cliente não informado"}
-                        </p>
-
-                        <div className="flex items-center justify-between pt-1 border-t border-border/40 text-xs">
-                          <span className="font-bold text-foreground font-mono tabular-nums">
-                            {formatMoney(q.total_cents)}
-                          </span>
-                          <span className="text-muted-foreground text-xs">
-                            {formatRelativeTime(q.updated_at)}
-                          </span>
-                        </div>
-
-                        {/* Ações Rápidas de Estágio */}
-                        <div className="flex items-center justify-end gap-2 pt-1">
-                          {q.status === "draft" && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={updateStatusMutation.isPending}
-                              onClick={() => updateStatusMutation.mutate({ quote_id: q.id, status: "sent" })}
-                              className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs font-medium rounded-lg border-primary/30 gap-1 text-primary hover:text-primary hover:bg-primary/10"
-                            >
-                              <span>Enviar</span>
-                              <ArrowRight className="size-3" />
-                            </Button>
-                          )}
-                          {q.status === "sent" && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={updateStatusMutation.isPending}
-                              onClick={() => updateStatusMutation.mutate({ quote_id: q.id, status: "negotiating" })}
-                              className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs font-medium rounded-lg border-warning/30 gap-1 text-warning-strong hover:text-warning-strong hover:bg-warning/10"
-                            >
-                              <span>Negociar</span>
-                              <ArrowRight className="size-3" />
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
+        <FullViewportKanban
+          fitViewport
+          columnWidthClass="w-78 min-w-78 sm:w-83 sm:min-w-83"
+          columns={visibleStages.map((col: any, colIdx: number) => {
+            const allVisibleStatuses = new Set(visibleStages.flatMap((c: any) => c.statuses || []));
+            const colQuotes = quotes.filter(
+              (q: QuoteSummaryDTO) =>
+                col.statuses.includes(q.status) || (colIdx === 0 && !allVisibleStatuses.has(q.status)),
             );
+            const colTotalCents = colQuotes.reduce((acc: number, q: QuoteSummaryDTO) => acc + q.total_cents, 0);
+
+            return {
+              id: col.id,
+              title: col.title,
+              color: col.color,
+              items: colQuotes,
+              headerAction: (
+                <span className="text-xs font-mono font-semibold text-muted-foreground tabular-nums">
+                  {formatMoney(colTotalCents)}
+                </span>
+              ),
+              emptyState: <span>Sem orçamentos</span>,
+              renderItem: (q: QuoteSummaryDTO) => (
+                <div
+                  key={q.id}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.setData("text/waesy-kanban-id", q.id);
+                    e.dataTransfer.setData("text/plain", q.id);
+                    e.dataTransfer.effectAllowed = "move";
+                    setDraggingQuoteId(q.id);
+                  }}
+                  onDragEnd={() => {
+                    setDraggingQuoteId(null);
+                    setDragOverColumnId(null);
+                  }}
+                  className={cn(
+                    "bg-card rounded-2xl p-4 space-y-2 transition-colors group cursor-grab active:cursor-grabbing overflow-hidden min-w-0",
+                    draggingQuoteId === q.id && "opacity-50 ring-2 ring-primary/40",
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <Link
+                      to="/workspace/orcamentos/$id"
+                      params={{ id: q.id }}
+                      className="text-xs font-mono font-bold text-foreground hover:text-primary transition-colors"
+                    >
+                      {q.quote_number}
+                    </Link>
+                    <StatusBadge status={q.status} />
+                  </div>
+
+                  <p className="text-xs text-muted-foreground truncate">
+                    {q.customer_name ?? q.customer_email ?? "Cliente não informado"}
+                  </p>
+
+                  <div className="flex items-center justify-between pt-1 border-t border-border/40 text-xs">
+                    <span className="font-bold text-foreground font-mono tabular-nums">
+                      {formatMoney(q.total_cents)}
+                    </span>
+                    <span className="text-muted-foreground text-xs">
+                      {formatRelativeTime(q.updated_at)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    {q.status === "draft" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={updateStatusMutation.isPending}
+                        onClick={() => updateStatusMutation.mutate({ quote_id: q.id, status: "sent" })}
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs font-medium rounded-lg border-primary/30 gap-1 text-primary hover:text-primary hover:bg-primary/10"
+                      >
+                        <span>Enviar</span>
+                        <ArrowRight className="size-3" />
+                      </Button>
+                    )}
+                    {q.status === "sent" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={updateStatusMutation.isPending}
+                        onClick={() => updateStatusMutation.mutate({ quote_id: q.id, status: "negotiating" })}
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 text-xs font-medium rounded-lg border-warning/30 gap-1 text-warning-strong hover:text-warning-strong hover:bg-warning/10"
+                      >
+                        <span>Negociar</span>
+                        <ArrowRight className="size-3" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ),
+            };
           })}
-            </div>
-          </div>
-        </div>
+          onDropItem={(droppedId, targetColId) => {
+            setDraggingQuoteId(null);
+            setDragOverColumnId(null);
+            const col = visibleStages.find((c: any) => c.id === targetColId);
+            const targetQuote = quotes.find((q: QuoteSummaryDTO) => q.id === droppedId);
+            if (!col || !targetQuote || col.statuses.includes(targetQuote.status)) return;
+            if (targetColId === "sent" || targetColId === "negotiating" || targetColId === "rejected") {
+              updateStatusMutation.mutate({ quote_id: droppedId, status: targetColId });
+            } else {
+              toast.info("Aprovação ou reabertura é realizada nos detalhes do orçamento.");
+            }
+          }}
+        />
       )}
 
       {/* ── 3. Painel de Métricas / Dashboard Sob Demanda ── */}
@@ -525,7 +461,7 @@ function QuotesListPage() {
               label: "Aprovados / Convertidos",
               value: approvedCount,
               total: Math.max(quotes.length, 1),
-              color: "bg-emerald-500",
+              color: "bg-success",
             },
             {
               label: "Em Negociação",
@@ -537,13 +473,13 @@ function QuotesListPage() {
               label: "Enviados",
               value: sentCount,
               total: Math.max(quotes.length, 1),
-              color: "bg-sky-500",
+              color: "bg-info",
             },
             {
               label: "Rascunhos",
               value: draftCount,
               total: Math.max(quotes.length, 1),
-              color: "bg-slate-400",
+              color: "bg-muted-foreground",
             },
           ],
         }}
