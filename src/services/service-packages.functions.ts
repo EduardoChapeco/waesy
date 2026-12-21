@@ -222,6 +222,37 @@ function addBillingCycleToDate(base: Date, cycle: string): Date {
   return next;
 }
 
+function extractSortedProductMediaUrls(product: any): string[] {
+  const media = Array.isArray(product?.product_media) ? [...product.product_media] : [];
+  return media
+    .sort((a: any, b: any) => Number(a?.sort_order ?? 0) - Number(b?.sort_order ?? 0))
+    .map((m: any) => String(m?.url || "").trim())
+    .filter(Boolean);
+}
+
+export function normalizePackageProductsMedia<T = any>(pkg: T): T {
+  if (!pkg || typeof pkg !== "object") return pkg;
+  const raw = pkg as any;
+  if (Array.isArray(raw.service_package_items)) {
+    const items = [...raw.service_package_items]
+      .sort((a: any, b: any) => Number(a?.sort_order || 0) - Number(b?.sort_order || 0))
+      .map((item: any) => {
+        if (!item?.products) return item;
+        const urls = extractSortedProductMediaUrls(item.products);
+        return {
+          ...item,
+          products: {
+            ...item.products,
+            images: urls,
+            image_url: urls[0] || null,
+          },
+        };
+      });
+    return { ...raw, service_package_items: items } as T;
+  }
+  return pkg;
+}
+
 const PACKAGE_SELECT_QUERY = `
   id,
   store_id,
@@ -293,7 +324,10 @@ const PACKAGE_SELECT_QUERY = `
       slug,
       description,
       price_cents,
-      images
+      product_media (
+        url,
+        sort_order
+      )
     )
   )
 `;
@@ -327,7 +361,7 @@ export const listPublicStorePackages = createServerFn({ method: "GET" })
 
       const { data: rows, error } = await query;
       if (error) throw error;
-      return rows || [];
+      return (rows || []).map((row: any) => normalizePackageProductsMedia(row));
     } catch (e: any) {
       console.error("[service-packages] listPublicStorePackages error:", e);
       return [];
@@ -373,8 +407,8 @@ export const getPublicPackageBySlugOrId = createServerFn({ method: "GET" })
         .limit(4);
 
       return {
-        package: pkg,
-        related: related || [],
+        package: normalizePackageProductsMedia(pkg),
+        related: (related || []).map((row: any) => normalizePackageProductsMedia(row)),
       };
     } catch (e: any) {
       console.error("[service-packages] getPublicPackageBySlugOrId error:", e);
@@ -525,12 +559,7 @@ export const listWorkspacePackages = createServerFn({ method: "GET" }).handler(a
     .order("created_at", { ascending: false });
 
   if (error) throw new Error(error.message);
-  return (packages || []).map((pkg: any) => {
-    if (Array.isArray(pkg.service_package_items)) {
-      pkg.service_package_items.sort((a: any, b: any) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
-    }
-    return pkg;
-  });
+  return (packages || []).map((pkg: any) => normalizePackageProductsMedia(pkg));
 });
 
 /**
@@ -545,16 +574,24 @@ export const listWorkspaceProductsForCombo = createServerFn({ method: "GET" }).h
   const supabase = getServerClient();
   const { data, error } = await supabase
     .from("products")
-    .select("id, title, price_cents, images, status")
+    .select("id, title, price_cents, status, product_media ( url, sort_order )")
     .eq("store_id", storeId)
     .order("title", { ascending: true })
     .limit(200);
 
   if (error) {
     console.warn("[listWorkspaceProductsForCombo] Erro:", error.message);
-    return [];
+    throw new Error(`Erro ao carregar produtos para combo: ${error.message}`);
   }
-  return (data || []).map((p: any) => ({ ...p, name: p.title }));
+  return (data || []).map((p: any) => {
+    const urls = extractSortedProductMediaUrls(p);
+    return {
+      ...p,
+      name: p.title,
+      images: urls,
+      image_url: urls[0] || null,
+    };
+  });
 });
 
 /**
@@ -1414,8 +1451,8 @@ export const listPackageRecurrences = createServerFn({ method: "GET" })
 
     const { data: rows, error } = await q.order("next_billing_date", { ascending: true });
     if (error) {
-      console.warn("[listPackageRecurrences] Erro:", error.message);
-      return [];
+      console.error("[listPackageRecurrences] Erro:", error.message);
+      throw new Error(`Erro ao carregar assinaturas mensais: ${error.message}`);
     }
     return rows || [];
   });
