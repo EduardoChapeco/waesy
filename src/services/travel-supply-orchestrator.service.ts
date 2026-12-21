@@ -780,43 +780,75 @@ export async function getRoutePriceStatistics(params: {
 
 export async function revalidateOfferPricing(params: {
   offerSnapshotId: string;
-  currentNetCents: number;
+  currentNetCents?: number;
+  currentSellingTotalCents?: number;
 }): Promise<{
   isPriceChanged: boolean;
   deltaCents: number;
   previousPriceCents: number;
   newPriceCents: number;
   requiresReapproval: boolean;
+  comparisonBasis: "net" | "selling" | "unverified";
 }> {
   const supabase = getServerClient();
   const { data: snapshot } = await supabase
     .from("travel_offer_snapshots")
-    .select("total_amount_cents, expires_at")
+    .select("net_amount_cents, total_amount_cents, expires_at")
     .eq("id", params.offerSnapshotId)
     .single();
 
+  const incomingSelling =
+    typeof params.currentSellingTotalCents === "number" &&
+    Number.isFinite(params.currentSellingTotalCents)
+      ? Math.round(params.currentSellingTotalCents)
+      : null;
+  const incomingNet =
+    typeof params.currentNetCents === "number" && Number.isFinite(params.currentNetCents)
+      ? Math.round(params.currentNetCents)
+      : null;
+
   if (!snapshot) {
+    const fallbackVal = incomingSelling ?? incomingNet ?? 0;
     return {
       isPriceChanged: false,
       deltaCents: 0,
-      previousPriceCents: params.currentNetCents,
-      newPriceCents: params.currentNetCents,
-      requiresReapproval: false,
+      previousPriceCents: fallbackVal,
+      newPriceCents: fallbackVal,
+      requiresReapproval: true,
+      comparisonBasis: "unverified",
     };
   }
 
-  const prev = Number(snapshot.total_amount_cents);
-  const delta = params.currentNetCents - prev;
+  // Compara sempre na mesma base (selling vs selling ou net vs net) — nunca net vs selling.
+  let prev = 0;
+  let next = 0;
+  let comparisonBasis: "net" | "selling" | "unverified" = "unverified";
+  if (incomingSelling !== null && snapshot.total_amount_cents != null) {
+    prev = Number(snapshot.total_amount_cents);
+    next = incomingSelling;
+    comparisonBasis = "selling";
+  } else if (incomingNet !== null && snapshot.net_amount_cents != null) {
+    prev = Number(snapshot.net_amount_cents);
+    next = incomingNet;
+    comparisonBasis = "net";
+  } else {
+    prev = Number(snapshot.total_amount_cents ?? snapshot.net_amount_cents ?? 0);
+    next = incomingSelling ?? incomingNet ?? prev;
+    comparisonBasis = "unverified";
+  }
+
+  const delta = next - prev;
   const isChanged = Math.abs(delta) > 0;
-  // Se o preço subiu mais que 5% ou expirou, exige re-aprovação formal
   const isExpired = new Date(snapshot.expires_at).getTime() < Date.now();
-  const requiresReapproval = isExpired || delta > prev * 0.05;
+  // Sem tolerância silenciosa de aumento: qualquer mudança, expiração ou base não verificável exige confirmação.
+  const requiresReapproval = isExpired || isChanged || comparisonBasis === "unverified";
 
   return {
     isPriceChanged: isChanged,
     deltaCents: delta,
     previousPriceCents: prev,
-    newPriceCents: params.currentNetCents,
+    newPriceCents: next,
     requiresReapproval,
+    comparisonBasis,
   };
 }

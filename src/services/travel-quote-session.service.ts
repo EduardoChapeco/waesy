@@ -8,6 +8,18 @@ async function sha256Hex(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+export function canonicalizeJsonForHash(value: unknown): string {
+  if (value === null || value === undefined) return "null";
+  if (typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalizeJsonForHash(item)).join(",")}]`;
+  }
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalizeJsonForHash(v)}`).join(",")}}`;
+}
+
 export async function createCanonicalQuoteSession(params: {
   agencyId: string;
   companyId?: string | null;
@@ -18,7 +30,7 @@ export async function createCanonicalQuoteSession(params: {
   payload: Record<string, unknown>;
 }): Promise<string> {
   const supabase = getServerClient();
-  const searchPayloadJson = JSON.stringify(params.payload);
+  const searchPayloadJson = canonicalizeJsonForHash(params.payload);
   const searchPayloadHash = await sha256Hex(searchPayloadJson);
   const { data, error } = await supabase
     .from("travel_quote_sessions")
@@ -88,6 +100,19 @@ export async function persistCanonicalOfferSnapshots(params: {
       );
     }
 
+    const netRaw = offer.pricing.net_amount_cents;
+    const taxRaw = offer.pricing.tax_amount_cents;
+    const feeRaw =
+      offer.pricing.supplier_fee_cents != null || offer.pricing.service_fee_cents != null
+        ? (Number(offer.pricing.supplier_fee_cents) || 0) +
+          (Number(offer.pricing.service_fee_cents) || 0)
+        : null;
+    const markupRaw = offer.pricing.agency_markup_cents;
+    const currency = typeof offer.pricing.currency === "string" ? offer.pricing.currency.trim() : "";
+    if (!currency) {
+      throw new Error("O provedor retornou uma oferta sem moeda explícita.");
+    }
+
     return {
       quote_session_id: params.quoteSessionId,
       provider_code: offer.provider_code,
@@ -99,16 +124,13 @@ export async function persistCanonicalOfferSnapshots(params: {
         typeof offer.details.departure_date === "string" ? offer.details.departure_date : null,
       travel_end_date:
         typeof offer.details.return_date === "string" ? offer.details.return_date : null,
-      net_amount_cents: Math.max(0, Number(offer.pricing.net_amount_cents) || 0),
-      tax_amount_cents: Math.max(0, Number(offer.pricing.tax_amount_cents) || 0),
-      fee_amount_cents: Math.max(
-        0,
-        (Number(offer.pricing.supplier_fee_cents) || 0) +
-          (Number(offer.pricing.service_fee_cents) || 0),
-      ),
-      markup_amount_cents: Math.max(0, Number(offer.pricing.agency_markup_cents) || 0),
+      net_amount_cents: typeof netRaw === "number" && Number.isFinite(netRaw) ? Math.max(0, netRaw) : null,
+      tax_amount_cents: typeof taxRaw === "number" && Number.isFinite(taxRaw) ? Math.max(0, taxRaw) : null,
+      fee_amount_cents: typeof feeRaw === "number" && Number.isFinite(feeRaw) ? Math.max(0, feeRaw) : null,
+      markup_amount_cents:
+        typeof markupRaw === "number" && Number.isFinite(markupRaw) ? Math.max(0, markupRaw) : null,
       total_amount_cents: totalAmountCents,
-      currency: offer.pricing.currency || "BRL",
+      currency,
       fare_family: offer.rules.fare_family || null,
       baggage_included: offer.rules.baggage_allowance || null,
       cancellation_rule_summary: offer.rules.cancellation_policy || null,
@@ -136,7 +158,7 @@ export async function finalizeCanonicalQuoteSession(params: {
   providerCount: number;
   successfulProviderCount: number;
   failedProviderCount: number;
-  status: "completed" | "failed";
+  status: "completed" | "partial" | "empty" | "failed" | "cancelled" | "superseded";
 }): Promise<void> {
   const { error } = await getServerClient()
     .from("travel_quote_sessions")

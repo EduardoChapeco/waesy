@@ -31,6 +31,7 @@ import {
 import { mineHotelStructuredData } from "@/services/hotel-mining.functions";
 import { lookupHotelCnpjOfficial } from "@/services/travel-catalog.functions";
 import { slugifyHotelName } from "@/lib/data/hotels-resorts-catalog";
+import { GlobalCatalogMinerPanel } from "@/components/admin/GlobalCatalogMinerPanel";
 
 interface MasterHotelRoomForm {
   id: string;
@@ -391,6 +392,8 @@ function AdminMasterHotelsPage() {
           })}
         </div>
       )}
+
+      <GlobalCatalogMinerPanel onCommitted={() => void reloadHotels(search)} />
 
       {/* Drawer de Edição Master */}
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
