@@ -1118,22 +1118,24 @@ export function TravelPackageWebPageSection({
       />
 
       <Dialog open={pdfPreviewOpen} onOpenChange={setPdfPreviewOpen}>
-        <DialogContent className="max-w-4xl max-h-dvh overflow-y-auto pt-safe-modal">
-          <DialogHeader className="flex flex-row items-center justify-between gap-2">
-            <DialogTitle className="text-sm font-bold">
+        <DialogContent size="screen" className="flex flex-col p-0 bg-background overflow-hidden">
+          <DialogHeader className="px-4 py-3 pr-16 border-b border-border bg-muted/40 flex-row items-center justify-between gap-2 space-y-0 mb-0 shrink-0">
+            <DialogTitle className="text-sm font-bold truncate">
               Lâmina PDF do Pacote — {productTitle || "Prévia"}
             </DialogTitle>
             <Button
               type="button"
               onClick={() => window.print()}
-              className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring shrink-0"
             >
               <Printer className="size-4" />
               <span>Imprimir / Salvar PDF</span>
             </Button>
           </DialogHeader>
-          <div className="pt-2">
-            <ProposalCanvasRenderer proposal={previewProposal} />
+          <div className="flex-1 min-h-0 overflow-y-auto bg-muted/20 p-3 sm:p-6">
+            <div className="max-w-5xl mx-auto w-full">
+              <ProposalCanvasRenderer proposal={previewProposal} />
+            </div>
           </div>
         </DialogContent>
       </Dialog>

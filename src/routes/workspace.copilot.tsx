@@ -13,8 +13,8 @@ import {
   type VerticalAccessCheckResult,
 } from "@/lib/architecture/vertical-entitlement";
 import { useCopilotSession } from "@/hooks/use-copilot-session";
-import { ManusComputerDrawer } from "@/components/chat/manus-computer-drawer";
-import { ManusTaskTelemetrySheet } from "@/components/chat/manus-task-telemetry-sheet";
+import { ManusComputerDrawer } from "@/components/chat/copilot-computer-drawer";
+import { ManusTaskTelemetrySheet } from "@/components/chat/copilot-task-telemetry-sheet";
 import type { BackgroundTaskItem } from "@/components/chat/copilot-background-tasks-drawer";
 import { Button } from "@/components/ui/button";
 

@@ -1,348 +1,615 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
-import { Megaphone, Plus, Trash2, ExternalLink, Sliders, CheckCircle2, Loader2, Building2, Eye, MousePointerClick, TrendingUp, Share2, Copy, Video, Star, Link2 } from "lucide-react";
+import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import {
+  BarChart3,
+  Building2,
+  DollarSign,
+  ExternalLink,
+  Eye,
+  LayoutGrid,
+  Layers,
+  Link2,
+  List,
+  Megaphone,
+  MousePointerClick,
+  Plus,
+  Share2,
+  TrendingUp,
+} from "lucide-react";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { ImageUpload } from "@/components/ui/image-upload";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { listWorkspaceSponsors, createSponsor, updateSponsor, deleteSponsor, type SponsorDTO } from "@/services/news.functions";
+import { Switch } from "@/components/ui/switch";
+import { SponsorFormDialog } from "@/components/marketing/sponsors/SponsorFormDialog";
+import { SponsorDossierSheet } from "@/components/marketing/sponsors/SponsorDossierSheet";
+import {
+  deleteSponsorFullFn,
+  getSponsorsSuperPanelFn,
+  toggleSponsorActiveFn,
+  type SponsorFullDTO,
+  type SponsorsSuperPanelSummaryDTO,
+} from "@/services/sponsors.functions";
+import {
+  SPONSOR_CONTRACT_STATUSES,
+  SPONSOR_TIERS,
+  calculateSponsorRoiMetrics,
+  formatCurrencyBRL,
+  getContractStatusLabel,
+  getTierLabel,
+} from "@/lib/sponsors/sponsor-constants";
 import { toast } from "sonner";
+
+const EMPTY_SUMMARY: SponsorsSuperPanelSummaryDTO = {
+  sponsors: [],
+  kpis: {
+    totalSponsors: 0,
+    activeSponsors: 0,
+    totalInvestmentCents: 0,
+    totalImpressions: 0,
+    totalClicks: 0,
+    avgCtrPercent: 0,
+    avgCpmBRL: null,
+    avgCpcBRL: null,
+    totalCreatives: 0,
+  },
+};
 
 export const Route = createFileRoute("/workspace/marketing/patrocinadores")({
   head: () => ({ meta: [{ title: "Patrocinadores | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const sponsors = await listWorkspaceSponsors().catch(() => []);
-      return { sponsors };
+      const summary = await getSponsorsSuperPanelFn().catch(() => EMPTY_SUMMARY);
+      return { summary };
     } catch (err) {
       console.error("[loader:workspace.marketing.patrocinadores] Unhandled loader error:", err);
-      return { sponsors: [] };
+      return { summary: EMPTY_SUMMARY };
     }
   },
   component: WorkspacePatrocinadoresPage,
 });
 
 function WorkspacePatrocinadoresPage() {
-  const { sponsors: initialSponsors } = ((Route.useLoaderData?.() as any) || {});
-  const [sponsors, setSponsors] = useState<SponsorDTO[]>(initialSponsors || []);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const loaderData = (Route.useLoaderData?.() as { summary?: SponsorsSuperPanelSummaryDTO }) || {};
+  const router = useRouter();
+  const [summary, setSummary] = useState<SponsorsSuperPanelSummaryDTO>(
+    loaderData.summary || EMPTY_SUMMARY,
+  );
+  const [searchQuery, setSearchQuery] = useState("");
+  const [tierFilter, setTierFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
 
-  // Form states
-  const [name, setName] = useState("");
-  const [tier, setTier] = useState<"diamond" | "gold" | "silver" | "standard" | "supporter">("standard");
-  const [logoUrl, setLogoUrl] = useState("");
-  const [bannerUrl, setBannerUrl] = useState("");
-  const [videoUrl, setVideoUrl] = useState("");
-  const [websiteUrl, setWebsiteUrl] = useState("");
-  const [ctaLabel, setCtaLabel] = useState("Saiba Mais");
-  const [description, setDescription] = useState("");
-  const [sponsorStoreId, setSponsorStoreId] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingSponsor, setEditingSponsor] = useState<SponsorFullDTO | null>(null);
+  const [dossierSponsorId, setDossierSponsorId] = useState<string | null>(null);
+  const [dossierOpen, setDossierOpen] = useState(false);
 
-  const refreshSponsors = async () => {
-    const updated = await listWorkspaceSponsors().catch(() => []);
-    setSponsors(updated);
+  const refreshSummary = async () => {
+    const updated = await getSponsorsSuperPanelFn().catch(() => EMPTY_SUMMARY);
+    setSummary(updated);
   };
+
+  const filteredSponsors = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return summary.sponsors.filter((sp) => {
+      if (tierFilter !== "all" && sp.tier !== tierFilter) return false;
+      if (statusFilter === "active" && !sp.active) return false;
+      if (statusFilter === "paused" && sp.active) return false;
+      if (
+        statusFilter !== "all" &&
+        statusFilter !== "active" &&
+        statusFilter !== "paused" &&
+        sp.contract_status !== statusFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        sp.name.toLowerCase().includes(q) ||
+        (sp.legal_name || "").toLowerCase().includes(q) ||
+        (sp.industry_category || "").toLowerCase().includes(q) ||
+        (sp.contact_name || "").toLowerCase().includes(q)
+      );
+    });
+  }, [summary.sponsors, searchQuery, tierFilter, statusFilter]);
 
   const handleOpenCreate = () => {
-    setEditingId(null);
-    setName("");
-    setTier("standard");
-    setLogoUrl("");
-    setBannerUrl("");
-    setVideoUrl("");
-    setWebsiteUrl("");
-    setCtaLabel("Saiba Mais");
-    setDescription("");
-    setSponsorStoreId("");
-    setIsModalOpen(true);
+    setEditingSponsor(null);
+    setFormOpen(true);
   };
 
-  const handleOpenEdit = (sp: SponsorDTO) => {
-    setEditingId(sp.id);
-    setName(sp.name);
-    setTier(sp.tier);
-    setLogoUrl(sp.logo_url || "");
-    setBannerUrl(sp.banner_url || "");
-    setVideoUrl(sp.video_url || "");
-    setWebsiteUrl(sp.website_url || "");
-    setCtaLabel(sp.cta_label || "Saiba Mais");
-    setDescription(sp.description || "");
-    setSponsorStoreId(sp.sponsor_store_id || "");
-    setIsModalOpen(true);
+  const handleOpenEdit = (sp: SponsorFullDTO) => {
+    setEditingSponsor(sp);
+    setFormOpen(true);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) {
-      toast.error("Informe o nome do patrocinador.");
-      return;
-    }
-
-    setIsSubmitting(true);
-    try {
-      if (editingId) {
-        await updateSponsor({
-          data: {
-            id: editingId,
-            name: name.trim(),
-            tier: tier as any,
-            logo_url: logoUrl.trim() || null,
-            banner_url: bannerUrl.trim() || null,
-            video_url: videoUrl.trim() || null,
-            website_url: websiteUrl.trim() || null,
-            cta_label: ctaLabel.trim(),
-            description: description.trim() || null,
-            sponsor_store_id: sponsorStoreId.trim() || null,
-          },
-        });
-        toast.success("Patrocinador atualizado com sucesso!");
-      } else {
-        await createSponsor({
-          data: {
-            name: name.trim(),
-            tier: tier as any,
-            logo_url: logoUrl.trim() || undefined,
-            banner_url: bannerUrl.trim() || undefined,
-            video_url: videoUrl.trim() || undefined,
-            website_url: websiteUrl.trim() || undefined,
-            cta_label: ctaLabel.trim(),
-            description: description.trim() || undefined,
-            sponsor_store_id: sponsorStoreId.trim() || undefined,
-          },
-        });
-        toast.success("Novo patrocinador cadastrado na Rede Display!");
-      }
-      setIsModalOpen(false);
-      await refreshSponsors();
-    } catch (err: unknown) {
-      toast.error(
-        (err instanceof Error ? err.message : String(err)) || "Erro ao salvar patrocinador.",
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
+  const handleOpenDossier = (sp: SponsorFullDTO) => {
+    setDossierSponsorId(sp.id);
+    setDossierOpen(true);
   };
 
   const handleDelete = async (id: string) => {
     try {
-      await deleteSponsor({ data: { id } });
+      await deleteSponsorFullFn({ data: { id } });
       toast.success("Patrocinador removido com sucesso.");
-      await refreshSponsors();
+      if (dossierSponsorId === id) {
+        setDossierOpen(false);
+        setDossierSponsorId(null);
+      }
+      await refreshSummary();
     } catch {
       toast.error("Erro ao remover patrocinador.");
     }
   };
 
-  const handleCopyMagicLink = (magicToken?: string | null) => {
-    if (!magicToken) {
-      toast.error("Este patrocinador ainda não possui token mágico gerado.");
-      return;
-    }
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const magicUrl = `${origin}/patrocinador/${magicToken}`;
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(magicUrl);
-      toast.success("Link Mágico copiado! Envie ao patrocinador para ele ver o relatório em tempo real.");
+  const handleToggleActive = async (sp: SponsorFullDTO) => {
+    try {
+      await toggleSponsorActiveFn({ data: { id: sp.id, active: !sp.active } });
+      toast.success(sp.active ? "Patrocinador pausado." : "Patrocinador reativado na Rede Display.");
+      await refreshSummary();
+    } catch {
+      toast.error("Erro ao alterar status do patrocinador.");
     }
   };
 
+  const handleCopyMagicLink = (token?: string | null) => {
+    if (!token) {
+      toast.error("Este patrocinador ainda não possui link mágico gerado.");
+      return;
+    }
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const magicUrl = `${origin}/patrocinador/${token}`;
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      navigator.clipboard.writeText(magicUrl);
+      toast.success("Link mágico copiado para envio ao patrocinador.");
+    }
+  };
+
+  const { kpis } = summary;
+
   return (
-    <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider bg-primary/10 text-primary border border-primary/20">
-              Marketing e Monetização
-            </span>
-            <span className="text-xs text-muted-foreground font-mono">Anúncios e Desempenho</span>
+    <div className="w-full px-0 space-y-6 pb-20 animate-in fade-in duration-200">
+      <WorkspaceCanonicalToolbar
+        title="Patrocinadores"
+        searchPlaceholder="Buscar marca, razão social ou segmento..."
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        filters={[
+          {
+            id: "tier",
+            label: "Cota",
+            value: tierFilter,
+            defaultValue: "all",
+            options: [
+              { label: "Todas as cotas", value: "all" },
+              ...SPONSOR_TIERS.map((t) => ({ label: t.label, value: t.value })),
+            ],
+            onChange: setTierFilter,
+          },
+          {
+            id: "status",
+            label: "Status",
+            value: statusFilter,
+            defaultValue: "all",
+            options: [
+              { label: "Todos", value: "all" },
+              { label: "Ativos na rede", value: "active" },
+              { label: "Pausados", value: "paused" },
+              ...SPONSOR_CONTRACT_STATUSES.map((s) => ({ label: s.label, value: s.value })),
+            ],
+            onChange: setStatusFilter,
+          },
+        ]}
+        viewSwitcher={
+          <div className="flex items-center gap-1 rounded-lg bg-muted/50 p-1 border border-border/60">
+            <Button
+              type="button"
+              variant={viewMode === "cards" ? "default" : "ghost"}
+              size="icon"
+              onClick={() => setViewMode("cards")}
+              className="size-9 rounded-md"
+              aria-label="Visualizar em cards"
+            >
+              <LayoutGrid className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant={viewMode === "table" ? "default" : "ghost"}
+              size="icon"
+              onClick={() => setViewMode("table")}
+              className="size-9 rounded-md"
+              aria-label="Visualizar em tabela"
+            >
+              <List className="size-4" />
+            </Button>
           </div>
-          <h1 className="text-2xl font-black tracking-tight text-foreground mt-1">
-            Patrocinadores e Anunciantes
-          </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-            Cadastre anunciantes locais com relatório de exibições e cliques em tempo real.
+        }
+        secondaryActions={[
+          {
+            label: "Métricas de Anúncios",
+            icon: BarChart3,
+            onClick: () => router.navigate({ to: "/workspace/marketing/telemetria" }),
+          },
+        ]}
+        primaryAction={{
+          label: "Novo Patrocinador",
+          icon: Plus,
+          onClick: handleOpenCreate,
+        }}
+      />
+
+      {/* Faixa Executiva de KPIs de ROI */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="p-4 rounded-xl bg-card border border-border/60 space-y-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>Investimento Total</span>
+            <DollarSign className="size-4 text-primary" />
+          </div>
+          <p className="text-lg sm:text-xl font-black font-mono text-foreground truncate">
+            {formatCurrencyBRL(kpis.totalInvestmentCents)}
           </p>
+          <span className="text-xs text-muted-foreground block">
+            {kpis.activeSponsors}/{kpis.totalSponsors} ativos
+          </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button onClick={handleOpenCreate} className="rounded-lg font-bold gap-2 text-xs">
-            <Plus className="size-4" />
-            <span>Novo Patrocinador</span>
-          </Button>
+        <div className="p-4 rounded-xl bg-card border border-border/60 space-y-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>Impressões</span>
+            <Eye className="size-4 text-primary" />
+          </div>
+          <p className="text-lg sm:text-xl font-black font-mono text-foreground truncate">
+            {kpis.totalImpressions.toLocaleString("pt-BR")}
+          </p>
+          <span className="text-xs text-muted-foreground block">
+            CPM médio: {kpis.avgCpmBRL != null ? `R$ ${kpis.avgCpmBRL.toFixed(2)}` : "—"}
+          </span>
+        </div>
+
+        <div className="p-4 rounded-xl bg-card border border-border/60 space-y-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>Cliques</span>
+            <MousePointerClick className="size-4 text-primary" />
+          </div>
+          <p className="text-lg sm:text-xl font-black font-mono text-foreground truncate">
+            {kpis.totalClicks.toLocaleString("pt-BR")}
+          </p>
+          <span className="text-xs text-muted-foreground block">
+            CPC médio: {kpis.avgCpcBRL != null ? `R$ ${kpis.avgCpcBRL.toFixed(2)}` : "—"}
+          </span>
+        </div>
+
+        <div className="p-4 rounded-xl bg-card border border-border/60 space-y-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>CTR Médio</span>
+            <TrendingUp className="size-4 text-emerald-600 dark:text-emerald-400" />
+          </div>
+          <p className="text-lg sm:text-xl font-black font-mono text-emerald-600 dark:text-emerald-400 truncate">
+            {kpis.avgCtrPercent}%
+          </p>
+          <span className="text-xs text-muted-foreground block">Eficiência da rede</span>
+        </div>
+
+        <div className="p-4 rounded-xl bg-card border border-border/60 space-y-1 col-span-2 lg:col-span-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground font-semibold">
+            <span>Criativos Ativos</span>
+            <Layers className="size-4 text-primary" />
+          </div>
+          <p className="text-lg sm:text-xl font-black font-mono text-foreground truncate">
+            {kpis.totalCreatives}
+          </p>
+          <span className="text-xs text-muted-foreground block">Banners e vídeos</span>
         </div>
       </div>
 
-      {/* Grid de Patrocinadores */}
-      {sponsors.length === 0 ? (
-        <div className="py-16 text-center rounded-lg border bg-card space-y-4">
+      {/* Estado Vazio ou Conteúdo */}
+      {filteredSponsors.length === 0 ? (
+        <div className="py-16 text-center rounded-xl border border-border/60 bg-card space-y-4">
           <Megaphone className="size-12 text-muted-foreground/40 mx-auto" />
           <div className="space-y-1">
-            <h3 className="text-base font-bold text-foreground">Nenhum patrocinador cadastrado</h3>
+            <h3 className="text-base font-bold text-foreground">
+              {summary.sponsors.length === 0
+                ? "Nenhum patrocinador cadastrado"
+                : "Nenhum resultado para o filtro aplicado"}
+            </h3>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              Cadastre marcas e comércios parceiros para veicular propagandas nativas com métricas reais de visualização e envio de link mágico.
+              Cadastre marcas parceiras com contratos, múltiplos banners por canal e relatório auditado em tempo real.
             </p>
           </div>
-          <Button onClick={handleOpenCreate} className="rounded-lg font-bold text-xs">
-            <Plus className="size-4 mr-2" />
-            <span>Cadastrar Primeiro Patrocinador</span>
-          </Button>
+          {summary.sponsors.length === 0 && (
+            <Button onClick={handleOpenCreate} className="rounded-lg font-bold text-xs h-11 min-h-11">
+              <Plus className="size-4 mr-2" />
+              <span>Cadastrar Primeiro Patrocinador</span>
+            </Button>
+          )}
+        </div>
+      ) : viewMode === "table" ? (
+        <div className="overflow-x-auto rounded-xl border border-border/60 bg-card">
+          <table className="w-full text-xs">
+            <thead className="bg-muted/40 text-muted-foreground">
+              <tr>
+                <th className="text-left p-3.5 font-bold">Patrocinador</th>
+                <th className="text-left p-3.5 font-bold">Cota / Status</th>
+                <th className="text-right p-3.5 font-bold">Investimento</th>
+                <th className="text-right p-3.5 font-bold">Views</th>
+                <th className="text-right p-3.5 font-bold">Cliques / CTR</th>
+                <th className="text-right p-3.5 font-bold">CPM / CPC</th>
+                <th className="text-center p-3.5 font-bold">Criativos</th>
+                <th className="text-right p-3.5 font-bold">Ações</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/50">
+              {filteredSponsors.map((sp) => {
+                const roi = calculateSponsorRoiMetrics({
+                  investmentCents: sp.investment_cents,
+                  impressions: sp.views_count || 0,
+                  clicks: sp.clicks_count || 0,
+                });
+                const reportToken = sp.public_report_token || sp.magic_token;
+
+                return (
+                  <tr
+                    key={sp.id}
+                    tabIndex={0}
+                    className="hover:bg-muted/30 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    onClick={() => handleOpenDossier(sp)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleOpenDossier(sp);
+                      }
+                    }}
+                  >
+                    <td className="p-3.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="size-9 rounded-lg bg-muted p-1 flex items-center justify-center shrink-0 overflow-hidden">
+                          {sp.logo_url ? (
+                            <img
+                              src={sp.logo_url}
+                              alt={sp.name}
+                              className="max-h-full max-w-full object-contain aspect-square"
+                            />
+                          ) : (
+                            <Building2 className="size-4 text-muted-foreground/60" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-bold text-foreground truncate">{sp.name}</p>
+                          <p className="text-muted-foreground truncate">
+                            {sp.industry_category || sp.contact_name || "—"}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="p-3.5">
+                      <div className="flex flex-col gap-1 items-start">
+                        <Badge variant="outline" className="text-xs">
+                          {getTierLabel(sp.tier)}
+                        </Badge>
+                        <span className="text-muted-foreground">
+                          {sp.active ? getContractStatusLabel(sp.contract_status) : "Pausado"}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="p-3.5 text-right font-mono font-bold text-foreground">
+                      {formatCurrencyBRL(sp.investment_cents)}
+                    </td>
+                    <td className="p-3.5 text-right font-mono">
+                      {(sp.views_count || 0).toLocaleString("pt-BR")}
+                    </td>
+                    <td className="p-3.5 text-right font-mono">
+                      <span className="font-bold">{(sp.clicks_count || 0).toLocaleString("pt-BR")}</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 block">
+                        {roi.ctrPercent}%
+                      </span>
+                    </td>
+                    <td className="p-3.5 text-right font-mono text-muted-foreground">
+                      <div>{roi.cpmBRL != null ? `R$ ${roi.cpmBRL.toFixed(2)}` : "—"}</div>
+                      <div>{roi.cpcBRL != null ? `R$ ${roi.cpcBRL.toFixed(2)}` : "—"}</div>
+                    </td>
+                    <td className="p-3.5 text-center font-mono font-bold">
+                      {sp.creatives_count || 0}
+                    </td>
+                    <td
+                      className="p-3.5 text-right focus-visible:outline-none"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="inline-flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleOpenDossier(sp)}
+                          className="h-9 rounded-lg text-xs font-bold"
+                        >
+                          Painel
+                        </Button>
+                        <CrudActionsMenu
+                          entityName="Patrocinador"
+                          onEdit={() => handleOpenEdit(sp)}
+                          onDelete={() => handleDelete(sp.id)}
+                          deleteConfirmTitle={`Excluir patrocinador "${sp.name}"?`}
+                          deleteConfirmDescription="Esta ação removerá o patrocinador e seus criativos vinculados."
+                          customActions={
+                            reportToken
+                              ? [
+                                  {
+                                    id: "copy-magic-link",
+                                    label: "Copiar Link Mágico",
+                                    icon: Link2,
+                                    onClick: () => handleCopyMagicLink(reportToken),
+                                  },
+                                ]
+                              : []
+                          }
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-          {sponsors.map((sp) => {
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {filteredSponsors.map((sp) => {
             const views = sp.views_count || 0;
             const clicks = sp.clicks_count || 0;
-            const ctr = views > 0 ? ((clicks / views) * 100).toFixed(1) : "0.0";
+            const roi = calculateSponsorRoiMetrics({
+              investmentCents: sp.investment_cents,
+              impressions: views,
+              clicks,
+              maxImpressionsQuota: sp.max_impressions_quota,
+            });
+            const reportToken = sp.public_report_token || sp.magic_token;
 
             return (
               <div
                 key={sp.id}
-                className="p-5 rounded-lg bg-card border hover-elevate transition-colors duration-200 space-y-4 flex flex-col justify-between"
+                className="p-5 rounded-xl bg-card border border-border/60 space-y-4 flex flex-col justify-between transition-colors hover:border-primary/40"
               >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span
-                      className={`px-2 py-1 rounded-full text-xs font-black uppercase tracking-wider ${
-                        sp.tier === "gold"
-                          ? "bg-muted text-warning-strong border border-border"
-                          : sp.tier === "silver"
-                          ? "bg-muted text-foreground border border-border"
-                          : "bg-card text-primary border border-border"
-                      }`}
-                    >
-                      {sp.tier === "gold"
-                        ? "Master Gold"
-                        : sp.tier === "silver"
-                        ? "Silver"
-                        : "Padrão"}
-                    </span>
-                    <Badge variant={sp.active ? "default" : "secondary"} className="text-xs">
-                      {sp.active ? "Ativo" : "Pausado"}
-                    </Badge>
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="size-12 rounded-xl bg-muted p-2 flex items-center justify-center shrink-0 overflow-hidden">
+                        {sp.logo_url ? (
+                          <img
+                            src={sp.logo_url}
+                            alt={sp.name}
+                            className="max-h-full max-w-full object-contain aspect-square"
+                            width={48}
+                            height={48}
+                            loading="lazy"
+                          />
+                        ) : (
+                          <Building2 className="size-5 text-muted-foreground/60" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-black text-foreground truncate">{sp.name}</h3>
+                          <Badge variant={sp.active ? "default" : "secondary"} className="text-xs">
+                            {sp.active ? "Ativo" : "Pausado"}
+                          </Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground truncate mt-0.5">
+                          {getTierLabel(sp.tier)} · {sp.industry_category || "Anunciante"} ·{" "}
+                          {sp.creatives_count || 0} criativo(s)
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Switch
+                        checked={sp.active}
+                        onCheckedChange={() => handleToggleActive(sp)}
+                        aria-label={`Ativar ou pausar ${sp.name}`}
+                      />
+                      <CrudActionsMenu
+                        entityName="Patrocinador"
+                        onEdit={() => handleOpenEdit(sp)}
+                        onDelete={() => handleDelete(sp.id)}
+                        deleteConfirmTitle={`Excluir patrocinador "${sp.name}"?`}
+                        deleteConfirmDescription="Esta ação removerá o patrocinador e seus criativos vinculados."
+                        customActions={
+                          reportToken
+                            ? [
+                                {
+                                  id: "copy-magic-link",
+                                  label: "Copiar Link Mágico",
+                                  icon: Link2,
+                                  onClick: () => handleCopyMagicLink(reportToken),
+                                },
+                              ]
+                            : []
+                        }
+                      />
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-3">
-                    <div className="size-12 rounded-lg bg-muted p-2 flex items-center justify-center shrink-0 overflow-hidden border">
-                      {sp.logo_url ? (
-                        <img
-                          src={sp.logo_url}
-                          alt={sp.name}
-                          className="max-h-full max-w-full object-contain aspect-square" width={48} height={48} loading="lazy"
+                  {/* Métricas de ROI */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center font-mono">
+                    <div className="p-2.5 rounded-lg bg-muted/40">
+                      <span className="text-xs text-muted-foreground font-sans block">Investido</span>
+                      <p className="text-xs font-bold text-foreground mt-0.5 truncate">
+                        {formatCurrencyBRL(sp.investment_cents)}
+                      </p>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-muted/40">
+                      <span className="text-xs text-muted-foreground font-sans block">Views</span>
+                      <p className="text-xs font-bold text-foreground mt-0.5">
+                        {views.toLocaleString("pt-BR")}
+                      </p>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-muted/40">
+                      <span className="text-xs text-muted-foreground font-sans block">Cliques</span>
+                      <p className="text-xs font-bold text-foreground mt-0.5">
+                        {clicks.toLocaleString("pt-BR")}
+                      </p>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-muted/40">
+                      <span className="text-xs text-muted-foreground font-sans block">CTR</span>
+                      <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                        {roi.ctrPercent}%
+                      </p>
+                    </div>
+                  </div>
+
+                  {roi.impressionsQuotaPercent != null && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs font-mono text-muted-foreground">
+                        <span>Entrega da cota</span>
+                        <span className="font-bold text-foreground">
+                          {roi.impressionsQuotaPercent}%
+                        </span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-border overflow-hidden">
+                        <div
+                          className="h-full bg-primary transition-all"
+                          style={{ width: `${roi.impressionsQuotaPercent}%` }}
                         />
-                      ) : (
-                        <Building2 className="size-5 text-muted-foreground/50" />
-                      )}
-                    </div>
-
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-bold text-foreground truncate">{sp.name}</h3>
-                      {sp.description ? (
-                        <p className="text-xs text-muted-foreground line-clamp-1">
-                          {sp.description}
-                        </p>
-                      ) : (
-                        <p className="text-xs text-muted-foreground font-mono">
-                          {sp.video_url ? "Criativo Vídeo" : sp.banner_url ? "Criativo Imagem" : "Formato Texto"}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Telemetria em Tempo Real */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t text-center font-mono">
-                    <div className="p-2 rounded-lg bg-muted/40">
-                      <div className="flex items-center justify-center gap-1 text-xs text-muted-foreground">
-                        <Eye className="size-3" />
-                        <span>Views</span>
                       </div>
-                      <p className="text-xs font-bold text-foreground mt-1">{views}</p>
                     </div>
-
-                    <div className="p-2 rounded-lg bg-muted/40">
-                      <div className="flex items-center justify-center gap-1 text-xs text-muted-foreground">
-                        <MousePointerClick className="size-3" />
-                        <span>Cliques</span>
-                      </div>
-                      <p className="text-xs font-bold text-foreground mt-1">{clicks}</p>
-                    </div>
-
-                    <div className="p-2 rounded-lg bg-muted/40">
-                      <div className="flex items-center justify-center gap-1 text-xs text-muted-foreground">
-                        <TrendingUp className="size-3 text-emerald-500" />
-                        <span>Taxa de Cliques</span>
-                      </div>
-                      <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-1">{ctr}%</p>
-                    </div>
-                  </div>
+                  )}
                 </div>
 
-                {/* Botões de Ação & Link Mágico */}
-                <div className="pt-3 border-t border-border/40 flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="pt-3 border-t border-border/50 flex flex-wrap items-center gap-2">
+                  <Button
+                    onClick={() => handleOpenDossier(sp)}
+                    className="flex-1 rounded-lg text-xs font-bold h-11 min-h-11 gap-2"
+                  >
+                    <BarChart3 className="size-4" />
+                    <span>Abrir Super Painel</span>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={() => handleCopyMagicLink(reportToken)}
+                    className="size-11 rounded-lg min-h-11 min-w-11 shrink-0"
+                    title="Copiar Link Mágico"
+                    aria-label="Copiar Link Mágico"
+                  >
+                    <Share2 className="size-4" />
+                  </Button>
+                  {reportToken && (
                     <Button
+                      asChild
                       variant="outline"
-                      size="sm"
-                      onClick={() => handleCopyMagicLink(sp.magic_token)}
-                      className="w-full rounded-lg text-xs font-bold gap-2 h-11 border-primary/25 hover:bg-primary/5 min-h-11"
+                      size="icon"
+                      className="size-11 rounded-lg min-h-11 min-w-11 shrink-0"
+                      title="Abrir Relatório Público"
+                      aria-label="Abrir Relatório Público"
                     >
-                      <Share2 className="size-4 text-primary" />
-                      <span>Copiar Link Mágico</span>
-                    </Button>
-
-                    {sp.magic_token && (
-                      <Button
-                        asChild
-                        variant="ghost"
-                        size="icon"
-                        title="Abrir Relatório do Patrocinador"
-                        className="size-11 rounded-lg min-h-11 min-w-11 shrink-0 cursor-pointer"
+                      <Link
+                        to="/patrocinador/$token"
+                        params={{ token: reportToken }}
+                        target="_blank"
                       >
-                        <Link
-                          to="/patrocinador/$token"
-                          params={{ token: sp.magic_token }}
-                          target="_blank"
-                        >
-                          <ExternalLink className="size-4" />
-                        </Link>
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleOpenEdit(sp)}
-                      className="h-10 px-3 text-xs font-bold text-muted-foreground hover:text-foreground rounded-lg min-h-10 min-h-11 sm:min-h-0"
-                    >
-                      Editar Dados
+                        <ExternalLink className="size-4" />
+                      </Link>
                     </Button>
-                    <CrudActionsMenu
-                      entityName="Patrocinador"
-                      onEdit={() => handleOpenEdit(sp)}
-                      onDelete={() => handleDelete(sp.id)}
-                      deleteConfirmTitle={`Excluir patrocinador "${sp.name}"?`}
-                      deleteConfirmDescription="Esta ação removerá permanentemente o patrocinador, os cliques e os relatórios de conversão vinculados."
-                      customActions={[
-                        ...(sp.magic_token
-                          ? [
-                              {
-                                id: "copy-magic-link",
-                                label: "Copiar Link Mágico",
-                                icon: Link2,
-                                onClick: () => handleCopyMagicLink(sp.magic_token),
-                              },
-                            ]
-                          : []),
-                      ]}
-                    />
-                  </div>
+                  )}
                 </div>
               </div>
             );
@@ -350,160 +617,26 @@ function WorkspacePatrocinadoresPage() {
         </div>
       )}
 
-      {/* Modal de Criação / Edição */}
-      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="sm:max-w-lg p-0 overflow-hidden sm:rounded-lg bg-background">
-          <DialogHeader className="p-6 pb-4 bg-muted/20">
-            <DialogTitle className="flex items-center gap-2 text-lg font-black tracking-tight">
-              <Megaphone className="size-5 text-primary" />
-              <span>{editingId ? "Editar Patrocinador" : "Novo Patrocinador"}</span>
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              Cadastre mídias, vídeos e links que serão inseridos randomicamente na Rede Display.
-            </DialogDescription>
-          </DialogHeader>
+      <SponsorFormDialog
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        sponsor={editingSponsor}
+        onSaved={() => {
+          refreshSummary();
+        }}
+      />
 
-          <form onSubmit={handleSave} className="p-6 space-y-4 max-h-vh-75 overflow-y-auto no-scrollbar">
-            <div className="space-y-2">
-              <Label className="text-xs font-bold">Nome da Empresa / Marca</Label>
-              <Input
-                placeholder="Ex: Sicredi Alto Uruguai"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="rounded-lg h-11 text-sm"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label className="text-xs font-bold">Nível / Tier</Label>
-                <select
-                  value={tier}
-                  onChange={(e) => setTier(e.target.value as any)}
-                  className="w-full h-11 px-3 rounded-lg bg-background text-xs font-semibold border"
-                >
-                  <option value="gold">Master Gold</option>
-                  <option value="silver">Silver</option>
-                  <option value="standard">Standard</option>
-                  <option value="supporter">Apoiador</option>
-                </select>
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-xs font-bold">Texto do Botão (CTA)</Label>
-                <Input
-                  placeholder="Ex: Saiba Mais"
-                  value={ctaLabel}
-                  onChange={(e) => setCtaLabel(e.target.value)}
-                  className="rounded-lg h-11 text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label className="text-xs font-bold">Logotipo do Parceiro</Label>
-                <ImageUpload
-                  value={logoUrl}
-                  onChange={(url) => setLogoUrl(url)}
-                  aspectPreset="square"
-                  bucket="cms-media"
-                  helperText="Formato 1:1 quadrado"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label className="text-xs font-bold">Banner Gráfico (Imagem)</Label>
-                <ImageUpload
-                  value={bannerUrl}
-                  onChange={(url) => setBannerUrl(url)}
-                  aspectPreset="widescreen"
-                  bucket="cms-media"
-                  helperText="Formato 16:9 panorâmico"
-                />
-              </div>
-            </div>
-
-            {/* Vídeo para Anúncio */}
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <Video className="size-3.5 text-primary" />
-                <Label className="text-xs font-bold">Vídeo do Anúncio (URL MP4 / WebM Opcional)</Label>
-              </div>
-              <Input
-                placeholder="https://exemplo.com/comercial.mp4"
-                value={videoUrl}
-                onChange={(e) => setVideoUrl(e.target.value)}
-                className="rounded-lg h-11 font-mono text-xs"
-              />
-              <p className="text-xs text-muted-foreground">
-                Se informado, o banner executará o vídeo em loop suave e silencioso.
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <Label className="text-xs font-bold">Link de Destino (Site / WhatsApp)</Label>
-              <Input
-                placeholder="https://seusite.com.br"
-                value={websiteUrl}
-                onChange={(e) => setWebsiteUrl(e.target.value)}
-                className="rounded-lg h-11 font-mono text-xs"
-              />
-            </div>
-
-            {/* Vinculação de Loja / Empresa no App */}
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <Building2 className="size-3.5 text-primary" />
-                <Label className="text-xs font-bold">ID da Empresa Parceira no App (Opcional)</Label>
-              </div>
-              <Input
-                placeholder="Código da empresa parceira cadastrada"
-                value={sponsorStoreId}
-                onChange={(e) => setSponsorStoreId(e.target.value)}
-                className="rounded-lg h-11 font-mono text-xs"
-              />
-              <p className="text-xs text-muted-foreground">
-                Vincule o patrocinador ao portal de uma empresa do app para que ela consulte seus relatórios direto no painel corporativo.
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <Label className="text-xs font-bold">Descrição Curta</Label>
-              <textarea
-                placeholder="Uma frase sobre o serviço ou produto anunciado..."
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={2}
-                className="w-full p-3 rounded-lg bg-background text-xs resize-none border"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-3 pt-3 border-t">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsModalOpen(false)}
-                className="rounded-lg font-bold h-11 min-h-11"
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                disabled={isSubmitting}
-                className="rounded-lg font-bold bg-primary text-primary-foreground h-11 min-h-11"
-              >
-                {isSubmitting ? (
-                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" />
-                ) : (
-                  <CheckCircle2 className="size-4 mr-2" />
-                )}
-                <span>Salvar Patrocinador</span>
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <SponsorDossierSheet
+        sponsorId={dossierSponsorId}
+        open={dossierOpen}
+        onOpenChange={setDossierOpen}
+        onEditSponsor={(sp) => {
+          setEditingSponsor(sp);
+          setFormOpen(true);
+        }}
+        onChanged={refreshSummary}
+      />
     </div>
   );
 }
+

@@ -1,1 +1,1 @@
-export { CommunityFeedCard, ThreadsFeedCard, type ThreadPostItem } from "./threads-feed-card";
+export { CommunityFeedCard, ThreadsFeedCard, type ThreadPostItem } from "./social-feed-card";

@@ -810,13 +810,13 @@ export const HOME_TEMPLATES_LIBRARY: Record<string, HomeTemplatePreset> = {
  biolink_linktree: {
  id: "biolink_linktree",
  slug: "biolink-linktree",
- name: "Biolink & Cartaz Interativo (Linktree)",
+ name: "Biolink & Cartaz Interativo",
  category: "conversion",
  description:
  "Layout vertical otimizado para celulares com botões de ação direta, WhatsApp, carrossel de produtos e horários.",
  thumbnail:
  null,
- tags: ["Biolink", "Linktree", "WhatsApp", "Mobile", "Conversão"],
+ tags: ["Biolink", "Links", "WhatsApp", "Mobile", "Conversão"],
  nodesFactory: (uid) => {
  const s1 = uid();
  const c1 = uid();

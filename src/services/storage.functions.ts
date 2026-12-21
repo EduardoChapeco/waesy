@@ -321,6 +321,15 @@ export const uploadStoreMedia = createServerFn({ method: "POST" })
       if (!identity?.id) {
         throw new Error("Sessão não autenticada. Faça login para enviar arquivos.");
       }
+      const adminOnlyBuckets = new Set(["home-banners", "home-categories"]);
+      const isMasterRole =
+        Boolean(identity.isPlatformAdmin) ||
+        Boolean((identity as any).isMaster) ||
+        identity.role === "platform_admin" ||
+        identity.role === "master";
+      if (adminOnlyBuckets.has(bucket) && !isMasterRole) {
+        throw new Error("Bucket restrito à administração da plataforma.");
+      }
       if (storeId) {
         assertStoreAccess(identity, STAFF_ROLES, storeId);
       }
@@ -625,6 +634,15 @@ export const uploadMediaUniversal = createServerFn({ method: "POST" })
       const { getServerIdentity, requireAdmin } = await import("@/lib/server-access");
       const identity = studioAsset ? await requireAdmin() : await getServerIdentity();
       if (!identity.id) throw new Error("Faça login para enviar mídia.");
+      const adminOnlyBuckets = new Set(["home-banners", "home-categories"]);
+      const isMasterRole =
+        Boolean(identity.isPlatformAdmin) ||
+        Boolean((identity as any).isMaster) ||
+        identity.role === "platform_admin" ||
+        identity.role === "master";
+      if (adminOnlyBuckets.has(bucket) && !isMasterRole) {
+        throw new Error("Bucket restrito à administração da plataforma.");
+      }
       enforceRateLimit(identity.id, "media_upload");
 
       if (studioAsset && (bucket !== "public_media" || folder !== "builder" || !identity.store_id)) {
@@ -828,16 +846,21 @@ export const uploadBrandAsset = createServerFn({ method: "POST" })
       const { requirePlatformAdmin } = await import("@/lib/server-access");
       await requirePlatformAdmin();
 
+      const normalizedType = resolveNormalizedMimeType(fileType, fileName);
+      validateMimeType(normalizedType);
+      if (normalizedType === "image/svg+xml" || /\.svg$/i.test(fileName)) {
+        throw new Error("Arquivos SVG não são permitidos em upload de assets de marca.");
+      }
+
       const supabase = getServerClient();
-      const ext = fileName.split(".").pop() || "png";
+      const ext = extensionForMime(normalizedType, fileName);
       const uniqueName = `brand/${category}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}.${ext}`;
       const bucket = "cms-media";
 
-      const base64Content = base64Data.includes(",") ? base64Data.split(",")[1] : base64Data;
-      const buffer = Buffer.from(base64Content, "base64");
+      const buffer = decodeInlineUpload(base64Data);
 
       const { error: uploadError } = await supabase.storage.from(bucket).upload(uniqueName, buffer, {
-        contentType: fileType,
+        contentType: normalizedType,
         upsert: true,
       });
 

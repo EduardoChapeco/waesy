@@ -10,7 +10,7 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import { generatePixBrCode } from "@/lib/pix-payload";
 import { saveCopilotArtifactRecord } from "./copilot-memory.functions";
-import { extractCreativePostSpecFromPrompt } from "@/lib/builder/canva-post-templates";
+import { extractCreativePostSpecFromPrompt } from "@/lib/builder/studio-post-templates";
 import type { ChatArtifactData } from "@/types/chat";
 
 // ============================================================

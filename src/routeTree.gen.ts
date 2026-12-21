@@ -262,6 +262,7 @@ import { Route as ApiAiStreamRouteImport } from './routes/api.ai.stream'
 import { Route as ApiAiTranscribeRouteImport } from './routes/api.ai.transcribe'
 import { Route as ApiAuthCallbackRouteImport } from './routes/api.auth.callback'
 import { Route as ApiAuthConfirmRouteImport } from './routes/api.auth.confirm'
+import { Route as ApiCronAffiliateMaturityRouteImport } from './routes/api.cron.affiliate-maturity'
 import { Route as ApiCronAiJobsRouteImport } from './routes/api.cron.ai-jobs'
 import { Route as ApiCronAiScheduledTasksRouteImport } from './routes/api.cron.ai-scheduled-tasks'
 import { Route as ApiCronAiTasksRouteImport } from './routes/api.cron.ai-tasks'
@@ -289,6 +290,7 @@ import { Route as ClaimReputacaoEntityIdRouteImport } from './routes/claim.reput
 import { Route as MConsentLeadIdRouteImport } from './routes/m.consent.$leadId'
 import { Route as MExcursaoTokenRouteImport } from './routes/m.excursao.$token'
 import { Route as MLeadLeadIdRouteImport } from './routes/m.lead.$leadId'
+import { Route as OauthMcpAuthorizeRouteImport } from './routes/oauth.mcp.authorize'
 import { Route as PortalSubpainelTokenRouteImport } from './routes/portal.subpainel.$token'
 import { Route as VerifyDocumentCodeRouteImport } from './routes/verify.document.$code'
 import { Route as ViajanteViagemIdRouteImport } from './routes/viajante.viagem.$id'
@@ -466,6 +468,10 @@ import { Route as ApiAuthGovbrCallbackRouteImport } from './routes/api.auth.govb
 import { Route as ApiAuthLinkedinCallbackRouteImport } from './routes/api.auth.linkedin.callback'
 import { Route as ApiAuthMarketplaceCallbackRouteImport } from './routes/api.auth.marketplace.callback'
 import { Route as ApiAuthMcpCallbackRouteImport } from './routes/api.auth.mcp.callback'
+import { Route as ApiMcpAdminV1RouteImport } from './routes/api.mcp.admin.v1'
+import { Route as ApiOauthMcpMetadataRouteImport } from './routes/api.oauth.mcp.metadata'
+import { Route as ApiOauthMcpRegisterRouteImport } from './routes/api.oauth.mcp.register'
+import { Route as ApiOauthMcpTokenRouteImport } from './routes/api.oauth.mcp.token'
 import { Route as ApiV1ExtensionsDownloadRouteImport } from './routes/api.v1.extensions.download'
 import { Route as ApiV1IngestInfotravelQuotesRouteImport } from './routes/api.v1.ingest.infotravel-quotes'
 import { Route as ApiV1IngestInfotravelReservationsRouteImport } from './routes/api.v1.ingest.infotravel-reservations'
@@ -1793,6 +1799,12 @@ const ApiAuthConfirmRoute = ApiAuthConfirmRouteImport.update({
   path: '/api/auth/confirm',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCronAffiliateMaturityRoute =
+  ApiCronAffiliateMaturityRouteImport.update({
+    id: '/api/cron/affiliate-maturity',
+    path: '/api/cron/affiliate-maturity',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiCronAiJobsRoute = ApiCronAiJobsRouteImport.update({
   id: '/api/cron/ai-jobs',
   path: '/api/cron/ai-jobs',
@@ -1928,6 +1940,11 @@ const MExcursaoTokenRoute = MExcursaoTokenRouteImport.update({
 const MLeadLeadIdRoute = MLeadLeadIdRouteImport.update({
   id: '/m/lead/$leadId',
   path: '/m/lead/$leadId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthMcpAuthorizeRoute = OauthMcpAuthorizeRouteImport.update({
+  id: '/oauth/mcp/authorize',
+  path: '/oauth/mcp/authorize',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PortalSubpainelTokenRoute = PortalSubpainelTokenRouteImport.update({
@@ -2915,6 +2932,26 @@ const ApiAuthMcpCallbackRoute = ApiAuthMcpCallbackRouteImport.update({
   path: '/api/auth/mcp/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMcpAdminV1Route = ApiMcpAdminV1RouteImport.update({
+  id: '/api/mcp/admin/v1',
+  path: '/api/mcp/admin/v1',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOauthMcpMetadataRoute = ApiOauthMcpMetadataRouteImport.update({
+  id: '/api/oauth/mcp/metadata',
+  path: '/api/oauth/mcp/metadata',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOauthMcpRegisterRoute = ApiOauthMcpRegisterRouteImport.update({
+  id: '/api/oauth/mcp/register',
+  path: '/api/oauth/mcp/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOauthMcpTokenRoute = ApiOauthMcpTokenRouteImport.update({
+  id: '/api/oauth/mcp/token',
+  path: '/api/oauth/mcp/token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiV1ExtensionsDownloadRoute = ApiV1ExtensionsDownloadRouteImport.update({
   id: '/api/v1/extensions/download',
   path: '/api/v1/extensions/download',
@@ -3450,6 +3487,7 @@ export interface FileRoutesByFullPath {
   '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/confirm': typeof ApiAuthConfirmRoute
+  '/api/cron/affiliate-maturity': typeof ApiCronAffiliateMaturityRoute
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
@@ -3477,6 +3515,7 @@ export interface FileRoutesByFullPath {
   '/m/consent/$leadId': typeof MConsentLeadIdRoute
   '/m/excursao/$token': typeof MExcursaoTokenRoute
   '/m/lead/$leadId': typeof MLeadLeadIdRoute
+  '/oauth/mcp/authorize': typeof OauthMcpAuthorizeRoute
   '/portal/subpainel/$token': typeof PortalSubpainelTokenRoute
   '/verify/document/$code': typeof VerifyDocumentCodeRoute
   '/viajante/viagem/$id': typeof ViajanteViagemIdRoute
@@ -3665,6 +3704,10 @@ export interface FileRoutesByFullPath {
   '/api/auth/linkedin/callback': typeof ApiAuthLinkedinCallbackRoute
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
+  '/api/mcp/admin/v1': typeof ApiMcpAdminV1Route
+  '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
+  '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
+  '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -3950,6 +3993,7 @@ export interface FileRoutesByTo {
   '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/confirm': typeof ApiAuthConfirmRoute
+  '/api/cron/affiliate-maturity': typeof ApiCronAffiliateMaturityRoute
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
@@ -3977,6 +4021,7 @@ export interface FileRoutesByTo {
   '/m/consent/$leadId': typeof MConsentLeadIdRoute
   '/m/excursao/$token': typeof MExcursaoTokenRoute
   '/m/lead/$leadId': typeof MLeadLeadIdRoute
+  '/oauth/mcp/authorize': typeof OauthMcpAuthorizeRoute
   '/portal/subpainel/$token': typeof PortalSubpainelTokenRoute
   '/verify/document/$code': typeof VerifyDocumentCodeRoute
   '/viajante/viagem/$id': typeof ViajanteViagemIdRoute
@@ -4164,6 +4209,10 @@ export interface FileRoutesByTo {
   '/api/auth/linkedin/callback': typeof ApiAuthLinkedinCallbackRoute
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
+  '/api/mcp/admin/v1': typeof ApiMcpAdminV1Route
+  '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
+  '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
+  '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -4459,6 +4508,7 @@ export interface FileRoutesById {
   '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/confirm': typeof ApiAuthConfirmRoute
+  '/api/cron/affiliate-maturity': typeof ApiCronAffiliateMaturityRoute
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
@@ -4486,6 +4536,7 @@ export interface FileRoutesById {
   '/m/consent/$leadId': typeof MConsentLeadIdRoute
   '/m/excursao/$token': typeof MExcursaoTokenRoute
   '/m/lead/$leadId': typeof MLeadLeadIdRoute
+  '/oauth/mcp/authorize': typeof OauthMcpAuthorizeRoute
   '/portal/subpainel/$token': typeof PortalSubpainelTokenRoute
   '/verify/document/$code': typeof VerifyDocumentCodeRoute
   '/viajante/viagem/$id': typeof ViajanteViagemIdRoute
@@ -4674,6 +4725,10 @@ export interface FileRoutesById {
   '/api/auth/linkedin/callback': typeof ApiAuthLinkedinCallbackRoute
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
+  '/api/mcp/admin/v1': typeof ApiMcpAdminV1Route
+  '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
+  '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
+  '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -4969,6 +5024,7 @@ export interface FileRouteTypes {
     | '/api/ai/transcribe'
     | '/api/auth/callback'
     | '/api/auth/confirm'
+    | '/api/cron/affiliate-maturity'
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
@@ -4996,6 +5052,7 @@ export interface FileRouteTypes {
     | '/m/consent/$leadId'
     | '/m/excursao/$token'
     | '/m/lead/$leadId'
+    | '/oauth/mcp/authorize'
     | '/portal/subpainel/$token'
     | '/verify/document/$code'
     | '/viajante/viagem/$id'
@@ -5184,6 +5241,10 @@ export interface FileRouteTypes {
     | '/api/auth/linkedin/callback'
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
+    | '/api/mcp/admin/v1'
+    | '/api/oauth/mcp/metadata'
+    | '/api/oauth/mcp/register'
+    | '/api/oauth/mcp/token'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -5469,6 +5530,7 @@ export interface FileRouteTypes {
     | '/api/ai/transcribe'
     | '/api/auth/callback'
     | '/api/auth/confirm'
+    | '/api/cron/affiliate-maturity'
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
@@ -5496,6 +5558,7 @@ export interface FileRouteTypes {
     | '/m/consent/$leadId'
     | '/m/excursao/$token'
     | '/m/lead/$leadId'
+    | '/oauth/mcp/authorize'
     | '/portal/subpainel/$token'
     | '/verify/document/$code'
     | '/viajante/viagem/$id'
@@ -5683,6 +5746,10 @@ export interface FileRouteTypes {
     | '/api/auth/linkedin/callback'
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
+    | '/api/mcp/admin/v1'
+    | '/api/oauth/mcp/metadata'
+    | '/api/oauth/mcp/register'
+    | '/api/oauth/mcp/token'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -5977,6 +6044,7 @@ export interface FileRouteTypes {
     | '/api/ai/transcribe'
     | '/api/auth/callback'
     | '/api/auth/confirm'
+    | '/api/cron/affiliate-maturity'
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
@@ -6004,6 +6072,7 @@ export interface FileRouteTypes {
     | '/m/consent/$leadId'
     | '/m/excursao/$token'
     | '/m/lead/$leadId'
+    | '/oauth/mcp/authorize'
     | '/portal/subpainel/$token'
     | '/verify/document/$code'
     | '/viajante/viagem/$id'
@@ -6192,6 +6261,10 @@ export interface FileRouteTypes {
     | '/api/auth/linkedin/callback'
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
+    | '/api/mcp/admin/v1'
+    | '/api/oauth/mcp/metadata'
+    | '/api/oauth/mcp/register'
+    | '/api/oauth/mcp/token'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -6280,6 +6353,7 @@ export interface RootRouteChildren {
   ApiAiTranscribeRoute: typeof ApiAiTranscribeRoute
   ApiAuthCallbackRoute: typeof ApiAuthCallbackRoute
   ApiAuthConfirmRoute: typeof ApiAuthConfirmRoute
+  ApiCronAffiliateMaturityRoute: typeof ApiCronAffiliateMaturityRoute
   ApiCronAiJobsRoute: typeof ApiCronAiJobsRoute
   ApiCronAiScheduledTasksRoute: typeof ApiCronAiScheduledTasksRoute
   ApiCronAiTasksRoute: typeof ApiCronAiTasksRoute
@@ -6307,6 +6381,7 @@ export interface RootRouteChildren {
   MConsentLeadIdRoute: typeof MConsentLeadIdRoute
   MExcursaoTokenRoute: typeof MExcursaoTokenRoute
   MLeadLeadIdRoute: typeof MLeadLeadIdRoute
+  OauthMcpAuthorizeRoute: typeof OauthMcpAuthorizeRoute
   PortalSubpainelTokenRoute: typeof PortalSubpainelTokenRoute
   VerifyDocumentCodeRoute: typeof VerifyDocumentCodeRoute
   ViajanteViagemIdRoute: typeof ViajanteViagemIdRoute
@@ -6316,6 +6391,10 @@ export interface RootRouteChildren {
   ApiAuthLinkedinCallbackRoute: typeof ApiAuthLinkedinCallbackRoute
   ApiAuthMarketplaceCallbackRoute: typeof ApiAuthMarketplaceCallbackRoute
   ApiAuthMcpCallbackRoute: typeof ApiAuthMcpCallbackRoute
+  ApiMcpAdminV1Route: typeof ApiMcpAdminV1Route
+  ApiOauthMcpMetadataRoute: typeof ApiOauthMcpMetadataRoute
+  ApiOauthMcpRegisterRoute: typeof ApiOauthMcpRegisterRoute
+  ApiOauthMcpTokenRoute: typeof ApiOauthMcpTokenRoute
   ApiV1ExtensionsDownloadRoute: typeof ApiV1ExtensionsDownloadRoute
   ApiV1IngestInfotravelQuotesRoute: typeof ApiV1IngestInfotravelQuotesRoute
   ApiV1IngestInfotravelReservationsRoute: typeof ApiV1IngestInfotravelReservationsRoute
@@ -8099,6 +8178,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthConfirmRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cron/affiliate-maturity': {
+      id: '/api/cron/affiliate-maturity'
+      path: '/api/cron/affiliate-maturity'
+      fullPath: '/api/cron/affiliate-maturity'
+      preLoaderRoute: typeof ApiCronAffiliateMaturityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/cron/ai-jobs': {
       id: '/api/cron/ai-jobs'
       path: '/api/cron/ai-jobs'
@@ -8286,6 +8372,13 @@ declare module '@tanstack/react-router' {
       path: '/m/lead/$leadId'
       fullPath: '/m/lead/$leadId'
       preLoaderRoute: typeof MLeadLeadIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/mcp/authorize': {
+      id: '/oauth/mcp/authorize'
+      path: '/oauth/mcp/authorize'
+      fullPath: '/oauth/mcp/authorize'
+      preLoaderRoute: typeof OauthMcpAuthorizeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/portal/subpainel/$token': {
@@ -9525,6 +9618,34 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/mcp/callback'
       fullPath: '/api/auth/mcp/callback'
       preLoaderRoute: typeof ApiAuthMcpCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp/admin/v1': {
+      id: '/api/mcp/admin/v1'
+      path: '/api/mcp/admin/v1'
+      fullPath: '/api/mcp/admin/v1'
+      preLoaderRoute: typeof ApiMcpAdminV1RouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/oauth/mcp/metadata': {
+      id: '/api/oauth/mcp/metadata'
+      path: '/api/oauth/mcp/metadata'
+      fullPath: '/api/oauth/mcp/metadata'
+      preLoaderRoute: typeof ApiOauthMcpMetadataRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/oauth/mcp/register': {
+      id: '/api/oauth/mcp/register'
+      path: '/api/oauth/mcp/register'
+      fullPath: '/api/oauth/mcp/register'
+      preLoaderRoute: typeof ApiOauthMcpRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/oauth/mcp/token': {
+      id: '/api/oauth/mcp/token'
+      path: '/api/oauth/mcp/token'
+      fullPath: '/api/oauth/mcp/token'
+      preLoaderRoute: typeof ApiOauthMcpTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/extensions/download': {
@@ -11017,6 +11138,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAiTranscribeRoute: ApiAiTranscribeRoute,
   ApiAuthCallbackRoute: ApiAuthCallbackRoute,
   ApiAuthConfirmRoute: ApiAuthConfirmRoute,
+  ApiCronAffiliateMaturityRoute: ApiCronAffiliateMaturityRoute,
   ApiCronAiJobsRoute: ApiCronAiJobsRoute,
   ApiCronAiScheduledTasksRoute: ApiCronAiScheduledTasksRoute,
   ApiCronAiTasksRoute: ApiCronAiTasksRoute,
@@ -11044,6 +11166,7 @@ const rootRouteChildren: RootRouteChildren = {
   MConsentLeadIdRoute: MConsentLeadIdRoute,
   MExcursaoTokenRoute: MExcursaoTokenRoute,
   MLeadLeadIdRoute: MLeadLeadIdRoute,
+  OauthMcpAuthorizeRoute: OauthMcpAuthorizeRoute,
   PortalSubpainelTokenRoute: PortalSubpainelTokenRoute,
   VerifyDocumentCodeRoute: VerifyDocumentCodeRoute,
   ViajanteViagemIdRoute: ViajanteViagemIdRoute,
@@ -11053,6 +11176,10 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthLinkedinCallbackRoute: ApiAuthLinkedinCallbackRoute,
   ApiAuthMarketplaceCallbackRoute: ApiAuthMarketplaceCallbackRoute,
   ApiAuthMcpCallbackRoute: ApiAuthMcpCallbackRoute,
+  ApiMcpAdminV1Route: ApiMcpAdminV1Route,
+  ApiOauthMcpMetadataRoute: ApiOauthMcpMetadataRoute,
+  ApiOauthMcpRegisterRoute: ApiOauthMcpRegisterRoute,
+  ApiOauthMcpTokenRoute: ApiOauthMcpTokenRoute,
   ApiV1ExtensionsDownloadRoute: ApiV1ExtensionsDownloadRoute,
   ApiV1IngestInfotravelQuotesRoute: ApiV1IngestInfotravelQuotesRoute,
   ApiV1IngestInfotravelReservationsRoute:

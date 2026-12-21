@@ -615,9 +615,10 @@ export function resolveBlockBoundData(
   if (targetEntity === "cms_collection" || block.type === "cms_collection_grid") {
     const requestedSlug = binding?.cmsCollectionSlug || cfg.collectionSlug || cfg.cmsCollectionSlug || "";
     const allCols = Array.isArray(datasets.cmsCollections) ? datasets.cmsCollections : [];
+    // V06 (O22): Vínculo explícito — nunca faz fallback implícito para allCols[0].
     const matchedCol = requestedSlug
-      ? allCols.find((c: any) => c.slug === requestedSlug || c.id === requestedSlug)
-      : allCols[0];
+      ? allCols.find((c: any) => c.slug === requestedSlug || c.id === requestedSlug) || null
+      : null;
     if (matchedCol) {
       next.activeCmsCollection = matchedCol;
       const flatItems = (Array.isArray(matchedCol.items) ? matchedCol.items : [])
@@ -626,11 +627,15 @@ export function resolveBlockBoundData(
           ...it,
           ...(it.data && typeof it.data === "object" ? it.data : {}),
           id: it.id,
+          status: it.status,
+          store_id: it.store_id,
+          collection_id: it.collection_id,
           title: it.title || it.data?.title || it.data?.titulo || "Item",
           city: it.city_filter || it.data?.city || "",
         }));
       next.cmsItems = filterAndSortItems(flatItems, filterOpts);
     } else {
+      next.activeCmsCollection = null;
       next.cmsItems = [];
     }
   } else if (targetEntity === "products") {

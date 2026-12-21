@@ -47,6 +47,14 @@ export function AgencyPostIssuanceCurationPanel({
   const [localContacts, setLocalContacts] = useState<any[]>(
     Array.isArray(initialPortalContent?.local_contacts) ? initialPortalContent.local_contacts : [],
   );
+  const [customSteps, setCustomSteps] = useState<any[]>(
+    Array.isArray(initialPortalContent?.custom_steps) ? initialPortalContent.custom_steps : [],
+  );
+  const [countdownTheme, setCountdownTheme] = useState<"classic" | "minimal" | "highlight">(
+    initialPortalContent?.countdown_theme === "minimal" || initialPortalContent?.countdown_theme === "highlight"
+      ? initialPortalContent.countdown_theme
+      : "classic",
+  );
 
   // Form states
   const [feeTitle, setFeeTitle] = useState("");
@@ -80,6 +88,10 @@ export function AgencyPostIssuanceCurationPanel({
   const [contactPhone, setContactPhone] = useState("");
   const [contactWhatsapp, setContactWhatsapp] = useState("");
 
+  const [stepTitle, setStepTitle] = useState("");
+  const [stepDueDate, setStepDueDate] = useState("");
+  const [stepNotes, setStepNotes] = useState("");
+
   const [isSaving, setIsSaving] = useState(false);
 
   const handleSaveAll = async () => {
@@ -89,11 +101,12 @@ export function AgencyPostIssuanceCurationPanel({
         data: {
           tripId,
           extraFees,
-          requiredProcedures: procedures,
           tripMeetings: meetings,
           curatedTours,
           curatedPlaces,
           localContacts,
+          customSteps,
+          countdownTheme,
         },
       });
       toast.success("Operação pós-emissão, pré-embarque e curadoria sincronizados com o Portal e App!");
@@ -106,18 +119,19 @@ export function AgencyPostIssuanceCurationPanel({
   };
 
   return (
-    <div className="p-5 rounded-lg bg-card border border-border space-y-6">
+    <div className="pt-5 border-t border-border/60 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/60">
         <div className="space-y-1">
           <h3 className="text-sm font-bold text-foreground">
             Pós-Emissão, Pré-Embarque e Curadoria da Agência
           </h3>
           <p className="text-xs text-muted-foreground">
-            Taxas extras, procedimentos obrigatórios, reuniões, mapa de restaurantes e contatos locais visíveis em Minha Viagem e no App PWA.
+            Taxas extras, reuniões, etapas, mapa de restaurantes e contatos locais visíveis em Minha Viagem e no App PWA.
           </p>
         </div>
         <Button
           type="button"
+          variant="outline"
           disabled={isSaving}
           onClick={handleSaveAll}
           className="h-11 min-h-11 px-5 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -183,7 +197,7 @@ export function AgencyPostIssuanceCurationPanel({
         {extraFees.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
             {extraFees.map((f, idx) => (
-              <div key={f.id || idx} className="p-3 rounded-lg border border-border bg-muted/20 flex items-center justify-between gap-2">
+              <div key={f.id || idx} className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-2">
                 <div className="space-y-1">
                   <span className="font-bold text-foreground block">{f.title}</span>
                   <span className="text-muted-foreground font-mono">
@@ -277,7 +291,7 @@ export function AgencyPostIssuanceCurationPanel({
         {procedures.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
             {procedures.map((p, idx) => (
-              <div key={p.id || idx} className="p-3 rounded-lg border border-border bg-muted/20 flex items-center justify-between gap-2">
+              <div key={p.id || idx} className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-2">
                 <div className="space-y-1">
                   <span className="font-bold text-foreground block">{p.title}</span>
                   <Badge variant="outline" className="text-2xs">
@@ -371,7 +385,7 @@ export function AgencyPostIssuanceCurationPanel({
         {meetings.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
             {meetings.map((m, idx) => (
-              <div key={m.id || idx} className="p-3 rounded-lg border border-border bg-muted/20 flex items-center justify-between gap-2">
+              <div key={m.id || idx} className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-2">
                 <div className="space-y-1">
                   <span className="font-bold text-foreground block">{m.title}</span>
                   <span className="text-muted-foreground font-mono">
@@ -447,7 +461,7 @@ export function AgencyPostIssuanceCurationPanel({
         {curatedTours.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
             {curatedTours.map((ct, idx) => (
-              <div key={ct.id || idx} className="p-3 rounded-lg border border-border bg-muted/20 flex items-center justify-between gap-2">
+              <div key={ct.id || idx} className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-2">
                 <div>
                   <span className="font-bold text-foreground block">{ct.title}</span>
                   <span className="text-muted-foreground">
@@ -535,7 +549,7 @@ export function AgencyPostIssuanceCurationPanel({
         {curatedPlaces.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
             {curatedPlaces.map((cp, idx) => (
-              <div key={cp.id || idx} className="p-3 rounded-lg border border-border bg-muted/20 flex items-center justify-between gap-2">
+              <div key={cp.id || idx} className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-2">
                 <div>
                   <span className="font-bold text-foreground block">
                     {cp.name} ({cp.category})
@@ -619,7 +633,7 @@ export function AgencyPostIssuanceCurationPanel({
         {localContacts.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
             {localContacts.map((lc, idx) => (
-              <div key={lc.id || idx} className="p-3 rounded-lg border border-border bg-muted/20 flex items-center justify-between gap-2">
+              <div key={lc.id || idx} className="p-3 rounded-lg bg-muted/30 flex items-center justify-between gap-2">
                 <div>
                   <span className="font-bold text-foreground block">{lc.name}</span>
                   <span className="text-muted-foreground">
@@ -635,6 +649,115 @@ export function AgencyPostIssuanceCurationPanel({
                 >
                   <Trash2 className="size-4" />
                 </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 7. Etapas Personalizadas & Cronômetro do Portal */}
+      <div className="space-y-3 pt-4 border-t border-border/50">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label className="text-xs font-bold text-foreground flex items-center gap-2">
+            <ClipboardCheck className="size-4 text-primary" />
+            <span>7. Etapas da Viagem & Tema do Cronômetro ({customSteps.length})</span>
+          </Label>
+          <select
+            value={countdownTheme}
+            onChange={(e) => setCountdownTheme(e.target.value as "classic" | "minimal" | "highlight")}
+            className="h-11 px-3 rounded-md border border-input bg-background text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label="Tema do cronômetro"
+          >
+            <option value="classic">Cronômetro: Clássico</option>
+            <option value="minimal">Cronômetro: Minimal</option>
+            <option value="highlight">Cronômetro: Destaque</option>
+          </select>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+          <Input
+            value={stepTitle}
+            onChange={(e) => setStepTitle(e.target.value)}
+            placeholder="Ex: Enviar cópia do passaporte"
+            className="h-11 text-xs sm:col-span-2"
+          />
+          <Input
+            type="date"
+            value={stepDueDate}
+            onChange={(e) => setStepDueDate(e.target.value)}
+            className="h-11 text-xs font-mono"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              if (!stepTitle.trim()) return;
+              setCustomSteps((prev) => [
+                ...prev,
+                {
+                  id: `cs_${Date.now()}`,
+                  title: stepTitle.trim(),
+                  due_date: stepDueDate || null,
+                  status: "pending",
+                  notes: stepNotes.trim() || null,
+                },
+              ]);
+              setStepTitle("");
+              setStepDueDate("");
+              setStepNotes("");
+            }}
+            className="h-11 min-h-11 text-xs font-semibold gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Plus className="size-4" />
+            <span>Adicionar Etapa</span>
+          </Button>
+        </div>
+
+        <Input
+          value={stepNotes}
+          onChange={(e) => setStepNotes(e.target.value)}
+          placeholder="Instrução curta opcional para esta etapa..."
+          className="h-11 text-xs"
+        />
+
+        {customSteps.length > 0 && (
+          <div className="space-y-2 text-xs">
+            {customSteps.map((cs, idx) => (
+              <div
+                key={cs.id || idx}
+                className="p-3 rounded-lg bg-muted/30 flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="min-w-0 space-y-1">
+                  <span className="font-bold text-foreground block">{cs.title}</span>
+                  <span className="text-muted-foreground">
+                    {cs.due_date ? `Prazo: ${cs.due_date}` : "Sem prazo"}
+                    {cs.notes ? ` · ${cs.notes}` : ""}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={cs.status || "pending"}
+                    onChange={(e) =>
+                      setCustomSteps((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, status: e.target.value } : item)),
+                      )
+                    }
+                    className="h-11 px-2 rounded-md border border-input bg-background text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <option value="pending">Pendente</option>
+                    <option value="in_progress">Em andamento</option>
+                    <option value="done">Concluída</option>
+                  </select>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setCustomSteps((prev) => prev.filter((_, i) => i !== idx))}
+                    className="h-11 min-h-11 px-2 text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
               </div>
             ))}
           </div>

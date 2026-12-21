@@ -57,7 +57,7 @@ import {
   CANVA_STUDIO_TEMPLATES,
   CANVA_BUILDER_ELEMENTS,
   extractCreativePostSpecFromPrompt,
-} from "@/lib/builder/canva-post-templates";
+} from "@/lib/builder/studio-post-templates";
 import { buildSocialPostPayload } from "@/services/builder-copilot-bridge";
 import { formatMoney } from "@/lib/money";
 import { StructuredMessageView } from "@/components/chat/structured-message-view";

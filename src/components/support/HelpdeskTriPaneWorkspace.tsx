@@ -67,6 +67,7 @@ import {
   type SupportMessageItem,
   type SupportTicketItem,
 } from "@/services/support-tickets.functions";
+import { sendTripProposalInTicketFn } from "@/services/travel-lifecycle.functions";
 
 export type HelpdeskQueueKey =
   | "all"
@@ -119,6 +120,12 @@ export function HelpdeskTriPaneWorkspace({
   const [showMacrosMenu, setShowMacrosMenu] = useState(false);
   const [sendingReply, setSendingReply] = useState(false);
   const [loadingAiReply, setLoadingAiReply] = useState(false);
+  const [showProposalForm, setShowProposalForm] = useState(false);
+  const [proposalType, setProposalType] = useState<"cancellation_simulation" | "reaccommodation_offer" | "flight_alternative" | "extra_quote">("reaccommodation_offer");
+  const [proposalTitle, setProposalTitle] = useState("");
+  const [proposalAmount, setProposalAmount] = useState("");
+  const [proposalSummary, setProposalSummary] = useState("");
+  const [sendingProposal, setSendingProposal] = useState(false);
 
   // Operações rápidas
   const [togglingSla, setTogglingSla] = useState(false);
@@ -889,8 +896,39 @@ export function HelpdeskTriPaneWorkspace({
                     </div>
 
                     <p className="whitespace-pre-wrap break-words leading-relaxed">
-                      {m.message.replace(/^\[NOTA INTERNA\]\s*/i, "")}
+                      {String(m.message ?? (m as any).content ?? "").replace(/^\[NOTA INTERNA\]\s*/i, "")}
                     </p>
+
+                    {(m as any).structured_payload && (
+                      <div className="p-2 rounded-lg bg-background/80 space-y-1 text-2xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-foreground">
+                            {(m as any).structured_payload.title || "Proposta / Simulação"}
+                          </span>
+                          <Badge
+                            variant={
+                              (m as any).client_decision === "accepted"
+                                ? "default"
+                                : (m as any).client_decision === "declined"
+                                  ? "destructive"
+                                  : "outline"
+                            }
+                            className="text-2xs"
+                          >
+                            {(m as any).client_decision === "accepted"
+                              ? "Aceito pelo cliente"
+                              : (m as any).client_decision === "declined"
+                                ? "Ajuste solicitado"
+                                : "Aguardando OK"}
+                          </Badge>
+                        </div>
+                        {(m as any).structured_payload.amount_label && (
+                          <p className="font-mono font-bold text-primary">
+                            {(m as any).structured_payload.amount_label}
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     {msgAtts.length > 0 && (
                       <div className="flex flex-wrap gap-2 pt-1">
@@ -1047,6 +1085,15 @@ export function HelpdeskTriPaneWorkspace({
                   </Button>
                   <Button
                     type="button"
+                    variant={showProposalForm ? "secondary" : "outline"}
+                    size="sm"
+                    onClick={() => setShowProposalForm((v) => !v)}
+                    className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 rounded-lg text-xs gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span>Proposta / OK</span>
+                  </Button>
+                  <Button
+                    type="button"
                     variant={showAttachPanel || replyAttachments.length > 0 ? "secondary" : "outline"}
                     size="sm"
                     onClick={() => setShowAttachPanel((v) => !v)}
@@ -1060,6 +1107,101 @@ export function HelpdeskTriPaneWorkspace({
                   </Button>
                 </div>
               </div>
+
+              {showProposalForm && activeTicket && (
+                <div className="p-3 rounded-xl border border-primary/30 bg-background space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select
+                      value={proposalType}
+                      onChange={(e) => setProposalType(e.target.value as any)}
+                      className="h-11 sm:h-9 rounded-lg border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label="Tipo de proposta"
+                    >
+                      <option value="reaccommodation_offer">Remarcação</option>
+                      <option value="flight_alternative">Novo Voo</option>
+                      <option value="cancellation_simulation">Simulação Cancelamento</option>
+                      <option value="extra_quote">Novo Valor / Extra</option>
+                    </select>
+                    <Input
+                      value={proposalTitle}
+                      onChange={(e) => setProposalTitle(e.target.value)}
+                      placeholder="Título (ex: Opção Voo 14h)"
+                      className="h-11 sm:h-9 text-xs rounded-lg"
+                    />
+                    <Input
+                      value={proposalAmount}
+                      onChange={(e) => setProposalAmount(e.target.value)}
+                      placeholder="Valor / Diferença (opcional)"
+                      className="h-11 sm:h-9 text-xs rounded-lg font-mono"
+                    />
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={proposalSummary}
+                    onChange={(e) => setProposalSummary(e.target.value)}
+                    placeholder="Descreva os detalhes da simulação, horários ou regras para o cliente aprovar com OK..."
+                    className="w-full rounded-lg border border-input bg-background p-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowProposalForm(false)}
+                      className="h-11 sm:h-8 px-3 text-xs cursor-pointer"
+                    >
+                      Cancelar
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={sendingProposal || !proposalTitle.trim() || !proposalSummary.trim()}
+                      onClick={async () => {
+                        setSendingProposal(true);
+                        try {
+                          const res = await sendTripProposalInTicketFn({
+                            data: {
+                              ticketId: activeTicket.id,
+                              proposalType,
+                              title: proposalTitle.trim(),
+                              summary: proposalSummary.trim(),
+                              amountLabel: proposalAmount.trim() || null,
+                            },
+                          });
+                          if (res?.message) {
+                            const rawMsg = res.message as any;
+                            const normalizedMsg: SupportMessageItem = {
+                              id: String(rawMsg.id),
+                              ticket_id: String(rawMsg.ticket_id || activeTicket.id),
+                              sender_id: rawMsg.sender_id || null,
+                              author_name: "Você (Equipe)",
+                              is_staff_reply: true,
+                              is_internal: false,
+                              message: String(rawMsg.content || rawMsg.message || proposalSummary.trim()),
+                              created_at: rawMsg.created_at || new Date().toISOString(),
+                              structured_payload: rawMsg.structured_payload || null,
+                              client_decision: rawMsg.client_decision || "pending",
+                            } as any;
+                            setThreadMessages((prev) => [...prev, normalizedMsg]);
+                          }
+                          setProposalTitle("");
+                          setProposalAmount("");
+                          setProposalSummary("");
+                          setShowProposalForm(false);
+                          toast.success("Proposta enviada para aprovação do cliente.");
+                        } catch (err: any) {
+                          toast.error(err?.message || "Erro ao enviar proposta.");
+                        } finally {
+                          setSendingProposal(false);
+                        }
+                      }}
+                      className="h-11 sm:h-8 px-3 text-xs font-bold cursor-pointer"
+                    >
+                      {sendingProposal ? "Enviando..." : "Enviar para OK do Cliente"}
+                    </Button>
+                  </div>
+                </div>
+              )}
 
               {showMacrosMenu && (
                 <div className="p-2 rounded-lg border border-border bg-background divide-y divide-border/50 max-h-44 overflow-y-auto overscroll-contain scrollbar-waesy">

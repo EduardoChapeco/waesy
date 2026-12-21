@@ -44,7 +44,7 @@ import {
   buildDefaultTabsForTemplate,
   saveBrandedAppConfigAndSectionsFn,
 } from "@/services/branded-app.functions";
-import { CANONICAL_CVC_MENU_ITEMS } from "@/components/tourism/cvc-navigation-dock";
+import { CANONICAL_CVC_MENU_ITEMS } from "@/components/tourism/tourism-navigation-dock";
 import type { BrandedAppSectionDTO } from "@/types/branded-app";
 
 const readRepoFile = (relPath: string) =>
@@ -436,6 +436,6 @@ describe("DEC-575 — Wix Branded App Studio, Click-to-Edit & Templates Turismo 
     expect(rendererSrc).toContain("Este mês");
     expect(rendererSrc).toContain("ticket_lots");
     expect(rendererSrc).toContain("data-preview-selected");
-    expect(rendererSrc).toContain("em até 12x de");
+    expect(rendererSrc).toContain("em até {maxInstallments}x de");
   });
 });

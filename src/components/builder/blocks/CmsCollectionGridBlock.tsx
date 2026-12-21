@@ -41,16 +41,15 @@ export const CmsCollectionGridBlock: React.FC<CmsCollectionGridBlockProps> = ({
   const brandScope = useBrandedAppScope();
   const sectionStyle = getSectionStyle(styling, isMobile);
 
-  // V06 (O22): Vínculo explícito — nunca faz fallback implícito para cmsCollections[0].
+  // V06 (O22): Vínculo explícito tem precedência — nunca faz fallback implícito para cmsCollections[0].
   const explicitKey = data?.collectionSlug?.trim() || "";
-  const matchedCollection =
-    activeCmsCollection ||
-    (explicitKey
-      ? (cmsCollections || []).find(
-          (c: any) => c?.slug === explicitKey || c?.id === explicitKey,
-        )
-      : null) ||
-    null;
+  const matchedCollection = explicitKey
+    ? (cmsCollections || []).find((c: any) => c?.slug === explicitKey || c?.id === explicitKey) ||
+      (activeCmsCollection &&
+      (activeCmsCollection.slug === explicitKey || activeCmsCollection.id === explicitKey)
+        ? activeCmsCollection
+        : null)
+    : activeCmsCollection || null;
 
   const items: any[] = React.useMemo(() => {
     if (!matchedCollection) return [];
@@ -93,9 +92,12 @@ export const CmsCollectionGridBlock: React.FC<CmsCollectionGridBlockProps> = ({
         payload.imagem ||
         payload.foto;
       return {
-        ...it,
         ...payload,
+        ...it,
         id: it.id,
+        status: it.status,
+        store_id: it.store_id,
+        collection_id: it.collection_id,
         title: resolvedTitle,
         ...(resolvedSubtitle ? { subtitle: resolvedSubtitle } : {}),
         ...(resolvedPrice !== undefined && resolvedPrice !== null ? { price: resolvedPrice } : {}),

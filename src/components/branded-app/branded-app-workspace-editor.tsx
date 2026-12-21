@@ -260,17 +260,32 @@ export function BrandedAppWorkspaceEditor({
   const [faviconUrl, setFaviconUrl] = useState<string>("");
   const [textColor, setTextColor] = useState<string>(TOKEN_HEX.neutral900);
   const [savedFingerprint, setSavedFingerprint] = useState<string>("");
+  const [saveConflictMessage, setSaveConflictMessage] = useState<string | null>(null);
   const [localDraftSavedAt, setLocalDraftSavedAt] = useState<string | null>(null);
   const [restorableDraft, setRestorableDraft] = useState<{
     savedAt: string;
+    appName?: string;
+    shortName?: string;
+    description?: string;
+    templateId?: BrandedAppTemplateId;
+    verticalPresetId?: BrandedAppVerticalPresetId | null;
+    themeId?: BrandedAppThemeChoiceId;
     sections: BrandedAppSectionDTO[];
     navigationTabs: AppNavTabConfig[];
     themeColor?: string;
     backgroundColor?: string;
     textColor?: string;
+    themeHeadingFont?: string;
+    themeBodyFont?: string;
+    themeBorderRadius?: string;
     themeSurfaceStyle?: AppSurfaceStyle;
+    globalButtons?: AppThemeConfig["buttons"];
     headerStyle?: AppHeaderStyle;
     bottomNavStyle?: AppBottomNavStyle;
+    chromeOverrides?: BrandedAppChromeOverrides;
+    faviconUrl?: string;
+    customDomain?: string;
+    nicheFeatures?: BrandedAppNicheFeatures;
   } | null>(null);
 
   const { data: setup, isLoading, isError, refetch } = useQuery({
@@ -359,11 +374,15 @@ export function BrandedAppWorkspaceEditor({
       rawHeaderStyle === "minimal_detail"
         ? rawHeaderStyle
         : "discovery_greeting";
-    if (savedSettings.globalButtons && typeof savedSettings.globalButtons === "object") {
-      setGlobalButtons(
-        AppThemeConfigSchema.parse({ buttons: savedSettings.globalButtons }).buttons,
-      );
-    }
+    const hydratedGlobalButtons =
+      savedSettings.globalButtons && typeof savedSettings.globalButtons === "object"
+        ? AppThemeConfigSchema.parse({ buttons: savedSettings.globalButtons }).buttons
+        : AppThemeConfigSchema.parse({}).buttons;
+    setGlobalButtons(hydratedGlobalButtons);
+    const hydratedChromeOverrides: BrandedAppChromeOverrides =
+      savedSettings.chromeOverrides && typeof savedSettings.chromeOverrides === "object"
+        ? (savedSettings.chromeOverrides as BrandedAppChromeOverrides)
+        : {};
     const rawBottomNavStyle = String(savedSettings.bottomNavStyle || "floating_pill");
     const hydratedBottomNavStyle: AppBottomNavStyle = (
       APP_BOTTOM_NAV_STYLE_LIST as readonly string[]
@@ -395,11 +414,7 @@ export function BrandedAppWorkspaceEditor({
     setThemeSurfaceStyle(hydratedSurfaceStyle);
     setHeaderStyle(hydratedHeaderStyle);
     setBottomNavStyle(hydratedBottomNavStyle);
-    setChromeOverrides(
-      savedSettings.chromeOverrides && typeof savedSettings.chromeOverrides === "object"
-        ? (savedSettings.chromeOverrides as BrandedAppChromeOverrides)
-        : {},
-    );
+    setChromeOverrides(hydratedChromeOverrides);
     setFaviconUrl(hydratedFaviconUrl);
     setLogoSquareUrl(appConfig.logo_square_url || store?.logo_url || null);
     setIcon192Url(appConfig.icon_192_url || store?.logo_url || null);
@@ -434,14 +449,17 @@ export function BrandedAppWorkspaceEditor({
         themeBodyFont: hydratedBodyFont,
         themeBorderRadius: hydratedBorderRadius,
         themeSurfaceStyle: hydratedSurfaceStyle,
+        globalButtons: hydratedGlobalButtons,
         headerStyle: hydratedHeaderStyle,
         bottomNavStyle: hydratedBottomNavStyle,
+        chromeOverrides: hydratedChromeOverrides,
         faviconUrl: hydratedFaviconUrl,
         logoSquareUrl: appConfig.logo_square_url || store?.logo_url || null,
         coverUrl: appConfig.cover_url || store?.banner_url || null,
         entryAnimation: appConfig.entry_animation || "pulse",
         displayMode: appConfig.display_mode || "standalone",
         customDomain: appConfig.custom_domain || store?.custom_domain || "",
+        customDomainStatus: appConfig.custom_domain_status || "pending_dns",
         omniPageId: appConfig.omni_page_id || null,
         allowCustomerSelfSignup: appConfig.allow_customer_self_signup !== false,
         cityTargetingEnabled: Boolean(appConfig.city_targeting_enabled),
@@ -477,6 +495,7 @@ export function BrandedAppWorkspaceEditor({
         themeBodyFont,
         themeBorderRadius,
         themeSurfaceStyle,
+        globalButtons,
         headerStyle,
         bottomNavStyle,
         chromeOverrides,
@@ -486,6 +505,7 @@ export function BrandedAppWorkspaceEditor({
         entryAnimation,
         displayMode,
         customDomain,
+        customDomainStatus,
         omniPageId,
         allowCustomerSelfSignup,
         cityTargetingEnabled,
@@ -516,6 +536,7 @@ export function BrandedAppWorkspaceEditor({
       themeBodyFont,
       themeBorderRadius,
       themeSurfaceStyle,
+      globalButtons,
       headerStyle,
       bottomNavStyle,
       chromeOverrides,
@@ -525,6 +546,7 @@ export function BrandedAppWorkspaceEditor({
       entryAnimation,
       displayMode,
       customDomain,
+      customDomainStatus,
       omniPageId,
       allowCustomerSelfSignup,
       cityTargetingEnabled,
@@ -574,14 +596,28 @@ export function BrandedAppWorkspaceEditor({
           JSON.stringify({
             baseFingerprint: savedFingerprint,
             savedAt,
+            appName,
+            shortName,
+            description,
+            templateId,
+            verticalPresetId,
+            themeId,
             sections,
             navigationTabs,
             themeColor,
             backgroundColor,
             textColor,
+            themeHeadingFont,
+            themeBodyFont,
+            themeBorderRadius,
             themeSurfaceStyle,
+            globalButtons,
             headerStyle,
             bottomNavStyle,
+            chromeOverrides,
+            faviconUrl,
+            customDomain,
+            nicheFeatures,
           }),
         );
         setLocalDraftSavedAt(savedAt);
@@ -596,14 +632,28 @@ export function BrandedAppWorkspaceEditor({
     savedFingerprint,
     hasUnsavedChanges,
     currentFingerprint,
+    appName,
+    shortName,
+    description,
+    templateId,
+    verticalPresetId,
+    themeId,
     sections,
     navigationTabs,
     themeColor,
     backgroundColor,
     textColor,
+    themeHeadingFont,
+    themeBodyFont,
+    themeBorderRadius,
     themeSurfaceStyle,
+    globalButtons,
     headerStyle,
     bottomNavStyle,
+    chromeOverrides,
+    faviconUrl,
+    customDomain,
+    nicheFeatures,
   ]);
 
   const { mutate: saveAll, isPending: isSaving } = useMutation({
@@ -622,6 +672,7 @@ export function BrandedAppWorkspaceEditor({
       }
       setLocalDraftSavedAt(null);
       setRestorableDraft(null);
+      setSaveConflictMessage(null);
       toast.success(
         `App publicado e sincronizado (versão ${res.cacheVersion})! Os clientes recebem as mudanças automaticamente.`,
       );
@@ -633,7 +684,11 @@ export function BrandedAppWorkspaceEditor({
     },
     onError: (err: unknown) => {
       pendingSavedFingerprintRef.current = null;
-      toast.error(err instanceof Error ? err.message : "Erro ao salvar configurações do App.");
+      const message = err instanceof Error ? err.message : "Erro ao salvar configurações do App.";
+      if (/conflito de revisão/i.test(message)) {
+        setSaveConflictMessage(message);
+      }
+      toast.error(message);
     },
   });
 
@@ -676,6 +731,10 @@ export function BrandedAppWorkspaceEditor({
         navigationTabs,
         nicheFeatures,
         syncBrandKit,
+        expectedCacheVersion:
+          typeof setup?.appConfig?.cache_version === "number"
+            ? setup.appConfig.cache_version
+            : undefined,
         settings: {
           ...(setup?.appConfig?.settings || {}),
           themeId,
@@ -800,6 +859,9 @@ export function BrandedAppWorkspaceEditor({
     toast.info("Alteração refeita.");
   };
 
+  const handleSaveRef = useRef(handleSave);
+  handleSaveRef.current = handleSave;
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -811,7 +873,7 @@ export function BrandedAppWorkspaceEditor({
           target.isContentEditable);
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        if (!isSaving) handleSave();
+        if (!isSaving) handleSaveRef.current();
         return;
       }
       if (!isEditableField && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
@@ -838,7 +900,9 @@ export function BrandedAppWorkspaceEditor({
         e.preventDefault();
         const deletedId = selectedSectionId;
         pushHistorySnapshot();
-        setSections((prev) => prev.filter((s) => s.id !== deletedId));
+        setSections((prev) =>
+          prev.filter((s) => s.id !== deletedId).map((s, idx) => ({ ...s, section_order: idx })),
+        );
         setSelectedSectionId(null);
         setSelectedTarget(null);
         toast.info("Seção removida. Pressione Ctrl+Z para desfazer.");
@@ -1095,7 +1159,9 @@ export function BrandedAppWorkspaceEditor({
     }
     if (action === "delete") {
       pushHistorySnapshot();
-      setSections((prev) => prev.filter((s) => s.id !== secId));
+      setSections((prev) =>
+        prev.filter((s) => s.id !== secId).map((s, idx) => ({ ...s, section_order: idx })),
+      );
       if (selectedSectionId === secId) {
         setSelectedSectionId(null);
         setSelectedTarget(null);
@@ -1145,6 +1211,7 @@ export function BrandedAppWorkspaceEditor({
     }
     const focusedChildId =
       selectedTarget?.kind === "section" ? selectedTarget.childNodeId || null : null;
+    pushHistorySnapshot();
     setSections((prev) =>
       prev.map((s) => {
         if (s.id !== selectedSectionId) return s;
@@ -1236,8 +1303,10 @@ export function BrandedAppWorkspaceEditor({
   };
 
   const moveTab = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= navigationTabs.length) return;
+    pushHistorySnapshot();
     setNavigationTabs((prev) => {
-      const target = index + delta;
       if (target < 0 || target >= prev.length) return prev;
       const copy = [...prev];
       const temp = copy[target];
@@ -1282,6 +1351,7 @@ export function BrandedAppWorkspaceEditor({
   };
 
   const handleToggleOtaSearch = (enabled: boolean) => {
+    pushHistorySnapshot();
     const storeId = setup?.store?.id || "store";
     const updated = applyTourismOtaToggleState({
       storeId,
@@ -1299,6 +1369,7 @@ export function BrandedAppWorkspaceEditor({
     sectionType: "tourism_cvc_dock" | "banner_carousel",
     enabled: boolean,
   ) => {
+    pushHistorySnapshot();
     const storeId = setup?.store?.id || "store";
     setSections((prev) => {
       const exists = prev.some((s) => s.section_type === sectionType);
@@ -1667,14 +1738,28 @@ export function BrandedAppWorkspaceEditor({
               variant="outline"
               onClick={() => {
                 pushHistorySnapshot();
+                if (restorableDraft.appName) setAppName(restorableDraft.appName);
+                if (restorableDraft.shortName) setShortName(restorableDraft.shortName);
+                if (typeof restorableDraft.description === "string") setDescription(restorableDraft.description);
+                if (restorableDraft.templateId) setTemplateId(restorableDraft.templateId);
+                if (restorableDraft.verticalPresetId !== undefined) setVerticalPresetId(restorableDraft.verticalPresetId);
+                if (restorableDraft.themeId) setThemeId(restorableDraft.themeId);
                 setSections(restorableDraft.sections);
                 setNavigationTabs(restorableDraft.navigationTabs);
                 if (restorableDraft.themeColor) setThemeColor(restorableDraft.themeColor);
                 if (restorableDraft.backgroundColor) setBackgroundColor(restorableDraft.backgroundColor);
                 if (restorableDraft.textColor) setTextColor(restorableDraft.textColor);
+                if (typeof restorableDraft.themeHeadingFont === "string") setThemeHeadingFont(restorableDraft.themeHeadingFont);
+                if (typeof restorableDraft.themeBodyFont === "string") setThemeBodyFont(restorableDraft.themeBodyFont);
+                if (typeof restorableDraft.themeBorderRadius === "string") setThemeBorderRadius(restorableDraft.themeBorderRadius);
                 if (restorableDraft.themeSurfaceStyle) setThemeSurfaceStyle(restorableDraft.themeSurfaceStyle);
+                if (restorableDraft.globalButtons) setGlobalButtons(restorableDraft.globalButtons);
                 if (restorableDraft.headerStyle) setHeaderStyle(restorableDraft.headerStyle);
                 if (restorableDraft.bottomNavStyle) setBottomNavStyle(restorableDraft.bottomNavStyle);
+                if (restorableDraft.chromeOverrides) setChromeOverrides(restorableDraft.chromeOverrides);
+                if (typeof restorableDraft.faviconUrl === "string") setFaviconUrl(restorableDraft.faviconUrl);
+                if (typeof restorableDraft.customDomain === "string") setCustomDomain(restorableDraft.customDomain);
+                if (restorableDraft.nicheFeatures) setNicheFeatures(restorableDraft.nicheFeatures);
                 setRestorableDraft(null);
                 toast.success("Rascunho local restaurado.");
               }}
@@ -1811,6 +1896,39 @@ export function BrandedAppWorkspaceEditor({
           </Button>
         </div>
       </header>
+
+      {saveConflictMessage && (
+        <div
+          role="alert"
+          data-testid="studio-save-conflict-banner"
+          className="px-4 py-3 bg-destructive/10 border-b border-destructive/30 flex flex-wrap items-center justify-between gap-3 text-xs shrink-0"
+        >
+          <span className="font-medium text-foreground">{saveConflictMessage}</span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSaveConflictMessage(null);
+                void refetch();
+              }}
+              className="h-9 min-h-11 sm:min-h-0 px-3 text-xs font-semibold"
+            >
+              Recarregar Versão Publicada
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setSaveConflictMessage(null)}
+              className="h-9 min-h-11 sm:min-h-0 px-3 text-xs"
+            >
+              Fechar
+            </Button>
+          </div>
+        </div>
+      )}
 
       {/* WAESY APP STUDIO — WORKSTATION 3 ZONAS NATIVA (Rail + Painel + Palco + Inspetor Dedicado) */}
       <div
@@ -2071,7 +2189,10 @@ export function BrandedAppWorkspaceEditor({
                 }}
                 onBorderRadiusChange={setThemeBorderRadius}
                 onSurfaceStyleChange={setThemeSurfaceStyle}
-                onGlobalButtonsChange={setGlobalButtons}
+                onGlobalButtonsChange={(nextButtons) => {
+                  pushHistorySnapshot();
+                  setGlobalButtons(nextButtons);
+                }}
                 onFaviconUrlChange={setFaviconUrl}
                 onImportFromCmsTheme={(cms) => {
                   setThemeColor(cms.primaryColor);
@@ -2367,7 +2488,15 @@ export function BrandedAppWorkspaceEditor({
                         sectionCardRefs.current[sec.id] = el;
                       }}
                       draggable
-                      onDragStart={() => setDraggingSectionId(sec.id)}
+                      onDragStart={(e) => {
+                        setDraggingSectionId(sec.id);
+                        try {
+                          e.dataTransfer.setData("text/plain", sec.id);
+                          e.dataTransfer.effectAllowed = "move";
+                        } catch {
+                          // Ambiente sem dataTransfer completo
+                        }
+                      }}
                       onDragOver={(e) => {
                         e.preventDefault();
                         if (dragOverSectionId !== sec.id) setDragOverSectionId(sec.id);
@@ -2377,8 +2506,16 @@ export function BrandedAppWorkspaceEditor({
                       }}
                       onDrop={(e) => {
                         e.preventDefault();
-                        if (draggingSectionId) {
-                          handleReorderSectionByDrag(draggingSectionId, sec.id);
+                        let transferredId = draggingSectionId;
+                        if (!transferredId) {
+                          try {
+                            transferredId = e.dataTransfer.getData("text/plain") || null;
+                          } catch {
+                            transferredId = null;
+                          }
+                        }
+                        if (transferredId) {
+                          handleReorderSectionByDrag(transferredId, sec.id);
                         }
                         setDraggingSectionId(null);
                         setDragOverSectionId(null);
@@ -2516,8 +2653,15 @@ export function BrandedAppWorkspaceEditor({
                             aria-label="Remover seção"
                             onClick={() => {
                               pushHistorySnapshot();
-                              setSections((prev) => prev.filter((s) => s.id !== sec.id));
-                              if (selectedSectionId === sec.id) setSelectedSectionId(null);
+                              setSections((prev) =>
+                                prev
+                                  .filter((s) => s.id !== sec.id)
+                                  .map((s, idx) => ({ ...s, section_order: idx })),
+                              );
+                              if (selectedSectionId === sec.id) {
+                                setSelectedSectionId(null);
+                                setSelectedTarget(null);
+                              }
                             }}
                             className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
@@ -3146,7 +3290,11 @@ export function BrandedAppWorkspaceEditor({
               onDuplicate={() => handleDuplicateSection(selectedSection.id)}
               onRemove={() => {
                 pushHistorySnapshot();
-                setSections((prev) => prev.filter((s) => s.id !== selectedSection.id));
+                setSections((prev) =>
+                  prev
+                    .filter((s) => s.id !== selectedSection.id)
+                    .map((s, idx) => ({ ...s, section_order: idx })),
+                );
                 setSelectedSectionId(null);
                 setSelectedTarget(null);
                 setMobilePane("editor");
@@ -3189,14 +3337,16 @@ export function BrandedAppWorkspaceEditor({
                 pushHistorySnapshot();
                 setBottomNavStyle(val);
               }}
-              onChromeOverridesChange={(patch) =>
-                setChromeOverrides((prev) => ({ ...prev, ...patch }))
-              }
-              onToggleTabInBottomNav={(tabId, show) =>
+              onChromeOverridesChange={(patch) => {
+                pushHistorySnapshot();
+                setChromeOverrides((prev) => ({ ...prev, ...patch }));
+              }}
+              onToggleTabInBottomNav={(tabId, show) => {
+                pushHistorySnapshot();
                 setNavigationTabs((prev) =>
                   prev.map((t) => (t.id === tabId ? { ...t, show_in_bottom_nav: show } : t)),
-                )
-              }
+                );
+              }}
               onOpenFullTabsPanel={() => {
                 setActiveTool("tabs");
                 setDrawerCollapsed(false);
@@ -3214,7 +3364,78 @@ export function BrandedAppWorkspaceEditor({
               }}
             />
           </aside>
-        ) : null}
+        ) : (
+          <aside
+            aria-label="Inspetor de seleção"
+            data-testid="studio-empty-inspector"
+            className="hidden lg:flex waesy-app-studio-inspector bg-card lg:border-l border-border flex-col items-center justify-center p-6 text-center gap-5"
+          >
+            <div className="size-12 rounded-2xl bg-muted/60 border border-border flex items-center justify-center text-muted-foreground">
+              <SlidersHorizontal className="size-5" />
+            </div>
+            <div className="space-y-1 max-w-xs">
+              <h2 className="text-sm font-bold text-foreground">Selecione uma seção</h2>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Clique em uma seção, no cabeçalho ou na barra inferior na prévia para editar propriedades.
+              </p>
+            </div>
+            <div className="w-full max-w-xs grid grid-cols-1 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setSelectedSectionId(null);
+                  setSelectedTarget({ kind: "header" });
+                  setMobilePane("inspector");
+                }}
+                className="w-full h-11 min-h-11 justify-start gap-2 rounded-xl text-xs font-semibold"
+              >
+                <SlidersHorizontal className="size-4 text-primary" />
+                <span>Editar Cabeçalho</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setSelectedSectionId(null);
+                  setSelectedTarget({ kind: "bottom_nav" });
+                  setMobilePane("inspector");
+                }}
+                className="w-full h-11 min-h-11 justify-start gap-2 rounded-xl text-xs font-semibold"
+              >
+                <LayoutGrid className="size-4 text-primary" />
+                <span>Editar Barra Inferior</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setActiveTool("sections");
+                  setDrawerCollapsed(false);
+                  setShowSectionPicker(true);
+                  setMobilePane("editor");
+                }}
+                className="w-full h-11 min-h-11 justify-start gap-2 rounded-xl text-xs font-semibold"
+              >
+                <Plus className="size-4 text-primary" />
+                <span>Adicionar Seção</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setActiveTool("design");
+                  setDrawerCollapsed(false);
+                  setMobilePane("editor");
+                }}
+                className="w-full h-11 min-h-11 justify-start gap-2 rounded-xl text-xs font-semibold"
+              >
+                <Palette className="size-4 text-primary" />
+                <span>Tema &amp; Botões</span>
+              </Button>
+            </div>
+          </aside>
+        )}
       </div>
 
       {/* Gaveta de Edição Rápida da Loja (REG-32: QuickStoreEditorDialog) */}

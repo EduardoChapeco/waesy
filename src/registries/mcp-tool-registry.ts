@@ -26,6 +26,7 @@ import {
 } from "@/lib/ai/workspace-vfs";
 import { executeSafeComputeSandbox } from "@/lib/ai/safe-compute-sandbox";
 import { UNIVERSAL_WORKSPACE_MCP_TOOLS } from "./mcp-workspace-analytics-tools";
+import { MCP_TENANT_EXPANSION_TOOLS } from "./mcp-tenant-expansion-tools";
 import { MCP_REGISTRY_DB_HANDLERS } from "@/services/mcp-tools-db.server";
 export type {
   McpToolAccessTier,
@@ -3183,6 +3184,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
   },
 
   ...UNIVERSAL_WORKSPACE_MCP_TOOLS,
+  ...MCP_TENANT_EXPANSION_TOOLS,
 };
 
 /**

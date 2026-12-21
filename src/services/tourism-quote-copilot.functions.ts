@@ -211,7 +211,7 @@ export const parseTourismQuotePromptFn = createServerFn({ method: "POST" })
             .from("tourism_experiences")
             .select("id, title, destination, price, cover_url")
             .eq("store_id", data.storeId)
-            .eq("is_active", true)
+            .eq("status", "active")
             .or(`title.ilike.%${safeTerm}%,destination.ilike.%${safeTerm}%`)
             .limit(6);
           if (!Array.isArray(rows)) return [];

@@ -290,14 +290,26 @@ function AffiliateCommissionsPage() {
           <h1 className="text-xl font-bold tracking-tight text-foreground">Comissões</h1>
           <p className="text-xs text-muted-foreground mt-1">Métricas de indicação, conversões e recebimentos via Pix</p>
         </div>
-        <Button
-          onClick={handleOpenPayout}
-          disabled={availableBalanceCents < 5000}
-          size="default"
-          className="h-11 min-h-11 px-4 rounded-lg font-semibold bg-foreground text-background cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        >
-          <Wallet className="size-4 mr-2" /> <span>Solicitar Saque</span>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            asChild
+            variant="outline"
+            size="default"
+            className="h-11 min-h-11 px-4 rounded-lg font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <Link to="/afiliados">
+              <Star className="size-4 mr-2" /> <span>Central & Vitrine</span>
+            </Link>
+          </Button>
+          <Button
+            onClick={handleOpenPayout}
+            disabled={availableBalanceCents < 5000}
+            size="default"
+            className="h-11 min-h-11 px-4 rounded-lg font-semibold bg-foreground text-background cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <Wallet className="size-4 mr-2" /> <span>Solicitar Saque</span>
+          </Button>
+        </div>
       </div>
 
       <div className="space-y-1 md:hidden">

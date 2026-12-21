@@ -349,12 +349,12 @@ export function KanbanColumnCustomizerModal({
                 <div
                   key={stage.stage_key}
                   className={cn(
-                    "p-3.5 sm:p-4 space-y-3 transition-colors duration-200",
+                    "p-4 space-y-3 transition-colors duration-200",
                     stage.is_visible === false && "opacity-50 bg-muted/30"
                   )}
                 >
                   {/* Linha 1: Cor, Nome da Fase e Ações de Ordem/Visibilidade/Exclusão */}
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
                     <div className="relative flex items-center justify-center size-8 rounded-lg hover:bg-muted/60 shrink-0">
                       <span
                         className="size-4 rounded-full border border-border shrink-0 waesy-dyn-bg"
@@ -382,7 +382,7 @@ export function KanbanColumnCustomizerModal({
                       placeholder="Nome da fase"
                     />
 
-                    <div className="flex items-center gap-0.5 shrink-0">
+                    <div className="flex items-center gap-1 shrink-0">
                       <Button
                         type="button"
                         variant={rulesCount + autoCount > 0 ? "secondary" : "ghost"}
@@ -390,7 +390,7 @@ export function KanbanColumnCustomizerModal({
                         onClick={() =>
                           setExpandedStageKey((cur) => (cur === stage.stage_key ? null : stage.stage_key))
                         }
-                        className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-2.5 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         title="Conversão Meta/Google, cadência automática e regras"
                       >
                         <ShieldCheck className="size-3.5 text-primary" />

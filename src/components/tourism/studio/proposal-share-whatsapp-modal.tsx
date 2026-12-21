@@ -242,7 +242,7 @@ export function ProposalShareWhatsappModal({
 
  return (
  <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
- <DialogContent className="sm:max-w-2xl p-0 overflow-hidden rounded-lg bg-card border border-border shadow-overlay">
+ <DialogContent size="lg" className="p-0 overflow-hidden rounded-lg bg-card border border-border shadow-overlay">
  <DialogHeader className="p-5 border-b border-border/70 bg-muted/20">
  <div className="flex items-center justify-between">
  <div className="flex items-center gap-2">

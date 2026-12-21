@@ -10,11 +10,15 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { listStoreNFeInvoices, exportFiscalBatch, generateAccountantShareLink, getStoreNFeConfig } from "@/services/fiscal-nfe.functions";
+import { acceptAccountantInvite } from "@/services/b2b-partners.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/contador/")({
+  validateSearch: (search: Record<string, unknown>): { store?: string } => ({
+    store: typeof search.store === "string" && search.store.trim() ? search.store.trim() : undefined,
+  }),
   head: () => ({
     meta: [{ title: "Contabilidade | Workspace Waesy" }],
   }),
@@ -43,9 +47,26 @@ export const Route = createFileRoute("/workspace/contador/")({
 
 function AccountantPortalPage() {
   const loaderData = Route.useLoaderData() as any;
+  const search = (Route.useSearch?.() as { store?: string }) || {};
   const [accountantEmail, setAccountantEmail] = useState(loaderData?.config?.accountant_email || "");
   const [generatedLink, setGeneratedLink] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [inviteAccepted, setInviteAccepted] = useState(false);
+
+  const acceptInviteMutation = useMutation({
+    mutationFn: () => {
+      if (!search.store) throw new Error("Identificador da empresa não informado.");
+      return acceptAccountantInvite({ data: { store_id: search.store } });
+    },
+    onSuccess: () => {
+      setInviteAccepted(true);
+      toast.success("Contabilidade conectada com sucesso!");
+      void refetchInvoices();
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Não foi possível aceitar o convite contábil.");
+    },
+  });
 
   const { data: invoices = loaderData?.invoices || [], isError: isInvoicesError, error: invoicesError, refetch: refetchInvoices } = useQuery({
     queryKey: ["accountantInvoices"],
@@ -96,6 +117,29 @@ function AccountantPortalPage() {
         title="Contabilidade"
         subtitle="Exportação Fiscal"
       />
+
+      {search.store && !inviteAccepted && (
+        <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="size-4 text-primary shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="text-xs font-semibold text-foreground">Convite de Contabilidade</p>
+              <p className="text-xs text-muted-foreground">
+                Confirme a conexão para vincular seu usuário autenticado ao painel fiscal desta empresa.
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            disabled={acceptInviteMutation.isPending}
+            onClick={() => acceptInviteMutation.mutate()}
+            className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold shrink-0 focus-visible:ring-2"
+          >
+            {acceptInviteMutation.isPending ? "Conectando..." : "Aceitar Convite"}
+          </Button>
+        </div>
+      )}
 
       {isInvoicesError && (
         <ErrorState

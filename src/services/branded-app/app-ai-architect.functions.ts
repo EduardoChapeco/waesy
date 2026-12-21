@@ -54,6 +54,7 @@ export interface AiAppBlueprintSection {
 
 export interface GeneratedBrandedAppBlueprintDTO {
   generationMode: "ai" | "deterministic_niche";
+  providerErrorReason?: string;
   summary: string;
   baseTemplateId: BrandedAppTemplateId;
   designPackId?: DesignPackId;
@@ -277,7 +278,7 @@ export const generateBrandedAppBlueprintWithAiFn = createServerFn({ method: "POS
     ] = await Promise.all([
       db
         .from("stores")
-        .select("id, name, slug, description, category, primary_niche_id, city, state")
+        .select("id, name, slug, description, primary_niche_id, city, state, settings")
         .eq("id", storeId)
         .maybeSingle(),
       db
@@ -292,7 +293,15 @@ export const generateBrandedAppBlueprintWithAiFn = createServerFn({ method: "POS
     ]);
 
     const storeName = String(storeRow?.name || "Empresa");
-    const niche = String(storeRow?.primary_niche_id || storeRow?.category || "commerce");
+    const storeSettings = (storeRow?.settings && typeof storeRow.settings === "object" ? storeRow.settings : {}) as Record<string, any>;
+    const niche = String(
+      storeRow?.primary_niche_id ||
+        storeSettings.primary_niche_id ||
+        storeSettings.niche ||
+        storeSettings.segment ||
+        storeSettings.category ||
+        "commerce",
+    );
     const bkColors = (brandKitRow?.colors || {}) as Record<string, any>;
     const brandPrimary =
       typeof bkColors.primary === "string" && /^#[0-9a-f]{6}$/i.test(bkColors.primary)
@@ -424,7 +433,15 @@ export const generateBrandedAppBlueprintWithAiFn = createServerFn({ method: "POS
         },
         sections,
       };
-    } catch {
-      return fallback;
+    } catch (providerErr: any) {
+      const providerReason =
+        providerErr instanceof Error && providerErr.message
+          ? providerErr.message.slice(0, 160)
+          : "Indisponibilidade temporária do provedor de IA";
+      return {
+        ...fallback,
+        providerErrorReason: providerReason,
+        summary: `${fallback.summary} (Fallback determinístico: ${providerReason})`.slice(0, 240),
+      };
     }
   });

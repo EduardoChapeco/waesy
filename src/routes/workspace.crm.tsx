@@ -219,6 +219,7 @@ export default function WorkspaceCrmPage() {
       tags: l.tags || [],
       followUpAt: l.follow_up_at || null,
       source: l.source || l.lead_source_detail || null,
+      cardCover: l.card_cover || l.custom_fields?.card_cover || null,
       custom_fields: l.custom_fields || null,
       metadata: {
         ...(l.custom_fields || {}),
@@ -525,7 +526,7 @@ export default function WorkspaceCrmPage() {
                           {customer.full_name || "Cliente sem nome"}
                         </p>
                         {customer.status === "active" && (
-                          <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
+                          <span className="size-2 rounded-full bg-success shrink-0" />
                         )}
                       </div>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
@@ -550,7 +551,7 @@ export default function WorkspaceCrmPage() {
                             `Olá, ${customer.full_name || ""}! Como posso ajudar você hoje?`
                           )
                         }
-                        className="size-11 p-0 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10 cursor-pointer"
+                        className="size-11 p-0 rounded-lg text-success hover:text-success hover:bg-success/10 cursor-pointer"
                         title="WhatsApp"
                       >
                         <MessageCircle className="size-5" />
@@ -655,7 +656,7 @@ export default function WorkspaceCrmPage() {
                                   `Olá, ${customer.full_name || ""}! Como posso ajudar você hoje?`
                                 )
                               }
-                              className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10 cursor-pointer"
+                              className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-success hover:text-success hover:bg-success/10 cursor-pointer"
                               title="Conversar no WhatsApp"
                             >
                               <MessageCircle className="size-4" />

@@ -564,7 +564,7 @@ export const getSupportTicketDetails = createServerFn({ method: "GET" })
    }
    const { data: pMsgs } = await db
      .from("ticket_messages")
-     .select("id, ticket_id, sender_id, content, attachments_jsonb, is_internal_note, created_at")
+     .select("id, ticket_id, sender_id, content, attachments_jsonb, is_internal_note, created_at, structured_payload, client_decision, client_decision_at, client_decision_note")
      .eq("ticket_id", data.ticket_id)
      .order("created_at", { ascending: true });
 

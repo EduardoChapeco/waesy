@@ -1765,7 +1765,7 @@ export function VoucherWebShowcase({
 
       {/* Lightbox de Imagem */}
       <Dialog open={Boolean(lightboxUrl)} onOpenChange={(o) => !o && setLightboxUrl(null)}>
-        <DialogContent className="sm:max-w-3xl p-2 bg-card">
+        <DialogContent size="lg" className="p-2 bg-card">
           {lightboxUrl && (
             <img
               src={lightboxUrl}

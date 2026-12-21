@@ -80,21 +80,16 @@ async function uploadBrowserScreenshotBuffer(
     const safeTenant = tenantScope.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "public";
     const storagePath = `tenants/${safeTenant}/browser-shots/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`;
 
-    for (const bucket of ["store-assets", "copilot-uploads"] as const) {
+    for (const bucket of ["copilot-uploads"] as const) {
       const { error } = await db.storage.from(bucket).upload(storagePath, buffer, {
         contentType: "image/png",
         upsert: false,
       });
       if (!error) {
-        if (bucket === "copilot-uploads") {
-          const { data: signed } = await db.storage
-            .from(bucket)
-            .createSignedUrl(storagePath, 60 * 60 * 24 * 7);
-          if (signed?.signedUrl) return signed.signedUrl;
-        } else {
-          const { data } = db.storage.from(bucket).getPublicUrl(storagePath);
-          if (data?.publicUrl) return data.publicUrl;
-        }
+        const { data: signed } = await db.storage
+          .from(bucket)
+          .createSignedUrl(storagePath, 60 * 60 * 24 * 7);
+        if (signed?.signedUrl) return signed.signedUrl;
       }
     }
     return null;
@@ -113,7 +108,53 @@ async function runViaVpsPlaywrightEndpoint(
     "";
   if (!endpoint) return null;
 
+  // Validate runner endpoint URL itself against SSRF / invalid protocol
+  try {
+    assertSafeUrl(endpoint);
+  } catch (err: any) {
+    return {
+      status: "failed",
+      driver: "vps_playwright_cdp",
+      requestedUrl: safeUrl,
+      finalUrl: safeUrl,
+      title: "Runner bloqueado por política",
+      textExcerpt: "",
+      links: [],
+      screenshotUrl: null,
+      stepsExecuted: [
+        {
+          action: "runner_ssrf_guard",
+          detail: err?.message || "Endpoint do browser runner bloqueado por política SSRF.",
+          outcome: "blocked",
+        },
+      ],
+      error: err?.message || "Endpoint do browser runner inválido ou inseguro.",
+    };
+  }
+
+  // Fail-closed: never send unauthenticated requests to the browser runner
   const token = process.env.WAESY_BROWSER_RUNNER_TOKEN?.trim();
+  if (!token) {
+    return {
+      status: "failed",
+      driver: "vps_playwright_cdp",
+      requestedUrl: safeUrl,
+      finalUrl: safeUrl,
+      title: "Runner sem autenticação configurada",
+      textExcerpt: "",
+      links: [],
+      screenshotUrl: null,
+      stepsExecuted: [
+        {
+          action: "runner_auth_check",
+          detail: "WAESY_BROWSER_RUNNER_TOKEN ausente (fail-closed).",
+          outcome: "blocked",
+        },
+      ],
+      error: "WAESY_BROWSER_RUNNER_TOKEN não configurado.",
+    };
+  }
+
   const controller = new AbortController();
   const timeoutMs = Math.min(Math.max(input.timeoutMs || 22000, 3000), 45000);
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -125,26 +166,87 @@ async function runViaVpsPlaywrightEndpoint(
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
         url: safeUrl,
         goal: input.goal,
+        storeId: input.storeId,
+        userId: input.userId,
+        allowedHosts: input.allowedHosts || [],
+        existingSessionId: input.existingSessionId,
+        keepSessionAlive: Boolean(input.keepSessionAlive),
         actions: input.actions || [],
+        interactiveSteps: toInteractiveSteps(input),
         captureScreenshot: input.captureScreenshot !== false,
+        timeoutMs,
         viewport: { width: 1280, height: 800 },
       }),
       signal: controller.signal,
     });
 
     if (!res.ok) {
-      return null;
+      const errBody = (await res.json().catch(() => null)) as Record<string, any> | null;
+      const errMsg = String(errBody?.error || `Runner HTTP ${res.status}`);
+      return {
+        status: "failed",
+        driver: "vps_playwright_cdp",
+        requestedUrl: safeUrl,
+        finalUrl: String(errBody?.finalUrl || safeUrl),
+        title: "Falha no browser runner",
+        textExcerpt: "",
+        links: [],
+        screenshotUrl: null,
+        stepsExecuted: Array.isArray(errBody?.steps)
+          ? errBody.steps.map((s: any) => ({
+              action: String(s?.action || "vps_playwright_cdp"),
+              detail: String(s?.detail || errMsg),
+              outcome: s?.outcome === "blocked" ? "blocked" : "error",
+            }))
+          : [{ action: "vps_playwright_cdp", detail: errMsg, outcome: res.status === 401 || res.status === 403 ? "blocked" : "error" }],
+        error: errMsg,
+      };
     }
 
     const payload = (await res.json().catch(() => null)) as Record<string, any> | null;
-    if (!payload) return null;
+    if (!payload) {
+      return {
+        status: "failed",
+        driver: "vps_playwright_cdp",
+        requestedUrl: safeUrl,
+        finalUrl: safeUrl,
+        title: "Resposta inválida do runner",
+        textExcerpt: "",
+        links: [],
+        screenshotUrl: null,
+        stepsExecuted: [{ action: "vps_playwright_cdp", detail: "Resposta JSON vazia/inválida.", outcome: "error" }],
+        error: "Resposta inválida do browser runner.",
+      };
+    }
 
     const finalUrl = String(payload.finalUrl || payload.url || safeUrl);
+    try {
+      assertSafeUrl(finalUrl);
+    } catch (err: any) {
+      return {
+        status: "failed",
+        driver: "vps_playwright_cdp",
+        requestedUrl: safeUrl,
+        finalUrl: safeUrl,
+        title: "Navegação bloqueada por política",
+        textExcerpt: "",
+        links: [],
+        screenshotUrl: null,
+        stepsExecuted: [
+          {
+            action: `final_url_ssrf:${finalUrl}`,
+            detail: err?.message || "URL final retornada pelo runner bloqueada por política SSRF.",
+            outcome: "blocked",
+          },
+        ],
+        error: err?.message || "URL final bloqueada pela proteção SSRF.",
+      };
+    }
     if (input.allowedHosts?.length && !isHostAllowed(finalUrl, safeUrl, input.allowedHosts)) {
       return {
         status: "failed",
@@ -177,10 +279,36 @@ async function runViaVpsPlaywrightEndpoint(
       );
     }
 
+    const sessionId = typeof payload.sessionId === "string" ? payload.sessionId : undefined;
+    const liveViewerUrl =
+      typeof payload.liveViewerUrl === "string" && payload.liveViewerUrl.startsWith("http")
+        ? payload.liveViewerUrl
+        : undefined;
+    const extractedText = String(payload.text || payload.textExcerpt || payload.markdown || "").slice(0, 6000);
+    const stepsExecuted =
+      Array.isArray(payload.steps) && payload.steps.length > 0
+        ? payload.steps.map((s: any) => ({
+            action: String(s?.action || `vps_playwright_cdp:${finalUrl}`),
+            detail: String(s?.detail || ""),
+            outcome: (s?.outcome === "blocked" ? "blocked" : s?.outcome === "error" ? "error" : "ok") as
+              | "ok"
+              | "blocked"
+              | "error",
+          }))
+        : [
+            {
+              action: `vps_playwright_cdp:${finalUrl}`,
+              detail: `Página carregada via Playwright VPS (${extractedText.length} chars)`,
+              outcome: "ok" as const,
+            },
+          ];
+
     await input.onFrame?.({
       url: finalUrl,
       title: String(payload.title || ""),
       screenshotUrl,
+      liveViewerUrl,
+      sessionId,
       driver: "vps_playwright_cdp",
       stepLabel: "Navegador VPS Playwright ao vivo",
     });
@@ -191,19 +319,49 @@ async function runViaVpsPlaywrightEndpoint(
       requestedUrl: safeUrl,
       finalUrl,
       title: String(payload.title || finalUrl),
-      textExcerpt: String(payload.text || payload.markdown || "").slice(0, 6000),
+      textExcerpt: extractedText,
       links: Array.isArray(payload.links) ? payload.links.slice(0, 25).map(String) : [],
+      interactiveElements: Array.isArray(payload.interactiveElements)
+        ? payload.interactiveElements.slice(0, 40)
+        : undefined,
+      sessionId,
+      liveViewerUrl,
       screenshotUrl,
+      stepsExecuted,
+    };
+  } catch (err: any) {
+    if (input.signal?.aborted) {
+      return {
+        status: "aborted",
+        driver: "vps_playwright_cdp",
+        requestedUrl: safeUrl,
+        finalUrl: safeUrl,
+        title: "Execução cancelada",
+        textExcerpt: "",
+        links: [],
+        screenshotUrl: null,
+        stepsExecuted: [{ action: "abort", detail: "Cancelado pelo usuário", outcome: "blocked" }],
+        error: "Execução cancelada.",
+      };
+    }
+    return {
+      status: "failed",
+      driver: "vps_playwright_cdp",
+      requestedUrl: safeUrl,
+      finalUrl: safeUrl,
+      title: "Browser runner indisponível",
+      textExcerpt: "",
+      links: [],
+      screenshotUrl: null,
       stepsExecuted: [
         {
-          action: `vps_playwright_cdp:${finalUrl}`,
-          detail: `Página carregada via Playwright VPS (${String(payload.text || "").length} chars)`,
-          outcome: "ok",
+          action: "vps_playwright_cdp",
+          detail: err?.message || "Falha de comunicação com o browser runner.",
+          outcome: "error",
         },
       ],
+      error: err?.message || "Falha de comunicação com o browser runner.",
     };
-  } catch {
-    return null;
   } finally {
     clearTimeout(timer);
     input.signal?.removeEventListener("abort", onParentAbort);

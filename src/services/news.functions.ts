@@ -67,8 +67,11 @@ export type ArticleAdPolicy = "inherit_network" | "exclusive_lock" | "ads_disabl
 
 export interface SponsorCreativeDTO {
   banner_url?: string | null;
+  video_url?: string | null;
   headline?: string | null;
   cta_label?: string | null;
+  target_url?: string | null;
+  utm_campaign?: string | null;
   aspect_ratio?: string | null;
 }
 
@@ -112,9 +115,11 @@ export interface EditorialAdSlotResolution {
   is_house_ad: boolean;
   rendered_creative: {
     banner_url: string | null;
+    video_url?: string | null;
     headline: string;
     cta_label: string;
     target_url: string;
+    utm_campaign?: string | null;
   };
 }
 
@@ -1349,7 +1354,10 @@ export const listPublicNewsSponsors = createServerFn({ method: "GET" })
 // ── 4. Relatório Público via Link Mágico & Consórcio de Imprensa ──────────────
 
 export interface PublicSponsorReportDTO {
-  sponsor: SponsorDTO;
+  sponsor: SponsorDTO & {
+    investment_cents?: number;
+    show_investment_on_report?: boolean;
+  };
   newspaperName: string;
   newspaperLogo?: string | null;
   newspaperCity?: string | null;
@@ -1358,7 +1366,20 @@ export interface PublicSponsorReportDTO {
     totalClicks: number;
     ctrPercent: number;
     totalDurationSeconds: number;
+    impressionsQuotaPercent?: number | null;
+    cpmBRL?: number | null;
+    cpcBRL?: number | null;
   };
+  byZone?: { zone: string; impressions: number; clicks: number; ctrPercent: number }[];
+  creatives?: {
+    id: string;
+    title: string;
+    placement_zone: string;
+    media_type: string;
+    image_url?: string | null;
+    video_url?: string | null;
+    cta_label?: string | null;
+  }[];
   dailyPoints: { date: string; impressions: number; clicks: number }[];
 }
 
@@ -1398,8 +1419,8 @@ export const getPublicSponsorReport = createServerFn({ method: "GET" })
 
       if (!sponsor) return null;
 
-      // Busca telemetria unificada de sponsor_ad_events e ad_telemetry_events
-      const [modernEventsRes, legacyEventsRes] = await Promise.all([
+      // Busca telemetria unificada e criativos ativos
+      const [modernEventsRes, legacyEventsRes, creativesRes] = await Promise.all([
         supabase
           .from("sponsor_ad_events")
           .select("event_type, duration_seconds, created_at, placement_zone")
@@ -1410,6 +1431,12 @@ export const getPublicSponsorReport = createServerFn({ method: "GET" })
           .select("event_type, duration_seconds, created_at")
           .eq("sponsor_id", sponsor.id)
           .order("created_at", { ascending: true }),
+        supabase
+          .from("sponsor_creatives")
+          .select("id, title, placement_zone, media_type, image_url, video_url, cta_label")
+          .eq("sponsor_id", sponsor.id)
+          .eq("active", true)
+          .order("sort_order", { ascending: true }),
       ]);
 
       const events = [...(modernEventsRes.data || []), ...(legacyEventsRes.data || [])];
@@ -1419,6 +1446,7 @@ export const getPublicSponsorReport = createServerFn({ method: "GET" })
       let totalDurationSeconds = 0;
 
       const dailyMap = new Map<string, { impressions: number; clicks: number }>();
+      const zoneMap = new Map<string, { impressions: number; clicks: number }>();
 
       events.forEach((ev: any) => {
         const date = new Date(ev.created_at).toISOString().split("T")[0];
@@ -1427,10 +1455,18 @@ export const getPublicSponsorReport = createServerFn({ method: "GET" })
         }
         const entry = dailyMap.get(date)!;
 
+        const zoneKey = ev.placement_zone || "global_feed";
+        if (!zoneMap.has(zoneKey)) {
+          zoneMap.set(zoneKey, { impressions: 0, clicks: 0 });
+        }
+        const zEntry = zoneMap.get(zoneKey)!;
+
         if (ev.event_type === "view_impression" || ev.event_type === "viewable_impression") {
           entry.impressions += 1;
+          zEntry.impressions += 1;
         } else if (ev.event_type === "click") {
           entry.clicks += 1;
+          zEntry.clicks += 1;
         } else if (ev.event_type === "view_duration") {
           totalDurationSeconds += ev.duration_seconds || 0;
         }
@@ -1447,11 +1483,37 @@ export const getPublicSponsorReport = createServerFn({ method: "GET" })
       const ctrPercent =
         totalImpressions > 0 ? Number(((totalClicks / totalImpressions) * 100).toFixed(2)) : 0;
 
+      const investmentBRL = (sponsor.investment_cents || 0) / 100;
+      const cpmBRL =
+        sponsor.show_investment_on_report && investmentBRL > 0 && totalImpressions > 0
+          ? Number(((investmentBRL / totalImpressions) * 1000).toFixed(2))
+          : null;
+      const cpcBRL =
+        sponsor.show_investment_on_report && investmentBRL > 0 && totalClicks > 0
+          ? Number((investmentBRL / totalClicks).toFixed(2))
+          : null;
+      const impressionsQuotaPercent =
+        sponsor.max_impressions_quota && sponsor.max_impressions_quota > 0
+          ? Math.min(100, Number(((totalImpressions / sponsor.max_impressions_quota) * 100).toFixed(1)))
+          : null;
+
       const dailyPoints = Array.from(dailyMap.entries()).map(([date, counts]) => ({
         date,
         impressions: counts.impressions,
         clicks: counts.clicks,
       }));
+
+      const byZone = Array.from(zoneMap.entries())
+        .map(([zone, counts]) => ({
+          zone,
+          impressions: counts.impressions,
+          clicks: counts.clicks,
+          ctrPercent:
+            counts.impressions > 0
+              ? Number(((counts.clicks / counts.impressions) * 100).toFixed(2))
+              : 0,
+        }))
+        .sort((a, b) => b.impressions - a.impressions);
 
       const newspaper = sponsor.stores as any;
 
@@ -1465,7 +1527,12 @@ export const getPublicSponsorReport = createServerFn({ method: "GET" })
           totalClicks,
           ctrPercent,
           totalDurationSeconds,
+          impressionsQuotaPercent,
+          cpmBRL,
+          cpcBRL,
         },
+        byZone,
+        creatives: (creativesRes.data || []) as PublicSponsorReportDTO["creatives"],
         dailyPoints,
       };
     } catch (err) {
@@ -1759,9 +1826,11 @@ export const resolveEditorialAdPlacementsFn = createServerFn({ method: "POST" })
       const custom = s.creatives_by_placement?.[zone];
       return {
         banner_url: custom?.banner_url || s.banner_url || s.logo_url || null,
+        video_url: custom?.video_url || s.video_url || null,
         headline: custom?.headline || s.name,
         cta_label: custom?.cta_label || s.cta_label || "Saiba Mais",
-        target_url: s.website_url || s.target_url || "#",
+        target_url: custom?.target_url || s.website_url || s.target_url || "#",
+        utm_campaign: custom?.utm_campaign || null,
       };
     };
 

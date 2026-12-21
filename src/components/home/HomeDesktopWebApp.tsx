@@ -27,16 +27,16 @@ import { AdTelemetryBeacon } from "@/components/commerce/ad-telemetry-beacon";
 import { ProceduralInfiniteFeed } from "@/components/commerce/procedural-infinite-feed";
 import { HorizontalProductShelf } from "@/design-system/patterns/discovery-patterns";
 import { MetamorphicBannerSlider } from "@/components/home/MetamorphicBannerSlider";
-import { NoorNativeCategoryDock } from "@/components/home/NoorNativeCategoryDock";
-import { IFoodSquareCategoryButton } from "@/components/home/IFoodSquareCategoryButton";
+import { NativeCategoryDock } from "@/components/home/NativeCategoryDock";
+import { SquareCategoryButton } from "@/components/home/SquareCategoryButton";
 import { BentoGridTetris } from "@/components/home/BentoGridTetris";
 import { HomePostsShowcase } from "@/components/home/HomePostsShowcase";
 import { PromoCouponBanner } from "@/components/home/PromoCouponBanner";
-import { IFoodRecentStoresRail, type RecentStoreItem } from "@/components/commerce/ifood/IFoodRecentStoresRail";
-import { IFoodFeatureMiniBannersRail } from "@/components/commerce/ifood/IFoodFeatureMiniBannersRail";
-import { IFoodVisualSpotlightRail } from "@/components/commerce/ifood/IFoodVisualSpotlightRail";
-import { IFoodFilterChipsBar } from "@/components/commerce/ifood/IFoodFilterChipsBar";
-import { IFoodStoreFeedCard, type IFoodStoreCardData } from "@/components/commerce/ifood/IFoodStoreFeedCard";
+import { IFoodRecentStoresRail, type RecentStoreItem } from "@/components/commerce/delivery/DeliveryRecentStoresRail";
+import { IFoodFeatureMiniBannersRail } from "@/components/commerce/delivery/DeliveryFeatureMiniBannersRail";
+import { IFoodVisualSpotlightRail } from "@/components/commerce/delivery/DeliveryVisualSpotlightRail";
+import { IFoodFilterChipsBar } from "@/components/commerce/delivery/DeliveryFilterChipsBar";
+import { IFoodStoreFeedCard, type IFoodStoreCardData } from "@/components/commerce/delivery/DeliveryStoreFeedCard";
 import { trackAndOpenWhatsApp } from "@/lib/whatsapp";
 import { formatStoreCategory } from "@/lib/niches/niche-manifest";
 import {
@@ -267,7 +267,7 @@ export function HomeDesktopWebApp({
             )}
             <div className={`grid ${getDesktopGridCols(validQuickItems.length)} gap-4`}>
               {validQuickItems.map((it) => (
-                <IFoodSquareCategoryButton
+                <SquareCategoryButton
                   key={it.id}
                   id={it.id}
                   title={it.title}
@@ -403,11 +403,11 @@ export function HomeDesktopWebApp({
                 columnsDesktop={activeSecItems.length >= 2 ? 2 : 1}
               />
             ) : sec.layout_variant === "horizontal_scroll" ? (
-              <NoorNativeCategoryDock items={activeSecItems} />
+              <NativeCategoryDock items={activeSecItems} />
             ) : (
               <div className={`grid ${desktopColsClass} gap-4`}>
                 {activeSecItems.map((it) => (
-                  <IFoodSquareCategoryButton
+                  <SquareCategoryButton
                     key={it.id}
                     id={it.id}
                     title={it.title}

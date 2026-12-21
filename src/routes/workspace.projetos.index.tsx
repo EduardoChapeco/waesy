@@ -4,15 +4,17 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   BarChart3,
   CheckCircle2,
+  ClipboardList,
   FolderKanban,
   LayoutGrid,
   List,
   Plus,
-  Search,
   AlertTriangle,
   Calendar,
   ArrowUpRight,
   Archive,
+  Zap,
+  Clock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
@@ -23,6 +25,7 @@ import {
 } from "@/services/task-projects-and-inbox.functions";
 import { listWorkspaceTasks } from "@/services/tasks.functions";
 import { ContextualMetricsSheet } from "@/components/workspace/metrics/ContextualMetricsDashboard";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -68,7 +71,7 @@ function WorkspaceProjectsSuperModulePage() {
   const navigate = useNavigate();
 
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("active");
+  const [activeTab, setActiveTab] = useState<string>("dashboard");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -77,7 +80,7 @@ function WorkspaceProjectsSuperModulePage() {
   const [newDueDate, setNewDueDate] = useState("");
 
   const { data: projects = [], isLoading } = useQuery({
-    queryKey: ["workspace-projects", storeId, statusFilter === "archived"],
+    queryKey: ["workspace-projects", storeId, true],
     enabled: Boolean(storeId),
     queryFn: () =>
       listWorkspaceProjects({
@@ -153,82 +156,102 @@ function WorkspaceProjectsSuperModulePage() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return projects.filter((p) => {
-      if (statusFilter !== "all" && p.status !== statusFilter) return false;
+      if (activeTab !== "all" && activeTab !== "dashboard" && p.status !== activeTab) return false;
       if (!q) return true;
       return (
         p.name.toLowerCase().includes(q) ||
         String(p.description || "").toLowerCase().includes(q)
       );
     });
-  }, [projects, search, statusFilter]);
+  }, [projects, search, activeTab]);
+
+  const upcomingTasks = useMemo(() => {
+    const list = Array.isArray(tasks) ? tasks : (tasks as any)?.items || [];
+    const now = Date.now();
+    return list
+      .filter((t: any) => t && t.status !== "done" && t.status !== "archived" && t.status !== "cancelled")
+      .sort((a: any, b: any) => {
+        const ta = a.due_date ? new Date(a.due_date).getTime() : Number.MAX_SAFE_INTEGER;
+        const tb = b.due_date ? new Date(b.due_date).getTime() : Number.MAX_SAFE_INTEGER;
+        return ta - tb;
+      })
+      .slice(0, 6)
+      .map((t: any) => ({
+        ...t,
+        isOverdue: Boolean(t.due_date && new Date(t.due_date).getTime() < now),
+      }));
+  }, [tasks]);
 
   const summary = useMemo(() => {
     const activeCount = projects.filter((p) => p.status === "active").length;
+    const pausedCount = projects.filter((p) => p.status === "paused").length;
     const completedCount = projects.filter((p) => p.status === "completed").length;
+    const archivedCount = projects.filter((p) => p.status === "archived").length;
     let openTasks = 0;
     let overdueTasks = 0;
     taskStatsByProject.forEach((s) => {
       openTasks += s.open;
       overdueTasks += s.overdue;
     });
-    return { activeCount, completedCount, openTasks, overdueTasks };
+    return { activeCount, pausedCount, completedCount, archivedCount, openTasks, overdueTasks };
   }, [projects, taskStatsByProject]);
 
   return (
-    <div className="px-0 sm:px-4 py-4 sm:py-6 space-y-6 max-w-7xl mx-auto pb-32 pb-safe">
-      {/* Cabeçalho */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-            <FolderKanban className="size-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground truncate">
-              Projetos
-            </h1>
-            <p className="text-xs text-muted-foreground">
-              Portfólio operacional conectado a tarefas, prazos e métricas.
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setMetricsOpen(true)}
-            className="h-11 sm:h-9 rounded-xl gap-2 text-xs font-semibold"
-          >
-            <BarChart3 className="size-4" />
-            <span>Métricas</span>
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setCreateOpen(true)}
-            className="h-11 sm:h-9 rounded-xl gap-2 text-xs font-semibold"
-          >
-            <Plus className="size-4" />
-            <span>Novo Projeto</span>
-          </Button>
-        </div>
-      </div>
+    <div className="w-full px-0 sm:px-4 md:px-0 space-y-6 pb-32 pb-safe animate-in fade-in duration-200">
+      <WorkspaceCanonicalToolbar
+        title="Projetos"
+        tabs={[
+          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+          { id: "all", label: "Todos", count: projects.length },
+          { id: "active", label: "Ativos", count: summary.activeCount },
+          { id: "paused", label: "Pausados", count: summary.pausedCount },
+          { id: "completed", label: "Concluídos", count: summary.completedCount },
+          { id: "archived", label: "Arquivados", count: summary.archivedCount },
+        ]}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        searchValue={activeTab !== "dashboard" ? search : undefined}
+        onSearchChange={activeTab !== "dashboard" ? setSearch : undefined}
+        searchPlaceholder="Buscar projeto..."
+        primaryAction={{
+          label: "Novo Projeto",
+          icon: Plus,
+          onClick: () => setCreateOpen(true),
+        }}
+        secondaryActions={[
+          {
+            label: "Métricas",
+            icon: BarChart3,
+            onClick: () => setMetricsOpen(true),
+          },
+          {
+            label: "Tarefas / Kanban",
+            icon: ClipboardList,
+            onClick: () => void navigate({ to: "/workspace/tarefas" }),
+          },
+          {
+            label: "Automações",
+            icon: Zap,
+            onClick: () => void navigate({ to: "/workspace/automacoes", search: { contexto: "crm" } as any }),
+          },
+        ]}
+      />
 
       {/* Faixa KPI */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-4 rounded-2xl bg-muted/40 space-y-1">
+        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
           <span className="text-xs font-medium text-muted-foreground">Ativos</span>
           <div className="text-2xl font-bold font-mono tabular-nums text-primary">
             {summary.activeCount}
           </div>
         </div>
-        <div className="p-4 rounded-2xl bg-muted/40 space-y-1">
+        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
           <span className="text-xs font-medium text-muted-foreground">Tarefas em aberto</span>
           <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
             {summary.openTasks}
           </div>
         </div>
-        <div className="p-4 rounded-2xl bg-muted/40 space-y-1">
+        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
           <span className="text-xs font-medium text-muted-foreground">Entregas atrasadas</span>
           <div
             className={`text-2xl font-bold font-mono tabular-nums ${
@@ -238,7 +261,7 @@ function WorkspaceProjectsSuperModulePage() {
             {summary.overdueTasks}
           </div>
         </div>
-        <div className="p-4 rounded-2xl bg-muted/40 space-y-1">
+        <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
           <span className="text-xs font-medium text-muted-foreground">Concluídos</span>
           <div className="text-2xl font-bold font-mono tabular-nums text-success">
             {summary.completedCount}
@@ -246,84 +269,170 @@ function WorkspaceProjectsSuperModulePage() {
         </div>
       </div>
 
-      {/* Filtros & Busca */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-waesy">
-          {STATUS_FILTERS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setStatusFilter(f.id)}
-              className={`px-3 h-11 sm:h-9 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                statusFilter === f.id
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted/60 text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-64">
-            <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar projeto..."
-              className="pl-9 h-11 sm:h-9 rounded-xl text-xs"
-            />
+      {activeTab === "dashboard" ? (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {/* Próximas Tarefas Reais */}
+          <div className="lg:col-span-2 rounded-lg border border-border/70 bg-card p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Clock className="size-4 text-primary" />
+                <h2 className="text-sm font-bold text-foreground">Próximas Tarefas</h2>
+              </div>
+              <Button asChild variant="ghost" size="sm" className="h-9 text-xs font-semibold">
+                <Link to="/workspace/tarefas">Ver todas</Link>
+              </Button>
+            </div>
+            {upcomingTasks.length === 0 ? (
+              <div className="py-10 text-center space-y-2">
+                <ClipboardList className="size-8 text-muted-foreground/40 mx-auto" />
+                <p className="text-xs text-muted-foreground">
+                  Nenhuma tarefa pendente registrada no momento.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-border/60">
+                {upcomingTasks.map((t: any) => (
+                  <Link
+                    key={t.id}
+                    to="/workspace/tarefas"
+                    search={{ taskId: t.id, projectId: t.project_id } as any}
+                    className="py-3 flex items-center justify-between gap-3 hover:bg-muted/30 px-2 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      {t.isOverdue ? (
+                        <AlertTriangle className="size-4 text-destructive shrink-0" />
+                      ) : (
+                        <ClipboardList className="size-4 text-muted-foreground shrink-0" />
+                      )}
+                      <span className="text-sm font-medium text-foreground truncate">{t.title}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {t.due_date && (
+                        <span
+                          className={`text-xs font-mono tabular-nums ${
+                            t.isOverdue ? "text-destructive font-semibold" : "text-muted-foreground"
+                          }`}
+                        >
+                          {new Date(t.due_date).toLocaleDateString("pt-BR")}
+                        </span>
+                      )}
+                      <Badge variant="outline" className="text-xs">
+                        {t.status}
+                      </Badge>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
           </div>
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/60 shrink-0">
-            <button
-              type="button"
-              aria-label="Visualização em grade"
-              onClick={() => setViewMode("grid")}
-              className={`size-9 sm:size-7 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                viewMode === "grid" ? "bg-background text-foreground" : "text-muted-foreground"
-              }`}
-            >
-              <LayoutGrid className="size-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Visualização em lista"
-              onClick={() => setViewMode("list")}
-              className={`size-9 sm:size-7 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                viewMode === "list" ? "bg-background text-foreground" : "text-muted-foreground"
-              }`}
-            >
-              <List className="size-4" />
-            </button>
-          </div>
-        </div>
-      </div>
 
-      {/* Lista / Grade de Projetos */}
-      {isLoading ? (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {[1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-40 rounded-2xl" />
-          ))}
+          {/* Atalhos Rápidos */}
+          <div className="rounded-lg border border-border/70 bg-card p-4 space-y-3">
+            <h2 className="text-sm font-bold text-foreground">Atalhos Rápidos</h2>
+            <div className="grid grid-cols-1 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCreateOpen(true)}
+                className="h-11 justify-start gap-2 rounded-lg text-xs font-semibold"
+              >
+                <Plus className="size-4 text-primary" />
+                <span>Criar Novo Projeto</span>
+              </Button>
+              <Button
+                asChild
+                variant="outline"
+                className="h-11 justify-start gap-2 rounded-lg text-xs font-semibold"
+              >
+                <Link to="/workspace/tarefas">
+                  <ClipboardList className="size-4 text-primary" />
+                  <span>Abrir Kanban & Tarefas</span>
+                </Link>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setActiveTab("active")}
+                className="h-11 justify-start gap-2 rounded-lg text-xs font-semibold"
+              >
+                <FolderKanban className="size-4 text-primary" />
+                <span>Ver Projetos Ativos ({summary.activeCount})</span>
+              </Button>
+              <Button
+                asChild
+                variant="outline"
+                className="h-11 justify-start gap-2 rounded-lg text-xs font-semibold"
+              >
+                <Link to="/workspace/automacoes" search={{ contexto: "crm" } as any}>
+                  <Zap className="size-4 text-primary" />
+                  <span>Automações de Fluxo</span>
+                </Link>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setMetricsOpen(true)}
+                className="h-11 justify-start gap-2 rounded-lg text-xs font-semibold"
+              >
+                <BarChart3 className="size-4 text-primary" />
+                <span>Métricas de Entrega</span>
+              </Button>
+            </div>
+          </div>
         </div>
-      ) : filtered.length === 0 ? (
-        <div className="p-10 rounded-2xl bg-muted/30 text-center space-y-3">
-          <FolderKanban className="size-10 text-muted-foreground mx-auto" />
-          <p className="text-sm font-semibold text-foreground">Nenhum projeto encontrado</p>
-          <p className="text-xs text-muted-foreground">
-            Crie seu primeiro projeto para organizar tarefas, prazos e entregas.
-          </p>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setCreateOpen(true)}
-            className="h-11 sm:h-9 rounded-xl gap-2"
-          >
-            <Plus className="size-4" />
-            <span>Criar Projeto</span>
-          </Button>
-        </div>
-      ) : viewMode === "grid" ? (
+      ) : (
+        <>
+          <div className="flex items-center justify-end">
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-muted/60 shrink-0">
+              <button
+                type="button"
+                aria-label="Visualização em grade"
+                onClick={() => setViewMode("grid")}
+                className={`size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  viewMode === "grid" ? "bg-background text-foreground" : "text-muted-foreground"
+                }`}
+              >
+                <LayoutGrid className="size-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Visualização em lista"
+                onClick={() => setViewMode("list")}
+                className={`size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 rounded-lg flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  viewMode === "list" ? "bg-background text-foreground" : "text-muted-foreground"
+                }`}
+              >
+                <List className="size-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Lista / Grade de Projetos */}
+          {isLoading ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {[1, 2, 3, 4].map((i) => (
+                <Skeleton key={i} className="h-40 rounded-lg" />
+              ))}
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="p-10 rounded-lg bg-muted/30 text-center space-y-3">
+              <FolderKanban className="size-10 text-muted-foreground mx-auto" />
+              <p className="text-sm font-semibold text-foreground">Nenhum projeto encontrado</p>
+              <p className="text-xs text-muted-foreground">
+                Crie seu primeiro projeto para organizar tarefas, prazos e entregas.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setCreateOpen(true)}
+                className="h-11 sm:h-9 rounded-lg gap-2"
+              >
+                <Plus className="size-4" />
+                <span>Criar Projeto</span>
+              </Button>
+            </div>
+          ) : viewMode === "grid" ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {filtered.map((project) => {
             const st = taskStatsByProject.get(project.id) || {
@@ -350,7 +459,7 @@ function WorkspaceProjectsSuperModulePage() {
                         {project.name}
                       </Link>
                       {project.description && (
-                        <p className="text-xs text-muted-foreground line-clamp-2 mt-0.5">
+                        <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
                           {project.description}
                         </p>
                       )}
@@ -361,9 +470,9 @@ function WorkspaceProjectsSuperModulePage() {
                   </div>
 
                   {/* Progresso */}
-                  <div className="space-y-1.5 pt-1">
+                  <div className="space-y-2 pt-1">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground flex items-center gap-1.5">
+                      <span className="text-muted-foreground flex items-center gap-2">
                         <CheckCircle2 className="size-3.5 text-success" />
                         {st.done}/{st.total} tarefas concluídas
                       </span>
@@ -373,7 +482,7 @@ function WorkspaceProjectsSuperModulePage() {
                     </div>
                     <div className="h-2 rounded-full bg-muted overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-primary transition-all"
+                        className="h-full rounded-full bg-primary"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -395,7 +504,7 @@ function WorkspaceProjectsSuperModulePage() {
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
                     {project.status !== "archived" && (
                       <Button
                         type="button"
@@ -403,7 +512,7 @@ function WorkspaceProjectsSuperModulePage() {
                         size="icon"
                         aria-label={`Arquivar ${project.name}`}
                         onClick={() => archiveMutation.mutate(project.id)}
-                        className="size-9 rounded-lg text-muted-foreground hover:text-foreground"
+                        className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-0 sm:min-w-0 rounded-lg text-muted-foreground hover:text-foreground"
                       >
                         <Archive className="size-4" />
                       </Button>
@@ -412,7 +521,7 @@ function WorkspaceProjectsSuperModulePage() {
                       asChild
                       variant="outline"
                       size="sm"
-                      className="h-9 rounded-xl gap-1.5 text-xs font-semibold"
+                      className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-xl gap-2 text-xs font-semibold"
                     >
                       <Link
                         to="/workspace/projetos/$projectId"
@@ -456,7 +565,7 @@ function WorkspaceProjectsSuperModulePage() {
                     </Badge>
                   </div>
                   {project.description && (
-                    <p className="text-xs text-muted-foreground truncate mt-0.5">
+                    <p className="text-xs text-muted-foreground truncate mt-1">
                       {project.description}
                     </p>
                   )}
@@ -474,6 +583,8 @@ function WorkspaceProjectsSuperModulePage() {
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       {/* Sheet de Métricas Contextuais */}
@@ -493,7 +604,7 @@ function WorkspaceProjectsSuperModulePage() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label htmlFor="proj-name">Nome do projeto</Label>
               <Input
                 id="proj-name"
@@ -503,7 +614,7 @@ function WorkspaceProjectsSuperModulePage() {
                 className="h-11 rounded-xl"
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label htmlFor="proj-desc">Descrição (opcional)</Label>
               <Textarea
                 id="proj-desc"
@@ -514,7 +625,7 @@ function WorkspaceProjectsSuperModulePage() {
                 className="rounded-xl"
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label htmlFor="proj-due">Prazo alvo (opcional)</Label>
               <Input
                 id="proj-due"

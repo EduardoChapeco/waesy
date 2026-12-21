@@ -8,7 +8,7 @@ import { runPlatformQualityBenchmark } from "../ai-quality-benchmark.functions";
 describe("Waves 4 & 5 Regressions — Real Builder AI Squad, Omni-Builder MCP, MatchTime LLM & Zero-Fake Benchmark", () => {
   it("4.1 & 4.7: BuilderWixStudioPanels calls server orchestrateAiBuilderSquadFn (no fake client if/else) and 4 Omni-Builder MCP tools exist", () => {
     const panelSrc = fs.readFileSync(
-      path.resolve(process.cwd(), "src/components/admin/builder/BuilderWixStudioPanels.tsx"),
+      path.resolve(process.cwd(), "src/components/admin/builder/BuilderWaesyStudioPanels.tsx"),
       "utf8",
     );
     expect(panelSrc).toContain("orchestrateAiBuilderSquadFn");

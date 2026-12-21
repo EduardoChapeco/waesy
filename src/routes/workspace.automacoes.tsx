@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
 import { Zap, GitBranch, MessageSquare, Mail, Tag, Plus, Play, Trash2, ToggleLeft, ToggleRight, CheckCircle2, ArrowRight, Settings2, Clock, ShoppingCart, UserPlus, TrendingUp, Package, Calendar, BarChart3, List } from "lucide-react";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
@@ -14,7 +14,30 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFo
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { listWorkflows, createWorkflow, toggleWorkflowStatus, deleteWorkflow, triggerWorkflowExecution, seedCanonicalAutomationWorkflows } from "@/services/automation.functions";
 
+type AutomationContext = "todos" | "marketing" | "atendimento" | "crm" | "vendas" | "financeiro" | "turismo";
+
+const AUTOMATION_CONTEXT_META: Record<
+  AutomationContext,
+  { label: string; triggers: string[] | null }
+> = {
+  todos: { label: "Todos", triggers: null },
+  marketing: { label: "Marketing", triggers: ["customer_birthday", "customer_created", "keyword_auto_reply", "post_return_nps"] },
+  atendimento: { label: "Atendimento", triggers: ["greeting_message", "away_hours", "keyword_auto_reply"] },
+  crm: { label: "CRM", triggers: ["lead_created", "lead_won", "lead_lost", "funnel_stage_changed", "quote_followup_24h"] },
+  vendas: { label: "Vendas", triggers: ["order_created", "order_paid", "order_cancelled", "quote_followup_24h"] },
+  financeiro: { label: "Financeiro", triggers: ["payment_due_reminder", "order_paid", "order_cancelled"] },
+  turismo: { label: "Turismo", triggers: ["travel_approaching_d7", "travel_reminder_24h", "post_checkin_welcome", "post_return_nps", "quote_followup_24h"] },
+};
+
+const VALID_CONTEXTS = new Set<string>(Object.keys(AUTOMATION_CONTEXT_META));
+
 export const Route = createFileRoute("/workspace/automacoes")({
+  validateSearch: (search: Record<string, unknown>): { contexto?: AutomationContext } => {
+    const raw = typeof search.contexto === "string" ? search.contexto.toLowerCase().trim() : "";
+    return {
+      contexto: VALID_CONTEXTS.has(raw) ? (raw as AutomationContext) : "todos",
+    };
+  },
   head: () => ({ meta: [{ title: "Workflows e Automações | Waesy" }] }),
   loader: async () => {
     try {
@@ -169,10 +192,21 @@ const WORKFLOW_PREVIEW_NODES = [
 
 function AutomacoesWorkflowsPage() {
   const { workflows: initialWorkflows, loadError } = ((Route.useLoaderData?.() as any) || {});
+  const search = Route.useSearch() as { contexto?: AutomationContext };
   const router = useRouter();
 
   const [workflows, setWorkflows] = useState<any[]>(initialWorkflows || []);
+  const [activeContext, setActiveContext] = useState<AutomationContext>(search?.contexto || "todos");
   const [activeView, setActiveView] = useState<"operacao" | "dashboard">("operacao");
+
+  useEffect(() => {
+    const nextCtx = search?.contexto || "todos";
+    setActiveContext(nextCtx);
+    const triggers = AUTOMATION_CONTEXT_META[nextCtx]?.triggers;
+    if (triggers && triggers.length > 0) {
+      setTriggerType((prev) => (triggers.includes(prev) ? prev : triggers[0]));
+    }
+  }, [search?.contexto]);
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "draft">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -304,7 +338,9 @@ function AutomacoesWorkflowsPage() {
   const draftCount = workflows.filter((w) => w.status === "draft").length;
 
   const filteredWorkflows = useMemo(() => {
+    const allowedTriggers = AUTOMATION_CONTEXT_META[activeContext]?.triggers ?? null;
     return workflows.filter((w) => {
+      if (allowedTriggers && !allowedTriggers.includes(w.trigger_type)) return false;
       if (statusFilter === "active" && w.status !== "active") return false;
       if (statusFilter === "draft" && w.status !== "draft") return false;
       if (searchQuery.trim()) {
@@ -317,13 +353,32 @@ function AutomacoesWorkflowsPage() {
       }
       return true;
     });
-  }, [workflows, statusFilter, searchQuery]);
+  }, [workflows, activeContext, statusFilter, searchQuery]);
 
   return (
     <div className="w-full px-0 sm:px-4 md:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
+      {/* ── Contexto por Supermódulo ── */}
+      <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+        {(Object.keys(AUTOMATION_CONTEXT_META) as AutomationContext[]).map((ctx) => {
+          const isSelected = activeContext === ctx;
+          return (
+            <Button
+              key={ctx}
+              type="button"
+              size="sm"
+              variant={isSelected ? "default" : "outline"}
+              onClick={() => setActiveContext(ctx)}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold shrink-0 focus-visible:ring-2"
+            >
+              {AUTOMATION_CONTEXT_META[ctx].label}
+            </Button>
+          );
+        })}
+      </div>
+
       {/* ── Toolbar Canônica ── */}
       <WorkspaceCanonicalToolbar
-        title="Automações Visuais"
+        title={activeContext === "todos" ? "Automações" : `Automações · ${AUTOMATION_CONTEXT_META[activeContext].label}`}
         tabs={[
           { id: "all", label: "Todos", icon: List, count: workflows.length },
           { id: "active", label: "Ativos", icon: CheckCircle2, count: activeCount },

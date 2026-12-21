@@ -114,5 +114,27 @@ describe("Lote 2 — Fallbacks Zero-Fake & Gift Checkout Guardrails", () => {
     );
     expect(orderRoute).toContain("SourceGiftsPanel");
     expect(orderRoute).toContain('sourceType="order"');
+
+    const tripRoute = fs.readFileSync(
+      path.resolve(process.cwd(), "src/routes/workspace.turismo.viagens.$id.tsx"),
+      "utf8",
+    );
+    expect(tripRoute).toContain("SourceGiftsPanel");
+    expect(tripRoute).toContain('sourceType="tourism_trip"');
+  });
+
+  it("guardrail estático: tourism-quote-copilot consulta tourism_experiences.status = active e travel-package-form sem fallback 10% sinal", () => {
+    const copilotFn = fs.readFileSync(
+      path.resolve(process.cwd(), "src/services/tourism-quote-copilot.functions.ts"),
+      "utf8",
+    );
+    expect(copilotFn).toContain('.eq("status", "active")');
+    expect(copilotFn).not.toContain('.eq("is_active", true)');
+
+    const pkgForm = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/commerce/travel/travel-package-form.tsx"),
+      "utf8",
+    );
+    expect(pkgForm).not.toContain("depositPercent || 10");
   });
 });

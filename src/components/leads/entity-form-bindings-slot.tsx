@@ -168,6 +168,8 @@ export function EntityFormBindingsSlot({
           <LeadFormRenderer
             form={b.form}
             fields={b.fields}
+            classifiedId={entityKind === "classified" ? entityId : null}
+            entityFormBindingId={b.id}
             prefillContext={{ title: entityTitle || b.form.title }}
             onSuccess={(res) => handleSubmitted(b.id, res)}
           />
@@ -192,6 +194,8 @@ export function EntityFormBindingsSlot({
               <LeadFormRenderer
                 form={activeDrawerBinding.form}
                 fields={activeDrawerBinding.fields}
+                classifiedId={entityKind === "classified" ? entityId : null}
+                entityFormBindingId={activeDrawerBinding.id}
                 prefillContext={{ title: entityTitle || activeDrawerBinding.form.title }}
                 onSuccess={(res) => {
                   handleSubmitted(activeDrawerBinding.id, res);

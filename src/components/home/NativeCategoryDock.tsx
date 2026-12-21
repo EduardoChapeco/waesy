@@ -1,23 +1,23 @@
 import React, { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { cn } from "@/lib/utils";
-import { IFoodSquareCategoryButton, resolveCategoryIcon } from "./IFoodSquareCategoryButton";
+import { SquareCategoryButton, resolveCategoryIcon } from "./SquareCategoryButton";
 import {
   type HomeSectionItemDTO,
   isHealthyImageUrl,
 } from "@/services/admin-home-cms.functions";
 
-export interface NoorNativeCategoryDockProps {
+export interface NativeCategoryDockProps {
   items: HomeSectionItemDTO[];
   className?: string;
   variant?: "square" | "compact_squircle";
 }
 
-export function NoorNativeCategoryDock({
+export function NativeCategoryDock({
   items,
   className,
   variant = "square",
-}: NoorNativeCategoryDockProps) {
+}: NativeCategoryDockProps) {
   // Permite itens com imagem saudável OU título configurado no CMS com fallback vetorial
   const validItems = (items || []).filter(
     (item) =>
@@ -42,7 +42,7 @@ export function NoorNativeCategoryDock({
 
         return (
           <div key={item.id} className="snap-start shrink-0 w-20 sm:w-24">
-            <IFoodSquareCategoryButton
+            <SquareCategoryButton
               id={item.id}
               title={item.title}
               imageUrl={item.image_desktop_url || item.image_url || item.image_mobile_url}

@@ -296,13 +296,22 @@ export function TravelPackageForm({
   };
 
   const updateRoomRate = (field: keyof TravelRoomRates, cents: number) => {
+    const nextRates = {
+      ...roomRates,
+      [field]: cents,
+    };
     onChange({
       ...value,
-      room_rates: {
-        ...roomRates,
-        [field]: cents,
-      },
+      room_rates: nextRates,
     });
+    // Mantém preço base/preview sincronizado ao preencher tarifa dupla com preço principal zerado
+    if (field === "double_cents" && cents > 0 && (!priceCents || priceCents <= 0)) {
+      if (onPriceChange) {
+        onPriceChange(cents);
+      } else if (setValue) {
+        setValue("price_cents", cents);
+      }
+    }
   };
 
   // Story Highlights

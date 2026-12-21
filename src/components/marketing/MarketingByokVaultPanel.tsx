@@ -215,7 +215,7 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
   }
 
   return (
-    <form onSubmit={handleSaveVault} className="rounded-lg border border-border bg-card p-5 space-y-6">
+    <form onSubmit={handleSaveVault} autoComplete="off" className="rounded-lg border border-border bg-card p-5 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border">
         <div className="flex items-center gap-3">
           <div className="size-10 rounded-lg bg-muted flex items-center justify-center text-foreground shrink-0">
@@ -329,6 +329,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Meta App ID</Label>
             <Input
+              name="waesy_meta_app_id"
+              autoComplete="off"
               value={metaAppId}
               onChange={(e) => setMetaAppId(e.target.value)}
               placeholder="Ex: 1092837465"
@@ -339,6 +341,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Meta App Secret (HMAC X-Hub-Signature)</Label>
             <PasswordField
+              name="waesy_meta_app_secret"
+              autoComplete="new-password"
               value={metaAppSecret}
               onChange={(e) => setMetaAppSecret(e.target.value)}
               placeholder={vault?.meta.appSecretConfigured ? vault.meta.appSecretMasked || "Salvo no cofre" : "App Secret"}
@@ -349,6 +353,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Webhook Verify Token</Label>
             <PasswordField
+              name="waesy_meta_webhook_verify_token"
+              autoComplete="new-password"
               value={metaVerifyToken}
               onChange={(e) => setMetaVerifyToken(e.target.value)}
               placeholder={vault?.meta.webhookVerifyTokenConfigured ? "Verify Token salvo" : "Token de verificação"}
@@ -359,6 +365,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">System User Access Token (Graph API)</Label>
             <PasswordField
+              name="waesy_meta_system_user_token"
+              autoComplete="new-password"
               value={metaSystemUserToken}
               onChange={(e) => setMetaSystemUserToken(e.target.value)}
               placeholder={vault?.meta.systemUserTokenConfigured ? vault.meta.systemUserTokenMasked || "Salvo no cofre" : "EAAB..."}
@@ -369,6 +377,9 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Ad Account ID</Label>
             <Input
+              name="waesy_meta_ad_account_id"
+              autoComplete="off"
+              data-lpignore="true"
               value={metaAdAccountId}
               onChange={(e) => setMetaAdAccountId(e.target.value)}
               placeholder="act_1234567890"
@@ -379,6 +390,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Facebook Page ID (Lead Ads)</Label>
             <Input
+              name="waesy_meta_page_id"
+              autoComplete="off"
               value={metaPageId}
               onChange={(e) => setMetaPageId(e.target.value)}
               placeholder="Ex: 102938475610"
@@ -389,6 +402,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Page Access Token (subscribed_apps)</Label>
             <PasswordField
+              name="waesy_meta_page_access_token"
+              autoComplete="new-password"
               value={metaPageAccessToken}
               onChange={(e) => setMetaPageAccessToken(e.target.value)}
               placeholder={vault?.meta.pageAccessTokenConfigured ? "Page Token salvo" : "EAAB... (Opcional se System User)"}
@@ -399,6 +414,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Meta Pixel / Dataset ID</Label>
             <Input
+              name="waesy_meta_pixel_id"
+              autoComplete="off"
               value={metaPixelId}
               onChange={(e) => setMetaPixelId(e.target.value)}
               placeholder="Ex: 123456789012345"
@@ -409,6 +426,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">CAPI Access Token</Label>
             <PasswordField
+              name="waesy_meta_capi_access_token"
+              autoComplete="new-password"
               value={metaCapiAccessToken}
               onChange={(e) => setMetaCapiAccessToken(e.target.value)}
               placeholder={vault?.meta.capiTokenConfigured ? "Token CAPI salvo no cofre" : "EAAB..."}
@@ -426,6 +445,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           </div>
           <div className="w-full sm:w-64">
             <Input
+              name="waesy_meta_test_event_code"
+              autoComplete="off"
               value={metaTestEventCode}
               onChange={(e) => setMetaTestEventCode(e.target.value)}
               placeholder={vault?.meta.testEventCodeConfigured ? "Test Event Code ativo" : "Test Event Code (ex: TEST1234)"}
@@ -472,6 +493,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Google OAuth Client ID</Label>
             <Input
+              name="waesy_google_oauth_client_id"
+              autoComplete="off"
               value={googleClientId}
               onChange={(e) => setGoogleClientId(e.target.value)}
               placeholder="...apps.googleusercontent.com"
@@ -482,6 +505,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Google OAuth Client Secret</Label>
             <PasswordField
+              name="waesy_google_oauth_client_secret"
+              autoComplete="new-password"
               value={googleClientSecret}
               onChange={(e) => setGoogleClientSecret(e.target.value)}
               placeholder={vault?.google.clientSecretConfigured ? "Client Secret salvo" : "GOCSPX-..."}
@@ -492,6 +517,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Google Ads Developer Token</Label>
             <PasswordField
+              name="waesy_google_ads_developer_token"
+              autoComplete="new-password"
               value={googleDeveloperToken}
               onChange={(e) => setGoogleDeveloperToken(e.target.value)}
               placeholder={vault?.google.developerTokenConfigured ? vault.google.developerTokenMasked || "Salvo no cofre" : "Developer Token"}
@@ -502,6 +529,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">MCC Login Customer ID (Agência)</Label>
             <Input
+              name="waesy_google_login_customer_id"
+              autoComplete="off"
               value={googleLoginCustomerId}
               onChange={(e) => setGoogleLoginCustomerId(e.target.value)}
               placeholder="Ex: 123-456-7890"
@@ -512,6 +541,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Google Ads Customer ID (Operacional)</Label>
             <Input
+              name="waesy_google_customer_id"
+              autoComplete="off"
               value={googleCustomerId}
               onChange={(e) => setGoogleCustomerId(e.target.value)}
               placeholder="Ex: 987-654-3210"
@@ -522,6 +553,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Conversion Action ID (Data Manager Offline)</Label>
             <Input
+              name="waesy_google_conversion_action_id"
+              autoComplete="off"
               value={googleConversionActionId}
               onChange={(e) => setGoogleConversionActionId(e.target.value)}
               placeholder="Ex: 678901234"
@@ -532,6 +565,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Google Tag Conversion ID (AW-...)</Label>
             <Input
+              name="waesy_google_conversion_id"
+              autoComplete="off"
               value={googleConversionId}
               onChange={(e) => setGoogleConversionId(e.target.value)}
               placeholder="Ex: AW-123456789"
@@ -542,6 +577,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1">
             <Label className="text-xs font-semibold">Conversion Label (gtag send_to)</Label>
             <Input
+              name="waesy_google_conversion_label"
+              autoComplete="off"
               value={googleConversionLabel}
               onChange={(e) => setGoogleConversionLabel(e.target.value)}
               placeholder="Ex: AbCdEfGhIjKlMnOpQr"
@@ -553,12 +590,16 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
             <Label className="text-xs font-semibold">GA4 Measurement ID + GTM ID</Label>
             <div className="grid grid-cols-2 gap-2">
               <Input
+                name="waesy_ga4_measurement_id"
+                autoComplete="off"
                 value={ga4MeasurementId}
                 onChange={(e) => setGa4MeasurementId(e.target.value)}
                 placeholder="G-XXXXXXX"
                 className="h-11 rounded-lg text-xs font-mono"
               />
               <Input
+                name="waesy_gtm_id"
+                autoComplete="off"
                 value={gtmId}
                 onChange={(e) => setGtmId(e.target.value)}
                 placeholder="GTM-XXXXX"
@@ -570,6 +611,8 @@ export function MarketingByokVaultPanel({ storeId, onSaved }: MarketingByokVault
           <div className="space-y-1 sm:col-span-2 lg:col-span-3">
             <Label className="text-xs font-semibold">GA4 Measurement Protocol API Secret</Label>
             <PasswordField
+              name="waesy_ga4_api_secret"
+              autoComplete="new-password"
               value={ga4ApiSecret}
               onChange={(e) => setGa4ApiSecret(e.target.value)}
               placeholder={vault?.google.ga4ApiSecretConfigured ? "GA4 API Secret salvo no cofre" : "API Secret do fluxo de dados GA4"}

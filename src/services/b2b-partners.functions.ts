@@ -85,6 +85,19 @@ export const inviteAccountantToStore = createServerFn({ method: "POST" })
       matchedProfileId = null;
     }
 
+    const { data: existing } = await supabase
+      .from("store_accountant_access")
+      .select("id, status, accountant_profile_id")
+      .eq("store_id", targetStoreId)
+      .ilike("accountant_email", normalizedEmail)
+      .neq("status", "revoked")
+      .maybeSingle();
+
+    if (existing) {
+      throw new Error("Este escritório contábil já possui um convite ou acesso ativo para esta loja.");
+    }
+
+    const initialStatus = matchedProfileId ? "active" : "pending";
     const { data: access, error } = await supabase
       .from("store_accountant_access")
       .insert({
@@ -93,13 +106,69 @@ export const inviteAccountantToStore = createServerFn({ method: "POST" })
         accountant_email: normalizedEmail,
         accountant_crc: data.accountant_crc || null,
         permissions: data.permissions,
-        status: "active",
+        status: initialStatus,
       })
       .select()
       .single();
 
     if (error) throw new Error(`Falha ao convidar contador: ${error.message}`);
-    return access;
+    const nextPath = `/workspace/contador?store=${targetStoreId}`;
+    return {
+      ...access,
+      invite_url: `/entrar?next=${encodeURIComponent(nextPath)}`,
+    };
+  });
+
+/**
+ * 2.0 Aceitar convite contábil após login autenticado (vincula conta real ao acesso da loja)
+ * Zero-Trust: somente o usuário autenticado cujo e-mail coincide com o convite pode aceitar.
+ */
+export const acceptAccountantInvite = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity?.id || !identity?.email) {
+      throw new Error("Faça login com o e-mail convidado para conectar a contabilidade.");
+    }
+
+    const normalizedEmail = identity.email.toLowerCase().trim();
+    const supabase = getServerClient();
+
+    const { data: invite, error: findErr } = await supabase
+      .from("store_accountant_access")
+      .select("id, status, accountant_profile_id, accountant_email")
+      .eq("store_id", data.store_id)
+      .ilike("accountant_email", normalizedEmail)
+      .neq("status", "revoked")
+      .maybeSingle();
+
+    if (findErr || !invite) {
+      throw new Error("Nenhum convite contábil encontrado para este e-mail nesta empresa.");
+    }
+
+    if (invite.accountant_profile_id && invite.accountant_profile_id !== identity.id) {
+      throw new Error("Este convite já está vinculado a outra conta.");
+    }
+
+    const { data: updated, error: updErr } = await supabase
+      .from("store_accountant_access")
+      .update({
+        accountant_profile_id: identity.id,
+        status: "active",
+      })
+      .eq("id", invite.id)
+      .select("id, store_id, accountant_email, accountant_crc, status, permissions")
+      .single();
+
+    if (updErr || !updated) {
+      throw new Error(`Falha ao ativar acesso contábil: ${updErr?.message || "Erro desconhecido"}`);
+    }
+
+    return { success: true, access: updated };
   });
 
 /**
@@ -234,19 +303,52 @@ export const getAccountantFinancialSummary = createServerFn({ method: "GET" })
       taxRegimeLabel = "Microempreendedor Individual (DAS Fixo)";
     }
 
-    // 5. Matriz de Gastos e Despesas Contábeis
-    const estimatedMarketplaceFeesCents = Math.round(marketplaceRevenueCents * 0.14); // ~14% comissão média
-    const estimatedCmvCents = Math.round(grossTotalCents * 0.42); // CMV ~42%
-    const estimatedOperatingExpensesCents = Math.round(grossTotalCents * 0.12); // Despesas operacionais ~12%
-    const estimatedNetProfitCents = Math.max(
+    // 5. Matriz de Gastos e Despesas Contábeis REAIS (zero estimativas hardcoded)
+    const [{ data: finRows }, { data: commRows }] = await Promise.all([
+      supabase
+        .from("financial_transactions")
+        .select("type, category, amount_cents")
+        .eq("store_id", targetStoreId)
+        .lt("amount_cents", 0),
+      supabase
+        .from("commissions")
+        .select("commission_amount_cents, status")
+        .eq("store_id", targetStoreId)
+        .eq("status", "paid"),
+    ]);
+
+    let realCmvCents = 0;
+    let realMarketplaceFeesCents = 0;
+    let realOperatingExpensesCents = 0;
+
+    for (const row of (finRows || []) as any[]) {
+      const absAmount = Math.abs(Number(row.amount_cents || 0));
+      const cat = String(row.category || "").toLowerCase();
+      if (cat.includes("cmv") || cat.includes("fornecedor") || cat.includes("compra")) {
+        realCmvCents += absAmount;
+      } else if (cat.includes("marketplace") || cat.includes("taxa") || cat.includes("comissao")) {
+        realMarketplaceFeesCents += absAmount;
+      } else {
+        realOperatingExpensesCents += absAmount;
+      }
+    }
+
+    const paidCommissionsCents = (commRows || []).reduce(
+      (sum: number, c: any) => sum + Math.max(0, Number(c.commission_amount_cents || 0)),
       0,
-      grossTotalCents - estimatedCmvCents - estimatedMarketplaceFeesCents - estimatedOperatingExpensesCents - estimatedTaxesCents
     );
+    const totalFeesAndCommissionsCents = Math.max(realMarketplaceFeesCents, paidCommissionsCents);
+    const netProfitCents =
+      grossTotalCents -
+      realCmvCents -
+      totalFeesAndCommissionsCents -
+      realOperatingExpensesCents -
+      estimatedTaxesCents;
 
     return {
       store_id: targetStoreId,
-      cnpj: fiscalConfig?.cnpj || "00.000.000/0001-00",
-      razao_social: fiscalConfig?.razao_social || "Empresa Integrada",
+      cnpj: fiscalConfig?.cnpj || null,
+      razao_social: fiscalConfig?.razao_social || null,
       tax_regime: taxRegime,
       tax_regime_label: taxRegimeLabel,
       tax_rate_effective: taxRateEffective,
@@ -258,10 +360,10 @@ export const getAccountantFinancialSummary = createServerFn({ method: "GET" })
       invoices_total_cents: invoicesTotalCents,
       invoices: invoiceItems,
       expense_matrix: {
-        cmv_cents: estimatedCmvCents,
-        marketplace_fees_cents: estimatedMarketplaceFeesCents,
-        operating_expenses_cents: estimatedOperatingExpensesCents,
-        net_profit_cents: estimatedNetProfitCents,
+        cmv_cents: realCmvCents,
+        marketplace_fees_cents: totalFeesAndCommissionsCents,
+        operating_expenses_cents: realOperatingExpensesCents,
+        net_profit_cents: netProfitCents,
       },
     };
   });

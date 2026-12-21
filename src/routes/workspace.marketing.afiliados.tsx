@@ -5,6 +5,7 @@ import { adminListPayoutRequests, adminProcessPayoutRequest } from "@/services/a
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { PageHeader } from "@/components/commerce/page-header";
+import { AffiliateModuleNav } from "@/components/workspace/affiliates/AffiliateModuleNav";
 import { ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -100,10 +101,12 @@ function WorkspaceAffiliatesPage() {
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
       <PageHeader
-        eyebrow="Marketing & Comunidade"
+        eyebrow="Marketing & Parceiros"
         title="Afiliados"
-        description="Acompanhe solicitações de repasse, aprove saques de comissão de criadores e audite comprovantes bancários."
+        description="Gerencie saques PIX, parceiros vinculados, comissões em garantia, conciliação de faturas e políticas comerciais em um único módulo."
       />
+
+      <AffiliateModuleNav />
 
       {isPayoutsError && (
         <ErrorState
@@ -358,7 +361,7 @@ function WorkspaceAffiliatesPage() {
                   value={receiptUrl}
                   onChange={(url) => setReceiptUrl(url)}
                   onRemove={() => setReceiptUrl("")}
-                  bucket="classifieds"
+                  bucket="receipts"
                   aspectPreset="banner"
                   helperText="Enviar comprovante de transferência bancária"
                 />

@@ -69,6 +69,7 @@ interface TravelerOverviewTabProps {
   leadAnamnesis: PaxAnamnesisDTO;
   onOpenPolicyModal: (payload: SectionPolicyPayload) => void;
   onRequestExtraService: (message: string) => void;
+  onAskAboutItem?: (question: string) => void;
 }
 
 export function TravelerOverviewTab({
@@ -85,6 +86,7 @@ export function TravelerOverviewTab({
   leadAnamnesis,
   onOpenPolicyModal,
   onRequestExtraService,
+  onAskAboutItem,
 }: TravelerOverviewTabProps) {
   const hasFlights =
     flightsData.items.length > 0 &&
@@ -113,12 +115,6 @@ export function TravelerOverviewTab({
       : isInbound
         ? "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30"
         : "bg-warning/15 text-warning-strong border-warning/30";
-
-    const [paxViewMode, setPaxViewMode] = useState<"card" | "list">("card");
-  const travelerGroups = useMemo(
-    () => groupTravelersByFamilyOrRoom(passengers || [], trip?.rooms || []),
-    [passengers, trip?.rooms],
-  );
 
   return (
       <div
@@ -270,6 +266,21 @@ export function TravelerOverviewTab({
                   <Copy className="size-3.5 text-muted-foreground" />
                 </button>
               )}
+              {onAskAboutItem && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    onAskAboutItem(
+                      `Explique os horários, bagagem, check-in e regras ANAC 400 dos meus voos (${flightsData.primaryPnr || destination}).`,
+                    )
+                  }
+                  className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <Sparkles className="size-3.5 text-primary" />
+                  <span>Perguntar à IA</span>
+                </Button>
+              )}
               <SectionPolicyInfoButton
                 label="Tarifas e Políticas"
                 onClick={() =>
@@ -341,8 +352,24 @@ export function TravelerOverviewTab({
               </div>
             </div>
 
-            <SectionPolicyInfoButton
-              label="Políticas do Hotel"
+            <div className="flex flex-wrap items-center gap-2">
+              {onAskAboutItem && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    onAskAboutItem(
+                      `Qual o endereço, horários de check-in/check-out, regime alimentar e política de cancelamento do hotel ${hotels[0]?.name || ""}?`,
+                    )
+                  }
+                  className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <Sparkles className="size-3.5 text-primary" />
+                  <span>Perguntar à IA</span>
+                </Button>
+              )}
+              <SectionPolicyInfoButton
+                label="Políticas do Hotel"
               onClick={() => {
                 const first = hotels[0];
                 onOpenPolicyModal({
@@ -379,6 +406,7 @@ export function TravelerOverviewTab({
                 });
               }}
             />
+            </div>
           </div>
 
           <div className="divide-y divide-border/60">
@@ -386,11 +414,6 @@ export function TravelerOverviewTab({
               const mapQuery = encodeURIComponent(
                 [h.name, h.address, h.city || destination].filter(Boolean).join(", "),
               );
-              const [paxViewMode, setPaxViewMode] = useState<"card" | "list">("card");
-  const travelerGroups = useMemo(
-    () => groupTravelersByFamilyOrRoom(passengers || [], trip?.rooms || []),
-    [passengers, trip?.rooms],
-  );
 
   return (
                 <div key={h.id} className="py-5 first:pt-1 last:pb-1 space-y-4">
@@ -526,7 +549,7 @@ export function TravelerOverviewTab({
                 onClick={() => setPaxViewMode("card")}
                 aria-pressed={paxViewMode === "card"}
                 className={`h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-md inline-flex items-center gap-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  paxViewMode === "card" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"
+                  paxViewMode === "card" ? "bg-background text-foreground" : "text-muted-foreground"
                 }`}
               >
                 <LayoutGrid className="size-4" aria-hidden="true" />
@@ -537,7 +560,7 @@ export function TravelerOverviewTab({
                 onClick={() => setPaxViewMode("list")}
                 aria-pressed={paxViewMode === "list"}
                 className={`h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-md inline-flex items-center gap-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  paxViewMode === "list" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground"
+                  paxViewMode === "list" ? "bg-background text-foreground" : "text-muted-foreground"
                 }`}
               >
                 <List className="size-4" aria-hidden="true" />
@@ -759,11 +782,6 @@ export function TravelerOverviewTab({
                       : tu.image_url
                         ? [tu.image_url]
                         : [];
-                  const [paxViewMode, setPaxViewMode] = useState<"card" | "list">("card");
-  const travelerGroups = useMemo(
-    () => groupTravelersByFamilyOrRoom(passengers || [], trip?.rooms || []),
-    [passengers, trip?.rooms],
-  );
 
   return (
                     <div key={tu.id || tuIdx} className="p-4 rounded-xl bg-muted/40 space-y-2 text-xs">
@@ -915,11 +933,6 @@ export function TravelerOverviewTab({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {documentsList.map((docItem) => {
               const safeDocHref = toSafePortalHref(docItem.fileUrl);
-              const [paxViewMode, setPaxViewMode] = useState<"card" | "list">("card");
-  const travelerGroups = useMemo(
-    () => groupTravelersByFamilyOrRoom(passengers || [], trip?.rooms || []),
-    [passengers, trip?.rooms],
-  );
 
   return (
                 <div

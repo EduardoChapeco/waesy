@@ -1,5 +1,143 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-702: Arquitetura MCP Zero-Trust de 3 Planos (OAuth 2.1 Dual-Audience, Limites por Plano, MCP Exclusivo Admin Master & Expansão de Tools)
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-702
+- **Contexto:** O servidor MCP anterior (`mcp-server.functions.ts` / `api.mcp.v1.tools.call.ts`) não possuía provedor OAuth 2.1 tenant-bound, não aplicava limites por plano/módulo, expunha todas as 94 tools sem filtro em `tools/list`, gravava `is_platform_admin` automaticamente em chaves de loja e não possuía endpoint isolado para o Admin Master Global.
+- **Decisão Adotada:**
+  1. **Schema & Motor Puro (`supabase/migrations/20270926000000_mcp_oauth_plans_and_admin_governance.sql`, `src/lib/mcp/mcp-policy-engine.ts`):** Criadas tabelas com `FORCE RLS` (`mcp_plan_policies`, `mcp_store_overrides`, `mcp_global_controls`, `mcp_usage_daily`, `mcp_oauth_clients`, `mcp_oauth_codes`, `mcp_oauth_tokens`) e motor puro de avaliação de audiência, plano, add-ons, override, cota diária e escopos.
+  2. **OAuth 2.1 Dual-Audience + Blindagem Tenant (`mcp-oauth-provider.server.ts`, `api.oauth.mcp.metadata.ts`, `api.oauth.mcp.register.ts`, `api.oauth.mcp.token.ts`, `oauth.mcp.authorize.tsx`, `mcp-server.functions.ts`, `api.mcp.v1.tools.call.ts`):** Tokens `waesy-mcp-tenant` presos a `(user_id, store_id, role, scopes)` jamais elevam para `platform_admin`; `tools/list` e `resources/list` filtrados por identidade/plano/escopos; remoção de `is_platform_admin` e wildcard `*` em `createStoreMcpApiKeyFn`; barramento unificado `executeInternalAgentMcpTool` e filtro de plano integrado ao `copilot-react-orchestrator.ts`.
+  3. **MCP Exclusivo Admin Master (`src/registries/mcp-admin-tool-registry.ts`, `src/routes/api.mcp.admin.v1.ts`):** Endpoint fisicamente separado com `aud: "waesy-mcp-admin"`, fail-closed `403` no handshake para não-admins e 12 tools exclusivas (planos, overrides, kill-switches, sessões OAuth, saúde de lojas, FinOps IA e auditoria).
+  4. **Expansão de Tools & Painéis UI (`src/registries/mcp-tenant-expansion-tools.ts`, `AdminMcpGovernancePanel.tsx`, `WorkspaceMcpOAuthPanel.tsx`):** +10 tools tenant (`editorial_studio`, `forms`, `sponsors`, `affiliates`, `tasks`, `branded_app`), aba `Governança MCP` em `/admin-master/modulos` e aba `MCP & OAuth` em `/workspace/configuracoes/integracoes`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-MCP-OAUTH-PLANS-ADMIN-ECOSYSTEM.md`, `AGENTS.md` (B.4–B.11, B.31).
+- **Consequências:** Isolamento absoluto tenant vs admin, monetização de MCP por plano editável pelo Admin Master e migration pronta para aplicação controlada no Supabase.
+
+## DEC-701: Fechamento End-to-End Pós-Auditoria (Remoção de Segredos Residuais em Pixels, Blindagem `PasswordField` em MetaDualPlanePanel & Sync `postType`)
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-701
+- **Contexto:** Auditoria ponta a ponta dos 3 módulos (`Estúdio Editorial`, `Marketing → Pixels / Integrações` e `Métricas de Anúncios`) identificou 4 lacunas residuais reais: (1) `workspace.marketing.pixels.tsx` ainda mantinha 2 campos `<Input type="password">` editáveis (`metaCapiToken` e `ga4ApiSecret`) contradizendo a centralização de credenciais no Hub de Integrações; (2) o modal `Token Permanente Meta` em `meta-dual-plane-panel.tsx` usava `<Input type="password">` crus sem `autoComplete="new-password"` e possuía erro ortográfico (`"saida"`); (3) `editorial-composer-dialog.tsx` sincronizava `activeFormatId` em `toggleChannel`, mas não ao trocar `postType`; (4) `editorial-mockup-stage.tsx` mantinha um `<span>` morto oculto.
+- **Decisão Adotada:**
+  1. `src/routes/workspace.marketing.pixels.tsx`: removidos estados e inputs `metaCapiToken`/`ga4ApiSecret`; substituídos por cards de status honestos (`Configurado no Cofre` / `Pendente no Cofre`) com link direto para `/workspace/configuracoes/integracoes?tab=growth_pixels`. `handleSave` não sobrescreve segredos existentes no cofre.
+  2. `src/components/marketing/meta-dual-plane-panel.tsx`: migrados `meta-sys-token` e `meta-capi-token` para `<PasswordField autoComplete="new-password" />`, adicionado `autoComplete="off"` + `data-lpignore="true"` em `meta-act-id`/`meta-pixel-id`, e corrigido `"saída"`.
+  3. `src/components/editorial/editorial-composer-dialog.tsx`: `setPostType` agora sincroniza `activeFormatId` (preservando modo `print` manual).
+  4. `src/components/editorial/editorial-mockup-stage.tsx`: removido `<span ... hidden />` residual.
+- **Fundamentação Teórica:** `AGENTS.md` (B.2, B.4–B.11, B.31, B.33).
+- **Consequências:** Zero contradição de responsabilidade entre Pixels e Integrações, zero raw `type="password"` nos arquivos alterados e `0` violações no `design-lint` nos arquivos do escopo.
+
+## DEC-700: Visibilidade Real de Erros, Bloqueio de Expiradas & Tier de Risco no `CopilotApprovalPanel`
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-700
+- **Contexto:** Revisão do fluxo real mensagem → planejamento → ferramenta → aprovação → execução → UI (`copilot-approval-panel.tsx`) revelou que: (1) `if (!currentUserId || approvals.length === 0) return null;` ocultava silenciosamente erros de `listPendingAiChatApprovals`; (2) ações expiradas mantinham botão `"Aprovar e executar"` habilitado; (3) `action_tier`, `target_ref`, status `awaiting_approval`/`consumed` e feedback pós-revisão não eram exibidos; (4) faltava botão `"Tentar novamente"` em erro.
+- **Decisão Adotada:**
+  1. `src/components/chat/copilot-approval-panel.tsx`: exibe banner `role="alert"` com `"Tentar novamente"` mesmo com `approvals.length === 0`; inclui `awaiting_approval`/`consumed`; exibe badge de risco (`TIER_LABELS`) e `target_ref`; desabilita aprovação quando expirada (`"Expirada"`); exibe feedback explícito `role="status"` após aprovar/rejeitar; adiciona `motion-reduce:animate-none` e anéis `:focus-visible`.
+  2. Criados `src/components/chat/copilot-approval-panel.test.ts` (contrato estático) e `src/components/chat/copilot-approval-real-browser.test.ts` (teste funcional em Chromium local já instalado com HTML simulado em `127.0.0.1`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.31, B.33), `PROMPT_MESTRE_WAESY_AGENTIC_OS_MCP_COPILOT.md` (§1.2, §5, §6).
+- **Consequências:** Nenhum arquivo do Studio tocado; Browser Run permanece desativado; zero instalações, segredos, VPS, deploy ou custos.
+
+## DEC-699: MCP Fail-Closed HITL (Fechamento do Bypass `approvedExecution`) & Annotations em `tools/list`
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-699
+- **Contexto:** Comparação do servidor MCP existente (`src/services/mcp-server.functions.ts`, `src/routes/api.mcp.v1.tools.call.ts`) com os requisitos de `PROMPT_MESTRE_WAESY_AGENTIC_OS_MCP_COPILOT.md` revelou: (1) bypass P0 em `mcp-server.functions.ts:680`, onde `validatedArgs?.approvedExecution === true` (ou `NODE_ENV === "test"`) pulava integralmente o gate HITL; (2) `upsert` de aprovação reabria registros `rejected`/`consumed` e engolia erro de banco; (3) `tools/list` não incluía `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`).
+- **Decisão Adotada:**
+  1. `src/services/mcp-server.functions.ts`: removido bypass `approvedExecution` e atalho `NODE_ENV !== "test"`; exigida identidade autenticada, verificação de `status === "approved"`, expiração, `tool_name` e `payload_sha256`, consumo atômico (`approved` → `consumed`), proibição de reabrir `rejected`/`consumed` e fail-closed em erros de leitura/gravação.
+  2. `src/routes/api.mcp.v1.tools.call.ts`: `tools/list` passa a expor `annotations` consultivas derivadas de `AI_TOOLS_RISK_REGISTRY`.
+  3. Criado `src/services/mcp-hitl-and-annotations.test.ts` (5 testes mockados).
+- **Fundamentação Teórica:** `PROMPT_MESTRE_WAESY_AGENTIC_OS_MCP_COPILOT.md` (§5.1, §6.1, §6.2), `AGENTS.md` (B.4–B.11, B.25, B.31).
+- **Consequências:** Nenhuma nova capacidade externa habilitada; nenhum arquivo do editor alterado; zero instalações/segredos/deploy. Itens estruturais maiores (MCP Events, OAuth 2.1 AS/PKCE inbound, outbox durável transacional) permanecem mapeados como roadmap.
+
+## DEC-698: Adapter Opcional Cloudflare Browser Run (Desativado por Padrão, Sem Live View, Fail-Closed & Bloqueio SSRF Documentado)
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-698
+- **Contexto:** Preparação local de fallback gratuito de baixo volume via Cloudflare Browser Rendering (Workers Free: 10 min/dia, 3 browsers simultâneos, 1 instância/20s) sem substituir `vps_playwright_cdp`, sem instalar pacotes e sem alterar bindings/plano/produção.
+- **Decisão Adotada:**
+  1. Criado `src/lib/ai/cloudflare-browser-run-adapter.ts` com interface injetável `CloudflareBrowserLauncher` (zero import de `@cloudflare/playwright`/`@cloudflare/puppeteer`), desativado por padrão (`CLOUDFLARE_BROWSER_RUN_ENABLED !== "true"`), exigindo identidade de tenant + `allowedHosts` não-vazio, tratamento explícito de `429`/cota (`quotaExceeded: true`), encerramento garantido de `page`/`context`/`browser` em `finally`, `screenshotBase64` PNG <= 8 MB e `liveViewerUrl: undefined`.
+  2. Bloqueio de segurança registrado explicitamente (`CLOUDFLARE_SSRF_SECURITY_BLOCKER`): em Workers gerenciados não há comprovação técnica de proteção contra DNS rebinding entre a checagem prévia e a conexão TCP do Chromium gerenciado; portanto o adapter permanece desativado por padrão.
+  3. Criado `src/services/cloudflare-browser-run-adapter.test.ts` (5 testes 100% mockados, sem binding/rede real).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25, B.31).
+- **Consequências:** Nenhuma instalação, segredo lido, binding alterado, deploy ou cobrança gerada. Validação real futura exige instalar `@cloudflare/playwright` (ou `@cloudflare/puppeteer`), configurar binding `BROWSER` e definir política externa de egress/allowlist.
+
+## DEC-697: Hardening UI/Runner (`copilot-computer-drawer.tsx`, `maxSessions`, `finalUrl` SSRF) & E2E Real Local com Chromium CDP
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-697
+- **Contexto:** Continuação da integração zero-custo do browser runner Waesy: revisão de contrato backend/runner/UI identificou (1) `isSafePreviewSrc` em `copilot-computer-drawer.tsx` aceitava qualquer `data:image/` (incluindo `image/svg+xml`) e exibia rótulo `"Assumir controle"` mesmo sem `liveViewerUrl`; (2) `infra/browser-runner/server.mjs` não limitava total de sessões `keepSessionAlive` (`maxSessions`) nem sanitizava `existingSessionId`; (3) `browser-automation-runner.ts` não revalidava `payload.finalUrl` com `assertSafeUrl`.
+- **Decisão Adotada:**
+  1. `src/components/chat/copilot-computer-drawer.tsx`: `isSafePreviewSrc` restrito a `https://`, `http://` e `data:image/(png|jpeg|jpg|webp|gif);base64,`; adicionado label `'Cloudflare Browser Run'`; fallback sem `liveViewerUrl` renomeado para `"Abrir e pausar"`.
+  2. `infra/browser-runner/server.mjs`: adicionado `maxSessions` (default `4`, `429` acima do limite), sanitização de `existingSessionId` (`<=128`) e exposição de `maxSessions` em `/health`.
+  3. `src/services/browser-automation-runner.ts`: revalidação `assertSafeUrl(finalUrl)` antes de emitir `onFrame` ou retornar `completed`.
+  4. Criado `src/services/browser-runner-real-e2e.test.ts`: E2E real usando `chrome-headless-shell.exe` já instalado localmente via CDP WebSocket (sem downloads/instalações) validando clique DOM, leitura de texto e screenshot PNG real (`89504e47`), além do bloqueio `403` de loopback no servidor `infra/browser-runner/server.mjs`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25, B.31), `infra/browser-runner/README.md`.
+- **Consequências:** Nenhuma instalação, leitura de segredo, acesso a VPS, deploy ou cobrança realizada. Avaliação documental do Cloudflare Browser Rendering Free concluída (10 min/dia, 3 browsers simultâneos, 1 instância/20s).
+
+## DEC-696: Implementação Local do Browser Runner HTTP ARM64 (`infra/browser-runner/`) & Hardening Fail-Closed/SSRF/Privado
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-696
+- **Contexto:** A análise somente em leitura do driver `vps_playwright_cdp` (`src/services/browser-automation-runner.ts`) e de `infra/waesy-cloud/docker-compose.yml` revelou incompatibilidade de protocolo (`playwright run-server` WebSocket vs `POST` HTTP JSON), divergência de token (`WAESY_AGENT_TOKEN` vs `WAESY_BROWSER_RUNNER_TOKEN` sem fail-closed), ausência de isolamento por tenant/sessão no payload, falta de validação SSRF no endpoint/redirects/DNS e upload de screenshots para bucket público `store-assets` antes do privado `copilot-uploads`.
+- **Decisão Adotada:**
+  1. Criado `infra/browser-runner/` (`ssrf.mjs`, `server.mjs`, `Dockerfile`, `docker-compose.yml`, `Caddyfile.example`, `README.md`) com imagem multi-arch `mcr.microsoft.com/playwright:v1.50.0-noble` (`linux/arm64`), `shm_size: "1gb"`, bind `127.0.0.1:3002`, `MAX_CONCURRENCY=2`, `MAX_QUEUE=6` (`429`), `GET /health`, `POST /run` com Bearer `timingSafeEqual` fail-closed (`401`/`503`), isolamento de `BrowserContext` por `(storeId, userId, sessionId)` (`403` cross-tenant), e SSRF com DNS + `page.route` + validação pós-redirect.
+  2. Atualizado `src/services/browser-automation-runner.ts`: screenshots exclusivamente no bucket privado `copilot-uploads` (URL assinada 7d), SSRF check no `endpoint`, auth Bearer fail-closed, envio de `storeId`/`userId`/`allowedHosts`/`existingSessionId`/`keepSessionAlive`/`interactiveSteps`, leitura de `textExcerpt`/`steps`/`sessionId`/`liveViewerUrl`/`interactiveElements`, e erros explícitos em vez de fallback mudo.
+  3. Adicionado `src/services/browser-runner-local.test.ts` (6 testes com servidor HTTP real local e browser injetado) e atualizados mocks de `copilot-forensic-e2e-v2.test.ts` e `copilot-manus-evolution.test.ts`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25, B.31), `infra/browser-runner/README.md`.
+- **Consequências:** Runner local testado (38/38 testes Vitest após ajuste de fixture `.example.org`). Nenhuma VM Oracle criada, nenhum segredo gerado/lido e nenhum deploy executado.
+
+## DEC-695: Saneamento de Métricas de Anúncios (`MetaDualPlanePanel`) — Separação de Integrações, Estado Honesto de Sync & Tradução PT-BR
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-695
+- **Contexto:** Na rota `/workspace/marketing/telemetria` (aba `Grupos e Receita`), `MetaDualPlanePanel` apresentava: (1) dois cards extensos de configuração técnica (`API em Tempo Real` / `Conector Remoto mcp.facebook.com/ads` com `Configurar Token` e `OAuth 2.1 PKCE`) empurrando as métricas para baixo; (2) texto em inglês `"Unconfigured"` no campo `Estado`; (3) toggle contraditório `"Sync API: Ativo"` mesmo quando `Conta não vinculada / Sem Token`; (4) ausência de subtítulo de horizonte nos cards `Receita/Cliente (30d / 90d / Total)`.
+- **Decisão Adotada:**
+  1. `src/components/marketing/meta-dual-plane-panel.tsx`: em `mode === "telemetry"`, substituídos os dois cards técnicos por uma faixa compacta de status (`Meta API`, `Conector Remoto`, `Rotina 08:00`) com link direto `"Gerenciar em Integrações"` (`search={{ tab: "growth_pixels" }}`). Os cards completos permanecem disponíveis em `mode === "ads"`.
+  2. Criado `formatHealthStatusLabel` para exibir estados sempre em português (`"Não configurado"`, `"Conectado"`, `"Degradado"`, `"Erro"`, `"Pendente"`).
+  3. Toggle `Sync API` e botão `Sincronizar` passam a refletir honestamente `!status.directApi.connected` (`"Sync API: Sem conexão"`, desabilitado com orientação para Integrações).
+  4. Adicionados subtítulos de horizonte nos cards de `Receita/Cliente` (`"Últimos 30 dias"`, `"Últimos 90 dias"`, `"Histórico acumulado"`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.2, B.4–B.11, B.31, B.33).
+- **Consequências:** Métricas acima da dobra, zero contradição de estado, zero inglês residual e zero perda de funcionalidade.
+
+## DEC-694: Separação de Responsabilidades entre Marketing/Pixels e Hub de Integrações + Bloqueio de Autofill no Cofre BYOK
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-694
+- **Contexto:** A rota `/workspace/marketing/pixels` exibia o `<MarketingByokVaultPanel />` duplicado (já presente no módulo designado `/workspace/configuracoes/integracoes`), misturando credenciais/webhooks/OAuth na tela operacional de Pixels & Atribuição. Além disso, os inputs de `MarketingByokVaultPanel.tsx` não possuíam `autoComplete` isolado, causando preenchimento indevido de senha/e-mail pelo navegador (ex: `neuwider@gmail.com` no campo `Ad Account ID`).
+- **Decisão Adotada:**
+  1. `src/routes/workspace.configuracoes.integracoes.tsx`: adicionado `validateSearch` para `?tab=` e sincronização de `activeTab` via URL (permitindo deep-link direto `?tab=growth_pixels`).
+  2. `src/routes/workspace.marketing.pixels.tsx`: removido `<MarketingByokVaultPanel />` duplicado e substituído por card compacto com link direto `"Gerenciar em Integrações"` (`search={{ tab: "growth_pixels" }}`), preservando 100% de `MarketingSourcesMultiPixelPanel`, IDs de Pixels/Metatags, eventos rastreados e testes CAPI/GA4.
+  3. `src/components/marketing/MarketingByokVaultPanel.tsx`: adicionados `autoComplete="off"` / `autoComplete="new-password"` e `name` semânticos isolados (`waesy_*`) nos 20 campos Meta e Google para erradicar autofill indevido do navegador.
+- **Fundamentação Teórica:** `AGENTS.md` (B.2, B.4–B.11, B.31), princípio de responsabilidade única (SoC).
+- **Consequências:** Zero perda de funcionalidade, credenciais centralizadas exclusivamente no Hub de Integrações e eliminação do bug de autofill.
+
+## DEC-693: Refino Pós-Auditoria do Estúdio Editorial (Upload Real de Camadas, Sync de Formato, Preview Vivo de Template & QR Code UTM)
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-693
+- **Contexto:** Auditoria do novo estúdio editorial (`DEC-692`) identificou 6 pontos parciais/bugs reais: (1) `StudioCanvas.onExportToHero` retornava `data:image/png;base64` salvo direto sem upload ao Storage e exibia botão hardcoded `"Aplicar ao Hero"`; (2) `EditorialTemplatesPanel` renderizava `1080×1350` fixo sem preview vivo antes de aplicar; (3) `EditorialArtPanel` não permitia sincronizar texto da publicação nem gerar QR Code UTM; (4) `EditorialComposerDialog` iniciava `activeFormatId` fixo em `"ig_feed_4_5"` sem acompanhar troca de canal; (5) `EditorialChannelPreview` não bloqueava export PNG/PDF quando a mídia ativa era vídeo e não possuía cópia rápida de legenda; (6) atalhos `"Camadas"` e `"Vídeo / Reels"` não apareciam na aba `Mídia`.
+- **Decisão Adotada:**
+  1. `src/components/studio/studio-canvas.tsx`: adicionada prop opcional `exportLabel` (default `"Aplicar ao Hero"`).
+  2. `src/components/editorial/editorial-composer-dialog.tsx`: upload real via `uploadClassifiedMedia` para PNGs de `StudioCanvas`, `activeFormatId` sincronizado na hidratação e em `toggleChannel`, passagem de `utmUrl` ao `EditorialArtPanel` e atalhos `"Camadas"` / `"Vídeo / Reels"` na aba `Mídia`.
+  3. `src/components/editorial/editorial-studio-dock.tsx`: preview visual vivo proporcional em `EditorialTemplatesPanel` renderizando nas dimensões reais (`widthPx × heightPx`), campos de selo/CTA, botão `"Sincronizar texto"` e QR Code UTM (`generateQrCodeDataUri`) em `EditorialArtPanel`.
+  4. `src/components/editorial/editorial-channel-preview.tsx`: desabilitação honesta de PNG/PDF em vídeo e botão `"Copiar"` (legenda + hashtags + UTM).
+- **Fundamentação Teórica:** `docs/specs/SPEC-EDITORIAL-STUDIO-UNIFICADO.md`, `AGENTS.md` (B.4–B.11, B.31, B.33).
+- **Consequências:** Zero base64 persistido no banco, preview vivo real em todas as abas e `0` violações de design-lint nos arquivos de `components/editorial`.
+
+## DEC-692: Unificação do Editor de Publicação Editorial em Estúdio Modular, Palco em Proporção Exata & Preview de Impressão com Texturas
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-692
+- **Contexto:** O editor de publicação do Calendário Editorial (`EditorialComposerDialog`) operava em modal comprimido, sem seleção de formato/proporção real (`EditorialChannelPreview` forçava `aspect-square` no IG e `aspect-video` nos demais), sem conexão direta com os templates e engines existentes (`SOCIAL_TEMPLATES_REGISTRY`, `CreativeArtboardRenderer`, `StudioCanvas`, `VideoStudioEditor`) e sem preview físico para materiais impressos/adesivos.
+- **Decisão Adotada:**
+  1. **Domínio (`src/lib/editorial/editorial-domain.ts`):** Adicionados `EDITORIAL_FORMAT_SPECS` (15 formatos reais digitais e impressos com dimensões `px`/`mm`, sangria e safe zones), `PRINT_SUBSTRATES` (Couchê Fosco/Brilho, Offset Natural, Kraft, Vinil Branco, Adesivo Transparente) e helpers puros (`getEditorialFormatSpec`, `getFormatsForCategory`, `resolveDefaultFormatForChannels`, `formatDimensionsLabel`).
+  2. **Impressão Física (`src/components/editorial/editorial-print-surface.tsx`):** Superfície procedural em CSS/SVG (grão offset/couchê, fibras kraft, brilho especular, quadriculado de liner transparente), marcas de corte (crop marks), sangria e facas (`rect`, `rounded`, `circle`).
+  3. **Palco Proporcional & Mockups (`src/components/editorial/editorial-mockup-stage.tsx`, `src/components/editorial/editorial-channel-preview.tsx`):** Palco com `ResizeObserver` e `transform: scale()` mantendo a dimensão lógica real sem compressão, zoom (`Ajustar`, `50%`, `75%`, `100%`), guias de *Safe Zone*, mockups fiéis (IG Feed/Carrossel/Stories/Reels, WA Status/Campanha, App, Google, E-mail, Impressão) e exportação PNG/PDF via `html2canvas-safe` e `pdf-export`.
+  4. **Dock Modular de Engines (`src/components/editorial/editorial-studio-dock.tsx`, `src/components/editorial/editorial-composer-dialog.tsx`):** Integrados `SOCIAL_TEMPLATES_REGISTRY` (aba `Templates`), `CreativeArtboardRenderer` (aba `Arte`), e lazy load de `StudioCanvas`, `CarouselStudioEditor`, `VideoStudioEditor` e `TravelPromoFlyerModal` em modal amplo (`sm:max-w-7xl h-dvh`), preservando 100% dos fluxos de UTM, Brand DNA, Kanban, Pipe, Aprovação e WhatsApp Sync.
+- **Fundamentação Teórica:** `docs/specs/SPEC-EDITORIAL-STUDIO-UNIFICADO.md`, `AGENTS.md` (B.4–B.11, B.31, B.33), `docs/design/DESIGN-LINT.md`.
+- **Consequências:** Zero duplicação de engine; `0` violações de design-lint nos arquivos de `components/editorial`; testes unitários `src/lib/editorial/editorial-domain-formats.test.ts` aprovados (`3/3`).
+
+## DEC-691: Fechamento Máximo dos Kanbans/Super Cards/Projetos/Inbox, DnD por Índice Vertical, Inbox Mobile/Comercial/Turismo/CRM, Capa em Leads & Saneamento Zero-Regressão (47 Violações + BFF `booking_appointments`)
+- **Data (ISO):** 2026-12-21
+- **ID da Decisão:** DEC-691
+- **Contexto:** Encerramento integral dos itens remanescentes da arquitetura de Kanbans, Super Cards, Gestão de Projetos e Inbox Omnichannel após `DEC-690`, além de correção de regressões introduzidas em paralelo nos módulos `projetos` e `metricas` (`MISSING_TABLE appointments` em `contextual-metrics.functions.ts` e 47 violações de design-lint em 6 arquivos).
+- **Decisão Adotada:**
+  1. **Storage F7 & Super Cards:** Implementada `promotePrivateAttachmentToPublicCover` em `src/services/storage.functions.ts` (promovendo imagens privadas de `task-attachments` para o bucket público `store-assets` com validação de prefixo multi-tenant). Wired `copyChecklistFromTemplate` e lembrete configurável `due_reminder_minutes` (com notificação idempotente via `due_reminder_notified_for` para `assignee_ids` e `watcher_ids`) em `src/services/tasks.functions.ts` e `src/components/tasks/task-detail-sheet.tsx`.
+  2. **DnD por Índice Vertical & Inbox Mobile/Projeto:** Adicionado `onDropItemAtIndex` com indicador visual de soltura em `FullViewportKanban` e integrado em `TaskKanbanBoard` (reordenação intra-coluna e inserção posicional inter-colunas persistindo `sort_order`). Adicionada aba/gatilho `Inbox` com badge em `TaskProjectHeader` e `Sheet side="bottom"` com safe-area para `TaskInboxDock` no mobile (`<600px`) em `workspace.tarefas.tsx`.
+  3. **Capa em Leads & Inbox Comercial/Turismo/CRM:** Integrado `TaskCardCoverPicker` no dossiê compartilhado `TourismPipeCardDossier.tsx` e no sheet lateral de `workspace.crm.tsx` (propagando `cardCover` em `kanbanItems`), além de remoção de classes literais `emerald-*` em `workspace.crm.tsx`. Criado `src/components/workspace/crm/commercial-omnichannel-inbox-sheet.tsx` (reusando `listCorporateEmailThreads`, `listLeadSubmissions` e `createLeadFromEmailThread`) e montado em `workspace.comercial.tsx`, `workspace.turismo.index.tsx` e `workspace.crm.tsx`.
+  4. **Contratos BFF & Catraca Zero:** Corrigida tabela inexistente `appointments` para `booking_appointments` em `src/services/contextual-metrics.functions.ts`. Eliminadas todas as 47 violações de design-lint (`DL-02`, `DL-03`, `DL-14`, `DL-27`, `DL-28`, `DL-30`) em `kanban-column-customizer-modal.tsx`, `ContextualMetricsDashboard.tsx`, `workspace-dashboard-sheet.tsx`, `workspace.metricas.tsx`, `workspace.projetos.$projectId.tsx` e `workspace.projetos.index.tsx`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.6, B.7, B.8, B.25, B.31, B.33), `docs/design/DESIGN-LINT.md`, Storage F7.
+- **Consequências:** `check-bff-table-contracts.mjs` = `0` tabelas faltantes (`777/777`); `contrast-audit.mjs` = `PASS`; `design-lint.mjs --ratchet` = **`0` violações em `2.798` arquivos**; `vitest` = `5/5` arquivos (`46/46` testes PASS). Pendências externas honestas: `npm run build` bloqueado no momento por lock de processo Vite externo (`PID 12536`) e verificação visual via subagente `browser` bloqueada por cota (`RESOURCE_EXHAUSTED 429`).
+
 ## DEC-690: Fechamento de Completude E2E do Copilot (Gate HITL no ReAct, RMA/Agenda Reais, Planilhas Sem Dados Fictícios, Telemetria Honesta & Correção DL-33)
 - **Data (ISO):** 2026-12-21
 - **ID da Decisão:** DEC-690
@@ -13756,3 +13894,75 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
      - `AtendimentoChatWorkspace.tsx`: carrega histórico real via `listCustomerEmailThreads` e injeta `recentEmails` em `CopilotDossierPanel`.
 - **Fundamentação Teórica:** `AGENTS.md` (B.4, B.6, B.7, B.8, B.25, B.31, B.33), `docs/design/DESIGN.md` e `PLANO_MESTRE_RECONSTRUCAO_IA_CHAT_COPILOT_BUILDERS_EMAIL.md`.
 - **Consequências:** **12/12 suítes Vitest (`71/71` testes) PASS** (`wave1`–`wave7`, `ai-core-gateway`, `ai-media-jobs`, `ai-builder-squad`, `ai-builder-phase8`, `forensic-security-regressions`, `corporate-email-omnichannel-ai`); **`lint-target.mjs` = 0 violações** nos 7 arquivos de UI alterados na Onda 7; **`audit-mcp-parity.mjs` PASS (94/94 Zod = 100%, 82/94 permissão estrita, 69/94 idempotentes)**; **`check-zero-trust-invariants.mjs` PASS (0 violações em 362 BFF + 1.762 UI/rotas)**. **Pendente confirmação do usuário:** aplicação remota da migration `20270915000000_ai_os_crons_and_approvals_unification.sql`, secret `waesy_cron_secret` no Vault e credenciais OAuth/Resend/OpenRouter em produção.
+
+---
+
+### DEC-682: Renomeação Segura de 13 Arquivos com Nomes de Marcas de Terceiros (Wave 1 e Wave 2)
+- **Data (ISO):** `2026-12-21`
+- **ID da Decisão:** DEC-682
+- **Contexto:** Solicitação para eliminar nomes de marcas de terceiros (`Wix`, `Noor`, `IFood`, `CVC`, `Manus`, `Threads`, `Canva`, `Trello`) de arquivos internos que não são integrações reais, atualizando todos os consumidores, shims SSR e testes sem quebrar o grafo.
+- **Decisão Adotada:**
+  1. **Wave 1 (Builder, Home, Chat, Turismo):** `BuilderWixStudioPanels.tsx` → `BuilderWaesyStudioPanels.tsx`, `NoorChatBentoGrid.tsx` → `ChatBentoGrid.tsx`, `NoorNativeCategoryDock.tsx` → `NativeCategoryDock.tsx`, `IFoodSquareCategoryButton.tsx` → `SquareCategoryButton.tsx`, `cvc-navigation-dock.tsx` → `tourism-navigation-dock.tsx`.
+  2. **Wave 2 (Copilot, Comunidade, Social, Templates, Turismo):** `manus-computer-drawer.tsx` → `copilot-computer-drawer.tsx`, `manus-execution-plan-bar.tsx` → `copilot-execution-plan-bar.tsx`, `manus-task-telemetry-sheet.tsx` → `copilot-task-telemetry-sheet.tsx`, `ThreadsCommunityFeed.tsx` → `CommunityFeed.tsx`, `ThreadsCommunityHeader.tsx` → `CommunityHeader.tsx`, `threads-feed-card.tsx` → `social-feed-card.tsx`, `canva-post-templates.ts` → `studio-post-templates.ts`, `traveler-pack-and-trello.ts` → `traveler-pack-and-kanban.ts`.
+  3. **Propagação:** Atualizados todos os imports, `vite.config.ts` (shims SSR) e suítes Vitest relacionadas, mantendo intactos os módulos de integração real (`ifood-reconciliation.functions.ts`, `ifood-merchant.types.ts`, `EventAppleCalendarButton.tsx`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.5, B.7, B.9).
+- **Consequências:** `0` imports quebrados (`audit:forensic`), `0` ciclos (`check:cycles`), `0` violações de nomenclatura (`check:naming`), `6/6` suítes (`28/28` testes) aprovadas.
+
+---
+
+### DEC-683: Migração de `commerce/ifood/` para `commerce/delivery/` e Renomeação de Símbolos Exportados (Wave 3)
+- **Data (ISO):** `2026-12-21`
+- **ID da Decisão:** DEC-683
+- **Contexto:** Continuação de `DEC-682` para remover o diretório visual `src/components/commerce/ifood/` (não-integração) e os símbolos exportados com nomes de marcas de terceiros (`NoorChatBentoGrid`, `NoorNativeCategoryDock`, `IFoodSquareCategoryButton`, `CvcNavigationDock`).
+- **Decisão Adotada:**
+  1. Movido `src/components/commerce/ifood/` → `src/components/commerce/delivery/`, renomeando os 8 componentes `IFood*` → `Delivery*` e `__tests__/ifood-showcase-components.test.tsx` → `__tests__/delivery-showcase-components.test.tsx`.
+  2. Renomeados os símbolos exportados internos e seus respectivos tipos (`NoorChatBentoGrid` → `ChatBentoGrid`, `NoorNativeCategoryDock` → `NativeCategoryDock`, `IFoodSquareCategoryButton` → `SquareCategoryButton`, `CvcNavigationDock` → `TourismNavigationDock`).
+  3. Atualizados `35` arquivos (consumidores, rotas `_store.*`, `HomeDesktopWebApp`, `HomeMobileNativeApp`, `server-client-noop-shim.ts` e suítes Vitest) e removido o diretório vazio `src/components/commerce/ifood`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.5, B.7, B.9), `DEC-682`.
+- **Consequências:** `0` imports quebrados (`audit:forensic`), `0` ciclos (`check:cycles`), `0` violações de nomenclatura (`check:naming`), `5/5` suítes (`29/29` testes) aprovadas; integrações reais (`ifood-reconciliation.functions.ts`, `ifood-merchant.types.ts`) preservadas intactas.
+
+---
+
+### DEC-684: Refatoração Modular End-to-End do Módulo `/workspace/marketing/anuncios`
+- **Data (ISO):** `2026-12-21`
+- **ID da Decisão:** DEC-684
+- **Contexto:** Auditoria end-to-end identificou monolito de 2.120 linhas em `workspace.marketing.anuncios.tsx` misturando dashboard ROI/LTV, operação, MCP/voz, canais OAuth e UTMs efêmeros, além de bugs P0/P1 em `ads.functions.ts` (`external_campaign_id`, idempotência/rollback em `createAdCampaign`, `.eq("store_id", storeId)` no sync externo, truncamento de `ad_events`, ausência de export/import CSV).
+- **Decisão Adotada:**
+  1. **BFF (`src/services/ads.functions.ts`, `src/services/mcp-orchestrator.functions.ts`):** Leitura de `settings.external_campaign_id` para cruzamento de leads; unificação de `impressions_count`/`clicks_count` (`Math.max(events, synced)`); chave de idempotência e rollback compensatório em `createAdCampaign`; `.eq("store_id", storeId)` e match estrito por `external_campaign_id` no sync com retorno de `unmatchedCampaigns`; novas funções `updateAdCampaign`, `duplicateAdCampaign`, `listSavedUtmLinks`, `deleteSavedUtmLink`, `importAdCampaignsBatchFn`, `importSingleExternalCampaignFn`; remoção de domínios hardcoded (`usewaesy.pages.dev`).
+  2. **CSV/JSON (`src/lib/ad-tech/ads-csv.ts`):** Exportação e importação com proteção anti-formula-injection, detecção de delimitador (`,` / `;`), suporte a cabeçalhos PT/EN, validação Zod e deduplicação determinística.
+  3. **UI Modular (`src/components/marketing/ads/`):** Extração de 8 componentes (`AdsOverviewDashboard`, `AdsCampaignsPanel`, `AdsCampaignDetailSheet`, `AdsQuickCreateSheet`, `AdsAssistantMcpPanel`, `AdsChannelsPanel`, `AdsUtmBuilderPanel`, `AdsImportExportDialog`) e separação estrita em 5 abas (`Resultados`, `Campanhas`, `Assistente IA`, `Canais`, `Links UTM`) sem `shadow-xs`, sem cores literais e com alvos `h-11`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.8, B.9, B.25).
+- **Consequências:** 15/15 testes unitários aprovados (`ads-csv.test.ts`, `workspace.marketing.anuncios.test.ts`, `ads-provenance.test.ts`), 0 violações de design lint no módulo `components/marketing`.
+
+---
+
+### DEC-685: Fechamento e Auditoria Completa do Módulo `/workspace/marketing/anuncios` (Wave 5)
+- **Data (ISO):** `2026-12-21`
+- **ID da Decisão:** DEC-685
+- **Contexto:** Revisão forense pós-refatoração identificou lacunas parciais restantes: paginação ausente em `ad_events` (limite silencioso de 1.000 linhas), 7 URLs `usewaesy.pages.dev` ainda hardcoded em `ads.functions.ts`, cor `emerald-*` hardcoded e contraste `text-foreground` sobre `bg-emerald-600` em `campaign-draft-card.tsx`, ausência de `idempotency_key` em `workspace.marketing.anuncios.novo.tsx`, falta de filtro de período e tabela comparativa em `AdsOverviewDashboard`, e falta de links bidirecionais no `AdsCampaignDetailSheet`.
+- **Decisão Adotada:**
+  1. Adicionado `fetchAllAdEventsForCampaigns` com paginação de 1.000 linhas em `listAdCampaigns` e `getMarketingRoiClosedLoopMetrics`, e substituídas todas as URLs hardcoded por `resolveCanonicalAppBaseUrl()`.
+  2. Corrigidas cores hardcoded e contraste WCAG em `campaign-draft-card.tsx` e `workspace.marketing.anuncios.novo.tsx` (incluindo `idempotency_key`).
+  3. Evoluído `AdsOverviewDashboard` com seletor de período (`7d / 30d / 90d / Tudo`), exportação CSV direta e tabela de detalhamento por campanha (ROAS, CTR, CPC, Leads/CPL).
+  4. Adicionados atalhos bidirecionais em `AdsCampaignDetailSheet` para Telemetria, Pixels/CAPI e Leads no CRM.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.8, B.9, B.25).
+- **Consequências:** Zero ocorrências de `shadow-xs`, `shadow-sm`, `emerald-*` ou `usewaesy.pages.dev` em todo o escopo do módulo de anúncios.
+
+---
+
+### DEC-686: Motor de Analytics/Pacing, Ações em Lote, Atribuição Real por Campanha e Deep-Linking (`?tab=`) (Wave 6)
+- **Data (ISO):** `2026-12-21`
+- **ID da Decisão:** DEC-686
+- **Contexto:** Continuação do aprofundamento do módulo `/workspace/marketing/anuncios` para eliminar cálculos duplicados, habilitar operações em lote, expor atribuição real por campanha e permitir navegação/reload persistente por URL.
+- **Decisão Adotada:**
+  1. **Analytics SSOT (`src/lib/ad-tech/ads-analytics.ts` + `ads-analytics.test.ts`):** Funções puras `filterCampaignsByPeriod`, `computeBudgetPacing`, `computeCampaignHealthFlags` e `computeAggregatedCampaignMetrics` sem fallbacks sintéticos.
+  2. **BFF (`src/services/ads.functions.ts`):** Adicionadas `getAdCampaignAttributionDetailFn` (pedidos pagos atribuídos, leads vinculados e lançamentos de `invoice_ledger` por `store_id`), `bulkUpdateAdCampaignStatusFn` e `bulkDeleteAdCampaignsFn`.
+  3. **UI (`AdsOverviewDashboard`, `AdsCampaignsPanel`, `AdsCampaignDetailSheet`, `workspace.marketing.anuncios.tsx`):** Adicionadas ações em lote (ativar, pausar, exportar CSV, excluir), badges de saúde e consumo de orçamento, exportação JSON do relatório, aba `Atribuição Real` no drawer de campanha e sincronização de `?tab=` na URL via `validateSearch`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.5, B.8, B.9, B.25).
+- **Consequências:** Zero duplicação de métricas entre dashboard e lista, operação em lote tenant-scoped e deep-linking bidirecional entre abas.
+
+## DEC-MINHA-VIAGEM-V2 (2026-12-21)
+- **Contexto:** Evolução E2E do Portal do Cliente (`viajante.viagem.$id.tsx`) e integração bilateral com o Workspace da agência.
+- **Decisão Adotada:** Home AI-First (`TravelerHomeChatView`, split desktop `7/5` + cronômetro configurável + Noor Dock + Chat Dock com voz/GenUI overlay), trava manual de vouchers (`is_released_to_client` + espelho `released_voucher_ids` com sincronia entre `travel_vouchers`/`tourism_vouchers`), Menu List minimalista (`TravelerMoreMenuTab`), `TravelerStagesAndAgendaTab` (`custom_steps` + agenda `.ics` + check-in), `TravelerMemoriesFeedTab` (templates, timeline, locais, exclusão e bridge do Roteiro), e propostas estruturadas com aceite "OK" em tickets (`HelpdeskTriPaneWorkspace` ⇄ `TravelerEmergencyAndSupportTab`).
+- **Segurança & Qualidade:** Correção de Rules of Hooks em `TravelerOverviewTab`, eliminação de vazamento de PII cross-customer (`travel_visas`) e de margem B2B/tokens em `getTravelerTripPortalDossier`, comparação em tempo constante em `isMagicPortalTokenValid`, validação de protocolo de URL em Memórias e validação de decisão em `respondToTicketProposalFn`.
+- **Evidência:** `node scripts/design-lint.mjs` (0 P0 em 2.837 arquivos) e `npm.cmd run build` (Exit Code 0, worker + `_routes.json` gerados).

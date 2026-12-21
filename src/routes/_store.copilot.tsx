@@ -9,8 +9,8 @@ import { listUserDurableAiTasks } from "@/services/ai-tasks-durability.functions
 import { listCopilotHierarchy } from "@/services/copilot-projects.functions";
 import { getUserSession } from "@/services/auth.functions";
 import { useCopilotSession } from "@/hooks/use-copilot-session";
-import { ManusComputerDrawer } from "@/components/chat/manus-computer-drawer";
-import { ManusTaskTelemetrySheet } from "@/components/chat/manus-task-telemetry-sheet";
+import { ManusComputerDrawer } from "@/components/chat/copilot-computer-drawer";
+import { ManusTaskTelemetrySheet } from "@/components/chat/copilot-task-telemetry-sheet";
 import type { BackgroundTaskItem } from "@/components/chat/copilot-background-tasks-drawer";
 import { Button } from "@/components/ui/button";
 import { Share2, ArrowLeft } from "lucide-react";

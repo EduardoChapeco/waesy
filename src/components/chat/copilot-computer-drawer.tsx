@@ -24,7 +24,7 @@ import {
   Pause,
 } from 'lucide-react'
 import type { ExecutionPlanStep, WorkspaceVfsFileEntry } from '@/types/chat'
-import { ManusExecutionPlanBar } from './manus-execution-plan-bar'
+import { ManusExecutionPlanBar } from './copilot-execution-plan-bar'
 
 export interface ManusComputerStep {
   id: string
@@ -78,6 +78,7 @@ function formatDriverLabel(driver?: string): string | null {
   if (!driver) return null
   const normalized = driver.toLowerCase()
   if (normalized.includes('playwright') || normalized.includes('vps')) return 'VPS Playwright'
+  if (normalized.includes('cloudflare')) return 'Cloudflare Browser Run'
   if (normalized.includes('steel')) return 'Steel Cloud'
   if (normalized.includes('http') || normalized.includes('scrape') || normalized.includes('fetch')) {
     return 'Extração Web'
@@ -87,7 +88,8 @@ function formatDriverLabel(driver?: string): string | null {
 
 function isSafePreviewSrc(value?: string): boolean {
   if (!value) return false
-  return value.startsWith('https://') || value.startsWith('http://') || value.startsWith('data:image/')
+  if (value.startsWith('https://') || value.startsWith('http://')) return true
+  return /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(value)
 }
 
 export function ManusComputerDrawer({
@@ -474,7 +476,7 @@ export function ManusComputerDrawer({
                             onClick={() => onTakeControl(effectiveBrowserUrl)}
                             className="h-11 min-h-11 sm:h-9 px-3 text-xs font-medium gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
-                            <span>Assumir controle</span>
+                            <span>Abrir e pausar</span>
                           </Button>
                         )}
                       </div>

@@ -78,7 +78,7 @@ export const CANONICAL_CVC_MENU_ITEMS: CvcMenuItem[] = [
   },
 ];
 
-interface CvcNavigationDockProps {
+interface TourismNavigationDockProps {
   items?: CvcMenuItem[];
   activeId: string;
   onSelect: (id: string) => void;
@@ -97,12 +97,12 @@ const ICON_MAP: Record<string, { icon: PhosphorIcon; bg: string; text: string }>
   Briefcase: { icon: Briefcase, bg: "bg-orange-500/15", text: "text-orange-600" },
 };
 
-export function CvcNavigationDock({
+export function TourismNavigationDock({
   items = CANONICAL_CVC_MENU_ITEMS,
   activeId,
   onSelect,
   className,
-}: CvcNavigationDockProps) {
+}: TourismNavigationDockProps) {
   const menuList = items && items.length > 0 ? items : CANONICAL_CVC_MENU_ITEMS;
 
   return (

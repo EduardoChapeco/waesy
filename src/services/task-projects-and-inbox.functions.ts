@@ -816,3 +816,304 @@ export const convertInboxItemToTask = createServerFn({ method: "POST" })
     if (error || !created) throw new Error(error?.message || "Erro ao converter formulário em tarefa.");
     return { task: created, alreadyExisted: false };
   });
+
+// ============================================================================
+// 5. EQUIPE, ORÇAMENTO E CHAT INTERNO DO PROJETO (Enterprise Hub)
+// ============================================================================
+
+export const listProjectMembers = createServerFn({ method: "GET" })
+  .validator(z.object({ store_id: z.string().uuid(), project_id: z.string().uuid() }))
+  .handler(async ({ data }) => {
+    await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+
+    const { data: rows, error } = await (db as any)
+      .from("workspace_project_members")
+      .select("id, project_id, profile_id, role, allocation_pct, created_at")
+      .eq("store_id", data.store_id)
+      .eq("project_id", data.project_id)
+      .order("created_at", { ascending: true });
+
+    if (error || !Array.isArray(rows)) return [];
+
+    const profileIds = Array.from(new Set(rows.map((r: any) => r.profile_id).filter(Boolean)));
+    const profileMap = new Map<string, { full_name: string; avatar_url: string | null }>();
+    if (profileIds.length > 0) {
+      const { data: profiles } = await (db as any)
+        .from("profiles")
+        .select("id, full_name, avatar_url")
+        .in("id", profileIds);
+      for (const p of (profiles || []) as any[]) {
+        profileMap.set(p.id, { full_name: p.full_name || "Colaborador", avatar_url: p.avatar_url || null });
+      }
+    }
+
+    return rows.map((r: any) => ({
+      ...r,
+      full_name: profileMap.get(r.profile_id)?.full_name || "Colaborador",
+      avatar_url: profileMap.get(r.profile_id)?.avatar_url || null,
+    }));
+  });
+
+export const listStoreProjectMemberCandidates = createServerFn({ method: "GET" })
+  .validator(z.object({ store_id: z.string().uuid() }))
+  .handler(async ({ data }) => {
+    await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+    const { data: members, error } = await (db as any)
+      .from("workspace_members")
+      .select("profile_id, role, profiles(id, full_name, avatar_url)")
+      .eq("store_id", data.store_id);
+
+    if (error || !Array.isArray(members)) return [];
+    return members.map((m: any) => ({
+      profile_id: m.profile_id,
+      store_role: m.role,
+      full_name: m.profiles?.full_name || "Colaborador",
+      avatar_url: m.profiles?.avatar_url || null,
+    }));
+  });
+
+export const upsertProjectMember = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+      project_id: z.string().uuid(),
+      profile_id: z.string().uuid(),
+      role: z.enum(["owner", "manager", "member", "viewer"]).default("member"),
+      allocation_pct: z.number().int().min(0).max(100).default(100),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+    const { data: saved, error } = await (db as any)
+      .from("workspace_project_members")
+      .upsert(
+        {
+          store_id: data.store_id,
+          project_id: data.project_id,
+          profile_id: data.profile_id,
+          role: data.role,
+          allocation_pct: data.allocation_pct,
+          added_by: identity.id,
+        },
+        { onConflict: "project_id,profile_id" },
+      )
+      .select("*")
+      .single();
+
+    if (error || !saved) throw new Error(error?.message || "Erro ao adicionar membro ao projeto.");
+    return saved;
+  });
+
+export const removeProjectMember = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+      project_id: z.string().uuid(),
+      profile_id: z.string().uuid(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+    const { error } = await (db as any)
+      .from("workspace_project_members")
+      .delete()
+      .eq("store_id", data.store_id)
+      .eq("project_id", data.project_id)
+      .eq("profile_id", data.profile_id);
+
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const listProjectBudgetEntries = createServerFn({ method: "GET" })
+  .validator(z.object({ store_id: z.string().uuid(), project_id: z.string().uuid() }))
+  .handler(async ({ data }) => {
+    await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+    const { data: rows, error } = await (db as any)
+      .from("workspace_project_budget_entries")
+      .select("*")
+      .eq("store_id", data.store_id)
+      .eq("project_id", data.project_id)
+      .order("reference_date", { ascending: false })
+      .order("created_at", { ascending: false });
+
+    if (error || !Array.isArray(rows)) return [];
+    return rows;
+  });
+
+export const addProjectBudgetEntry = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+      project_id: z.string().uuid(),
+      entry_type: z.enum(["investment", "expense", "revenue"]),
+      category: z.string().trim().min(1).max(60).default("geral"),
+      description: z.string().trim().min(2).max(200),
+      amount_cents: z.number().int().positive("Valor deve ser maior que zero"),
+      reference_date: z.string().max(20).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+    const { data: created, error } = await (db as any)
+      .from("workspace_project_budget_entries")
+      .insert({
+        store_id: data.store_id,
+        project_id: data.project_id,
+        entry_type: data.entry_type,
+        category: data.category,
+        description: data.description,
+        amount_cents: data.amount_cents,
+        reference_date: data.reference_date || new Date().toISOString().slice(0, 10),
+        created_by: identity.id,
+      })
+      .select("*")
+      .single();
+
+    if (error || !created) throw new Error(error?.message || "Erro ao registrar lançamento de orçamento.");
+    return created;
+  });
+
+export const deleteProjectBudgetEntry = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+      project_id: z.string().uuid(),
+      entry_id: z.string().uuid(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+    const { error } = await (db as any)
+      .from("workspace_project_budget_entries")
+      .delete()
+      .eq("store_id", data.store_id)
+      .eq("project_id", data.project_id)
+      .eq("id", data.entry_id);
+
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const listProjectMessages = createServerFn({ method: "GET" })
+  .validator(z.object({ store_id: z.string().uuid(), project_id: z.string().uuid() }))
+  .handler(async ({ data }) => {
+    await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+    const { data: rows, error } = await (db as any)
+      .from("workspace_project_messages")
+      .select("id, project_id, author_profile_id, body, linked_task_id, created_at")
+      .eq("store_id", data.store_id)
+      .eq("project_id", data.project_id)
+      .order("created_at", { ascending: true })
+      .limit(200);
+
+    if (error || !Array.isArray(rows)) return [];
+
+    const authorIds = Array.from(new Set(rows.map((r: any) => r.author_profile_id).filter(Boolean)));
+    const authorMap = new Map<string, string>();
+    if (authorIds.length > 0) {
+      const { data: profiles } = await (db as any)
+        .from("profiles")
+        .select("id, full_name")
+        .in("id", authorIds);
+      for (const p of (profiles || []) as any[]) {
+        if (p.full_name) authorMap.set(p.id, p.full_name);
+      }
+    }
+
+    return rows.map((r: any) => ({
+      ...r,
+      author_name: authorMap.get(r.author_profile_id) || "Colaborador",
+    }));
+  });
+
+export const sendProjectMessage = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+      project_id: z.string().uuid(),
+      body: z.string().trim().min(1, "Digite uma mensagem").max(2000),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+    const { data: created, error } = await (db as any)
+      .from("workspace_project_messages")
+      .insert({
+        store_id: data.store_id,
+        project_id: data.project_id,
+        author_profile_id: identity.id,
+        body: data.body,
+      })
+      .select("*")
+      .single();
+
+    if (error || !created) throw new Error(error?.message || "Erro ao enviar mensagem.");
+    return created;
+  });
+
+export const convertProjectMessageToTask = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+      project_id: z.string().uuid(),
+      message_id: z.string().uuid(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+
+    const { data: msg, error: msgErr } = await (db as any)
+      .from("workspace_project_messages")
+      .select("id, body, linked_task_id")
+      .eq("id", data.message_id)
+      .eq("store_id", data.store_id)
+      .eq("project_id", data.project_id)
+      .maybeSingle();
+
+    if (msgErr || !msg) throw new Error("Mensagem não encontrada.");
+    if (msg.linked_task_id) return { taskId: msg.linked_task_id, alreadyExisted: true };
+
+    const taskCode = `TSK-${Math.floor(1000 + Math.random() * 9000)}`;
+    const nowIso = new Date().toISOString();
+    const { data: task, error: taskErr } = await (db as any)
+      .from("workspace_tasks")
+      .insert({
+        store_id: data.store_id,
+        task_code: taskCode,
+        created_by_profile_id: identity.id,
+        assigned_to_profile_id: identity.id,
+        assignee_ids: [identity.id],
+        project_id: data.project_id,
+        title: String(msg.body || "Tarefa do chat").slice(0, 120),
+        description: msg.body,
+        priority: "medium",
+        status: "todo",
+        kanban_column_id: "todo",
+        tags: ["projeto-chat"],
+        inbox_status: "board",
+        phase_entered_at: nowIso,
+      })
+      .select("id")
+      .single();
+
+    if (taskErr || !task) throw new Error(taskErr?.message || "Erro ao criar tarefa a partir da mensagem.");
+
+    await (db as any)
+      .from("workspace_project_messages")
+      .update({ linked_task_id: task.id })
+      .eq("id", msg.id)
+      .eq("store_id", data.store_id);
+
+    return { taskId: task.id, alreadyExisted: false };
+  });

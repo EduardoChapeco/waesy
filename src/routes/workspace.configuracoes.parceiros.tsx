@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link2, Share2, Users, Loader2, FileSpreadsheet, FileText, ShieldCheck, Plus, Trash2, Building2, CheckCircle2 } from "lucide-react";
+import { Link2, Loader2, FileSpreadsheet, Plus, Trash2, Copy, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,49 +9,28 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { EmptyState, ErrorState } from "@/components/state/states";
-import { getAffiliateLink, getMyCommissionProfile } from "@/services/affiliates.functions";
 import { listStoreAccountants, inviteAccountantToStore, revokeAccountantAccess } from "@/services/b2b-partners.functions";
 import { toast } from "sonner";
-import { formatMoney } from "@/lib/money";
 
 export const Route = createFileRoute("/workspace/configuracoes/parceiros")({
-  head: () => ({ meta: [{ title: "Parceiros | Workspace Waesy" }] }),
+  head: () => ({ meta: [{ title: "Conectar Contabilidade | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const [profile, accountants] = await Promise.all([
-        getMyCommissionProfile().catch(() => null),
-        listStoreAccountants().catch(() => []),
-      ]);
-      return { initialProfile: profile, initialAccountants: accountants };
+      const accountants = await listStoreAccountants().catch(() => []);
+      return { initialAccountants: accountants };
     } catch (err) {
       console.error("[loader:workspace.configuracoes.parceiros] Unhandled error:", err);
-      return { initialProfile: null, initialAccountants: [] };
+      return { initialAccountants: [] };
     }
   },
   component: ConfigParceirosPage,
 });
 
 function ConfigParceirosPage() {
-  const { initialProfile, initialAccountants } = ((Route.useLoaderData?.() as any) || {});
-  const [baseUrl] = useState(() => (typeof window !== "undefined" ? window.location.origin : ""));
+  const { initialAccountants } = ((Route.useLoaderData?.() as any) || {});
   const queryClient = useQueryClient();
-
-  const [activeTab, setActiveTab] = useState<"contabilidade" | "afiliado">("contabilidade");
   const [search, setSearch] = useState("");
-
-  // Affiliate Profile
-  const {
-    data: profile,
-    isLoading: isLoadingProfile,
-    isError: isErrorProfile,
-    error: errorProfile,
-    refetch: refetchProfile,
-  } = useQuery({
-    queryKey: ["my-commission-profile"],
-    queryFn: () => getMyCommissionProfile(),
-    initialData: initialProfile,
-    staleTime: 60_000,
-  });
+  const [lastInviteLink, setLastInviteLink] = useState<string | null>(null);
 
   // B2B Accountants
   const {
@@ -76,17 +55,18 @@ function ConfigParceirosPage() {
   const [permSettlement, setPermSettlement] = useState(true);
   const [permXml, setPermXml] = useState(true);
 
-  const generateLink = useMutation({
-    mutationFn: () => getAffiliateLink({ data: { baseUrl } }),
-    onSuccess: async (data) => {
-      await navigator.clipboard.writeText(data.link);
-      toast.success("Link de indicação copiado para a área de transferência!");
-      queryClient.invalidateQueries({ queryKey: ["my-commission-profile"] });
-    },
-    onError: (e: any) => {
-      toast.error(e?.message ?? "Erro ao gerar link de afiliação");
-    },
-  });
+  const buildInviteUrl = (storeId?: string, relativePath?: string) => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    if (relativePath) return `${origin}${relativePath}`;
+    if (!storeId) return "";
+    return `${origin}/entrar?next=${encodeURIComponent(`/workspace/contador?store=${storeId}`)}`;
+  };
+
+  const copyInviteUrl = async (url: string) => {
+    if (!url) return;
+    await navigator.clipboard.writeText(url);
+    toast.success("Link de acesso da contabilidade copiado!");
+  };
 
   const inviteMutation = useMutation({
     mutationFn: async () => {
@@ -106,8 +86,14 @@ function ConfigParceirosPage() {
         },
       });
     },
-    onSuccess: () => {
-      toast.success("Convite contábil enviado e registrado com sucesso!");
+    onSuccess: (created: any) => {
+      const url = buildInviteUrl(created?.store_id, created?.invite_url);
+      if (url) setLastInviteLink(url);
+      toast.success(
+        created?.status === "active"
+          ? "Acesso contábil ativado para o escritório!"
+          : "Convite registrado! Envie o link para o contador cadastrar-se com senha.",
+      );
       queryClient.invalidateQueries({ queryKey: ["store-accountants"] });
       setIsAccountantModalOpen(false);
       setAccountantEmail("");
@@ -131,7 +117,7 @@ function ConfigParceirosPage() {
     },
   });
 
-  if (isLoadingProfile && isLoadingAccountants) {
+  if (isLoadingAccountants) {
     return (
       <div className="flex justify-center py-16">
         <Loader2 className="size-6 animate-spin motion-reduce:animate-none text-muted-foreground" />
@@ -151,15 +137,9 @@ function ConfigParceirosPage() {
   return (
     <div className="flex flex-col gap-6 w-full pb-20">
       <WorkspaceCanonicalToolbar
-        title="Parceiros"
-        tabs={[
-          { id: "contabilidade", label: "Contabilidade B2B", icon: Building2, count: accountants.length },
-          { id: "afiliado", label: "Afiliado & Comissões", icon: Link2 },
-        ]}
-        activeTab={activeTab}
-        onTabChange={(tabId) => setActiveTab(tabId as "contabilidade" | "afiliado")}
-        searchValue={activeTab === "contabilidade" ? search : undefined}
-        onSearchChange={activeTab === "contabilidade" ? setSearch : undefined}
+        title="Conectar Contabilidade"
+        searchValue={search}
+        onSearchChange={setSearch}
         searchPlaceholder="Buscar contador por nome, e-mail ou CRC..."
         primaryAction={{
           label: "Convidar Contador",
@@ -168,75 +148,33 @@ function ConfigParceirosPage() {
         }}
       />
 
-      {/* ── 1. Meu Perfil de Parceiro & Afiliado ── */}
-      {activeTab === "afiliado" && (
-        isErrorProfile ? (
-          <ErrorState
-            title="Não foi possível carregar o perfil de afiliado"
-            description={(errorProfile as any)?.message || "Verifique sua conexão e tente novamente."}
-            onRetry={() => void refetchProfile()}
-          />
-        ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="bg-surface-paper rounded-lg p-5 flex flex-col items-start gap-4 border border-border/70 shadow-xs">
-            <div className="size-10 rounded-lg bg-primary/10 flex items-center justify-center">
-              <Link2 className="size-5 text-primary" />
-            </div>
-            <div>
-              <h2 className="font-semibold text-foreground">Link de Indicação</h2>
-              <p className="text-xs text-muted-foreground mt-1 mb-4 leading-relaxed">
-                Todas as contratações realizadas através deste link geram comissões registradas no balanço.
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  variant="default"
-                  onClick={() => generateLink.mutate()}
-                  disabled={generateLink.isPending}
-                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-2 focus-visible:ring-2"
-                >
-                  {generateLink.isPending ? (
-                    <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-                  ) : (
-                    <Share2 className="size-4" />
-                  )}
-                  Copiar Link Mágico
-                </Button>
-              </div>
-            </div>
-          </div>
+      <div className="rounded-lg border border-border/60 bg-muted/30 px-4 py-3 flex items-start gap-3 text-xs text-muted-foreground">
+        <ShieldCheck className="size-4 text-primary shrink-0 mt-0.5" />
+        <p>
+          O escritório convidado recebe um link de cadastro autenticado. Somente quem acessar com o e-mail e senha autorizados poderá visualizar DRE, XMLs e liquidações desta empresa.
+        </p>
+      </div>
 
-          <div className="bg-surface-paper rounded-lg p-5 flex flex-col items-start gap-4 border border-border/70 shadow-xs">
-            <div className="size-10 rounded-lg bg-primary/10 flex items-center justify-center">
-              <Users className="size-5 text-primary" />
-            </div>
-            <div className="w-full">
-              <h2 className="font-semibold text-foreground">Minhas Comissões de Afiliado</h2>
-              <div className="mt-4 space-y-3 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Taxa Base:</span>
-                  <span className="font-mono font-medium">{profile?.commissionRate ?? 0}%</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Pendente:</span>
-                  <span className="font-mono font-medium text-warning-strong">
-                    {formatMoney(profile?.pendingCents ?? 0)}
-                  </span>
-                </div>
-                <div className="flex justify-between pt-2 border-t border-border/40">
-                  <span className="text-foreground font-semibold">Total Recebido:</span>
-                  <span className="font-mono font-bold text-emerald-500">
-                    {formatMoney(profile?.paidCents ?? 0)}
-                  </span>
-                </div>
-              </div>
-            </div>
+      {lastInviteLink && (
+        <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <p className="text-xs font-semibold text-foreground">Link de Acesso Gerado</p>
+            <p className="text-xs font-mono text-muted-foreground truncate">{lastInviteLink}</p>
           </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void copyInviteUrl(lastInviteLink)}
+            className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold gap-2 shrink-0 focus-visible:ring-2"
+          >
+            <Copy className="size-3.5" />
+            Copiar Link
+          </Button>
         </div>
-        )
       )}
 
-      {/* ── 2. Acesso Contábil & Fiscal B2B ── */}
-      {activeTab === "contabilidade" && (
+      {/* ── Acesso Contábil & Fiscal B2B ── */}
       <div className="space-y-4">
         {isErrorAccountants ? (
           <ErrorState
@@ -248,7 +186,7 @@ function ConfigParceirosPage() {
           <EmptyState
             icon={FileSpreadsheet}
             title="Nenhum escritório contábil vinculado"
-            description="Ao convidar seu contador, ele poderá acessar um painel dedicado com resumo do faturamento, exportação de XMLs e extrato de liquidações sem ter acesso a configurações restritas da sua empresa."
+            description="Ao convidar seu contador, enviaremos um link autenticado para acesso dedicado ao resumo do faturamento, XMLs e extrato de liquidações sem acesso às configurações internas."
             actionLabel={!q ? "Convidar Contador Agora" : undefined}
             onAction={!q ? () => setIsAccountantModalOpen(true) : undefined}
           />
@@ -256,12 +194,14 @@ function ConfigParceirosPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredAccountants.map((acc: any) => {
               const perms = acc.permissions || {};
+              const isActive = acc.status === "active" && Boolean(acc.accountant_profile_id);
+              const inviteUrl = buildInviteUrl(acc.store_id);
               return (
                 <div
                   key={acc.id}
                   className="bg-surface-paper rounded-lg p-5 border border-border/80 shadow-xs space-y-3"
                 >
-                  <div className="flex items-start justify-between">
+                  <div className="flex items-start justify-between gap-2">
                     <div>
                       <h4 className="text-sm font-bold text-foreground">
                         {acc.accountant_profile?.full_name || acc.accountant_email}
@@ -273,8 +213,15 @@ function ConfigParceirosPage() {
                         </span>
                       )}
                     </div>
-                    <Badge variant="outline" className="text-xs text-emerald-500 border-emerald-500/30 bg-emerald-500/10">
-                      Ativo
+                    <Badge
+                      variant="outline"
+                      className={
+                        isActive
+                          ? "text-xs text-emerald-600 border-emerald-500/30 bg-emerald-500/10"
+                          : "text-xs text-warning-strong border-warning/30 bg-warning/10"
+                      }
+                    >
+                      {isActive ? "Ativo" : "Aguardando Cadastro"}
                     </Badge>
                   </div>
 
@@ -301,7 +248,16 @@ function ConfigParceirosPage() {
                     )}
                   </div>
 
-                  <div className="pt-2 border-t border-border/40 flex justify-end">
+                  <div className="pt-2 border-t border-border/40 flex flex-wrap items-center justify-between gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void copyInviteUrl(inviteUrl)}
+                      className="rounded-lg text-xs gap-2 h-8 px-3 min-h-11 sm:min-h-0"
+                    >
+                      <Link2 className="size-3.5" />
+                      Copiar Link
+                    </Button>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -320,7 +276,6 @@ function ConfigParceirosPage() {
           </div>
         )}
       </div>
-      )}
 
       {/* ── Dialog Convidar Escritório Contábil ── */}
       <Dialog open={isAccountantModalOpen} onOpenChange={setIsAccountantModalOpen}>

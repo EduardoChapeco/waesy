@@ -22,7 +22,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-export interface IFoodSquareCategoryButtonProps {
+export interface SquareCategoryButtonProps {
   id?: string;
   title?: string | null;
   imageUrl?: string | null;
@@ -92,7 +92,7 @@ export function resolveCategoryIcon(title?: string | null): LucideIcon {
   return LayoutGrid;
 }
 
-export function IFoodSquareCategoryButton({
+export function SquareCategoryButton({
   id,
   title,
   imageUrl,
@@ -106,7 +106,7 @@ export function IFoodSquareCategoryButton({
   gradient,
   shadowMode,
   className,
-}: IFoodSquareCategoryButtonProps) {
+}: SquareCategoryButtonProps) {
   const [imageError, setImageError] = useState(false);
   const customIconUrl = isHealthyImageUrl(iconName) ? String(iconName).trim() : null;
   const resolvedImg = imageUrl || customIconUrl;

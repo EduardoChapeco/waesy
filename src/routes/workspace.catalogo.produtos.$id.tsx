@@ -169,6 +169,7 @@ function EditProductPage() {
                 compare_at_cents: edit.liveCompareCents,
                 brand: edit.liveBrand,
                 selling_unit: product?.selling_unit || "un",
+                status: edit.liveStatus,
               }}
 
               images={edit.mediaUrls}

@@ -8,6 +8,7 @@ import type { NormalizedPortalHotel } from "@/lib/tourism/traveler-portal-normal
 
 interface TravelerVouchersTabProps {
   vouchers: any[];
+  pendingVouchersCount?: number;
   reservationCode: string;
   primaryPnr: string;
   primaryHotel: NormalizedPortalHotel | null;
@@ -16,6 +17,7 @@ interface TravelerVouchersTabProps {
 
 export function TravelerVouchersTab({
   vouchers,
+  pendingVouchersCount = 0,
   reservationCode,
   primaryPnr,
   primaryHotel,
@@ -213,10 +215,14 @@ export function TravelerVouchersTab({
           <div className="p-8 rounded-xl bg-muted/30 text-center space-y-2">
             <QrCode className="size-8 text-muted-foreground mx-auto" />
             <p className="text-sm font-semibold text-foreground">
-              Vouchers em processamento pela agência
+              {pendingVouchersCount > 0
+                ? "Voucher em conferência pela agência"
+                : "Vouchers em preparação pela agência"}
             </p>
             <p className="text-xs text-muted-foreground max-w-md mx-auto">
-              Assim que os localizadores e documentos de embarque forem liberados, eles aparecerão aqui automaticamente com QR Code.
+              {pendingVouchersCount > 0
+                ? `Há ${pendingVouchersCount} documento(s) aguardando liberação manual do seu consultor. Assim que for liberado, o QR Code aparecerá aqui.`
+                : "Os vouchers são liberados manualmente pela agência após a conferência final dos bilhetes e reservas."}
             </p>
           </div>
         )}

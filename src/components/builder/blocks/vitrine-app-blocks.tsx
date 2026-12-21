@@ -26,13 +26,13 @@ import {
   type VitrineSocialStreamProps,
   type VitrineVerticalCarouselProps,
 } from "@/design-system";
-import { IFoodVisualSpotlightRail } from "@/components/commerce/ifood/IFoodVisualSpotlightRail";
-import { IFoodHeader } from "@/components/commerce/ifood/IFoodHeader";
-import { IFoodSubcategoryPillRail, type SubcategoryItem } from "@/components/commerce/ifood/IFoodSubcategoryPillRail";
-import { IFoodRecentStoresRail, type RecentStoreItem } from "@/components/commerce/ifood/IFoodRecentStoresRail";
-import { IFoodFeatureMiniBannersRail, type FeatureMiniBannerItem } from "@/components/commerce/ifood/IFoodFeatureMiniBannersRail";
-import { IFoodFilterChipsBar } from "@/components/commerce/ifood/IFoodFilterChipsBar";
-import { IFoodStoreFeedCard, type IFoodStoreCardData } from "@/components/commerce/ifood/IFoodStoreFeedCard";
+import { IFoodVisualSpotlightRail } from "@/components/commerce/delivery/DeliveryVisualSpotlightRail";
+import { IFoodHeader } from "@/components/commerce/delivery/DeliveryHeader";
+import { IFoodSubcategoryPillRail, type SubcategoryItem } from "@/components/commerce/delivery/DeliverySubcategoryPillRail";
+import { IFoodRecentStoresRail, type RecentStoreItem } from "@/components/commerce/delivery/DeliveryRecentStoresRail";
+import { IFoodFeatureMiniBannersRail, type FeatureMiniBannerItem } from "@/components/commerce/delivery/DeliveryFeatureMiniBannersRail";
+import { IFoodFilterChipsBar } from "@/components/commerce/delivery/DeliveryFilterChipsBar";
+import { IFoodStoreFeedCard, type IFoodStoreCardData } from "@/components/commerce/delivery/DeliveryStoreFeedCard";
 
 export interface OmniVitrineRuntimeContextProps {
   id: string;

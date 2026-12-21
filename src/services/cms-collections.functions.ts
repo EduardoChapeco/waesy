@@ -96,13 +96,14 @@ async function safeCountForStore(
   table: string,
   storeId: string,
   includeNullStoreFallback = false,
+  storeColumn = "store_id",
 ): Promise<number> {
   try {
     let query = db.from(table).select("id", { count: "exact", head: true });
     if (includeNullStoreFallback) {
-      query = query.or(`store_id.eq.${storeId},store_id.is.null`);
+      query = query.or(`${storeColumn}.eq.${storeId},${storeColumn}.is.null`);
     } else {
-      query = query.eq("store_id", storeId);
+      query = query.eq(storeColumn, storeId);
     }
     const { count, error } = await query;
     if (error) return 0;
@@ -164,7 +165,7 @@ export const listStoreCmsDashboardData = createServerFn({ method: "GET" })
         safeCountForStore(db, "classifieds", storeId, authCtx.isPlatformRootStore),
         safeCountForStore(db, "events", storeId, authCtx.isPlatformRootStore),
         safeCountForStore(db, "jobs", storeId, authCtx.isPlatformRootStore),
-        safeCountForStore(db, "posts", storeId, authCtx.isPlatformRootStore),
+        safeCountForStore(db, "posts", storeId, authCtx.isPlatformRootStore, "author_store_id"),
         safeCountForStore(db, "reviews", storeId),
         safeCountForStore(db, "banners", storeId, authCtx.isPlatformRootStore),
         safeCountForStore(db, "hotpages", storeId, authCtx.isPlatformRootStore),

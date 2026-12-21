@@ -45,7 +45,7 @@ const NAMED_ICON_MAP: Record<string, any> = {
 };
 
 /**
- * <NoorChatBentoGrid> — Menu Modular Estilo Noor (Tetris / Bento Grid)
+ * <ChatBentoGrid> — Menu Modular Estilo Noor (Tetris / Bento Grid)
  * Estrutura exata de 3 Linhas:
  * - Linha 1: 3 cards lado a lado (1 col cada)
  * - Linha 2: 2 cards lado a lado (1 card duplo span-2 + 1 card simples span-1)
@@ -56,7 +56,7 @@ const NAMED_ICON_MAP: Record<string, any> = {
  * - Sem texto e sem ícone forçado quando o admin faz upload de imagem.
  * - Suporte completo à mídia enviada.
  */
-export function NoorChatBentoGrid({
+export function ChatBentoGrid({
   items,
   className,
   onItemClick,

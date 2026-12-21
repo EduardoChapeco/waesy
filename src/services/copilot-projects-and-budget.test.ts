@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { computeCopilotSessionTelemetry } from "@/components/chat/manus-task-telemetry-sheet";
+import { computeCopilotSessionTelemetry } from "@/components/chat/copilot-task-telemetry-sheet";
 import {
   chunkProjectDocumentText,
   formatProjectKnowledgePromptBlock,
@@ -232,7 +232,7 @@ describe("Microfase D — Subrequests Cloudflare, Hierarquia RAG e Telemetria Re
     expect(activeTelemetry.creditsUsedLabel).toBe("12 $WZ");
 
     const telemetrySrc = fs.readFileSync(
-      path.resolve(__dirname, "../components/chat/manus-task-telemetry-sheet.tsx"),
+      path.resolve(__dirname, "../components/chat/copilot-task-telemetry-sheet.tsx"),
       "utf8",
     );
     expect(telemetrySrc).not.toContain("147.15.61.45");

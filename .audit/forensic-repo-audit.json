@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-21T14:48:39.981Z",
+  "generatedAt": "2026-12-21T17:11:49.212Z",
   "summary": {
-    "totalSrcFiles": 3591,
-    "nonTestSrcFiles": 2790,
-    "runtimeReachableCount": 2550,
-    "unreachableNonTestCount": 242,
-    "dormantCapabilitiesCount": 193,
+    "totalSrcFiles": 3597,
+    "nonTestSrcFiles": 2796,
+    "runtimeReachableCount": 2557,
+    "unreachableNonTestCount": 241,
+    "dormantCapabilitiesCount": 192,
     "deprecatedOrShimUnreachableCount": 38,
     "supersededCandidateCount": 11,
     "brokenImportsCount": 0,
@@ -13,9 +13,9 @@
     "astCloneClustersCount": 38,
     "watchlistedDuplicateHelpersCount": 0,
     "deprecatedFilesCount": 5,
-    "monoliths800PlusCount": 429,
-    "totalLocNonTestSrc": 1409094,
-    "monolithsTop20LocSharePct": 8.1,
+    "monoliths800PlusCount": 431,
+    "totalLocNonTestSrc": 1413848,
+    "monolithsTop20LocSharePct": 8,
     "routeRedirectTrapsCount": 1,
     "quarantineFilesCount": 0,
     "migrationsCount": 760,
@@ -395,6 +395,53 @@
       ]
     },
     {
+      "hash": "0917c04e708459b8",
+      "count": 3,
+      "uniqueFilesCount": 3,
+      "sampleName": "resolveTemplateFromArchetype",
+      "items": [
+        {
+          "name": "resolveTemplateFromArchetype",
+          "relPath": "src/components/chat/artifacts/ArtifactCreativePost.tsx",
+          "line": 113,
+          "loc": 7,
+          "exported": false,
+          "isWatchlisted": false,
+          "statementCount": 9,
+          "tokenCount": 31,
+          "branchCount": 4,
+          "hasJsx": false,
+          "hash": "0917c04e708459b8"
+        },
+        {
+          "name": "confidenceLabel",
+          "relPath": "src/components/marketing/meta-dual-plane-panel.tsx",
+          "line": 109,
+          "loc": 7,
+          "exported": false,
+          "isWatchlisted": false,
+          "statementCount": 9,
+          "tokenCount": 31,
+          "branchCount": 4,
+          "hasJsx": false,
+          "hash": "0917c04e708459b8"
+        },
+        {
+          "name": "getToneClass",
+          "relPath": "src/components/workspace/metrics/ContextualMetricsDashboard.tsx",
+          "line": 64,
+          "loc": 7,
+          "exported": false,
+          "isWatchlisted": false,
+          "statementCount": 9,
+          "tokenCount": 31,
+          "branchCount": 4,
+          "hasJsx": false,
+          "hash": "0917c04e708459b8"
+        }
+      ]
+    },
+    {
       "hash": "5c0b49c09587e3b9",
       "count": 3,
       "uniqueFilesCount": 3,
@@ -741,40 +788,6 @@
           "branchCount": 1,
           "hasJsx": false,
           "hash": "24c1425db594f70f"
-        }
-      ]
-    },
-    {
-      "hash": "0917c04e708459b8",
-      "count": 2,
-      "uniqueFilesCount": 2,
-      "sampleName": "resolveTemplateFromArchetype",
-      "items": [
-        {
-          "name": "resolveTemplateFromArchetype",
-          "relPath": "src/components/chat/artifacts/ArtifactCreativePost.tsx",
-          "line": 113,
-          "loc": 7,
-          "exported": false,
-          "isWatchlisted": false,
-          "statementCount": 9,
-          "tokenCount": 31,
-          "branchCount": 4,
-          "hasJsx": false,
-          "hash": "0917c04e708459b8"
-        },
-        {
-          "name": "confidenceLabel",
-          "relPath": "src/components/marketing/meta-dual-plane-panel.tsx",
-          "line": 109,
-          "loc": 7,
-          "exported": false,
-          "isWatchlisted": false,
-          "statementCount": 9,
-          "tokenCount": 31,
-          "branchCount": 4,
-          "hasJsx": false,
-          "hash": "0917c04e708459b8"
         }
       ]
     },
@@ -1308,7 +1321,7 @@
       "nonTestCallersCount": 41,
       "nonTestCallersSample": [
         "src/components/admin/builder/BuilderCodeExplorerModal.tsx",
-        "src/components/admin/builder/BuilderWixStudioPanels.tsx",
+        "src/components/admin/builder/BuilderWaesyStudioPanels.tsx",
         "src/components/builder/blocks/PrometheeNewsAdSlotBlock.tsx",
         "src/components/builder/blocks/PrometheeNewsArticleReaderBlock.tsx",
         "src/components/builder/blocks/PrometheeNewsBreakingBlock.tsx",
@@ -1476,7 +1489,7 @@
       "serverFnsCount": 0
     },
     {
-      "relPath": "src/components/commerce/ifood/index.ts",
+      "relPath": "src/components/commerce/delivery/index.ts",
       "loc": 11,
       "verdict": "DEPRECATED_OR_SHIM",
       "reason": "Arquivo apenas reexporta outro módulo (shim)",
@@ -2538,17 +2551,6 @@
       "reason": "Contém lógica ou domínio próprio ainda não conectado às rotas ativas",
       "nonTestDirectCallers": 1,
       "testOnlyReachable": true,
-      "uniqueTables": [],
-      "uniqueRpcs": [],
-      "serverFnsCount": 0
-    },
-    {
-      "relPath": "src/components/workspace/crm/commercial-omnichannel-inbox-sheet.tsx",
-      "loc": 385,
-      "verdict": "DORMANT_CAPABILITY_KEEP_AND_WIRE",
-      "reason": "Contém lógica ou domínio próprio ainda não conectado às rotas ativas",
-      "nonTestDirectCallers": 0,
-      "testOnlyReachable": false,
       "uniqueTables": [],
       "uniqueRpcs": [],
       "serverFnsCount": 0
@@ -4043,12 +4045,12 @@
   "monoliths": [
     {
       "relPath": "src/components/tourism/crm/TourismPipeCardDossier.tsx",
-      "loc": 8338,
+      "loc": 8413,
       "functionCount": 2,
-      "maxFunctionLoc": 8094,
-      "branchCount": 542,
+      "maxFunctionLoc": 8161,
+      "branchCount": 546,
       "hooksCount": 89,
-      "anyCount": 133,
+      "anyCount": 135,
       "embeddedComponentsCount": 0
     },
     {
@@ -4113,7 +4115,7 @@
     },
     {
       "relPath": "src/services/travel-proposal.functions.ts",
-      "loc": 6425,
+      "loc": 6427,
       "functionCount": 40,
       "maxFunctionLoc": 389,
       "branchCount": 802,
@@ -4193,12 +4195,12 @@
     },
     {
       "relPath": "src/routes/workspace.turismo.viagens.$id.tsx",
-      "loc": 4011,
+      "loc": 4021,
       "functionCount": 2,
-      "maxFunctionLoc": 3885,
+      "maxFunctionLoc": 3894,
       "branchCount": 195,
       "hooksCount": 64,
-      "anyCount": 77,
+      "anyCount": 84,
       "embeddedComponentsCount": 0
     },
     {
@@ -4395,7 +4397,7 @@
       "relPath": "src/components/branded-app/branded-app-workspace-editor.tsx",
       "loc": 3252,
       "functionCount": 3,
-      "maxFunctionLoc": 3032,
+      "maxFunctionLoc": 3031,
       "branchCount": 219,
       "hooksCount": 63,
       "anyCount": 20,
@@ -4491,7 +4493,7 @@
             "name": "lucide-react",
             "version": "^0.575.0",
             "kind": "dependencies",
-            "srcImportCount": 1306,
+            "srcImportCount": 1311,
             "scriptMatchCount": 9
           },
           {

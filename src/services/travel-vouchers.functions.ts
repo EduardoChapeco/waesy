@@ -77,13 +77,35 @@ export const listTravelVouchers = createServerFn({ method: 'GET' })
       tq = tq.eq('voucher_type', type);
     }
 
-    const [{ data: rows, error }, { data: tripVoucherRows }] = await Promise.all([
-      q,
-      tq,
-    ]);
+    const { data: tripVoucherRows } = await tq;
+    const rowsResult = await q;
+    const rows = rowsResult.data;
+    const error = rowsResult.error;
     if (error) throw new Error('Erro ao listar vouchers: ' + error.message);
 
-    const legacyVouchers = (rows || []) as TravelVoucherDTO[];
+    // Mapa de vouchers liberados via espelho portal_content.released_voucher_ids
+    const relatedTripIds = Array.from(
+      new Set([...(rows || []), ...(tripVoucherRows || [])].map((r: any) => r.trip_id).filter(Boolean)),
+    );
+    const releasedMirrorSet = new Set<string>();
+    if (relatedTripIds.length > 0) {
+      const { data: tripPortalRows } = await db
+        .from('tourism_trips')
+        .select('id, portal_content')
+        .in('id', relatedTripIds)
+        .eq('store_id', storeId);
+      for (const tr of tripPortalRows || []) {
+        const list = (tr as any)?.portal_content?.released_voucher_ids;
+        if (Array.isArray(list)) {
+          for (const vid of list) releasedMirrorSet.add(String(vid));
+        }
+      }
+    }
+
+    const legacyVouchers = (rows || []).map((lv: any) => ({
+      ...lv,
+      is_released_to_client: Boolean(lv.is_released_to_client || releasedMirrorSet.has(String(lv.id))),
+    })) as TravelVoucherDTO[];
     const seenTripVoucherIds = new Set(
       legacyVouchers.map((v: any) => v.tourism_voucher_id).filter(Boolean),
     );
@@ -118,6 +140,7 @@ export const listTravelVouchers = createServerFn({ method: 'GET' })
           itinerary_data: Array.isArray(tv.itinerary) ? tv.itinerary : [],
           observations: tv.observations || null,
           status: 'issued',
+          is_released_to_client: Boolean(tv.is_released_to_client || releasedMirrorSet.has(String(tv.id))),
           public_token: tv.public_token || null,
           source_table: 'tourism_vouchers',
           created_at: tv.created_at,
@@ -582,12 +605,65 @@ export const releaseTripVouchersToTraveler = createServerFn({ method: 'POST' })
       throw new Error("Erro ao liberar vouchers para o viajante: " + relErr.message);
     }
 
-    // Mantém tourism_vouchers sincronizado sem quebrar caso não haja registro espelho
+    // Marca coluna dedicada is_released_to_client (graceful caso migration ainda não aplicada)
     await db
+      .from('travel_vouchers')
+      .update({
+        is_released_to_client: true,
+        released_to_client_at: nowIso,
+        released_by: identity.id,
+      })
+      .eq('trip_id', data.tripId)
+      .eq('store_id', storeId)
+      .then(() => undefined, () => undefined);
+
+    const { data: releasedTourismVouchers } = await db
       .from('tourism_vouchers')
       .update({ updated_at: nowIso })
       .eq('trip_id', data.tripId)
-      .eq('store_id', storeId);
+      .eq('store_id', storeId)
+      .select('id');
+
+    await db
+      .from('tourism_vouchers')
+      .update({
+        is_released_to_client: true,
+        released_to_client_at: nowIso,
+        released_by: identity.id,
+      })
+      .eq('trip_id', data.tripId)
+      .eq('store_id', storeId)
+      .then(() => undefined, () => undefined);
+
+    // Sincroniza espelho em portal_content.released_voucher_ids (garante efeito imediato no portal do cliente)
+    const allReleasedIds = [
+      ...(releasedVouchers || []).map((v: any) => String(v.id)),
+      ...(releasedTourismVouchers || []).map((v: any) => String(v.id)),
+    ];
+    if (allReleasedIds.length > 0) {
+      const { data: tripPcRow } = await db
+        .from('tourism_trips')
+        .select('portal_content')
+        .eq('id', data.tripId)
+        .eq('store_id', storeId)
+        .maybeSingle();
+      const prevPc =
+        tripPcRow?.portal_content && typeof tripPcRow.portal_content === 'object'
+          ? { ...(tripPcRow.portal_content as Record<string, any>) }
+          : {};
+      const mergedIds = new Set<string>([
+        ...(Array.isArray(prevPc.released_voucher_ids)
+          ? prevPc.released_voucher_ids.map((id: any) => String(id))
+          : []),
+        ...allReleasedIds,
+      ]);
+      prevPc.released_voucher_ids = Array.from(mergedIds);
+      await db
+        .from('tourism_trips')
+        .update({ portal_content: prevPc })
+        .eq('id', data.tripId)
+        .eq('store_id', storeId);
+    }
 
     // Registra evento canônico na timeline
     await db.from('travel_timeline_events').insert({
@@ -1769,4 +1845,121 @@ export const deleteTripVoucherById = createServerFn({ method: 'POST' })
 
     return { success: true };
   });
+
+export const toggleVoucherClientReleaseFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      voucherId: z.string().uuid(),
+      sourceTable: z.enum(['tourism_vouchers', 'travel_vouchers']).default('travel_vouchers'),
+      tripId: z.string().uuid().optional().nullable(),
+      released: z.boolean(),
+      storeId: z.string().uuid().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    const storeId = data.storeId || identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity, undefined, storeId);
+
+    const db = getServerClient();
+    const nowIso = new Date().toISOString();
+
+    let resolvedTripId = data.tripId || null;
+    let pairedCode: string | null = null;
+    const selectCols = data.sourceTable === 'tourism_vouchers' ? 'id, trip_id, voucher_code' : 'id, trip_id, voucher_number';
+    const { data: row, error: lookupErr } = await db
+      .from(data.sourceTable)
+      .select(selectCols)
+      .eq('id', data.voucherId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+    if (lookupErr) throw new Error('Erro ao consultar voucher: ' + lookupErr.message);
+    if (!row) throw new Error('Voucher não encontrado.');
+    if (!resolvedTripId && (row as any).trip_id) resolvedTripId = (row as any).trip_id;
+    pairedCode = (row as any).voucher_code || (row as any).voucher_number || null;
+
+    // Atualiza coluna dedicada (tolera apenas coluna ausente pré-migration 42703)
+    const { error: updErr } = await db
+      .from(data.sourceTable)
+      .update({
+        is_released_to_client: data.released,
+        released_to_client_at: data.released ? nowIso : null,
+        released_by: data.released ? identity.id : null,
+      })
+      .eq('id', data.voucherId)
+      .eq('store_id', storeId);
+    if (updErr && updErr.code !== '42703' && !String(updErr.message || '').includes('does not exist')) {
+      throw new Error('Erro ao atualizar liberação do voucher: ' + updErr.message);
+    }
+
+    // Sincroniza registro espelho na outra tabela (evita dessincronia de trava)
+    const syncedIds = new Set<string>([data.voucherId]);
+    if (resolvedTripId && pairedCode) {
+      const otherTable = data.sourceTable === 'tourism_vouchers' ? 'travel_vouchers' : 'tourism_vouchers';
+      const codeCol = otherTable === 'tourism_vouchers' ? 'voucher_code' : 'voucher_number';
+      const { data: pairedRows } = await db
+        .from(otherTable)
+        .select('id')
+        .eq('trip_id', resolvedTripId)
+        .eq('store_id', storeId)
+        .eq(codeCol, pairedCode);
+      for (const pr of pairedRows || []) {
+        syncedIds.add(String(pr.id));
+        await db
+          .from(otherTable)
+          .update({
+            is_released_to_client: data.released,
+            released_to_client_at: data.released ? nowIso : null,
+            released_by: data.released ? identity.id : null,
+          })
+          .eq('id', pr.id)
+          .eq('store_id', storeId)
+          .then(() => undefined, () => undefined);
+      }
+    }
+
+    // Sincroniza espelho em portal_content.released_voucher_ids (garante funcionamento imediato)
+    if (resolvedTripId) {
+      const { data: tripRow } = await db
+        .from('tourism_trips')
+        .select('id, portal_content')
+        .eq('id', resolvedTripId)
+        .eq('store_id', storeId)
+        .maybeSingle();
+      if (tripRow) {
+        const pc =
+          tripRow.portal_content && typeof tripRow.portal_content === 'object'
+            ? { ...(tripRow.portal_content as Record<string, any>) }
+            : {};
+        const currentIds = new Set<string>(
+          Array.isArray(pc.released_voucher_ids)
+            ? pc.released_voucher_ids.map((id: any) => String(id))
+            : [],
+        );
+        for (const sid of syncedIds) {
+          if (data.released) {
+            currentIds.add(sid);
+          } else {
+            currentIds.delete(sid);
+          }
+        }
+        pc.released_voucher_ids = Array.from(currentIds);
+        const { error: pcErr } = await db
+          .from('tourism_trips')
+          .update({ portal_content: pc })
+          .eq('id', resolvedTripId)
+          .eq('store_id', storeId);
+        if (pcErr) throw new Error('Erro ao sincronizar liberação no portal: ' + pcErr.message);
+      }
+    }
+
+    return {
+      success: true,
+      voucherId: data.voucherId,
+      isReleasedToClient: data.released,
+      releasedAt: data.released ? nowIso : null,
+    };
+  });
+
 

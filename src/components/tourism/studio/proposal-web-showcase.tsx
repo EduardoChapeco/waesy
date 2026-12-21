@@ -465,6 +465,7 @@ export function ProposalWebShowcase({
       offer={commercialOffer}
       dilutedItems={parsedDilutedItems}
       currency={currency}
+      compact={compactPreview}
       taxesCents={Number((proposal.pricing as any)?.taxes_cents ?? proposal.pricing?.boarding_tax_cents ?? 0)}
       feesCents={Number((proposal.pricing as any)?.fees_cents ?? proposal.pricing?.other_taxes_cents ?? 0)}
       exchangeRate={(proposal.pricing as any)?.exchange_rate ?? null}
@@ -511,8 +512,8 @@ export function ProposalWebShowcase({
       const m1 = heroMedia[1];
       const m2 = heroMedia[2];
       return (
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className={m2 ? "md:col-span-8" : "md:col-span-7"}>
+        <div className={cn("grid grid-cols-1 gap-3", !compactPreview && "md:grid-cols-12")}>
+          <div className={cn(!compactPreview && (m2 ? "md:col-span-8" : "md:col-span-7"))}>
             <MediaItemViewer
               item={m0}
               altFallback={proposal.title}
@@ -520,7 +521,7 @@ export function ProposalWebShowcase({
               onOpenLightbox={m0.type === "image" ? () => openHeroLightbox(m0) : undefined}
             />
           </div>
-          <div className={cn("grid grid-cols-1 gap-3", m2 ? "md:col-span-4" : "md:col-span-5")}>
+          <div className={cn("grid grid-cols-1 gap-3", !compactPreview && (m2 ? "md:col-span-4" : "md:col-span-5"))}>
             <MediaItemViewer
               item={m1}
               altFallback={`${proposal.title} 2`}
@@ -542,7 +543,7 @@ export function ProposalWebShowcase({
 
     if (heroLay === "gallery_bento_4" && heroMedia.length >= 2) {
       return (
-        <div className="grid grid-cols-2 sm:grid-cols-4 grid-flow-dense gap-3">
+        <div className={cn("grid grid-cols-2 grid-flow-dense gap-3", !compactPreview && "sm:grid-cols-4")}>
           {heroMedia.slice(0, 6).map((item, idx) => {
             const slotHint = resolveHeroSlotAspectPreset("gallery_bento_4", idx);
             const aspectStr =
@@ -612,7 +613,7 @@ export function ProposalWebShowcase({
           </div>
         )}
         {heroMedia.length > 1 && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2">
+          <div className={cn("grid grid-cols-2 gap-2", !compactPreview && "sm:grid-cols-4 md:grid-cols-6")}>
             {heroMedia.map((m, idx) => (
               <button
                 key={m.id || idx}
@@ -663,8 +664,8 @@ export function ProposalWebShowcase({
 
               {/* Layout Dividido Editorial (Apple / Magazine: Texto à Esquerda, Foto à Direita) */}
               {heroLay === "split" && heroMedia.length > 0 ? (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-                  <div className="lg:col-span-7 space-y-4">
+                <div className={cn("grid grid-cols-1 gap-6 items-center", !compactPreview && "lg:grid-cols-12 lg:gap-8")}>
+                  <div className={cn("space-y-4 min-w-0", !compactPreview && "lg:col-span-7")}>
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         {proposal.agency_logo_url && (
@@ -736,7 +737,7 @@ export function ProposalWebShowcase({
                     </div>
                   </div>
 
-                  <div className="lg:col-span-5">
+                  <div className={cn("min-w-0", !compactPreview && "lg:col-span-5")}>
                     {heroMedia.length > 1 ? (
                       <ProposalMediaCarousel
                         items={heroMedia}
@@ -860,30 +861,39 @@ export function ProposalWebShowcase({
         });
         return (
           <section key={block.id} className="space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
-                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
-                  <MapPin className="size-3.5 text-primary" /> Destino
+            <div
+              className={cn(
+                "grid gap-3",
+                compactPreview ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4",
+              )}
+            >
+              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-3 sm:p-4 space-y-1 min-w-0")}>
+                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1 min-w-0">
+                  <MapPin className="size-3.5 text-primary shrink-0" />
+                  <span className="truncate">Destino</span>
                 </span>
-                <p className="text-sm font-bold text-foreground break-words">{proposal.destination_city || "A definir"}</p>
+                <p className="text-sm font-bold text-foreground break-words leading-snug">{proposal.destination_city || "A definir"}</p>
               </div>
-              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
-                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
-                  <Calendar className="size-3.5 text-primary" /> Período
+              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-3 sm:p-4 space-y-1 min-w-0")}>
+                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1 min-w-0">
+                  <Calendar className="size-3.5 text-primary shrink-0" />
+                  <span className="truncate">Período</span>
                 </span>
-                <p className="text-sm font-bold text-foreground">{dateRangeText || "Datas flexíveis"}</p>
+                <p className="text-sm font-bold text-foreground leading-snug break-words">{dateRangeText || "Datas flexíveis"}</p>
               </div>
-              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
-                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
-                  <Users className="size-3.5 text-primary" /> Passageiros
+              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-3 sm:p-4 space-y-1 min-w-0")}>
+                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1 min-w-0">
+                  <Users className="size-3.5 text-primary shrink-0" />
+                  <span className="truncate">Passageiros</span>
                 </span>
-                <p className="text-sm font-bold text-foreground">{paxSummary}</p>
+                <p className="text-sm font-bold text-foreground leading-snug break-words">{paxSummary}</p>
               </div>
-              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-4 space-y-1")}>
-                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
-                  <Building2 className="size-3.5 text-primary" /> Hospedagens
+              <div style={surface.cardStyle} className={cn(surface.cardClassName, "p-3 sm:p-4 space-y-1 min-w-0")}>
+                <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1 min-w-0">
+                  <Building2 className="size-3.5 text-primary shrink-0" />
+                  <span className="truncate">Hospedagens</span>
                 </span>
-                <p className="text-sm font-bold text-foreground">{hotels.length} selecionada(s)</p>
+                <p className="text-sm font-bold text-foreground leading-snug break-words">{hotels.length} selecionada(s)</p>
               </div>
             </div>
             {timelineEvents.length > 0 && (
@@ -985,7 +995,7 @@ export function ProposalWebShowcase({
                       </Badge>
                     </div>
 
-                    <div className={cn("pt-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs", surface.dividerClassName)}>
+                    <div className={cn("pt-3 grid gap-3 text-xs", compactPreview ? "grid-cols-2" : "grid-cols-1 sm:grid-cols-3", surface.dividerClassName)}>
                       <div>
                         <span className="text-muted-foreground block">Check-in</span>
                         <span className="font-bold text-foreground">
@@ -1086,7 +1096,7 @@ export function ProposalWebShowcase({
                       <div
                         className={cn(
                           "grid gap-3 grid-flow-dense",
-                          hotelMedia.length === 1
+                          hotelMedia.length === 1 || compactPreview
                             ? "grid-cols-1"
                             : hotelMedia.length === 2
                               ? "grid-cols-1 sm:grid-cols-2"
@@ -1095,10 +1105,12 @@ export function ProposalWebShowcase({
                       >
                         {hotelMedia.map((mediaItem, mIdx) => {
                           const isFullFillSpan =
+                            !compactPreview &&
                             hotelMedia.length > 2 &&
                             hotelMedia.length % 3 === 1 &&
                             mIdx === 0;
                           const isTwoColSpan =
+                            !compactPreview &&
                             hotelMedia.length > 2 &&
                             hotelMedia.length % 3 === 2 &&
                             mIdx === 0;
@@ -1141,9 +1153,9 @@ export function ProposalWebShowcase({
                     <article
                       key={hotel.id || hIdx}
                       style={surface.cardStyle}
-                      className={cn(surface.cardClassName, "p-4 sm:p-5 flex flex-col sm:flex-row gap-4 items-start")}
+                      className={cn(surface.cardClassName, "p-4 sm:p-5 flex flex-col gap-4 items-start", !compactPreview && "sm:flex-row")}
                     >
-                      <div className="w-full sm:w-48 shrink-0">
+                      <div className={cn("w-full shrink-0", !compactPreview && "sm:w-48")}>
                         <MediaItemViewer
                           item={hotelMedia[0]}
                           altFallback={hotel.hotel_name}
@@ -1170,10 +1182,10 @@ export function ProposalWebShowcase({
                     <article
                       key={hotel.id || hIdx}
                       style={surface.cardStyle}
-                      className={cn(surface.cardClassName, "p-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start")}
+                      className={cn(surface.cardClassName, "p-4 sm:p-5 grid grid-cols-1 gap-6 items-start", !compactPreview && "lg:grid-cols-12")}
                     >
-                      <div className="lg:col-span-5">{renderHotelMediaBlock()}</div>
-                      <div className="lg:col-span-7">{renderHotelInfo()}</div>
+                      <div className={cn("min-w-0", !compactPreview && "lg:col-span-5")}>{renderHotelMediaBlock()}</div>
+                      <div className={cn("min-w-0", !compactPreview && "lg:col-span-7")}>{renderHotelInfo()}</div>
                     </article>
                   );
                 }
@@ -1183,10 +1195,10 @@ export function ProposalWebShowcase({
                     <article
                       key={hotel.id || hIdx}
                       style={surface.cardStyle}
-                      className={cn(surface.cardClassName, "p-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start")}
+                      className={cn(surface.cardClassName, "p-4 sm:p-5 grid grid-cols-1 gap-6 items-start", !compactPreview && "lg:grid-cols-12")}
                     >
-                      <div className="lg:col-span-7">{renderHotelInfo()}</div>
-                      <div className="lg:col-span-5">{renderHotelMediaBlock()}</div>
+                      <div className={cn("min-w-0", !compactPreview && "lg:col-span-7")}>{renderHotelInfo()}</div>
+                      <div className={cn("min-w-0", !compactPreview && "lg:col-span-5")}>{renderHotelMediaBlock()}</div>
                     </article>
                   );
                 }
@@ -1339,7 +1351,7 @@ export function ProposalWebShowcase({
                   <div
                     key={tr.id || tIdx}
                     style={surface.cardStyle}
-                    className={cn(surface.cardClassName, "w-full p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 transition-colors")}
+                    className={cn(surface.cardClassName, "w-full p-4 sm:p-5 flex flex-col justify-between gap-4 transition-colors", !compactPreview && "sm:flex-row sm:items-start")}
                   >
                     <div className="flex-1 space-y-3 min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
@@ -1573,7 +1585,7 @@ export function ProposalWebShowcase({
             <div
               className={cn(
                 "grid grid-cols-1 gap-4 grid-flow-dense",
-                toursLayout !== "list" && tours.length > 1 && "sm:grid-cols-2",
+                !compactPreview && toursLayout !== "list" && tours.length > 1 && "sm:grid-cols-2",
               )}
             >
               {tours.map((tour, tIdx) => {
@@ -1585,7 +1597,7 @@ export function ProposalWebShowcase({
                 });
                 const tourPhotos = tourMedia.filter((m) => m.type === "image");
                 const isOddFullSpan =
-                  toursLayout !== "list" && tours.length > 2 && tours.length % 2 === 1 && tIdx === 0;
+                  !compactPreview && toursLayout !== "list" && tours.length > 2 && tours.length % 2 === 1 && tIdx === 0;
 
                 return (
                   <article
@@ -1595,7 +1607,7 @@ export function ProposalWebShowcase({
                       surface.cardClassName,
                       "p-4 space-y-3",
                       isOddFullSpan && "sm:col-span-2",
-                      toursLayout === "list" && "flex flex-col sm:flex-row gap-4 items-start space-y-0",
+                      toursLayout === "list" && cn("flex flex-col gap-4 items-start space-y-0", !compactPreview && "sm:flex-row"),
                     )}
                   >
                     <div className={cn("space-y-2 min-w-0", toursLayout === "list" && "flex-1")}>
@@ -1635,8 +1647,8 @@ export function ProposalWebShowcase({
                           className={cn(
                             "grid gap-2 pt-1",
                             toursLayout === "list"
-                              ? "w-full sm:w-44 shrink-0 pt-0 grid-cols-1"
-                              : tourMedia.length === 1
+                              ? cn("w-full shrink-0 pt-0 grid-cols-1", !compactPreview && "sm:w-44")
+                              : tourMedia.length === 1 || compactPreview
                                 ? "grid-cols-1"
                                 : tourMedia.length === 2
                                   ? "grid-cols-1 sm:grid-cols-2"
@@ -1743,7 +1755,7 @@ export function ProposalWebShowcase({
                       <div
                         className={cn(
                           "grid gap-3 pt-2",
-                          dayMedia.length === 1 ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2",
+                          dayMedia.length === 1 || compactPreview ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2",
                         )}
                       >
                         {dayMedia.map((m, mIdx) => (
@@ -1783,7 +1795,7 @@ export function ProposalWebShowcase({
             key={block.id}
             className={cn(
               "grid grid-cols-1 gap-4",
-              inc.length > 0 && exc.length > 0 && "sm:grid-cols-2",
+              !compactPreview && inc.length > 0 && exc.length > 0 && "sm:grid-cols-2",
             )}
           >
             {inc.length > 0 && (
@@ -1825,13 +1837,13 @@ export function ProposalWebShowcase({
         if (!hasRooms && totalCents <= 0 && pTaxes <= 0 && pFees <= 0) return null;
         return (
           <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 space-y-4")}>
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/50">
-              <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-                <CreditCard className="size-5 text-primary" />
-                <span>{block.title || "Detalhamento de Valores"}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/50">
+              <h2 className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2 min-w-0">
+                <CreditCard className="size-5 text-primary shrink-0" />
+                <span className="truncate">{block.title || "Detalhamento de Valores"}</span>
               </h2>
-              <span className="text-lg font-bold font-mono text-foreground">
-                {formatMoney(totalCents, currency)}
+              <span className="text-base sm:text-lg font-bold font-mono text-foreground shrink-0 tabular-nums">
+                {totalCents > 0 ? formatMoney(totalCents, currency) : "Sob consulta"}
               </span>
             </div>
             {(() => {
@@ -1855,11 +1867,13 @@ export function ProposalWebShowcase({
               const gridColsClass =
                 pricingChips.length === 1
                   ? "grid-cols-1"
-                  : pricingChips.length === 2
-                    ? "grid-cols-1 sm:grid-cols-2"
-                    : pricingChips.length === 3
-                      ? "grid-cols-1 sm:grid-cols-3"
-                      : "grid-cols-2 sm:grid-cols-4";
+                  : compactPreview
+                    ? "grid-cols-2"
+                    : pricingChips.length === 2
+                      ? "grid-cols-1 sm:grid-cols-2"
+                      : pricingChips.length === 3
+                        ? "grid-cols-1 sm:grid-cols-3"
+                        : "grid-cols-2 sm:grid-cols-4";
 
               return (
                 <div className={cn("grid gap-x-6 gap-y-3 pt-3 border-t border-border/60 text-xs", gridColsClass)}>
@@ -1883,7 +1897,7 @@ export function ProposalWebShowcase({
                       </p>
                     </div>
                     <p className="text-sm font-bold font-mono text-foreground shrink-0 tabular-nums whitespace-nowrap">
-                      {formatMoney(Math.round(rm.totalReais * 100), currency)}
+                      {rm.totalReais > 0 ? formatMoney(Math.round(rm.totalReais * 100), currency) : "Sob consulta"}
                     </p>
                   </div>
                 ))}
@@ -2003,7 +2017,7 @@ export function ProposalWebShowcase({
                 <div
                   className={cn(
                     "grid gap-3 grid-flow-dense",
-                    customMedia.length === 1
+                    customMedia.length === 1 || compactPreview
                       ? "grid-cols-1"
                       : customMedia.length === 2
                         ? "grid-cols-1 sm:grid-cols-2"
@@ -2011,8 +2025,8 @@ export function ProposalWebShowcase({
                   )}
                 >
                   {customMedia.map((item, idx) => {
-                    const spanFull = customMedia.length > 2 && customMedia.length % 3 === 1 && idx === 0;
-                    const spanTwo = customMedia.length > 2 && customMedia.length % 3 === 2 && idx === 0;
+                    const spanFull = !compactPreview && customMedia.length > 2 && customMedia.length % 3 === 1 && idx === 0;
+                    const spanTwo = !compactPreview && customMedia.length > 2 && customMedia.length % 3 === 2 && idx === 0;
                     return (
                       <div
                         key={item.id || idx}
@@ -2123,7 +2137,7 @@ export function ProposalWebShowcase({
 
             {isPoliciesExpanded && (
               <div id={panelId} className="px-5 pb-5 space-y-4 border-t border-border/60">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 pt-3">
+                <div className={cn("grid grid-cols-1 gap-x-6 gap-y-4 pt-3", !compactPreview && "sm:grid-cols-2")}>
                   {policyItems.map((item, idx) => {
                     const isOddLast = policyItems.length % 2 === 1 && idx === policyItems.length - 1;
                     return (
@@ -2209,7 +2223,7 @@ export function ProposalWebShowcase({
                 <span>{title}</span>
               </h2>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className={cn("grid grid-cols-1 gap-4", !compactPreview && "sm:grid-cols-2")}>
               {hasMultipleOpts && proposal.options ? (
                 proposal.options.slice(0, 4).map((opt, oIdx) => {
                   const optPrice = opt.pricing?.total_price_cents || 0;
@@ -2297,7 +2311,7 @@ export function ProposalWebShowcase({
       case "cta": {
         if (!onAcceptClick && !isStudioPreview) return null;
         return (
-          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-6 flex flex-col sm:flex-row items-center justify-between gap-4")}>
+          <section key={block.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-5 sm:p-6 flex flex-col items-center justify-between gap-4", !compactPreview && "sm:flex-row")}>
             <div className="space-y-1 text-center sm:text-left">
               <h2 className="text-lg font-bold text-foreground">{block.title || "Pronto para reservar?"}</h2>
               {block.subtitle && <p className="text-xs text-muted-foreground">{block.subtitle}</p>}
@@ -2377,7 +2391,7 @@ export function ProposalWebShowcase({
     if (layout === "minimal_strip") {
       return (
         <section key={item.id} style={surface.cardStyle} className={cn(surface.cardClassName, "p-3")}>
-          <Wrapper {...wrapperProps} className="flex flex-col sm:flex-row items-center gap-3 group">
+          <Wrapper {...wrapperProps} className={cn("flex flex-col items-center gap-3 group", !compactPreview && "sm:flex-row")}>
             <img
               src={item.image_url}
               alt={item.title || "Campanha"}
@@ -2406,7 +2420,7 @@ export function ProposalWebShowcase({
     // card_split / carousel_grid
     return (
       <section key={item.id} style={surface.cardStyle} className={cn(surface.cardClassName, "overflow-hidden")}>
-        <Wrapper {...wrapperProps} className="grid grid-cols-1 md:grid-cols-12 items-stretch group">
+        <Wrapper {...wrapperProps} className={cn("grid grid-cols-1 items-stretch group", !compactPreview && "md:grid-cols-12")}>
           <div className="md:col-span-5 aspect-video md:aspect-auto bg-muted overflow-hidden">
             <img
               src={item.image_url}
@@ -2474,7 +2488,7 @@ export function ProposalWebShowcase({
   };
 
   return (
-    <div className="space-y-6 pb-24 sm:pb-8 relative">
+    <div className={cn("space-y-6 relative min-w-0", compactPreview || isStudioPreview ? "pb-6" : "pb-24 sm:pb-8")}>
       {/* Timer / Popup / Badge / Header Editável */}
       <ProposalCountdownWidget
         config={webConfig.countdown_config}
@@ -2572,7 +2586,7 @@ export function ProposalWebShowcase({
       </div>
 
       {/* Barra Fixa no Rodapé Mobile (Piso 44px, WCAG 2.2 AA) */}
-      {!compactPreview && (
+      {!compactPreview && !isStudioPreview && (
         <div className="fixed bottom-0 left-0 right-0 z-30 pb-safe bg-card/95 backdrop-blur border-t border-border p-3 flex items-center justify-between lg:hidden">
           <div className="space-y-1 min-w-0 pr-2">
             <p className="text-xs font-medium text-muted-foreground truncate">Total do Pacote</p>
@@ -2617,7 +2631,7 @@ export function ProposalWebShowcase({
       )}
 
       {/* Botão Flutuante de Consultor IA no Desktop */}
-      {webConfig.ai_advisor_enabled !== false && !compactPreview && (
+      {webConfig.ai_advisor_enabled !== false && !compactPreview && !isStudioPreview && (
         <Button
           type="button"
           onClick={handleOpenAiDrawer}
@@ -2642,7 +2656,7 @@ export function ProposalWebShowcase({
       )}
 
       <Dialog open={Boolean(lightboxMedia)} onOpenChange={(o) => !o && setLightboxMedia(null)}>
-        <DialogContent className="sm:max-w-4xl p-4 sm:p-6 bg-card">
+        <DialogContent size="xl" className="p-4 sm:p-6 bg-card">
           <DialogHeader>
             <DialogTitle className="text-sm font-bold break-words">
               {lightboxMedia?.title} ({(lightboxMedia?.index ?? 0) + 1}/{lightboxMedia?.items.length ?? 0})

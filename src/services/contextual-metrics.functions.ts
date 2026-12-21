@@ -745,7 +745,7 @@ export const getContextualModuleMetricsFn = createServerFn({ method: "GET" })
     if (data.module === "agenda") {
       const rows = (await safeQuery<any[]>(() =>
         db
-          .from("appointments")
+          .from("booking_appointments")
           .select("id, status, scheduled_at, created_at")
           .eq("store_id", storeId)
           .gte("created_at", sinceIso)

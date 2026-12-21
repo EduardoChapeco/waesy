@@ -21,7 +21,7 @@ import {
   type WorkspaceVfsMap,
 } from "@/lib/ai/workspace-vfs";
 import type { BrowserInteractiveStep } from "@/lib/ai/steel-cdp-client";
-import { extractCreativePostSpecFromPrompt } from "@/lib/builder/canva-post-templates";
+import { extractCreativePostSpecFromPrompt } from "@/lib/builder/studio-post-templates";
 import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 import { getAllMcpTools } from "@/registries/mcp-tool-registry";
 import { AI_TOOLS_RISK_REGISTRY, evaluateToolExecutionGate } from "@/registries/ai-tools-risk-registry";
@@ -1745,10 +1745,33 @@ export async function runCopilotReactOrchestrator(
       }
     }
 
+    const storeMcpPolicyBundle = context.storeId
+      ? await import("@/services/mcp-oauth-provider.server")
+          .then((m) => m.loadEffectiveStoreMcpPolicy(context.storeId!))
+          .catch(() => null)
+      : null;
+    const { evaluateMcpToolPolicy, isWriteScopeOrAction } = await import(
+      "@/lib/mcp/mcp-policy-engine"
+    );
+
     const allTools = getAllMcpTools().filter((t) => {
       if (!skillPolicy.isToolAllowed(t.name)) return false;
       if (!context.userId && t.tier !== "public") return false;
       if (t.tier !== "public" && !context.storeId) return false;
+      if (t.tier === "admin_only") return false;
+      if (storeMcpPolicyBundle && t.tier === "store_staff") {
+        const decision = evaluateMcpToolPolicy({
+          toolName: t.name,
+          toolModule: t.module,
+          toolTier: t.tier,
+          requiredScope: t.requiredScope,
+          isReadOnly: !isWriteScopeOrAction(t.requiredScope),
+          callerKind: "copilot",
+          effectiveStorePolicy: storeMcpPolicyBundle.policy,
+          todayCallsUsed: storeMcpPolicyBundle.todayCallsUsed,
+        });
+        if (!decision.allowed) return false;
+      }
       return true;
     });
     const externalTools = (loadedExternalTools || []).filter((t) =>

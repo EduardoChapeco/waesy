@@ -15,7 +15,6 @@ import {
   type StorePixelConfigDTO,
 } from "@/services/pixels.functions";
 import { MarketingSourcesMultiPixelPanel } from "@/components/marketing/MarketingSourcesMultiPixelPanel";
-import { MarketingByokVaultPanel } from "@/components/marketing/MarketingByokVaultPanel";
 import { getStoreMarketingTierStatus, upgradeStoreToWaesyMax } from "@/services/ads.functions";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Lock } from "lucide-react";
@@ -51,19 +50,11 @@ export default function WorkspaceMarketingPixelsPage() {
   const [isUpgradingMax, setIsUpgradingMax] = useState(false);
 
   const [metaPixelId, setMetaPixelId] = useState(config?.meta_pixel_id || "");
-  const [metaCapiToken, setMetaCapiToken] = useState(config?.meta_capi_token || "");
   const [testEventCode, setTestEventCode] = useState("");
   const [metaDomainVerification, setMetaDomainVerification] = useState(config?.meta_domain_verification || "");
   const [googleAdsId, setGoogleAdsId] = useState(config?.google_ads_id || "");
   const [googleAdsConversionLabel, setGoogleAdsConversionLabel] = useState(config?.google_ads_conversion_label || "");
   const [googleAnalyticsId, setGoogleAnalyticsId] = useState(config?.google_analytics_id || "");
-  const [ga4ApiSecret, setGa4ApiSecret] = useState(() => {
-    try {
-      return JSON.parse(config?.google_ads_id || "{}").api_secret || "";
-    } catch {
-      return "";
-    }
-  });
   const [googleSiteVerification, setGoogleSiteVerification] = useState(config?.google_site_verification || "");
   const [gtmId, setGtmId] = useState(config?.gtm_id || "");
   const [tiktokPixelId, setTiktokPixelId] = useState(config?.tiktok_pixel_id || "");
@@ -87,13 +78,11 @@ export default function WorkspaceMarketingPixelsPage() {
         data: {
           storeId: config?.store_id,
           meta_pixel_id: metaPixelId.trim() || null,
-          meta_capi_token: metaCapiToken.trim() || null,
           meta_test_event_code: testEventCode.trim() || null,
           meta_domain_verification: metaDomainVerification.trim() || null,
           google_ads_id: googleAdsId.trim() || null,
           google_ads_conversion_label: googleAdsConversionLabel.trim() || null,
           google_analytics_id: googleAnalyticsId.trim() || null,
-          ga4_api_secret: ga4ApiSecret.trim() || null,
           google_site_verification: googleSiteVerification.trim() || null,
           gtm_id: gtmId.trim() || null,
           tiktok_pixel_id: tiktokPixelId.trim() || null,
@@ -119,9 +108,9 @@ export default function WorkspaceMarketingPixelsPage() {
       toast.error("Identificador de loja não encontrado.");
       return;
     }
-    const hasTokenConfigured = Boolean(metaCapiToken.trim() || config?.meta_capi_configured);
+    const hasTokenConfigured = Boolean(config?.meta_capi_configured);
     if (metaPixelId.trim().length === 0 || hasTokenConfigured === false) {
-      toast.error("Preencha e salve o ID do Pixel e o Token da API de Conversões antes de testar.");
+      toast.error("Salve o ID do Pixel aqui e configure o Token CAPI em Configurações → Integrações antes de testar.");
       return;
     }
 
@@ -154,9 +143,9 @@ export default function WorkspaceMarketingPixelsPage() {
       return;
     }
     const hasGaConfig = Boolean(googleAnalyticsId.trim() || googleAdsId.trim());
-    const hasSecret = Boolean(ga4ApiSecret.trim() || config?.ga4_api_secret_configured);
+    const hasSecret = Boolean(config?.ga4_api_secret_configured);
     if (hasGaConfig === false || hasSecret === false) {
-      toast.error("Informe e salve o ID do GA4/Google Ads e o API Secret antes de testar.");
+      toast.error("Salve o ID do GA4/Google Ads aqui e configure o API Secret em Configurações → Integrações antes de testar.");
       return;
     }
 
@@ -250,10 +239,25 @@ export default function WorkspaceMarketingPixelsPage() {
         onRefresh={() => router.invalidate()}
       />
 
-      <MarketingByokVaultPanel
-        storeId={config?.store_id}
-        onSaved={() => router.invalidate()}
-      />
+      <div className="rounded-xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <ShieldCheck className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-foreground">Credenciais & Cofre de Integrações</h2>
+            <p className="text-xs text-muted-foreground">
+              Tokens Meta Graph/CAPI, Google Ads API, webhooks e chaves privadas são gerenciados exclusivamente no Hub de Integrações.
+            </p>
+          </div>
+        </div>
+        <Button asChild variant="outline" className="h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0">
+          <Link to="/workspace/configuracoes/integracoes" search={{ tab: "growth_pixels" }}>
+            <span>Gerenciar em Integrações</span>
+            <ExternalLink className="size-3.5" />
+          </Link>
+        </Button>
+      </div>
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* ── Bloco 1: Meta Ads (Facebook & Instagram) ── */}
@@ -300,15 +304,20 @@ export default function WorkspaceMarketingPixelsPage() {
 
             <div className="space-y-2">
               <Label className="text-xs font-bold">Token da API de Conversões (Meta)</Label>
-              <Input
-                type="password"
-                value={metaCapiToken}
-                onChange={(e) => setMetaCapiToken(e.target.value)}
-                placeholder={config?.meta_capi_configured ? "Token salvo no cofre (deixe vazio para manter)" : "EAAB..."}
-                className="h-9 rounded-lg text-xs font-mono"
-              />
+              <div className="h-11 rounded-lg border border-border/70 bg-muted/30 px-3 flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground truncate">
+                  {config?.meta_capi_configured ? "Configurado no Cofre" : "Pendente no Cofre"}
+                </span>
+                <Link
+                  to="/workspace/configuracoes/integracoes"
+                  search={{ tab: "growth_pixels" }}
+                  className="text-xs font-semibold text-primary hover:underline shrink-0"
+                >
+                  Configurar
+                </Link>
+              </div>
               <span className="text-xs text-muted-foreground block">
-                Armazenado criptografado no cofre. Garante envio pelo servidor sem bloqueadores.
+                Armazenado criptografado no Hub de Integrações para envio server-side.
               </span>
             </div>
 
@@ -457,15 +466,20 @@ export default function WorkspaceMarketingPixelsPage() {
 
             <div className="space-y-2">
               <Label className="text-xs font-bold">API Secret do GA4 (Measurement Protocol)</Label>
-              <Input
-                type="password"
-                value={ga4ApiSecret}
-                onChange={(e) => setGa4ApiSecret(e.target.value)}
-                placeholder={config?.ga4_api_secret_configured ? "Secret salvo no cofre (deixe vazio para manter)" : "Chave secreta do stream GA4"}
-                className="h-9 rounded-lg text-xs font-mono"
-              />
+              <div className="h-11 rounded-lg border border-border/70 bg-muted/30 px-3 flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground truncate">
+                  {config?.ga4_api_secret_configured ? "Configurado no Cofre" : "Pendente no Cofre"}
+                </span>
+                <Link
+                  to="/workspace/configuracoes/integracoes"
+                  search={{ tab: "growth_pixels" }}
+                  className="text-xs font-semibold text-primary hover:underline shrink-0"
+                >
+                  Configurar
+                </Link>
+              </div>
               <span className="text-xs text-muted-foreground block">
-                Dispara generate_lead e qualificação do CRM pelo servidor.
+                Gerenciado no Hub de Integrações. Dispara generate_lead pelo servidor.
               </span>
             </div>
 

@@ -11,6 +11,7 @@ import {
   type AppSurfaceStyle,
   type AppThemeConfig,
 } from "@/features/branded-app/model/app-document.schema";
+import { getDesignPackById } from "@/features/branded-app/theme/design-packs";
 import type {
   AppBottomNavStyle,
   AppHeaderStyle,
@@ -420,33 +421,39 @@ export function resolveRuntimeAppThemeTokens(
   brandKit?: BrandedAppBrandKitSummaryDTO | null,
 ): ResolvedBrandedAppThemeState {
   const settings = (appConfig.settings || {}) as Record<string, any>;
+  const designPack = getDesignPackById(settings.designPackId || settings.themeId);
   const wixPreset = getWixVisualThemeById(settings.themeId);
   const curatedPreset = getCuratedPaletteById(settings.themeId);
   const preset = curatedPreset || wixPreset;
 
   const themeColor =
     (typeof appConfig.theme_color === "string" && appConfig.theme_color.trim()) ||
+    designPack?.primaryColor ||
     preset?.primary ||
     brandKit?.primaryColor ||
     TOKEN_HEX.neutral900;
   const backgroundColor =
     (typeof appConfig.background_color === "string" && appConfig.background_color.trim()) ||
+    designPack?.backgroundColor ||
     preset?.background ||
     brandKit?.backgroundColor ||
     TOKEN_HEX.white;
   const isDarkSurface = isDarkHexColor(backgroundColor);
   const textColor =
     (typeof settings.textColor === "string" && settings.textColor.trim()) ||
+    designPack?.textColor ||
     preset?.text ||
     brandKit?.textColor ||
     getContrastingForegroundHex(backgroundColor);
   const headingFont =
     (typeof settings.themeHeadingFont === "string" && settings.themeHeadingFont.trim()) ||
+    designPack?.headingFont ||
     preset?.headingFont ||
     brandKit?.headingFont?.trim() ||
     "";
   const bodyFont =
     (typeof settings.themeBodyFont === "string" && settings.themeBodyFont.trim()) ||
+    designPack?.bodyFont ||
     preset?.bodyFont ||
     brandKit?.bodyFont?.trim() ||
     "";
@@ -463,8 +470,10 @@ export function resolveRuntimeAppThemeTokens(
   const borderRadius =
     typeof settings.themeBorderRadius === "string" && settings.themeBorderRadius.trim()
       ? settings.themeBorderRadius.trim()
-      : preset?.borderRadius || "0.75rem";
-  const rawSurface = String(settings.themeSurfaceStyle || preset?.surfaceStyle || "clean").trim();
+      : designPack?.borderRadius || preset?.borderRadius || "0.75rem";
+  const rawSurface = String(
+    settings.themeSurfaceStyle || designPack?.surfaceStyle || preset?.surfaceStyle || "clean",
+  ).trim();
   const surfaceStyle: AppSurfaceStyle =
     rawSurface === "flat" ||
     rawSurface === "clean" ||

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { CANONICAL_CVC_MENU_ITEMS } from "@/components/tourism/cvc-navigation-dock";
+import { CANONICAL_CVC_MENU_ITEMS } from "@/components/tourism/tourism-navigation-dock";
 import { ensureCanonicalSurfaces, type MarketplaceSurfaceDTO } from "@/services/surface-cms.functions";
 
 describe("Vitrine Turismo: Redesign iFood/Decolar + CVC + VOLL Corporativo", () => {

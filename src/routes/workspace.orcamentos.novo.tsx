@@ -241,6 +241,7 @@ function NovoOrcamentoTravelosPage({
 
  // 4. Roteiro Dia a Dia (Itinerário)
  const [itinerary, setItinerary] = useState<ItineraryDayDTO[]>([]);
+ const [itineraryEditorView, setItineraryEditorView] = useState<"table" | "cards">("table");
 
  // 5. Precificação & Condições Financeiras (Integer Cents)
  const [currency, setCurrency] = useState<"BRL" | "USD" | "EUR">("BRL");
@@ -1425,12 +1426,34 @@ function NovoOrcamentoTravelosPage({
 
  {/* ─── ABA 4: ROTEIRO DIA A DIA ─── */}
  <TabsContent value="roteiro" className="space-y-4">
- <div className="flex items-center justify-between">
+ <div className="flex flex-wrap items-center justify-between gap-3">
  <div>
  <h3 className="text-base font-bold text-foreground">Roteiro da Viagem</h3>
- <p className="text-xs text-muted-foreground">Monte o cronograma diário com fotos dos pontos turísticos e atividades.</p>
+ <p className="text-xs text-muted-foreground">Monte o cronograma diário em tabela avançada ou cartões com fotos.</p>
  </div>
- <div className="flex items-center gap-2">
+ <div className="flex flex-wrap items-center gap-2">
+ <div className="flex items-center gap-1 p-1 rounded-lg bg-muted/60 shrink-0">
+ <button
+ type="button"
+ onClick={() => setItineraryEditorView("table")}
+ className={cn(
+ "px-3 h-9 rounded-lg text-xs font-semibold cursor-pointer",
+ itineraryEditorView === "table" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground",
+ )}
+ >
+ Tabela
+ </button>
+ <button
+ type="button"
+ onClick={() => setItineraryEditorView("cards")}
+ className={cn(
+ "px-3 h-9 rounded-lg text-xs font-semibold cursor-pointer",
+ itineraryEditorView === "cards" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground",
+ )}
+ >
+ Cards
+ </button>
+ </div>
  {selectedCanonicalDest && (
  <Button
  type="button"
@@ -1449,6 +1472,103 @@ function NovoOrcamentoTravelosPage({
  </div>
  </div>
 
+ {itineraryEditorView === "table" ? (
+ <div className="overflow-x-auto scroll-area-table rounded-lg border border-border bg-card">
+ <table className="w-full text-xs text-left border-collapse">
+ <thead className="bg-muted/40 border-b border-border text-muted-foreground uppercase tracking-wider">
+ <tr>
+ <th className="px-3 py-3 font-semibold whitespace-nowrap w-20">Dia</th>
+ <th className="px-3 py-3 font-semibold min-w-52">Título do Dia</th>
+ <th className="px-3 py-3 font-semibold min-w-64">Descrição / Atividades</th>
+ <th className="px-3 py-3 font-semibold text-right w-28">Ações</th>
+ </tr>
+ </thead>
+ <tbody className="divide-y divide-border/60">
+ {itinerary.map((day, idx) => (
+ <tr key={day.id} className="align-top hover:bg-muted/20">
+ <td className="px-3 py-3 whitespace-nowrap">
+ <Badge variant="outline" className="text-xs font-mono font-bold">
+ Dia {idx + 1}
+ </Badge>
+ </td>
+ <td className="px-3 py-3">
+ <Input
+ value={day.title}
+ onChange={(e) => {
+ const val = e.target.value;
+ setItinerary((prev) => prev.map((d) => (d.id === day.id ? { ...d, title: val } : d)));
+ }}
+ placeholder="Ex: Chegada & City Tour"
+ className="h-9 rounded-lg text-xs font-semibold"
+ />
+ </td>
+ <td className="px-3 py-3">
+ <Textarea
+ value={day.description}
+ onChange={(e) => {
+ const val = e.target.value;
+ setItinerary((prev) => prev.map((d) => (d.id === day.id ? { ...d, description: val } : d)));
+ }}
+ placeholder="Horários, paradas, atividades e dicas..."
+ className="rounded-lg text-xs min-h-14"
+ />
+ </td>
+ <td className="px-3 py-3 text-right whitespace-nowrap">
+ <div className="inline-flex items-center gap-1">
+ <Button
+ type="button"
+ variant="ghost"
+ size="icon"
+ disabled={idx === 0}
+ aria-label={`Mover Dia ${idx + 1} para cima`}
+ onClick={() =>
+ setItinerary((prev) => {
+ const next = [...prev];
+ [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+ return next;
+ })
+ }
+ className="size-8 rounded-lg"
+ >
+ ↑
+ </Button>
+ <Button
+ type="button"
+ variant="ghost"
+ size="icon"
+ disabled={idx === itinerary.length - 1}
+ aria-label={`Mover Dia ${idx + 1} para baixo`}
+ onClick={() =>
+ setItinerary((prev) => {
+ const next = [...prev];
+ [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+ return next;
+ })
+ }
+ className="size-8 rounded-lg"
+ >
+ ↓
+ </Button>
+ {itinerary.length > 1 && (
+ <Button
+ type="button"
+ onClick={() => setItinerary((prev) => prev.filter((d) => d.id !== day.id))}
+ variant="ghost"
+ size="icon"
+ aria-label={`Remover Dia ${idx + 1}`}
+ className="size-8 text-destructive hover:bg-destructive/10 rounded-lg"
+ >
+ <Trash2 className="size-3.5" />
+ </Button>
+ )}
+ </div>
+ </td>
+ </tr>
+ ))}
+ </tbody>
+ </table>
+ </div>
+ ) : (
  <div className="space-y-3">
  {itinerary.map((day, idx) => (
  <div key={day.id} className="p-5 rounded-lg bg-card border border-border/80 space-y-3">
@@ -1532,6 +1652,7 @@ function NovoOrcamentoTravelosPage({
  </div>
  ))}
  </div>
+ )}
  </TabsContent>
 
  {/* ─── ABA 5: FINANCEIRO & LÂMINA ─── */}

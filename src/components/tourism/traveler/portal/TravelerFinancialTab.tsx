@@ -1,4 +1,5 @@
-import { Copy, CreditCard, Download, ExternalLink, Upload } from "lucide-react";
+import { Copy, CreditCard, Download, ExternalLink, QrCode, Upload } from "lucide-react";
+import { generateQrCodeDataUri } from "@/lib/qr-code";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,10 +8,7 @@ import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
 import type { TripInstallmentBoletoDTO } from "@/services/travel-ecosystem-engines.functions";
 import { TripPaymentReceiptCard } from "@/components/turismo/trip-payment-receipt-card";
-import {
-  PenaltyMiniTimer,
-  type SectionPolicyPayload,
-} from "@/components/turismo/trip-policies-and-penalty-modal";
+import { type SectionPolicyPayload } from "@/components/turismo/trip-policies-and-penalty-modal";
 import {
   formatPortalDateBr,
   toSafePortalHref,
@@ -51,6 +49,15 @@ export function TravelerFinancialTab({
     totalTripCents > 0
       ? Math.min(100, Math.round((totalPaidCents / totalTripCents) * 100))
       : 0;
+  const isFullyPaid = totalTripCents > 0 && pendingCents <= 0 && installments.length > 0;
+  const paymentMethodLabel = (() => {
+    const method = String(trip?.financial_details?.payment_method || "").toLowerCase();
+    if (method.includes("pix")) return "PIX";
+    if (method.includes("boleto") || method.includes("carne") || method.includes("carnê")) return "Boleto / Carnê";
+    if (method.includes("card") || method.includes("cart")) return "Cartão";
+    if (method.includes("hybrid") || method.includes("hibr")) return "Pagamento Híbrido";
+    return installments.length > 1 ? "Parcelado / Carnê" : null;
+  })();
 
   return (
     <div className="space-y-6">
@@ -71,9 +78,16 @@ export function TravelerFinancialTab({
             </div>
           </div>
 
-          <Badge variant="secondary" className="text-xs font-mono tabular-nums">
-            {paidPercent}% liquidado
-          </Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            {paymentMethodLabel && (
+              <Badge variant="outline" className="text-xs font-semibold">
+                {paymentMethodLabel}
+              </Badge>
+            )}
+            <Badge variant={isFullyPaid ? "default" : "secondary"} className="text-xs font-mono tabular-nums">
+              {isFullyPaid ? "Quitado" : `${paidPercent}% liquidado`}
+            </Badge>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -110,28 +124,8 @@ export function TravelerFinancialTab({
         totalTripCents={totalTripCents}
       />
 
-      <PenaltyMiniTimer
-        tiers={trip?.tariff_rules?.penalty_tiers}
-        agencyPenaltyPct={trip?.tariff_rules?.agency_penalty_pct ?? 30}
-        totalPackageCents={totalTripCents}
-        onSimulateCancel={() =>
-          onOpenCancelSimulator({
-            category: "general",
-            title: "Simulador de Cancelamento e Multas",
-            subtitle: destination,
-            summaryText: cancellationRulesText,
-            fullText: trip?.tariff_rules?.general_operator_policies || null,
-            penaltyTiers: trip?.tariff_rules?.penalty_tiers || null,
-            totalPackageCents: totalTripCents,
-            departureDate: trip?.travel_start_date,
-            issuedAt: trip?.created_at,
-            cancellationDeadline: trip?.tariff_rules?.cancellation_deadline || null,
-            agencyPenaltyPct: trip?.tariff_rules?.agency_penalty_pct ?? 30,
-          })
-        }
-      />
-
-      {/* 2. ENVIO DE COMPROVANTE COM AUTO-MATCH OCR */}
+      {/* 2. ENVIO DE COMPROVANTE COM AUTO-MATCH OCR (oculto se totalmente quitado) */}
+      {!isFullyPaid && (
       <section className="rounded-2xl border border-border bg-card p-5 sm:p-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -187,6 +181,7 @@ export function TravelerFinancialTab({
           </div>
         </div>
       </section>
+      )}
 
       {/* 3. PARCELAS E BOLETOS */}
       {installments.length > 0 && (
@@ -221,9 +216,53 @@ export function TravelerFinancialTab({
                     Vencimento: {formatPortalDateBr(inst.dueDate)} · Valor:{" "}
                     <strong className="text-foreground">{formatMoney(inst.amountCents)}</strong>
                   </p>
+                  {inst.pixCopiaECola && inst.status !== "reconciled" && (
+                    <div className="pt-2 flex items-center gap-3">
+                      <img
+                        src={generateQrCodeDataUri(inst.pixCopiaECola)}
+                        alt={`QR Code PIX da parcela ${inst.installmentNumber}`}
+                        className="size-16 rounded-lg bg-background p-1 shrink-0"
+                      />
+                      <span className="text-2xs text-muted-foreground break-words">
+                        Escaneie o QR Code ou toque em Copiar PIX para pagar instantaneamente.
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {inst.pixCopiaECola && (
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      onClick={() => {
+                        navigator.clipboard.writeText(inst.pixCopiaECola || "");
+                        toast.success("Código PIX Copia e Cola copiado.");
+                      }}
+                      className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer"
+                    >
+                      <QrCode className="size-4" />
+                      <span>Copiar PIX</span>
+                    </Button>
+                  )}
+                  {toSafePortalHref(inst.externalPaymentLink) && (
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2"
+                    >
+                      <a
+                        href={toSafePortalHref(inst.externalPaymentLink)!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <ExternalLink className="size-4" />
+                        <span>Pagar Agora</span>
+                      </a>
+                    </Button>
+                  )}
                   {toSafePortalHref(inst.boletoPdfUrl) && (
                     <Button
                       asChild

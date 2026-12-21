@@ -582,10 +582,20 @@ export const getPublicGiftClaimByToken = createServerFn({ method: "GET" })
       .maybeSingle();
     if (error || !alloc) return null;
 
-    const [{ data: store }, campaigns] = await Promise.all([
-      supabase.from("stores").select("id, name, logo_url, brand_color, whatsapp_phone").eq("id", alloc.store_id).maybeSingle(),
+    const [{ data: rawStore }, campaigns] = await Promise.all([
+      supabase.from("stores").select("id, name, logo_url, phone, settings").eq("id", alloc.store_id).maybeSingle(),
       alloc.campaign_id ? loadStoreCampaignsWithTiers(supabase, alloc.store_id) : Promise.resolve([]),
     ]);
+    const rawSettings = (rawStore?.settings && typeof rawStore.settings === "object" ? rawStore.settings : {}) as Record<string, any>;
+    const store = rawStore
+      ? {
+          id: rawStore.id,
+          name: rawStore.name,
+          logo_url: rawStore.logo_url,
+          brand_color: (rawSettings.brand_color || rawSettings.primary_color || null) as string | null,
+          whatsapp_phone: (rawStore.phone || rawSettings.whatsapp_phone || rawSettings.contact_whatsapp || null) as string | null,
+        }
+      : null;
 
     const campaign = campaigns.find((c) => c.id === alloc.campaign_id) || null;
     const evaluation = campaign

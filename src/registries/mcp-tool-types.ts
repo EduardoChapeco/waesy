@@ -30,7 +30,11 @@ export type McpModuleType =
   | "tasks"
   | "email"
   | "corporate_email"
-  | "builder";
+  | "builder"
+  | "editorial_studio"
+  | "forms"
+  | "sponsors"
+  | "affiliates";
 
 export interface McpExecutionContext {
   supabase: any;

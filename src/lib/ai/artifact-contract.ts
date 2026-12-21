@@ -104,7 +104,7 @@ const ARTIFACT_CAPABILITY_TABLE: Record<ChatArtifactType, ArtifactCapabilityDesc
   omnibuilder: { ...DEFAULT_CAPABILITY, type: "omnibuilder", labelPt: "Projeto Builder", canPreviewHtml: true, canPreviewSandbox: true, canOpenOmniEditor: true },
   builder_bridge: { ...DEFAULT_CAPABILITY, type: "builder_bridge", labelPt: "Builder", canPreviewHtml: true, canPreviewSandbox: true, canOpenOmniEditor: true },
   code: { ...DEFAULT_CAPABILITY, type: "code", labelPt: "Codigo", canPreviewSandbox: true },
-  creative_post: { ...DEFAULT_CAPABILITY, type: "creative_post", labelPt: "Arte Canva", canExportPng: true, canExportPdf: true, canOpenCarouselStudio: true },
+  creative_post: { ...DEFAULT_CAPABILITY, type: "creative_post", labelPt: "Arte Criativa", canExportPng: true, canExportPdf: true, canOpenCarouselStudio: true },
   social_post: { ...DEFAULT_CAPABILITY, type: "social_post", labelPt: "Post Social", canExportPng: true, canExportPdf: true, canOpenCarouselStudio: true },
   carousel: { ...DEFAULT_CAPABILITY, type: "carousel", labelPt: "Carrossel", canExportPng: true, canExportPdf: true, canOpenCarouselStudio: true },
   motion_video: { ...DEFAULT_CAPABILITY, type: "motion_video", labelPt: "Video Motion", canExportPng: true },

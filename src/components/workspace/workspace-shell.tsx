@@ -773,10 +773,8 @@ export function WorkspaceShell({
                             return;
                           }
                           setSelectedPillarId(pillar.id);
-                          if (!isSubSidebarOpen) {
-                            setIsSubSidebarOpen(true);
-                          }
-                          if (!isRouteInPillar && pillar.defaultPath) {
+                          setIsSubSidebarOpen(true);
+                          if (pillar.items.length === 1 && !isRouteInPillar && pillar.defaultPath) {
                             const defaultItem = pillar.items.find((i) => i.path === pillar.defaultPath);
                             if (defaultItem?.externalNewTab && typeof window !== "undefined") {
                               window.open(pillar.defaultPath, "_blank", "noopener,noreferrer");

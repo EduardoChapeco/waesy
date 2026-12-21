@@ -14,11 +14,19 @@ type ApprovalRow = {
   action_tier?: string | null;
   target_ref?: string | null;
   payload: Record<string, unknown>;
-  status: "pending" | "approved" | "rejected" | "expired" | "failed";
+  status: "pending" | "awaiting_approval" | "approved" | "rejected" | "expired" | "failed" | "consumed";
   requested_at: string;
   expires_at: string;
   store_id: string | null;
   user_id: string;
+};
+
+const TIER_LABELS: Record<string, string> = {
+  EXTERNAL_WRITE: "Escrita externa",
+  FINANCIAL: "Financeiro",
+  IRREVERSIBLE: "Irreversível",
+  WRITE: "Escrita",
+  READ: "Leitura",
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -97,6 +105,7 @@ export function CopilotApprovalPanel({ currentUserId }: { currentUserId?: string
   const [reviewingId, setReviewingId] = useState<string | null>(null);
   const [rejectReasons, setRejectReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const [lastFeedback, setLastFeedback] = useState<string | null>(null);
 
   const loadApprovals = useCallback(async () => {
     if (!currentUserId) {
@@ -149,10 +158,17 @@ export function CopilotApprovalPanel({ currentUserId }: { currentUserId?: string
       });
       if (result.status === "rejected") {
         setApprovals((previous) => previous.filter((item) => item.id !== approvalId));
+        setLastFeedback("Solicitação rejeitada. Nenhuma ação foi executada.");
       } else if (result.status === "approved") {
         setApprovals((previous) => previous.filter((item) => item.id !== approvalId));
+        setLastFeedback("Ação aprovada e encaminhada para execução.");
+      } else if (result.status === "failed") {
+        setError("A aprovação foi processada, mas a execução falhou.");
+        await loadApprovals();
       }
-      setError(null);
+      if (result.status !== "failed") {
+        setError(null);
+      }
     } catch (reviewError) {
       setError(reviewError instanceof Error ? reviewError.message : "Não foi possível revisar a aprovação.");
       await loadApprovals();
@@ -161,43 +177,86 @@ export function CopilotApprovalPanel({ currentUserId }: { currentUserId?: string
     }
   };
 
-  if (!currentUserId || approvals.length === 0) return null;
+  if (!currentUserId || (approvals.length === 0 && !error && !lastFeedback)) return null;
 
   return (
     <section aria-label="Aprovações pendentes do Assessor" className="mx-auto w-full max-w-3xl rounded-lg border border-warning/30 bg-warning/5 p-3 shadow-xs">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-2">
-          <div className="mt-1 rounded-md bg-warning/15 p-2 text-warning-strong ">
+          <div className="mt-1 rounded-md bg-warning/15 p-2 text-warning-strong">
             <ShieldCheck className="size-4" />
           </div>
           <div>
             <h2 className="text-xs font-bold text-foreground">Revisão humana necessária</h2>
-            <p className="mt-1 text-2xs text-muted-foreground">{pendingCountLabel}. Nenhuma ação externa será executada sem confirmação.</p>
+            <p className="mt-1 text-2xs text-muted-foreground">
+              {approvals.length > 0
+                ? `${pendingCountLabel}. Nenhuma ação externa será executada sem confirmação.`
+                : error
+                  ? "Falha ao consultar aprovações pendentes."
+                  : "Fila de aprovações atualizada."}
+            </p>
           </div>
         </div>
         {loading && <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />}
       </div>
 
+      {lastFeedback && !error && (
+        <div role="status" className="mt-3 flex items-center justify-between gap-2 rounded-md border border-success/30 bg-success/5 p-2 text-2xs text-success">
+          <span>{lastFeedback}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setLastFeedback(null)} className="h-11 min-h-11 px-2 text-2xs">
+            Fechar
+          </Button>
+        </div>
+      )}
+
       {error && (
-        <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-2xs text-destructive">
-          <AlertTriangle className="mt-1 size-4 shrink-0" />
-          <span>{error}</span>
+        <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-2xs text-destructive">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-1 size-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void loadApprovals()}
+            disabled={loading}
+            className="h-11 min-h-11 px-3 text-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Tentar novamente
+          </Button>
         </div>
       )}
 
       <div className="mt-3 space-y-2">
-        {approvals.map((approval) => (
+        {approvals.map((approval) => {
+          const isExpired = new Date(approval.expires_at).getTime() <= Date.now();
+          const tierLabel = approval.action_tier ? TIER_LABELS[approval.action_tier] || approval.action_tier : null;
+          return (
           <article key={approval.id} className="rounded-lg border border-border/70 bg-background/80 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-xs font-semibold text-foreground">{getActionLabel(approval.action_type, approval.tool_name)}</h3>
-                <Badge variant="outline" className="text-2xs">Pendente</Badge>
+                <Badge variant="outline" className="text-2xs">
+                  {approval.status === "awaiting_approval" ? "Aguardando" : "Pendente"}
+                </Badge>
+                {tierLabel && (
+                  <Badge variant="outline" className="text-2xs border-warning/40 text-warning-strong">
+                    {tierLabel}
+                  </Badge>
+                )}
               </div>
-              <span className={cn("inline-flex items-center gap-1 text-2xs", new Date(approval.expires_at).getTime() <= Date.now() ? "text-destructive" : "text-muted-foreground")}>
+              <span className={cn("inline-flex items-center gap-1 text-2xs", isExpired ? "text-destructive" : "text-muted-foreground")}>
                 <Clock3 className="size-4" />
                 {formatRemaining(approval.expires_at)}
               </span>
             </div>
+
+            {approval.target_ref && (
+              <p className="mt-1 text-2xs text-muted-foreground break-all">
+                Alvo: <span className="font-mono text-foreground">{approval.target_ref}</span>
+              </p>
+            )}
 
             <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2">
               {summarizePayload(approval.payload).map((item) => (
@@ -217,16 +276,17 @@ export function CopilotApprovalPanel({ currentUserId }: { currentUserId?: string
                 className="h-11 text-2xs sm:max-w-xs"
                 aria-label="Motivo da rejeição"
               />
-              <Button type="button" variant="outline" size="sm" disabled={reviewingId === approval.id} onClick={() => void review(approval.id, "reject")} className="h-11 gap-1 text-2xs text-destructive hover:bg-destructive/10">
+              <Button type="button" variant="outline" size="sm" disabled={reviewingId === approval.id} onClick={() => void review(approval.id, "reject")} className="h-11 gap-1 text-2xs text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 <X className="size-4" /> Rejeitar
               </Button>
-              <Button type="button" size="sm" disabled={reviewingId === approval.id} onClick={() => void review(approval.id, "approve")} className="h-11 gap-1 text-2xs">
-                {reviewingId === approval.id ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
-                Aprovar e executar
+              <Button type="button" size="sm" disabled={reviewingId === approval.id || isExpired} onClick={() => void review(approval.id, "approve")} className="h-11 gap-1 text-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                {reviewingId === approval.id ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Check className="size-4" />}
+                {isExpired ? "Expirada" : "Aprovar e executar"}
               </Button>
             </div>
           </article>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

@@ -223,6 +223,7 @@ function NovoAnuncioPage() {
  target_radius_km: radiusKm,
  daily_budget_cents: dailyCents,
  total_budget_cents: totalCents,
+ idempotency_key: `novo_${title.trim().slice(0, 24)}_${totalCents}_${dailyCents}_${Math.floor(Date.now() / 60000)}`,
  },
  });
 
@@ -559,7 +560,7 @@ function NovoAnuncioPage() {
  {/* Card de Projeções de Impacto */}
  <div className="bg-card rounded-lg p-5 space-y-4 border border-border/40">
  <div className="flex items-center gap-2">
- <TrendingUp className="size-4 text-emerald-500" />
+ <TrendingUp className="size-4 text-primary" />
  <h3 className="text-xs font-bold text-foreground">Estimativa de Performance</h3>
  </div>
 
@@ -659,7 +660,7 @@ function NovoAnuncioPage() {
  >
  {objective === "whatsapp_leads" && (
  <>
- <MessageCircle className="size-4 text-emerald-500" />
+ <MessageCircle className="size-4 text-primary" />
  <span>Conversar no WhatsApp</span>
  </>
  )}

@@ -25,9 +25,10 @@ import { extractIdentityDocumentOcr } from "@/services/multimodal-ocr.functions"
 import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
 import { listStoreSalesAgentsFn } from "@/services/travel-commissions-unified.functions";
 import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
-import { releaseTripVouchersToTraveler, createExtraTourVoucherForTrip, deleteTripVoucherById } from "@/services/travel-vouchers.functions";
+import { releaseTripVouchersToTraveler, toggleVoucherClientReleaseFn, createExtraTourVoucherForTrip, deleteTripVoucherById } from "@/services/travel-vouchers.functions";
 import { TripOperationalStructureEditor, TripOfficialDocumentsPanel } from "@/components/tourism/trips/trip-post-sale-editors";
 import { TripContractorsPanel } from "@/components/tourism/trips/trip-contractors-panel";
+import { SourceGiftsPanel } from "@/components/gifts/source-gifts-panel";
 import { MediaGalleryField } from "@/components/ui/media-gallery-field";
 import { ImageUpload } from "@/components/ui/image-upload";
 import { Switch } from "@/components/ui/switch";
@@ -292,6 +293,10 @@ function WorkspaceTripDetailPage() {
     hide_group_album: boolean;
     hide_vouchers: boolean;
     hide_visas: boolean;
+    hide_contracts: boolean;
+    hide_cancel_request: boolean;
+    hide_reaccommodation: boolean;
+    hide_memories_feed: boolean;
   }>({
     hide_financial: Boolean(initialPortalContent.visibility?.hide_financial),
     hide_pre_boarding: Boolean(initialPortalContent.visibility?.hide_pre_boarding),
@@ -300,6 +305,10 @@ function WorkspaceTripDetailPage() {
     hide_group_album: Boolean(initialPortalContent.visibility?.hide_group_album),
     hide_vouchers: Boolean(initialPortalContent.visibility?.hide_vouchers),
     hide_visas: Boolean(initialPortalContent.visibility?.hide_visas),
+    hide_contracts: Boolean(initialPortalContent.visibility?.hide_contracts),
+    hide_cancel_request: Boolean(initialPortalContent.visibility?.hide_cancel_request),
+    hide_reaccommodation: Boolean(initialPortalContent.visibility?.hide_reaccommodation),
+    hide_memories_feed: Boolean(initialPortalContent.visibility?.hide_memories_feed),
   });
   const [portalToken, setPortalToken] = useState<string>(String(initialPortalContent.public_token || ""));
   const [portalProcedures, setPortalProcedures] = useState<any[]>(
@@ -1714,7 +1723,28 @@ function WorkspaceTripDetailPage() {
               </Badge>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {aggregate.vouchers.length > 0 && (
+                <Button
+                  type="button"
+                  variant="default"
+                  onClick={async () => {
+                    try {
+                      await releaseTripVouchersToTraveler({ data: { tripId: trip.id } });
+                      const refreshed = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+                      if (refreshed) setAggregate(refreshed);
+                      toast.success("Vouchers liberados no App do Cliente.");
+                    } catch (err: any) {
+                      toast.error(err?.message || "Erro ao liberar vouchers.");
+                    }
+                  }}
+                  className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <CheckCircle2 className="size-4" />
+                  <span>Liberar no App</span>
+                </Button>
+              )}
+
               <Button
                 type="button"
                 variant="outline"
@@ -1846,6 +1876,51 @@ function WorkspaceTripDetailPage() {
                   </button>
                 );
               })}
+              {activeVoucher?.id && (
+                <Button
+                  type="button"
+                  variant={
+                    (activeVoucher as any).is_released_to_client ||
+                    (Array.isArray((trip as any).portal_content?.released_voucher_ids) &&
+                      (trip as any).portal_content.released_voucher_ids.includes(String(activeVoucher.id)))
+                      ? "secondary"
+                      : "outline"
+                  }
+                  size="sm"
+                  onClick={async () => {
+                    const currentReleased = Boolean(
+                      (activeVoucher as any).is_released_to_client ||
+                        (Array.isArray((trip as any).portal_content?.released_voucher_ids) &&
+                          (trip as any).portal_content.released_voucher_ids.includes(String(activeVoucher.id))),
+                    );
+                    try {
+                      await toggleVoucherClientReleaseFn({
+                        data: {
+                          voucherId: activeVoucher.id,
+                          sourceTable: (activeVoucher as any).source_table === "travel_vouchers" ? "travel_vouchers" : "tourism_vouchers",
+                          tripId: trip.id,
+                          released: !currentReleased,
+                          storeId: trip.store_id,
+                        },
+                      });
+                      const refreshed = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+                      if (refreshed) setAggregate(refreshed);
+                      toast.success(!currentReleased ? "Voucher liberado no App do Cliente." : "Voucher ocultado do App do Cliente.");
+                    } catch (err: any) {
+                      toast.error(err?.message || "Erro ao alterar liberação.");
+                    }
+                  }}
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer"
+                >
+                  <span>
+                    {(activeVoucher as any).is_released_to_client ||
+                    (Array.isArray((trip as any).portal_content?.released_voucher_ids) &&
+                      (trip as any).portal_content.released_voucher_ids.includes(String(activeVoucher.id)))
+                      ? "Liberado · Ocultar"
+                      : "Bloqueado · Liberar"}
+                  </span>
+                </Button>
+              )}
               {activeVoucher?.public_token && (
                 <a
                   href={`/voucher/${activeVoucher.public_token}`}
@@ -1904,6 +1979,15 @@ function WorkspaceTripDetailPage() {
               />
             </CanvasArtboard>
           </div>
+
+          <SourceGiftsPanel
+            sourceType="tourism_trip"
+            sourceId={trip.id}
+            sourceReference={trip.trip_number || trip.title}
+            customerName={trip.client_name || null}
+            customerPhone={trip.client_whatsapp || null}
+            customerEmail={trip.client_email || null}
+          />
         </div>
       )}
 
@@ -2905,7 +2989,28 @@ function WorkspaceTripDetailPage() {
                 Portal do Viajante
               </h2>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {aggregate.vouchers.length > 0 && (
+                <Button
+                  type="button"
+                  variant="default"
+                  onClick={async () => {
+                    try {
+                      await releaseTripVouchersToTraveler({ data: { tripId: trip.id } });
+                      const refreshed = await getTripAggregate({ data: { tripId: trip.id } }).catch(() => null);
+                      if (refreshed) setAggregate(refreshed);
+                      toast.success("Vouchers liberados no App do Cliente.");
+                    } catch (err: any) {
+                      toast.error(err?.message || "Erro ao liberar vouchers.");
+                    }
+                  }}
+                  className="rounded-lg text-xs font-semibold gap-2 h-11 min-h-11 px-3 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <CheckCircle2 className="size-4" />
+                  <span>Liberar no App</span>
+                </Button>
+              )}
+
               <Button
                 type="button"
                 variant="outline"
@@ -3019,6 +3124,10 @@ function WorkspaceTripDetailPage() {
                 { key: "hide_itinerary", label: "Roteiro & Mapa Curado" },
                 { key: "hide_support", label: "Suporte, Tickets & Chat 24h" },
                 { key: "hide_group_album", label: "Memórias & Álbum do Grupo" },
+                { key: "hide_memories_feed", label: "Feed Privado de Memórias" },
+                { key: "hide_contracts", label: "Contratos & Assinaturas" },
+                { key: "hide_reaccommodation", label: "Simulação de Remarcação" },
+                { key: "hide_cancel_request", label: "Simular / Solicitar Cancelamento" },
               ] as const).map((item) => (
                 <div
                   key={item.key}
@@ -3148,9 +3257,9 @@ function WorkspaceTripDetailPage() {
                           </SelectContent>
                         </Select>
 
-                        <label className="h-11 min-h-11 px-3 rounded-lg border border-border bg-muted/40 hover:bg-muted inline-flex items-center gap-2 text-xs font-semibold cursor-pointer">
+                        <label className="h-11 min-h-11 px-3 rounded-lg border border-border bg-muted/40 hover:bg-muted inline-flex items-center gap-2 text-xs font-semibold cursor-pointer focus-within:ring-2 focus-within:ring-primary">
                           {scanningProcId === proc.id ? (
-                            <Loader2 className="size-3.5 animate-spin" />
+                            <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
                           ) : (
                             <ScanLine className="size-3.5 text-primary" />
                           )}
@@ -3158,7 +3267,7 @@ function WorkspaceTripDetailPage() {
                           <input
                             type="file"
                             accept="image/*,application/pdf"
-                            className="hidden"
+                            className="sr-only"
                             onChange={async (e) => {
                               const file = e.target.files?.[0];
                               if (!file) return;

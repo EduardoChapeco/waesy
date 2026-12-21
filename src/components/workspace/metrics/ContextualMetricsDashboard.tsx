@@ -149,7 +149,7 @@ export function ContextualMetricsDashboard({
                 key={opt.days}
                 type="button"
                 onClick={() => setPeriodDays(opt.days)}
-                className={`px-3 h-9 sm:h-8 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   periodDays === opt.days
                     ? "bg-background text-foreground shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
@@ -166,16 +166,16 @@ export function ContextualMetricsDashboard({
             onClick={() => refetch()}
             disabled={isFetching}
             aria-label="Atualizar métricas"
-            className="size-11 sm:size-9 rounded-xl"
+            className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-0 sm:min-w-0 rounded-xl"
           >
-            <RefreshCw className={`size-4 ${isFetching ? "animate-spin" : ""}`} />
+            <RefreshCw className={`size-4 ${isFetching ? "animate-spin motion-reduce:animate-none" : ""}`} />
           </Button>
           {showFullPageLink && (
             <Button
               asChild
               variant="outline"
               size="sm"
-              className="h-11 sm:h-9 rounded-xl gap-1.5 text-xs font-semibold"
+              className="h-11 sm:h-9 rounded-xl gap-2 text-xs font-semibold"
             >
               <Link
                 to="/workspace/metricas"
@@ -218,11 +218,11 @@ export function ContextualMetricsDashboard({
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-semibold text-foreground">Evolução no período</span>
             <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-2">
                 <span className="size-2 rounded-full bg-primary inline-block" />
                 Entradas
               </span>
-              <span className="flex items-center gap-1.5">
+              <span className="flex items-center gap-2">
                 <span className="size-2 rounded-full bg-success inline-block" />
                 Concluídos
               </span>
@@ -299,7 +299,7 @@ export function ContextualMetricsDashboard({
                   </div>
                   <div className="h-2 rounded-full bg-muted overflow-hidden">
                     <div
-                      className="h-full rounded-full transition-all"
+                      className="h-full rounded-full"
                       style={{ width: `${Math.max(item.percent, 2)}%`, backgroundColor: item.color }}
                     />
                   </div>
@@ -319,7 +319,7 @@ export function ContextualMetricsDashboard({
                 <Link
                   key={alert.id}
                   to={alert.to as any}
-                  className="py-2.5 flex items-center justify-between gap-3 hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                  className="py-3 flex items-center justify-between gap-3 hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-foreground truncate">{alert.title}</p>
@@ -340,7 +340,7 @@ export function ContextualMetricsDashboard({
           ) : data.highlights.length > 0 ? (
             <div className="divide-y divide-border/50">
               {data.highlights.map((h) => (
-                <div key={h.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                <div key={h.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                   <div className="min-w-0">
                     <p className="font-semibold text-foreground truncate">{h.label}</p>
                     {h.subtitle && (
@@ -367,7 +367,7 @@ export function ContextualMetricsDashboard({
           <span className="text-sm font-semibold text-foreground block">{data.highlightsTitle}</span>
           <div className="divide-y divide-border/50">
             {data.highlights.map((h) => (
-              <div key={h.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+              <div key={h.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                 <div className="min-w-0">
                   <p className="font-semibold text-foreground truncate">{h.label}</p>
                   {h.subtitle && <p className="text-muted-foreground truncate">{h.subtitle}</p>}

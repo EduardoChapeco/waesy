@@ -259,7 +259,7 @@ export function GroupTourPassenger360Dialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl sm:rounded-xl p-6 bg-card border-border max-h-screen overflow-y-auto pt-safe-modal">
+      <DialogContent size="lg" className="sm:rounded-xl p-6 bg-card border-border max-h-screen overflow-y-auto pt-safe-modal">
         <DialogHeader className="space-y-2">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <DialogTitle className="text-base font-bold text-foreground">

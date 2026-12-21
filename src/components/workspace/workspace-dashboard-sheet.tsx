@@ -188,7 +188,7 @@ export function WorkspaceDashboardSheet({
                 asChild
                 variant="outline"
                 size="sm"
-                className="h-9 rounded-xl gap-1.5 text-xs font-semibold shrink-0"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-xl gap-2 text-xs font-semibold shrink-0"
               >
                 <Link
                   to="/workspace/metricas"

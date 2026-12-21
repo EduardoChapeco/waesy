@@ -331,6 +331,7 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
       expect(vitrinePillar, `Niche "${niche}" missing Vitrine & Marca supermodule`).toBeDefined();
       expect(vitrinePillar?.items.map((i) => i.path)).toContain("/workspace/marketing/vitrine");
       expect(vitrinePillar?.items.map((i) => i.path)).toContain("/workspace/marketing/brand-kit");
+      expect(vitrinePillar?.defaultPath).toBe("/workspace/marketing/vitrine");
     }
 
     const gastroCatalog = resolveWorkspaceNavigation({ niche: "gastronomy" }).find(

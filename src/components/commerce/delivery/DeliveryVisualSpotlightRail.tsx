@@ -1,7 +1,7 @@
 import React from "react";
 import { Link } from "@tanstack/react-router";
 import { CaretRight } from "@phosphor-icons/react";
-import { IFoodStoreFeedCard, type IFoodStoreCardData } from "./IFoodStoreFeedCard";
+import { IFoodStoreFeedCard, type IFoodStoreCardData } from "./DeliveryStoreFeedCard";
 import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
 import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
 import { cn } from "@/lib/utils";

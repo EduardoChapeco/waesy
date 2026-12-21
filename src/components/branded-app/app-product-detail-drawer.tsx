@@ -13,6 +13,7 @@ import {
 import { ProductQuickOrderDialog } from "@/components/commerce/product-quick-order-dialog";
 import { ProductAiSdrChat } from "@/components/commerce/product-ai-sdr-chat";
 import { EntityFormBindingsSlot } from "@/components/leads/entity-form-bindings-slot";
+import { verifyEntityFormGateServerFn } from "@/services/entity-form-bindings.functions";
 import { addToCart } from "@/services/cart.functions";
 import { useCartContext } from "@/lib/cart-context";
 import { formatMoney } from "@/lib/money";
@@ -43,6 +44,11 @@ export function AppProductDetailDrawer({
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [isAdding, setIsAdding] = useState(false);
   const [quickOrderOpen, setQuickOrderOpen] = useState(false);
+  const [formGateState, setFormGateState] = useState<{
+    blocked: boolean;
+    missingBindingIds: string[];
+    submissionIds: string[];
+  }>({ blocked: false, missingBindingIds: [], submissionIds: [] });
 
   const variants = useMemo(
     () => (Array.isArray(product?.variants) ? product.variants : []),
@@ -68,6 +74,7 @@ export function AppProductDetailDrawer({
     setSelectedValues({});
     setActiveImageIdx(0);
     setSelectedVariantId(variants[0]?.id ? String(variants[0].id) : null);
+    setFormGateState({ blocked: false, missingBindingIds: [], submissionIds: [] });
   }, [product?.id, open, variants]);
 
   if (!product) return null;
@@ -89,7 +96,35 @@ export function AppProductDetailDrawer({
   const unitPriceCents = basePrice + extraOptionCents;
   const totalPriceCents = unitPriceCents * quantity;
 
+  const ensureRequiredFormGate = async (): Promise<boolean> => {
+    if (formGateState.blocked) {
+      toast.error("Preencha o formulário obrigatório acima antes de prosseguir.");
+      return false;
+    }
+    if (product?.id && store?.id && formGateState.submissionIds.length > 0) {
+      try {
+        const gateCheck = await verifyEntityFormGateServerFn({
+          data: {
+            storeId: store.id,
+            entityKind: "product",
+            entityId: String(product.id),
+            submissionIds: formGateState.submissionIds,
+          },
+        });
+        if (!gateCheck.allowed) {
+          toast.error("Preencha o formulário obrigatório antes de prosseguir.");
+          return false;
+        }
+      } catch (err: any) {
+        toast.error(err?.message || "Falha ao validar formulário obrigatório.");
+        return false;
+      }
+    }
+    return true;
+  };
+
   const handleAddToCart = async () => {
+    if (!(await ensureRequiredFormGate())) return;
     if (modifierGroups.length > 0 && onRequestModifiers) {
       onOpenChange(false);
       onRequestModifiers(product);
@@ -325,6 +360,7 @@ export function AppProductDetailDrawer({
                   entityKind="product"
                   entityId={String(product.id)}
                   entityTitle={product.title}
+                  onGateStatusChange={setFormGateState}
                 />
               </div>
             )}
@@ -353,7 +389,12 @@ export function AppProductDetailDrawer({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setQuickOrderOpen(true)}
+                disabled={formGateState.blocked}
+                onClick={async () => {
+                  if (await ensureRequiredFormGate()) {
+                    setQuickOrderOpen(true);
+                  }
+                }}
                 className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Lightning className="size-4" weight="fill" />
@@ -362,7 +403,7 @@ export function AppProductDetailDrawer({
 
               <Button
                 type="button"
-                disabled={isAdding}
+                disabled={isAdding || formGateState.blocked}
                 onClick={handleAddToCart}
                 className="h-11 min-h-11 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >

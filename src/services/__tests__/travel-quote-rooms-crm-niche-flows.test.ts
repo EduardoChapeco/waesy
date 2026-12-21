@@ -408,7 +408,7 @@ describe("Zero Emojis, Zero AI Smell e Fluxos Principais dos 5 Nichos no App Ofi
 
     // tourism_cvc
     expect(rendererSrc).toContain("TourismDynamicSearchPanel");
-    expect(rendererSrc).toContain("CvcNavigationDock");
+    expect(rendererSrc).toContain("TourismNavigationDock");
     expect(rendererSrc).toContain("TourismPackageCard");
 
     // delivery_ifood

@@ -73,7 +73,7 @@ function WorkspaceContextualMetricsPage() {
       </div>
 
       {/* Seletor Horizontal de Módulos */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-waesy">
+      <div className="flex flex-wrap items-center gap-2 pb-1">
         {CONTEXTUAL_METRICS_MODULES.map((mod) => {
           const isActive = mod === module;
           return (
@@ -81,7 +81,7 @@ function WorkspaceContextualMetricsPage() {
               key={mod}
               type="button"
               onClick={() => navigate({ search: { module: mod, projectId: undefined } })}
-              className={`px-3.5 h-11 sm:h-9 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              className={`px-4 h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                 isActive
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted"

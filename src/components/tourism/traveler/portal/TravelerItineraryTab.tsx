@@ -1,10 +1,13 @@
 import { lazy, Suspense, useState } from "react";
 import {
+  Camera,
   Calendar,
   CheckCircle2,
   Clock,
   Compass,
   ExternalLink,
+  LayoutGrid,
+  List,
   MapPin,
   Sparkles,
 } from "lucide-react";
@@ -54,6 +57,7 @@ interface TravelerItineraryTabProps {
   portalTips: NormalizedPortalTip[];
   roadStops: any[];
   itineraryDays: any[];
+  onRegisterMemory?: (locationName: string, dayIndex?: number) => void;
 }
 
 export function TravelerItineraryTab({
@@ -63,6 +67,7 @@ export function TravelerItineraryTab({
   portalTips,
   roadStops,
   itineraryDays,
+  onRegisterMemory,
 }: TravelerItineraryTabProps) {
   const tours = Array.isArray(trip?.tours) ? trip.tours : [];
   const includes = Array.isArray(trip?.includes) ? trip.includes : [];
@@ -75,6 +80,7 @@ export function TravelerItineraryTab({
   const [isInitializingPlanner, setIsInitializingPlanner] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState<HydratedCanonicalPlaceDTO | null>(null);
   const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [itineraryViewMode, setItineraryViewMode] = useState<"table" | "cards">("table");
 
   const handleLoadGenuiGuide = async (forceResearch = false) => {
     if (!destination) return;
@@ -537,7 +543,7 @@ export function TravelerItineraryTab({
         </section>
       )}
 
-      {/* 6. ROTEIRO DIA A DIA EDITORIAL */}
+      {/* 6. ROTEIRO DIA A DIA (TABELA AVANÇADA & EDITORIAL) */}
       {itineraryDays.length === 0 ? (
         <section className="rounded-2xl border border-dashed border-border bg-muted/20 p-8 text-center space-y-1 text-xs">
           <p className="text-sm font-semibold text-foreground">
@@ -549,7 +555,111 @@ export function TravelerItineraryTab({
         </section>
       ) : (
         <div className="space-y-4">
-          {itineraryDays.map((day: any) => (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-foreground">
+                Linha do Tempo do Roteiro ({itineraryDays.length} dia{itineraryDays.length === 1 ? "" : "s"})
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Alterne entre a tabela cronológica completa e a visualização editorial com fotos.
+              </p>
+            </div>
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-muted/60 shrink-0">
+              <button
+                type="button"
+                aria-label="Visualização em tabela"
+                onClick={() => setItineraryViewMode("table")}
+                className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  itineraryViewMode === "table"
+                    ? "bg-background text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <List className="size-3.5" />
+                <span>Tabela</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Visualização editorial"
+                onClick={() => setItineraryViewMode("cards")}
+                className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  itineraryViewMode === "cards"
+                    ? "bg-background text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <LayoutGrid className="size-3.5" />
+                <span>Editorial</span>
+              </button>
+            </div>
+          </div>
+
+          {itineraryViewMode === "table" ? (
+            <div className="overflow-x-auto scroll-area-table rounded-lg border border-border bg-card">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-muted/40 border-b border-border text-muted-foreground uppercase tracking-wider">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold whitespace-nowrap">Dia</th>
+                    <th className="px-4 py-3 font-semibold whitespace-nowrap">Data</th>
+                    <th className="px-4 py-3 font-semibold">Atividade / Título</th>
+                    <th className="px-4 py-3 font-semibold whitespace-nowrap">Local</th>
+                    <th className="px-4 py-3 font-semibold">Resumo & Refeições</th>
+                    {onRegisterMemory && <th className="px-4 py-3 font-semibold text-right whitespace-nowrap">Ação</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {itineraryDays.map((day: any) => (
+                    <tr key={day.dayIndex} className="hover:bg-muted/20 align-top">
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <Badge variant="outline" className="text-xs font-mono font-bold">
+                          Dia {day.dayIndex}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap font-mono text-muted-foreground">
+                        {day.dateFormatted || "—"}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-foreground min-w-44">
+                        {day.title}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                        {day.location || "—"}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground max-w-md space-y-1">
+                        {day.summary && (
+                          <p className="whitespace-pre-line break-words leading-relaxed">{day.summary}</p>
+                        )}
+                        {Array.isArray(day.meals) && day.meals.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {day.meals.map((meal: string, mIdx: number) => (
+                              <Badge key={mIdx} variant="secondary" className="text-2xs">
+                                {meal}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      {onRegisterMemory && (
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onRegisterMemory(day.location || day.title || destination, day.dayIndex)}
+                            className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-1"
+                          >
+                            <Camera className="size-3.5 text-primary" />
+                            <span>Memória</span>
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {itineraryDays.map((day: any) => (
             <section
               key={day.dayIndex}
               className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4"
@@ -568,9 +678,23 @@ export function TravelerItineraryTab({
                     </Badge>
                   )}
                 </div>
-                <Badge variant="outline" className="text-xs font-mono">
-                  {day.dateFormatted}
-                </Badge>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="text-xs font-mono">
+                    {day.dateFormatted}
+                  </Badge>
+                  {onRegisterMemory && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onRegisterMemory(day.location || day.title || destination, day.dayIndex)}
+                      className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <Camera className="size-3.5 text-primary" />
+                      <span>Registrar Memória</span>
+                    </Button>
+                  )}
+                </div>
               </div>
 
               {day.summary && (
@@ -638,40 +762,54 @@ export function TravelerItineraryTab({
                           </div>
                         </div>
 
-                        {actLocQuery && (
-                          <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                          {onRegisterMemory && (
                             <Button
-                              asChild
-                              variant="outline"
+                              type="button"
+                              variant="ghost"
                               size="sm"
-                              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2"
+                              onClick={() => onRegisterMemory(actLocation || act.title || day.location || destination, day.dayIndex)}
+                              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-1 cursor-pointer"
                             >
-                              <a
-                                href={`https://www.google.com/maps/search/?api=1&query=${actLocQuery}`}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                <ExternalLink className="size-3.5 text-primary" />
-                                <span>Maps</span>
-                              </a>
+                              <Camera className="size-3.5 text-primary" />
+                              <span>Memória</span>
                             </Button>
-                            <Button
-                              asChild
-                              variant="outline"
-                              size="sm"
-                              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2"
-                            >
-                              <a
-                                href={`https://waze.com/ul?q=${actLocQuery}`}
-                                target="_blank"
-                                rel="noreferrer"
+                          )}
+                          {actLocQuery && (
+                            <>
+                              <Button
+                                asChild
+                                variant="outline"
+                                size="sm"
+                                className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2"
                               >
-                                <Compass className="size-3.5 text-primary" />
-                                <span>Waze</span>
-                              </a>
-                            </Button>
-                          </div>
-                        )}
+                                <a
+                                  href={`https://www.google.com/maps/search/?api=1&query=${actLocQuery}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <ExternalLink className="size-3.5 text-primary" />
+                                  <span>Maps</span>
+                                </a>
+                              </Button>
+                              <Button
+                                asChild
+                                variant="outline"
+                                size="sm"
+                                className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2"
+                              >
+                                <a
+                                  href={`https://waze.com/ul?q=${actLocQuery}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <Compass className="size-3.5 text-primary" />
+                                  <span>Waze</span>
+                                </a>
+                              </Button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -679,6 +817,8 @@ export function TravelerItineraryTab({
               )}
             </section>
           ))}
+            </div>
+          )}
         </div>
       )}
 

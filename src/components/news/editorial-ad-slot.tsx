@@ -285,7 +285,10 @@ export function EditorialAdSlot({
       const u = new URL(originalUrl, window.location.origin);
       u.searchParams.set("utm_source", "waesy_news");
       u.searchParams.set("utm_medium", "display_portal");
-      u.searchParams.set("utm_campaign", ad?.sponsor?.tier || "editorial");
+      u.searchParams.set(
+        "utm_campaign",
+        ad?.rendered_creative?.utm_campaign || ad?.sponsor?.tier || "editorial",
+      );
       u.searchParams.set("utm_content", placementZone);
       return u.toString();
     } catch {
@@ -370,16 +373,28 @@ export function EditorialAdSlot({
     );
   }
 
-  // Layout para Patrocinador Real com Criativo Visual
+  // Layout para Patrocinador Real com Criativo Visual (Imagem ou Vídeo)
+  const hasVideo = Boolean(creative.video_url);
   const hasBanner = Boolean(creative.banner_url);
-  const creativeContent = hasBanner ? (
+  const creativeContent = hasVideo || hasBanner ? (
     <div className="relative w-full overflow-hidden bg-muted">
-      <img
-        src={creative.banner_url!}
-        alt={creative.headline}
-        loading="lazy"
-        className={`w-full object-cover transition-transform duration-300 group-hover:scale-102 ${containerClass}`}
-      />
+      {hasVideo ? (
+        <video
+          src={creative.video_url!}
+          autoPlay
+          loop
+          muted
+          playsInline
+          className={`w-full object-cover ${containerClass}`}
+        />
+      ) : (
+        <img
+          src={creative.banner_url!}
+          alt={creative.headline}
+          loading="lazy"
+          className={`w-full object-cover transition-transform duration-300 group-hover:scale-102 ${containerClass}`}
+        />
+      )}
       {/* Barra inferior utilitária com call to action */}
       <div className="flex items-center justify-between border-t border-border/40 bg-card/95 p-3 text-card-foreground">
         <span className="text-sm font-bold line-clamp-1">

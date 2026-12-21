@@ -13,12 +13,12 @@ vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: vi.fn(), state: { location: { pathname: "/" } } }),
 }));
 
-import { IFoodSquareCategoryButton } from "./IFoodSquareCategoryButton";
+import { SquareCategoryButton } from "./SquareCategoryButton";
 
-describe("IFoodSquareCategoryButton — Fallback Vetorial & Apple HIG", () => {
+describe("SquareCategoryButton — Fallback Vetorial & Apple HIG", () => {
   it("renderiza imagem quando imageUrl saudável é informada", () => {
     const html = renderToStaticMarkup(
-      <IFoodSquareCategoryButton
+      <SquareCategoryButton
         id="btn-1"
         title="Restaurantes"
         imageUrl="https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500"
@@ -33,7 +33,7 @@ describe("IFoodSquareCategoryButton — Fallback Vetorial & Apple HIG", () => {
 
   it("aciona fallback vetorial semântico quando imageUrl está ausente mas há título", () => {
     const html = renderToStaticMarkup(
-      <IFoodSquareCategoryButton
+      <SquareCategoryButton
         id="btn-2"
         title="Gastronomia Local"
         targetUrl="/gastronomia"
@@ -49,7 +49,7 @@ describe("IFoodSquareCategoryButton — Fallback Vetorial & Apple HIG", () => {
 
   it("renderiza squircle com borda invisível e sem badges decorativas (Apple HIG / iFood)", () => {
     const html = renderToStaticMarkup(
-      <IFoodSquareCategoryButton
+      <SquareCategoryButton
         id="btn-3"
         title="Lojas de Conveniência"
       />
@@ -62,7 +62,7 @@ describe("IFoodSquareCategoryButton — Fallback Vetorial & Apple HIG", () => {
 
   it("omite estritamente o botão quando não há nem imagem nem título/badge", () => {
     const html = renderToStaticMarkup(
-      <IFoodSquareCategoryButton
+      <SquareCategoryButton
         id="btn-empty"
         imageUrl={null}
         title={null}

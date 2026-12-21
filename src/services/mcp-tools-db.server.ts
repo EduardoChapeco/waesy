@@ -2350,7 +2350,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
     };
   },
   tourism_prepare_traveler_pack_art: async (ctx, args) => {
-    const { buildSanitizedTravelShareArt } = await import("@/lib/tourism/traveler-pack-and-trello");
+    const { buildSanitizedTravelShareArt } = await import("@/lib/tourism/traveler-pack-and-kanban");
     const [{ data: trip, error: tripErr }, { data: confirmations }] = await Promise.all([
       ctx.supabase
         .from("tourism_trips")
@@ -2383,7 +2383,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
     };
   },
   tourism_project_trello_boarding_card: async (ctx, args) => {
-    const { buildTrelloBoardingProjection } = await import("@/lib/tourism/traveler-pack-and-trello");
+    const { buildTrelloBoardingProjection } = await import("@/lib/tourism/traveler-pack-and-kanban");
     const [{ data: trip, error: tripErr }, { data: openConflicts }] = await Promise.all([
       ctx.supabase
         .from("tourism_trips")

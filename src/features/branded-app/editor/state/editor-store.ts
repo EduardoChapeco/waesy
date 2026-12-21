@@ -98,7 +98,7 @@ export interface EditorStore {
   ) => { changed: boolean; createdNodeId?: string; dependencyReport?: CommandDependencyReport };
   undo: () => boolean;
   redo: () => boolean;
-  selectTarget: (target: BridgeTarget) => void;
+  selectTarget: (target: BridgeTarget | null | undefined) => void;
   setActiveScreen: (screenId: string) => void;
   setHoveredNode: (nodeId: string | null) => void;
   updateWorkspaceUi: (patch: Partial<EditorWorkspaceUiState>) => void;
@@ -387,14 +387,15 @@ export function createEditorStore(
     },
 
     selectTarget(target) {
+      const normalizedTarget: BridgeTarget = target ?? { kind: "none" };
       snapshot = {
         ...snapshot,
         selection: {
           ...snapshot.selection,
-          target,
+          target: normalizedTarget,
         },
         workspaceUi:
-          target.kind !== "none" && !snapshot.workspaceUi.rightPanelOpen
+          normalizedTarget.kind !== "none" && !snapshot.workspaceUi.rightPanelOpen
             ? { ...snapshot.workspaceUi, rightPanelOpen: true }
             : snapshot.workspaceUi,
       };

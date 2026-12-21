@@ -15,7 +15,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/state/states";
 import { getThemeSettings, updateThemeSettings } from "@/services/cms.functions";
-import { APP_SURFACE_STYLE_OPTIONS } from "@/lib/branded-app-studio-themes";
+import { APP_SURFACE_STYLE_OPTIONS, isDarkHexColor } from "@/lib/branded-app-studio-themes";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { cn } from "@/lib/utils";
 import {
@@ -29,24 +29,35 @@ import { GlobalButtonsThemeEditor } from "@/features/branded-app/editor/inspecto
 
 const HEADING_FONT_OPTIONS = [
   { value: "Inter, sans-serif", label: "Inter" },
+  { value: "Inter, system-ui, sans-serif", label: "Inter (Sistema)" },
   { value: "Plus Jakarta Sans, sans-serif", label: "Plus Jakarta Sans" },
+  { value: "Plus Jakarta Sans, Inter, sans-serif", label: "Plus Jakarta Sans (Moderno)" },
   { value: "Outfit, sans-serif", label: "Outfit" },
+  { value: "Outfit, Inter, sans-serif", label: "Outfit (Geométrico)" },
   { value: "Montserrat, sans-serif", label: "Montserrat" },
+  { value: "Montserrat, Inter, sans-serif", label: "Montserrat (Impacto)" },
   { value: "Playfair Display, serif", label: "Playfair Display" },
+  { value: "Playfair Display, Georgia, serif", label: "Playfair Display (Editorial)" },
   { value: "Space Grotesk, sans-serif", label: "Space Grotesk" },
+  { value: "Space Grotesk, Inter, sans-serif", label: "Space Grotesk (Técnico)" },
   { value: "DM Sans, sans-serif", label: "DM Sans" },
+  { value: "DM Sans, Inter, sans-serif", label: "DM Sans (Orgânico)" },
   { value: "Georgia, serif", label: "Georgia" },
 ];
 
 const BODY_FONT_OPTIONS = [
   { value: "Inter, sans-serif", label: "Inter" },
+  { value: "Inter, system-ui, sans-serif", label: "Inter (Sistema)" },
   { value: "Plus Jakarta Sans, sans-serif", label: "Plus Jakarta Sans" },
+  { value: "Plus Jakarta Sans, Inter, sans-serif", label: "Plus Jakarta Sans (Editorial)" },
   { value: "DM Sans, sans-serif", label: "DM Sans" },
+  { value: "DM Sans, Inter, sans-serif", label: "DM Sans (Orgânico)" },
   { value: "Lora, serif", label: "Lora" },
   { value: "JetBrains Mono, monospace", label: "JetBrains Mono" },
 ];
 
 const BORDER_RADIUS_OPTIONS = [
+  { value: "0rem", label: "Reto / Técnico (0px)" },
   { value: "0.375rem", label: "Sutil (6px)" },
   { value: "0.5rem", label: "Padrão (8px)" },
   { value: "0.75rem", label: "Elegante (12px)" },
@@ -171,12 +182,13 @@ export function BrandedAppCmsThemeSection({
   const resolvedHeading = headingFont || "Inter, sans-serif";
   const resolvedBody = bodyFont || "Inter, sans-serif";
   const resolvedRadius = borderRadius || "0.75rem";
+  const normalizedBg = normalizeSixHex(backgroundColor, TOKEN_HEX.white);
   const liveThemeConfig = AppThemeConfigSchema.parse({
     presetId: "custom",
-    mode: surfaceStyle === "dark_luxury" ? "dark" : "light",
+    mode: isDarkHexColor(normalizedBg) ? "dark" : "light",
     surfaceStyle,
     primaryColor: normalizeSixHex(primaryColor, TOKEN_HEX.neutral900),
-    backgroundColor: normalizeSixHex(backgroundColor, TOKEN_HEX.white),
+    backgroundColor: normalizedBg,
     textColor: normalizeSixHex(textColor, TOKEN_HEX.neutral900),
     headingFont: resolvedHeading,
     bodyFont: resolvedBody,

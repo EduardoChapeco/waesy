@@ -59,9 +59,19 @@ function LeadLandingPage() {
   const store = form.store;
 
   return (
-    <div className="min-h-dvh bg-background flex flex-col items-center py-6 sm:py-12 px-3 sm:px-6">
+    <div className="relative min-h-dvh bg-background flex flex-col items-center py-6 sm:py-12 px-3 sm:px-6 overflow-x-clip">
+      {form.background_image_url && (
+        <div className="pointer-events-none fixed inset-0 -z-10" aria-hidden="true">
+          <img
+            src={form.background_image_url}
+            alt=""
+            className="w-full h-full object-cover opacity-20"
+          />
+          <div className="absolute inset-0 bg-background/85 backdrop-blur-sm" />
+        </div>
+      )}
       {form.store_id && <StoreAnalyticsInjector storeId={form.store_id} pageContext="storefront" />}
-      <div className="w-full max-w-xl mx-auto flex flex-col gap-6">
+      <div className="relative z-10 w-full max-w-xl mx-auto flex flex-col gap-6">
         {/* Topo Limpo: Identidade da Loja / Anunciante (Sem Menus Distrativos) */}
         <div className="flex items-center justify-between pb-3 border-b border-border/40">
           <div className="flex items-center gap-3">

@@ -43,10 +43,14 @@ import {
 } from "@/services/travel-gds-workbench.functions";
 import { TravelGdsConnectorsPanel } from "@/components/settings/travel-gds-connectors-panel";
 import { MarketingByokVaultPanel } from "@/components/marketing/MarketingByokVaultPanel";
+import { WorkspaceMcpOAuthPanel } from "@/components/settings/WorkspaceMcpOAuthPanel";
 import { CommercialPoliciesPanel } from "@/components/commercial/commercial-governance-drawer";
 
 export const Route = createFileRoute("/workspace/configuracoes/integracoes")({
   head: () => ({ meta: [{ title: "Integrações | Workspace Waesy" }] }),
+  validateSearch: (search: Record<string, unknown>) => ({
+    tab: typeof search.tab === "string" && search.tab.trim().length > 0 ? search.tab.trim() : undefined,
+  }),
   loader: async () => {
     try {
       const [integrations, secrets, marketplaceConnectors, gmbStatus, linkedInStatus, whatsappInstances, travelGdsData] = await Promise.all([
@@ -1192,7 +1196,14 @@ function UnifiedIntegrationsHubPage() {
   };
 
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState("payments_gateways");
+  const searchParams = Route.useSearch();
+  const [activeTab, setActiveTab] = useState(() => searchParams.tab || "payments_gateways");
+
+  useEffect(() => {
+    if (searchParams.tab) {
+      setActiveTab(searchParams.tab);
+    }
+  }, [searchParams.tab]);
 
   const [gmb, setGmb] = useState<GmbLocationDTO | null>(gmbStatus);
   const [isSyncingGmb, setIsSyncingGmb] = useState(false);
@@ -1459,6 +1470,7 @@ function UnifiedIntegrationsHubPage() {
     { id: "payments_gateways", label: "Pagamentos", icon: CreditCard },
     ...(showTourismGds ? [{ id: "travel_gds", label: "GDS Turismo", icon: Plane }] : []),
     { id: "ai_vault", label: "Cofre IA", icon: Bot },
+    { id: "mcp_oauth", label: "MCP & OAuth", icon: ShieldCheck },
     ...(showCommerceMarketplaces ? [{ id: "marketplaces", label: "Marketplaces", icon: Store }] : []),
     { id: "erp_fiscal", label: "Fiscal", icon: FileText },
     ...(showCommerceMarketplaces ? [{ id: "logistics", label: "Logística", icon: Truck }] : []),
@@ -2496,6 +2508,11 @@ function UnifiedIntegrationsHubPage() {
               ]}
             />
           </div>
+        </TabsContent>
+
+        {/* 8. ABA MCP & OAUTH (ISOLADO POR LOJA) */}
+        <TabsContent value="mcp_oauth" className="space-y-4 outline-none">
+          <WorkspaceMcpOAuthPanel />
         </TabsContent>
       </Tabs>
     </div>

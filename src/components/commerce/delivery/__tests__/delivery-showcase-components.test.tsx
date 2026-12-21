@@ -23,14 +23,14 @@ vi.mock("@/lib/drawer-store", () => ({
   }),
 }));
 
-import { IFoodHeader } from "../IFoodHeader";
+import { IFoodHeader } from "../DeliveryHeader";
 import { MultiVitrineDock } from "../MultiVitrineDock";
-import { IFoodFeatureMiniBannersRail } from "../IFoodFeatureMiniBannersRail";
-import { IFoodRecentStoresRail } from "../IFoodRecentStoresRail";
-import { IFoodFilterChipsBar } from "../IFoodFilterChipsBar";
-import { IFoodStoreFeedCard } from "../IFoodStoreFeedCard";
-import { IFoodSubcategoryPillRail } from "../IFoodSubcategoryPillRail";
-import { IFoodVisualSpotlightRail } from "../IFoodVisualSpotlightRail";
+import { IFoodFeatureMiniBannersRail } from "../DeliveryFeatureMiniBannersRail";
+import { IFoodRecentStoresRail } from "../DeliveryRecentStoresRail";
+import { IFoodFilterChipsBar } from "../DeliveryFilterChipsBar";
+import { IFoodStoreFeedCard } from "../DeliveryStoreFeedCard";
+import { IFoodSubcategoryPillRail } from "../DeliverySubcategoryPillRail";
+import { IFoodVisualSpotlightRail } from "../DeliveryVisualSpotlightRail";
 
 describe("Suíte Canônica de Componentes de Vitrine Comercial (Design System)", () => {
   it("renderiza IFoodHeader com botão de menu, saudação e cluster de ações", () => {

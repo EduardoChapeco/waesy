@@ -108,6 +108,7 @@ export function BrandedAppChromeInspector({
                     <button
                       key={opt.id}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => onHeaderStyleChange(opt.id)}
                       className={cn(
                         "p-3 rounded-xl border text-left flex items-start justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -254,6 +255,7 @@ export function BrandedAppChromeInspector({
                     <button
                       key={opt.id}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => onBottomNavStyleChange(opt.id)}
                       className={cn(
                         "p-3 rounded-xl border text-left flex items-start justify-between gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -307,6 +309,7 @@ export function BrandedAppChromeInspector({
                           <button
                             key={opt.id}
                             type="button"
+                            aria-pressed={selected}
                             onClick={() =>
                               onChromeOverridesChange({ bottomNavCenterAction: opt.id })
                             }
@@ -328,7 +331,17 @@ export function BrandedAppChromeInspector({
             )}
 
             <section className="space-y-2 pt-3 border-t border-border/60">
-              <Label className="text-xs font-semibold">Abas Fixadas na Barra (até 5)</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs font-semibold">Abas Fixadas na Barra (até 5)</Label>
+                <span className="text-xs font-mono text-muted-foreground">
+                  {
+                    navigationTabs.filter(
+                      (t) => t.enabled !== false && t.show_in_bottom_nav !== false,
+                    ).length
+                  }
+                  /5
+                </span>
+              </div>
               <div className="divide-y divide-border/60 rounded-xl border border-border bg-background px-3">
                 {navigationTabs
                   .filter((t) => t.enabled !== false)
@@ -338,6 +351,7 @@ export function BrandedAppChromeInspector({
                         {tab.label}
                       </span>
                       <Switch
+                        aria-label={`Fixar aba ${tab.label} na barra inferior`}
                         checked={tab.show_in_bottom_nav !== false}
                         onCheckedChange={(v) => onToggleTabInBottomNav(tab.id, v)}
                       />

@@ -58,7 +58,7 @@ import {
   type ReadReceiptState,
 } from "@/components/chat/chat-list-item";
 import { LocationMasterPill } from "@/components/location/location-master-pill";
-import { NoorChatBentoGrid } from "@/components/chat/NoorChatBentoGrid";
+import { ChatBentoGrid } from "@/components/chat/ChatBentoGrid";
 import { drawerStore } from "@/lib/drawer-store";
 import { getRealtimeChannel } from "@/services/realtime-channel";
 import { toast } from "sonner";
@@ -483,7 +483,7 @@ function CustomerConversationsIndexPage() {
             : "max-h-96 opacity-100 py-1"
         }`}
       >
-        <NoorChatBentoGrid items={noorSection?.items} />
+        <ChatBentoGrid items={noorSection?.items} />
       </div>
 
       {/* Barra de busca expansível sob demanda */}

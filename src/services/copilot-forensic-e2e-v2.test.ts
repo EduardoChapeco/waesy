@@ -764,7 +764,8 @@ describe("Forensic E2E v2 — Waesy Copilot Manus/Lovable/Antigravity Refactor",
     }
     expect(mockScrapeUrl).not.toHaveBeenCalled();
 
-    process.env.WAESY_BROWSER_RUNNER_URL = "https://playwright-vps.waesy.internal/run";
+    process.env.WAESY_BROWSER_RUNNER_URL = "https://playwright-vps.example.org/run";
+    process.env.WAESY_BROWSER_RUNNER_TOKEN = "test-only-runner-token";
     const fakeShotB64 = Buffer.from("png-fake-screenshot-content-with-enough-length-for-upload").toString(
       "base64",
     );

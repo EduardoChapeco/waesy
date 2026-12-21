@@ -7,8 +7,8 @@ import type {
   ThreadType,
 } from "@/components/chat/ai-chat-shell";
 import type { AIChatAction } from "@/components/chat/structured-message-view";
-import type { ManusComputerStep } from "@/components/chat/manus-computer-drawer";
-import { computeCopilotSessionTelemetry } from "@/components/chat/manus-task-telemetry-sheet";
+import type { ManusComputerStep } from "@/components/chat/copilot-computer-drawer";
+import { computeCopilotSessionTelemetry } from "@/components/chat/copilot-task-telemetry-sheet";
 import { dispatchCopilotClientAction } from "@/lib/copilot-action-dispatcher";
 import { uploadComposerAttachments } from "@/lib/copilot-attachments";
 import {

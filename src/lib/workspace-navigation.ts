@@ -542,7 +542,10 @@ const GROUP_TURISMO_CAMPAIGNS: NavGroup = {
     { path: "/workspace/marketing/formularios", label: "Formulários", icon: FileText },
     { path: "/workspace/marketing/social", label: "Social", icon: Share2 },
     { path: "/workspace/marketing/afiliados", label: "Afiliados", icon: Coins },
+    { path: "/workspace/financeiro/afiliados", label: "Parceiros & Comissões", icon: Users },
+    { path: "/workspace/afiliados/conciliacao", label: "Conciliação", icon: Receipt },
     { path: "/workspace/marketing/patrocinadores", label: "Patrocinadores", icon: Megaphone },
+    { path: "/workspace/automacoes?contexto=turismo", label: "Automações", icon: Zap },
   ],
 };
 
@@ -789,7 +792,10 @@ const GROUP_MARKETING_CAMPAIGNS: NavGroup = {
     { path: "/workspace/marketing/formularios", label: "Formulários", icon: FileText },
     { path: "/workspace/marketing/social", label: "Social", icon: Share2 },
     { path: "/workspace/marketing/afiliados", label: "Afiliados", icon: Coins },
+    { path: "/workspace/financeiro/afiliados", label: "Parceiros & Comissões", icon: Users },
+    { path: "/workspace/afiliados/conciliacao", label: "Conciliação", icon: Receipt },
     { path: "/workspace/marketing/patrocinadores", label: "Patrocinadores", icon: Megaphone },
+    { path: "/workspace/automacoes?contexto=marketing", label: "Automações", icon: Zap },
     { path: "/workspace/integracoes/marketplaces", label: "Canais de Venda Externos", icon: Globe },
   ],
 };
@@ -806,6 +812,8 @@ const GROUP_BEAUTY_MARKETING_CAMPAIGNS: NavGroup = {
     { path: "/workspace/marketing/formularios", label: "Formulários", icon: FileText },
     { path: "/workspace/marketing/social", label: "Social", icon: Share2 },
     { path: "/workspace/marketing/afiliados", label: "Indicações", icon: Coins },
+    { path: "/workspace/financeiro/afiliados", label: "Parceiros & Comissões", icon: Users },
+    { path: "/workspace/automacoes?contexto=marketing", label: "Automações", icon: Zap },
   ],
 };
 
@@ -878,7 +886,6 @@ const GROUP_SERVICES_SUPPLIES: NavGroup = {
     { path: "/workspace/estoque", label: "Materiais e Insumos", icon: Boxes },
     { path: "/workspace/estoque/alertas", label: "Reposição", icon: AlertTriangle },
     { path: "/workspace/estoque/movimentos", label: "Movimentações", icon: ArrowDownUp },
-    { path: "/workspace/configuracoes/parceiros", label: "Fornecedores", icon: Building2 },
   ],
 };
 
@@ -915,7 +922,6 @@ const GROUP_FLEET_OPERATIONS: NavGroup = {
     { path: "/workspace/ordens-servico", label: "Ordens de Serviço", icon: Wrench },
     { path: "/workspace/agenda", label: "Agendamentos", icon: Calendar },
     { path: "/workspace/estoque", label: "Peças e Insumos", icon: Boxes },
-    { path: "/workspace/configuracoes/parceiros", label: "Fornecedores", icon: Building2 },
   ],
 };
 
@@ -927,7 +933,6 @@ const GROUP_EVENTS_OPERATIONS: NavGroup = {
   items: [
     { path: "/workspace/eventos", label: "Portaria e Check-in", icon: Ticket },
     { path: "/workspace/estoque", label: "Insumos de Bar", icon: Boxes },
-    { path: "/workspace/configuracoes/parceiros", label: "Fornecedores", icon: Building2 },
   ],
 };
 
@@ -939,7 +944,7 @@ const GROUP_OPERATIONS_SUPPORT: NavGroup = {
   items: [
     { path: "/workspace/agenda", label: "Cronograma e Agenda", icon: Calendar },
     { path: "/workspace/tarefas", label: "Demandas", icon: ClipboardList },
-    { path: "/workspace/configuracoes/parceiros", label: "Parceiros", icon: Building2 },
+    { path: "/workspace/financeiro/afiliados", label: "Parceiros & Comissões", icon: Users },
   ],
 };
 
@@ -961,8 +966,6 @@ const GROUP_FINANCE_CLEAN: NavGroup = {
     { path: "/workspace/configuracoes/planos", label: "Planos & Assinatura", icon: Layers },
     { path: "/workspace/financeiro/comprovantes", label: "Comprovantes", icon: ShieldCheck },
     { path: "/workspace/financeiro/relatorios-canal", label: "DRE", icon: FileSpreadsheet },
-    { path: "/workspace/financeiro/afiliados", label: "Repasses de Afiliados", icon: Coins },
-    { path: "/workspace/afiliados/conciliacao", label: "Conciliação de Afiliados", icon: Receipt },
   ],
 };
 
@@ -1105,7 +1108,7 @@ const GROUP_SETTINGS: NavGroup = {
     { path: "/workspace/configuracoes/inteligencia-artificial", label: "Agentes de IA", icon: Bot },
     { path: "/workspace/configuracoes/sessoes", label: "Sessões e Acessos", icon: ShieldCheck },
     { path: "/workspace/automacoes", label: "Automações", icon: Zap },
-    { path: "/workspace/configuracoes/parceiros", label: "Parceiros", icon: Building2 },
+    { path: "/workspace/configuracoes/parceiros", label: "Contabilidade", icon: Building2 },
     { path: "/workspace/onboarding", label: "Ativação", icon: ListChecks },
   ],
 };
@@ -2449,6 +2452,7 @@ interface MasterPillarDefinition {
   description: string;
   icon: any;
   groupIds: string[];
+  preferredDefaultPath?: string;
 }
 
 export const CANONICAL_SUPERMODULE_IDS = [
@@ -2594,6 +2598,7 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     description: "App Oficial, Construtor de Páginas, Link na Bio, Identidade Visual e anúncios",
     icon: LayoutTemplate,
     groupIds: ["tourism-marketing", "marketing", "vitrine-content"],
+    preferredDefaultPath: "/workspace/marketing/vitrine",
   },
   {
     id: "marketing",
@@ -3010,7 +3015,10 @@ export function getMasterSidebarPillars(
     }
 
     if (dedupedItems.length > 0) {
-      const firstInternalItem = dedupedItems.find((i) => !i.externalNewTab);
+      const preferredItem = def.preferredDefaultPath
+        ? dedupedItems.find((i) => i.path === def.preferredDefaultPath && !i.externalNewTab)
+        : undefined;
+      const firstInternalItem = preferredItem || dedupedItems.find((i) => !i.externalNewTab);
       const pillarBadge = def.id === "ativacao" ? activationProgressBadge : undefined;
       const enrichedItems =
         def.id === "ativacao" && pillarBadge

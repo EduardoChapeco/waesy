@@ -307,7 +307,9 @@ export const createOperatorBillingBatchFn = createServerFn({ method: "POST" })
         ? Math.max(0, totalGross - totalAgencyRevenue)
         : totalAgencyRevenue;
 
-    const batchCode = `OP-${data.competenceMonth.replace("-", "")}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const nodeCrypto = await import("node:crypto");
+    const batchHex = nodeCrypto.randomBytes(3).toString("hex").slice(0, 4).toUpperCase();
+    const batchCode = `OP-${data.competenceMonth.replace("-", "")}-${batchHex}`;
     const dueDate = data.dueDate || new Date().toISOString().slice(0, 10);
 
     const { data: batch, error: bErr } = await supabase

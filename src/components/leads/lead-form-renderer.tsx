@@ -16,15 +16,18 @@ import { cn } from "@/lib/utils";
 import { collectClientAttribution } from "@/lib/attribution-collector";
 import { sanitizeBrandedAppHref } from "@/lib/branded-app-links";
 import { useBrandedAppScope } from "@/lib/branded-app-scope-context";
+import { isFieldVisible } from "@/features/lead-forms/logic-engine";
 
 interface LeadFormRendererProps {
   form: LeadFormDTO;
   fields?: LeadFormFieldDTO[];
   classifiedId?: string | null;
+  entityFormBindingId?: string | null;
   onSuccess?: (res: any) => void;
   onStartSdrChat?: (payload: { answers: Record<string, any>; name: string; phone: string }) => void;
   initialProfile?: { full_name?: string | null; phone?: string | null; email?: string | null } | null;
   isStandalone?: boolean;
+  isPreview?: boolean;
   initialLeadId?: string | null;
   initialName?: string | null;
   initialPhone?: string | null;
@@ -41,10 +44,12 @@ export function LeadFormRenderer({
   form,
   fields = form.fields || [],
   classifiedId,
+  entityFormBindingId,
   onSuccess,
   onStartSdrChat,
   initialProfile,
   isStandalone = false,
+  isPreview = false,
   initialLeadId,
   initialName,
   initialPhone,
@@ -69,6 +74,13 @@ export function LeadFormRenderer({
   const [answers, setAnswers] = useState<Record<string, any>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [consentAccepted, setConsentAccepted] = useState(false);
+  const [isReviewingIntent, setIsReviewingIntent] = useState(false);
+
+  const consentConfig = (form as any).consent_config as
+    | { enabled?: boolean; text?: string; privacy_url?: string | null; required?: boolean }
+    | undefined;
+  const isHigherIntent = (form as any).submission_intent_mode === "higher_intent";
   const [submissionResult, setSubmissionResult] = useState<{
     submissionId: string;
     afterSubmitAction: string;
@@ -150,8 +162,9 @@ export function LeadFormRenderer({
       newErrors.email = "E-mail inválido";
     }
 
-    // Valida campos dinâmicos obrigatórios
+    // Valida campos dinâmicos obrigatórios visíveis
     fields.forEach((field) => {
+      if (!isFieldVisible(field as any, answers)) return;
       if (field.is_required) {
         const val = answers[field.field_key];
         if (val === undefined || val === null || val === "" || (Array.isArray(val) && val.length === 0)) {
@@ -159,6 +172,10 @@ export function LeadFormRenderer({
         }
       }
     });
+
+    if (consentConfig?.enabled && consentConfig.required !== false && !consentAccepted) {
+      newErrors._consent = "Você precisa concordar com os termos para continuar";
+    }
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -168,6 +185,15 @@ export function LeadFormRenderer({
     e.preventDefault();
     if (!validate()) {
       toast.error("Por favor, preencha os campos obrigatórios");
+      return;
+    }
+    if (isHigherIntent && !isReviewingIntent) {
+      setIsReviewingIntent(true);
+      return;
+    }
+    if (isPreview) {
+      toast.info("Modo preview: nenhum dado foi enviado.");
+      setIsReviewingIntent(false);
       return;
     }
 
@@ -224,12 +250,18 @@ export function LeadFormRenderer({
       } else {
         const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
         const leadIdToPass = initialLeadId || urlParams?.get("leadId") || null;
+        const idempotencyKey =
+          entityFormBindingId
+            ? `efb_${entityFormBindingId}_${phone.replace(/\D/g, "").slice(-11) || "anon"}`
+            : `lf_${form.id}_${phone.replace(/\D/g, "").slice(-11) || "anon"}_${Math.floor(Date.now() / 10000)}`;
 
         res = await submitPublicLeadForm({
           data: {
             formSlug: form.slug,
             leadId: leadIdToPass,
             classifiedId: classifiedId || null,
+            entityFormBindingId: entityFormBindingId || null,
+            idempotencyKey,
             contactName: name.trim(),
             contactPhone: phone.trim(),
             contactEmail: email.trim() || null,
@@ -456,11 +488,29 @@ export function LeadFormRenderer({
       {/* Campos Dinâmicos Customizados */}
       {fields.length > 0 && (
         <div className="pt-2 border-t border-border/50 space-y-4">
-          {fields.map((field) => {
+          {fields.filter((f) => isFieldVisible(f as any, answers)).map((field) => {
             const hasError = !!errors[field.field_key];
+            const mediaUrl = (field as any).media_url as string | null | undefined;
+            const mediaType = (field as any).media_type as "image" | "video" | null | undefined;
 
             return (
-              <div key={field.id || field.field_key}>
+              <div key={field.id || field.field_key} className="space-y-1.5">
+                {mediaUrl && mediaType === "video" && (
+                  <video
+                    src={mediaUrl}
+                    controls
+                    className="w-full rounded-lg aspect-video bg-muted/30"
+                  />
+                )}
+                {mediaUrl && mediaType !== "video" && (
+                  <div className="w-full rounded-lg overflow-hidden aspect-video bg-muted/30">
+                    <img
+                      src={mediaUrl}
+                      alt={field.label}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
                 <Label htmlFor={`field-${field.field_key}`} className="text-xs font-medium text-foreground">
                   {field.label} {field.is_required && <span className="text-destructive">*</span>}
                 </Label>
@@ -481,11 +531,14 @@ export function LeadFormRenderer({
                     className={`w-full h-11 px-3 rounded-lg border bg-background text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring ${hasError ? "border-destructive" : "border-input"}`}
                   >
                     <option value="">{field.placeholder || "Selecione uma opção..."}</option>
-                    {(field.options || []).map((opt, idx) => (
-                      <option key={idx} value={typeof opt === "string" ? opt : opt.value}>
-                        {typeof opt === "string" ? opt : opt.label}
-                      </option>
-                    ))}
+                    {(field.options || []).map((opt, idx) => {
+                      const val = typeof opt === "string" ? opt : opt.value;
+                      return (
+                        <option key={`${field.field_key}-${val}-${idx}`} value={val}>
+                          {typeof opt === "string" ? opt : opt.label}
+                        </option>
+                      );
+                    })}
                   </select>
                 ) : field.field_type === "radio" ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
@@ -495,7 +548,7 @@ export function LeadFormRenderer({
                       const selected = answers[field.field_key] === val;
                       return (
                         <button
-                          key={idx}
+                          key={`${field.field_key}-${val}-${idx}`}
                           type="button"
                           onClick={() => handleFieldChange(field.field_key, val)}
                           className={`min-h-11 px-3 py-2 rounded-lg border text-left text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
@@ -602,6 +655,82 @@ export function LeadFormRenderer({
         </div>
       )}
 
+      {/* Consentimento LGPD customizável */}
+      {consentConfig?.enabled && (
+        <div className="space-y-1">
+          <label className="flex items-start gap-2.5 p-3 rounded-lg bg-muted/30 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={consentAccepted}
+              onChange={(e) => {
+                setConsentAccepted(e.target.checked);
+                if (errors._consent) {
+                  setErrors((prev) => {
+                    const next = { ...prev };
+                    delete next._consent;
+                    return next;
+                  });
+                }
+              }}
+              className="mt-0.5 size-4 accent-primary rounded shrink-0"
+            />
+            <span className="text-xs text-muted-foreground leading-relaxed">
+              {consentConfig.text || "Autorizo o contato comercial conforme a LGPD."}
+              {consentConfig.privacy_url && (
+                <>
+                  {" "}
+                  <a
+                    href={consentConfig.privacy_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary underline underline-offset-2"
+                  >
+                    Política de Privacidade
+                  </a>
+                </>
+              )}
+            </span>
+          </label>
+          {errors._consent && (
+            <p className="text-xs text-destructive flex items-center gap-1">
+              <AlertCircle className="w-3.5 h-3.5" />
+              {errors._consent}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Tela de Revisão (Higher Intent — paridade Meta Instant Forms) */}
+      {isHigherIntent && isReviewingIntent && (
+        <div className="p-4 rounded-xl bg-muted/30 border border-primary/30 space-y-3">
+          <div className="text-xs font-semibold text-foreground">
+            Revise suas informações antes de confirmar
+          </div>
+          <div className="space-y-1 text-xs">
+            <div><span className="text-muted-foreground">Nome:</span> <strong className="text-foreground">{name}</strong></div>
+            <div><span className="text-muted-foreground">WhatsApp:</span> <strong className="text-foreground">{phone}</strong></div>
+            {email && <div><span className="text-muted-foreground">E-mail:</span> <strong className="text-foreground">{email}</strong></div>}
+            {fields
+              .filter((f) => isFieldVisible(f as any, answers) && answers[f.field_key])
+              .map((f) => (
+                <div key={f.field_key}>
+                  <span className="text-muted-foreground">{f.label}:</span>{" "}
+                  <strong className="text-foreground">{String(answers[f.field_key])}</strong>
+                </div>
+              ))}
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setIsReviewingIntent(false)}
+            className="h-9 text-xs px-2"
+          >
+            Editar respostas
+          </Button>
+        </div>
+      )}
+
       {/* Botão de Envio Principal (Thumb Zone) */}
       <div className="pt-2">
         <Button
@@ -616,7 +745,11 @@ export function LeadFormRenderer({
             </>
           ) : (
             <>
-              <span>{form.submit_button_text || "Enviar Solicitação"}</span>
+              <span>
+                {isHigherIntent && !isReviewingIntent
+                  ? "Revisar e Continuar"
+                  : form.submit_button_text || "Enviar Solicitação"}
+              </span>
               <ArrowRight className="w-4 h-4" />
             </>
           )}

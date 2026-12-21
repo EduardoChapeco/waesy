@@ -179,6 +179,7 @@ export const BRANDED_APP_SECTION_CATEGORIES: BrandedAppSectionCategoryMeta[] = [
   { id: "tourism", label: "Turismo & Viagens", shortLabel: "Turismo" },
   { id: "services", label: "Serviços, Moda & Imóveis", shortLabel: "Serviços" },
   { id: "editorial", label: "Editorial, Social & Prova", shortLabel: "Editorial" },
+  { id: "conversion", label: "Conversão & Landings", shortLabel: "Conversão" },
   { id: "institutional", label: "Captação & Institucional", shortLabel: "Institucional" },
 ];
 

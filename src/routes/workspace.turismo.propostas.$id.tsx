@@ -33,6 +33,7 @@ import {
   type ProposalWebPageDTO,
 } from "@/lib/tourism/proposal-normalization";
 import { createContractFromProposal } from "@/services/travel-contract.functions";
+import { getProposalStatusMeta } from "@/components/tourism/proposals/proposal-ui-helpers";
 import { issueCustomizedContractFromProposal } from "@/services/contract-compiler.functions";
 import { ADVANCED_CONTRACT_TEMPLATES } from "@/lib/data/advanced-contract-templates";
 import { convertProposalToTrip } from "@/services/travel-lifecycle.functions";
@@ -816,7 +817,7 @@ function WorkspaceProposalStudioPage() {
  {proposal.title}
  </h1>
  <Badge variant="outline" className="text-xs font-mono uppercase font-bold py-1 px-2">
- {proposal.status}
+ {getProposalStatusMeta(proposal).label}
  </Badge>
  {saveStatus === "saving" ? (
  <span className="flex items-center gap-1 text-xs text-muted-foreground font-mono">
@@ -845,7 +846,10 @@ function WorkspaceProposalStudioPage() {
  </span>
  )}
  </div>
- <p className="text-xs text-muted-foreground truncate max-w-xs">
+ <p
+   className="text-xs text-muted-foreground truncate max-w-md lg:max-w-xl"
+   title={`Cliente: ${proposal.client_name} · ${proposal.destination_city || ""}`}
+ >
  Cliente: <strong className="text-foreground">{proposal.client_name}</strong> · {proposal.destination_city}
  </p>
  </div>

@@ -72,6 +72,7 @@ export interface ExtendedNativeSectionContext {
   onOpenQuote?: () => void;
   onQuickAddProduct?: (product: any) => void;
   onOpenAiCopilot?: (prompt?: string) => void;
+  onNavigateTab?: (tabId: string) => void;
 }
 
 function getString(v: unknown, fallback = ""): string {
@@ -94,10 +95,10 @@ function CmsCollectionViewSection({ section, bundle, isPreview }: ExtendedNative
   const cfg = (section.config || {}) as Record<string, any>;
   const collections = Array.isArray(bundle.cmsCollections) ? bundle.cmsCollections : [];
   const targetSlug = getString(cfg.collectionSlug || section.source_id);
-  const selected =
-    collections.find((c: any) => c.slug === targetSlug || c.id === targetSlug) ||
-    collections[0] ||
-    null;
+  // V06/Q25: Vínculo explícito obrigatório — nunca faz fallback implícito para collections[0].
+  const selected = targetSlug
+    ? collections.find((c: any) => c.slug === targetSlug || c.id === targetSlug) || null
+    : null;
 
   const publicItems = useMemo(() => {
     if (!selected || !Array.isArray(selected.items)) return [];
@@ -111,8 +112,12 @@ function CmsCollectionViewSection({ section, bundle, isPreview }: ExtendedNative
       <section aria-label={section.title || "Coleção CMS"} className="space-y-3">
         {section.title && <h2 className="text-lg font-extrabold text-foreground">{section.title}</h2>}
         <EmptyState
-          title="Sem itens publicados"
-          description="Publique itens em uma coleção CMS pública para exibir aqui."
+          title={!targetSlug ? "Coleção CMS não vinculada" : "Sem itens publicados"}
+          description={
+            !targetSlug
+              ? "Selecione uma coleção CMS explícita no inspetor para exibir itens reais."
+              : "Publique itens na coleção CMS vinculada para exibir aqui."
+          }
         />
       </section>
     );
@@ -120,11 +125,32 @@ function CmsCollectionViewSection({ section, bundle, isPreview }: ExtendedNative
 
   const viewMode = getString(cfg.viewMode, "cards_grid");
 
-  const renderCard = (item: any) => {
+  const extractFields = (item: any) => {
     const dataObj = (item.data || {}) as Record<string, any>;
-    const summary = getString(dataObj.description || dataObj.subtitle || dataObj.summary);
-    const imageUrl = getString(dataObj.image_url || dataObj.cover_url || dataObj.image);
-    const priceVal = typeof dataObj.price_cents === "number" ? dataObj.price_cents : null;
+    const title = getString(item.title || dataObj.title || dataObj.titulo || dataObj.name || dataObj.nome, "Item");
+    const summary = getString(
+      dataObj.description || dataObj.descricao || dataObj.subtitle || dataObj.subtitulo || dataObj.summary,
+    );
+    const imageUrl = getString(
+      dataObj.image_url || dataObj.cover_url || dataObj.image || dataObj.imagem || dataObj.foto,
+    );
+    const rawPriceCents =
+      typeof dataObj.price_cents === "number"
+        ? dataObj.price_cents
+        : typeof dataObj.preco_centavos === "number"
+          ? dataObj.preco_centavos
+          : typeof dataObj.price === "number"
+            ? Math.round(dataObj.price * 100)
+            : typeof dataObj.preco === "number"
+              ? Math.round(dataObj.preco * 100)
+              : null;
+    const dateLabel = getString(dataObj.date || dataObj.data || dataObj.start_date || item.created_at);
+    const stageLabel = getString(dataObj.stage || dataObj.etapa || dataObj.category || dataObj.categoria || "Geral");
+    return { title, summary, imageUrl, priceVal: rawPriceCents, dateLabel, stageLabel, dataObj };
+  };
+
+  const renderCard = (item: any) => {
+    const { title, summary, imageUrl, priceVal } = extractFields(item);
     return (
       <article
         key={item.id}
@@ -142,7 +168,7 @@ function CmsCollectionViewSection({ section, bundle, isPreview }: ExtendedNative
           >
             <img
               src={imageUrl}
-              alt={item.title}
+              alt={title}
               className="h-full w-full object-cover"
               loading="lazy"
             />
@@ -150,7 +176,7 @@ function CmsCollectionViewSection({ section, bundle, isPreview }: ExtendedNative
         )}
         <div className="p-4 flex-1 min-w-0 flex flex-col justify-between gap-2">
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-foreground line-clamp-2">{item.title}</h3>
+            <h3 className="text-sm font-bold text-foreground line-clamp-2">{title}</h3>
             {summary && (
               <p className="text-xs text-muted-foreground line-clamp-2">{summary}</p>
             )}
@@ -162,6 +188,17 @@ function CmsCollectionViewSection({ section, bundle, isPreview }: ExtendedNative
       </article>
     );
   };
+
+  const kanbanGroups = useMemo(() => {
+    const map = new Map<string, any[]>();
+    for (const item of publicItems) {
+      const { stageLabel } = extractFields(item);
+      const list = map.get(stageLabel) || [];
+      list.push(item);
+      map.set(stageLabel, list);
+    }
+    return Array.from(map.entries());
+  }, [publicItems]);
 
   return (
     <section aria-label={section.title || selected.name} className="space-y-3">
@@ -185,6 +222,72 @@ function CmsCollectionViewSection({ section, bundle, isPreview }: ExtendedNative
       </div>
       {viewMode === "carousel" ? (
         <HorizontalRail title={section.title || selected.name}>{publicItems.map(renderCard)}</HorizontalRail>
+      ) : viewMode === "table" ? (
+        <div className="rounded-xl border border-border bg-card overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-border bg-muted/40">
+              <tr>
+                <th className="px-4 py-3 font-bold text-foreground">Item</th>
+                <th className="px-4 py-3 font-bold text-foreground">Detalhes</th>
+                <th className="px-4 py-3 font-bold text-foreground text-right">Valor</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {publicItems.map((item: any) => {
+                const { title, summary, priceVal } = extractFields(item);
+                return (
+                  <tr key={item.id}>
+                    <td className="px-4 py-3 font-semibold text-foreground">{title}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{summary || "—"}</td>
+                    <td className="px-4 py-3 text-right font-bold text-primary">
+                      {priceVal !== null && priceVal > 0 ? formatMoney(priceVal) : "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : viewMode === "timeline" || viewMode === "calendar" ? (
+        <ol className="space-y-3 border-l-2 border-border pl-4">
+          {publicItems.map((item: any) => {
+            const { title, summary, dateLabel, priceVal } = extractFields(item);
+            return (
+              <li key={item.id} className="rounded-xl border border-border bg-card p-4 space-y-1">
+                {dateLabel && (
+                  <p className="text-2xs font-bold uppercase text-primary">{dateLabel.slice(0, 10)}</p>
+                )}
+                <h3 className="text-sm font-bold text-foreground">{title}</h3>
+                {summary && <p className="text-xs text-muted-foreground">{summary}</p>}
+                {priceVal !== null && priceVal > 0 && (
+                  <p className="text-xs font-extrabold text-primary">{formatMoney(priceVal)}</p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      ) : viewMode === "kanban" ? (
+        <div className="flex gap-3 overflow-x-auto pb-2">
+          {kanbanGroups.map(([stage, groupItems]) => (
+            <div key={stage} className="w-72 shrink-0 rounded-xl border border-border bg-muted/30 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-foreground truncate">{stage}</span>
+                <Badge variant="outline" className="text-2xs">{groupItems.length}</Badge>
+              </div>
+              <div className="space-y-2">
+                {groupItems.map((item: any) => {
+                  const { title, summary } = extractFields(item);
+                  return (
+                    <article key={item.id} className="rounded-lg border border-border bg-card p-3 space-y-1">
+                      <h3 className="text-xs font-bold text-foreground">{title}</h3>
+                      {summary && <p className="text-2xs text-muted-foreground line-clamp-2">{summary}</p>}
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
         <div
           className={cn(
@@ -500,10 +603,30 @@ function MembershipPricingCardsSection({ section, bundle, onOpenBooking }: Exten
   );
 }
 
-function ProgramsChallengesGridSection({ section, bundle }: ExtendedNativeSectionContext) {
+function ProgramsChallengesGridSection({ section, bundle, isPreview, onOpenQuote }: ExtendedNativeSectionContext) {
+  const cfg = (section.config || {}) as Record<string, any>;
+  const targetSlug = getString(cfg.collectionSlug || section.source_id);
   const cmsCollections = Array.isArray(bundle.cmsCollections) ? bundle.cmsCollections : [];
-  const items = cmsCollections.flatMap((c: any) => (Array.isArray(c.items) ? c.items : []));
-  if (items.length === 0) return null;
+  const matchedCollections = targetSlug
+    ? cmsCollections.filter((c: any) => c.slug === targetSlug || c.id === targetSlug)
+    : [];
+  const items = matchedCollections.flatMap((c: any) =>
+    Array.isArray(c.items) ? filterPublicCmsItems(c.items, Date.now(), section.city_filter) : [],
+  );
+  if (items.length === 0) {
+    if (!isPreview) return null;
+    return (
+      <section aria-label={section.title || "Programas e Desafios"} className="space-y-3">
+        <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+          {section.title || "Programas & Desafios"}
+        </h2>
+        <EmptyState
+          title={!targetSlug ? "Vincule uma coleção CMS de programas" : "Sem programas publicados"}
+          description="Associe uma coleção CMS explícita no inspetor com itens publicados."
+        />
+      </section>
+    );
+  }
 
   return (
     <section aria-label={section.title || "Programas e Desafios"} className="space-y-3">
@@ -512,17 +635,29 @@ function ProgramsChallengesGridSection({ section, bundle }: ExtendedNativeSectio
       </h2>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {items.slice(0, section.items_limit || 6).map((item: any) => (
-          <article key={item.id} className="rounded-xl border border-border bg-card p-4 space-y-2">
-            <h3 className="text-sm font-bold text-foreground">{item.title}</h3>
-            {item.data?.duration && (
-              <Badge variant="outline" className="text-2xs">
-                {String(item.data.duration)}
-              </Badge>
-            )}
-            {item.data?.description && (
-              <p className="text-xs text-muted-foreground line-clamp-2">
-                {String(item.data.description)}
-              </p>
+          <article key={item.id} className="rounded-xl border border-border bg-card p-4 flex flex-col justify-between gap-3">
+            <div className="space-y-2">
+              <h3 className="text-sm font-bold text-foreground">{item.title}</h3>
+              {item.data?.duration && (
+                <Badge variant="outline" className="text-2xs">
+                  {String(item.data.duration)}
+                </Badge>
+              )}
+              {(item.data?.description || item.data?.descricao) && (
+                <p className="text-xs text-muted-foreground line-clamp-2">
+                  {String(item.data.description || item.data.descricao)}
+                </p>
+              )}
+            </div>
+            {onOpenQuote && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenQuote()}
+                className="h-11 min-h-11 w-full rounded-xl text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                Participar
+              </Button>
             )}
           </article>
         ))}
@@ -531,12 +666,30 @@ function ProgramsChallengesGridSection({ section, bundle }: ExtendedNativeSectio
   );
 }
 
-function OnDemandVideoLibrarySection({ section, bundle }: ExtendedNativeSectionContext) {
+function OnDemandVideoLibrarySection({ section, bundle, isPreview }: ExtendedNativeSectionContext) {
+  const cfg = (section.config || {}) as Record<string, any>;
+  const targetSlug = getString(cfg.collectionSlug || section.source_id);
   const cmsCollections = Array.isArray(bundle.cmsCollections) ? bundle.cmsCollections : [];
-  const videos = cmsCollections
-    .flatMap((c: any) => (Array.isArray(c.items) ? c.items : []))
+  const matchedCollections = targetSlug
+    ? cmsCollections.filter((c: any) => c.slug === targetSlug || c.id === targetSlug)
+    : [];
+  const videos = matchedCollections
+    .flatMap((c: any) => (Array.isArray(c.items) ? filterPublicCmsItems(c.items, Date.now(), section.city_filter) : []))
     .filter((it: any) => typeof it?.data?.video_url === "string" && it.data.video_url.trim());
-  if (videos.length === 0) return null;
+  if (videos.length === 0) {
+    if (!isPreview) return null;
+    return (
+      <section aria-label={section.title || "Biblioteca de Vídeos"} className="space-y-3">
+        <h2 className="text-lg font-extrabold text-foreground tracking-tight">
+          {section.title || "Vídeos Sob Demanda"}
+        </h2>
+        <EmptyState
+          title={!targetSlug ? "Vincule uma coleção CMS de vídeos" : "Sem vídeos publicados"}
+          description="Associe uma coleção CMS explícita contendo itens com campo video_url."
+        />
+      </section>
+    );
+  }
 
   return (
     <section aria-label={section.title || "Biblioteca de Vídeos"} className="space-y-3">
@@ -742,9 +895,12 @@ function MapSplitResultsSection({ section, bundle, onInspectTourismItem, onInspe
   );
 }
 
-function QrPinPassCardSection({ section }: ExtendedNativeSectionContext) {
+function QrPinPassCardSection({ section, bundle, onNavigateTab }: ExtendedNativeSectionContext) {
   const cfg = (section.config || {}) as Record<string, any>;
   const code = getString(cfg.passCode);
+  const portalTab = (bundle.appConfig?.navigation_tabs || []).find(
+    (t: any) => t.kind === "client_portal" && t.enabled !== false,
+  );
   return (
     <section aria-label={section.title || "Credencial Digital"} className="rounded-xl border border-border bg-card p-5 space-y-3">
       <div className="flex items-center justify-between gap-2">
@@ -761,8 +917,30 @@ function QrPinPassCardSection({ section }: ExtendedNativeSectionContext) {
       <p className="text-xs text-muted-foreground">
         {code
           ? `Código ativo vinculado à sua conta: ${code}`
-          : "Acesse a aba Minha Área para visualizar seu QR Code e PIN de 6 dígitos."}
+          : "Abra a sua área do cliente para visualizar o passe autenticado e histórico de acessos."}
       </p>
+      <div className="flex flex-wrap items-center gap-2">
+        {code && (
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => copyText(code, "Código da credencial copiado.")}
+            className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Copy className="size-4" />
+            <span>Copiar Código</span>
+          </Button>
+        )}
+        {onNavigateTab && (
+          <Button
+            type="button"
+            onClick={() => onNavigateTab(portalTab?.id || "minha_area")}
+            className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Abrir Minha Área
+          </Button>
+        )}
+      </div>
     </section>
   );
 }
@@ -774,28 +952,33 @@ function TwoLineColorButtonsSection({ section }: ExtendedNativeSectionContext) {
     : Array.isArray(cfg.cards)
       ? cfg.cards
       : [];
-  if (items.length === 0) return null;
+  const validItems = items
+    .map((item: any, idx: number) => {
+      const rawUrl = typeof item?.href === "string" ? item.href : typeof item?.linkUrl === "string" ? item.linkUrl : "";
+      const safeHref = rawUrl && rawUrl.trim() !== "#" ? sanitizeBrandedAppHref(rawUrl) : null;
+      return { item, idx, safeHref };
+    })
+    .filter((entry: any) => Boolean(entry.safeHref));
+
+  if (validItems.length === 0) return null;
 
   return (
     <section aria-label={section.title || "Atalhos"} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      {items.map((item: any, idx: number) => {
-        const href = sanitizeBrandedAppHref(item.href || item.linkUrl || "#") || "#";
-        return (
-          <a
-            key={item.id || idx}
-            href={href}
-            className="rounded-xl border border-border bg-card p-4 min-h-11 flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <div className="min-w-0">
-              <p className="text-sm font-bold text-foreground truncate">{item.title || "Atalho"}</p>
-              {item.subtitle && (
-                <p className="text-2xs text-muted-foreground truncate">{item.subtitle}</p>
-              )}
-            </div>
-            <ArrowRight className="size-4 text-primary shrink-0" />
-          </a>
-        );
-      })}
+      {validItems.map(({ item, idx, safeHref }: any) => (
+        <a
+          key={item.id || idx}
+          href={safeHref}
+          className="rounded-xl border border-border bg-card p-4 min-h-11 flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-foreground truncate">{item.title || "Atalho"}</p>
+            {item.subtitle && (
+              <p className="text-2xs text-muted-foreground truncate">{item.subtitle}</p>
+            )}
+          </div>
+          <ArrowRight className="size-4 text-primary shrink-0" />
+        </a>
+      ))}
     </section>
   );
 }

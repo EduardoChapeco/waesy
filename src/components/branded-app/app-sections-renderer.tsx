@@ -33,7 +33,7 @@ import { BannerHeroCarousel } from "@/components/commerce/banner-hero-carousel";
 import { HorizontalRail } from "@/components/commerce/horizontal-rail";
 import { EventHorizontalCard } from "@/components/events/EventHorizontalCard";
 import { LeadFormRenderer } from "@/components/leads/lead-form-renderer";
-import { CvcNavigationDock } from "@/components/tourism/cvc-navigation-dock";
+import { TourismNavigationDock } from "@/components/tourism/tourism-navigation-dock";
 import { TourismDynamicSearchPanel } from "@/components/tourism/tourism-dynamic-search-panel";
 import { TourismAiCopilotSheet } from "@/components/tourism/tourism-ai-copilot-sheet";
 import { CorporateVollConciergeView } from "@/components/tourism/corporate-voll-concierge-view";
@@ -119,7 +119,11 @@ function resolveSectionProducts(
 
   if (section.source_type === "category" && section.source_id) {
     return products
-      .filter((p: any) => String(p.category_id || "") === String(section.source_id))
+      .filter(
+        (p: any) =>
+          String(p.category_id || "") === String(section.source_id) ||
+          (Array.isArray(p.categoryIds) && p.categoryIds.map(String).includes(String(section.source_id))),
+      )
       .slice(0, limit);
   }
   if (section.source_type === "collection" && section.source_id) {
@@ -129,14 +133,15 @@ function resolveSectionProducts(
     return products.filter((p: any) => idSet.has(String(p.id))).slice(0, limit);
   }
   if (section.source_type === "featured") {
-    const featured = products.filter((p: any) => p.is_featured);
-    return (featured.length > 0 ? featured : products).slice(0, limit);
+    return products.filter((p: any) => Boolean(p.is_featured)).slice(0, limit);
   }
   if (section.source_type === "offers") {
-    const offers = products.filter(
-      (p: any) => Number(p.compareAtCents || 0) > Number(p.priceCents || 0),
-    );
-    return (offers.length > 0 ? offers : products).slice(0, limit);
+    return products
+      .filter((p: any) => Number(p.compareAtCents || 0) > Number(p.priceCents || 0))
+      .slice(0, limit);
+  }
+  if (section.source_type === "cms_collection") {
+    return [];
   }
   return products.slice(0, limit);
 }
@@ -153,7 +158,12 @@ function TourismPackageCard({
   const imageUrl =
     item.cover_url || item.coverUrl || item.image_url || item.gallery_urls?.[0] || null;
   const priceCents = Number(item.price_cents ?? item.priceCents ?? item.price_min_cents ?? 0);
-  const installmentCents = priceCents > 0 ? Math.ceil(priceCents / 12) : 0;
+  const rawMaxInstallments = Number(
+    item.max_installments ?? item.installments_max ?? item.attributes?.max_installments ?? 0,
+  );
+  const maxInstallments =
+    Number.isFinite(rawMaxInstallments) && rawMaxInstallments > 1 ? Math.floor(rawMaxInstallments) : 0;
+  const installmentCents = priceCents > 0 && maxInstallments > 1 ? Math.ceil(priceCents / maxInstallments) : 0;
   const durationLabel =
     item.duration_label ||
     item.duration ||
@@ -212,9 +222,11 @@ function TourismPackageCard({
               <p className="text-base font-black font-mono tabular-nums text-primary">
                 {formatMoney(priceCents)}
               </p>
-              <p className="text-xs font-semibold text-muted-foreground">
-                em até 12x de {formatMoney(installmentCents)}
-              </p>
+              {maxInstallments > 1 && installmentCents > 0 && (
+                <p className="text-xs font-semibold text-muted-foreground">
+                  em até {maxInstallments}x de {formatMoney(installmentCents)}
+                </p>
+              )}
             </div>
           ) : (
             <p className="text-xs font-semibold text-primary pt-1">Tarifa sob consulta</p>
@@ -1708,7 +1720,7 @@ export function AppSectionsRenderer({
                   {section.title}
                 </h2>
               )}
-              <CvcNavigationDock
+              <TourismNavigationDock
                 activeId={activeTourismChannel}
                 onSelect={(id) => {
                   onTourismChannelChange?.(id);
@@ -2048,6 +2060,34 @@ export function AppSectionsRenderer({
               }}
             />
           );
+        }
+
+        // 5.05 Renderizadores estendidos das Ondas 2 e 7–14 ANTES dos catch-alls genéricos de services/classifieds
+        const extendedNode = renderExtendedNativeSection({
+          section,
+          bundle,
+          isPreview,
+          onInspectProduct,
+          onInspectClassifiedItem,
+          onInspectTourismItem,
+          onOpenBooking: onBookService,
+          onOpenQuote: onOpenQuote ? () => onOpenQuote() : undefined,
+          onQuickAddProduct: onSelectProductForModifiers,
+          onNavigateTab,
+          onOpenAiCopilot: (promptText?: string) => {
+            if (promptText && onOpenQuote) {
+              onOpenQuote(promptText, { prompt: promptText });
+              return;
+            }
+            if (onOpenDirectChat) {
+              onOpenDirectChat();
+              return;
+            }
+            setCopilotQuoteOpen(true);
+          },
+        });
+        if (extendedNode !== undefined) {
+          return extendedNode;
         }
 
         // 5.1 Serviços & Agendamento
@@ -2925,30 +2965,10 @@ export function AppSectionsRenderer({
           );
         }
 
-        // 10.95 Renderizadores estendidos das Ondas 2 e 7–14 (18 seções dedicadas, zero catch-all silencioso)
-        const extendedNode = renderExtendedNativeSection({
-          section,
-          bundle,
-          isPreview,
-          onInspectProduct,
-          onInspectClassifiedItem,
-          onInspectTourismItem,
-          onOpenBooking: onBookService,
-          onOpenQuote: onOpenQuote ? () => onOpenQuote() : undefined,
-          onQuickAddProduct: onSelectProductForModifiers,
-          onOpenAiCopilot: onOpenDirectChat
-            ? () => onOpenDirectChat()
-            : () => setCopilotQuoteOpen(true),
-        });
-        if (extendedNode !== undefined) {
-          return extendedNode;
-        }
-
         // 11. Trilhos e Grades de Pacotes Turísticos, Cardápio Delivery ou Produtos por Categoria/Coleção
         const isTourismSource =
           section.section_type === "tourism_destinations_carousel" ||
-          section.source_type === "tourism" ||
-          taxonomy.templateId === "tourism_cvc";
+          section.source_type === "tourism";
 
         if (isTourismSource) {
           const rawTourismSource =

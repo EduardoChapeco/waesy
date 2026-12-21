@@ -28,7 +28,7 @@ import { useEffectiveViewport } from "@/design-system/vitrine";
 import {
   CommercialShowcaseTemplate,
   mapSurfaceFeedToCommercialShowcase,
-} from "@/components/commerce/ifood/CommercialShowcaseTemplate";
+} from "@/components/commerce/delivery/CommercialShowcaseTemplate";
 
 const SearchSchema = z.object({
  q: z.string().optional(),

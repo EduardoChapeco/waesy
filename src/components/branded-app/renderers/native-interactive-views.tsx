@@ -150,13 +150,32 @@ export function renderNativeInteractiveView({
 
   // 5. RESTAURANT HOURS & DELIVERY INFO
   if (type === "restaurant_hours_delivery") {
-    const scheduleCards =
-      cards.length > 0
-        ? cards
-        : [
-            { id: "hr-1", title: "Atendimento", subtitle: cfg.subtitle || "Consulte horários atualizados na aba Empresa" },
-            { id: "hr-2", title: "Entrega & Retirada", subtitle: "Peça direto pelo aplicativo sem taxas intermediárias" },
-          ];
+    const storeSettings = ((bundle.store as any)?.settings || {}) as Record<string, any>;
+    const derivedCards: Array<{ id: string; title: string; subtitle?: string | null }> = [];
+    const rawHours = storeSettings.business_hours || storeSettings.opening_hours;
+    if (typeof rawHours === "string" && rawHours.trim()) {
+      derivedCards.push({ id: "hr-hours", title: "Horário de Funcionamento", subtitle: rawHours.trim() });
+    }
+    const deliveryParts: string[] = [];
+    if (typeof storeSettings.delivery_time_label === "string" && storeSettings.delivery_time_label.trim()) {
+      deliveryParts.push(`Tempo médio: ${storeSettings.delivery_time_label.trim()}`);
+    }
+    if (typeof storeSettings.delivery_fee_cents === "number") {
+      deliveryParts.push(
+        storeSettings.delivery_fee_cents === 0
+          ? "Entrega grátis"
+          : `Taxa a partir de R$ ${(storeSettings.delivery_fee_cents / 100).toFixed(2).replace(".", ",")}`,
+      );
+    }
+    if (storeSettings.pickup_enabled === true) {
+      deliveryParts.push("Retirada no local disponível");
+    }
+    if (deliveryParts.length > 0) {
+      derivedCards.push({ id: "hr-delivery", title: "Entrega & Retirada", subtitle: deliveryParts.join(" · ") });
+    }
+
+    const scheduleCards = cards.length > 0 ? cards : derivedCards;
+    if (scheduleCards.length === 0) return null;
     return (
       <section
         aria-label={section.title || "Horários e Entrega"}
@@ -194,6 +213,7 @@ export function renderNativeInteractiveView({
     return (
       <TableComandaWidget
         section={section}
+        storeId={bundle.store.id}
         surfaceBox={surfaceBox}
         onTriggerDefault={onTriggerDefault}
       />
@@ -442,9 +462,14 @@ function InteractiveBookingCalendar({
     return out;
   }, []);
 
-  const slots = ["09:00", "10:30", "14:00", "16:00", "18:00"];
+  const configuredSlots = Array.isArray((section.config as any)?.slots)
+    ? ((section.config as any).slots as unknown[])
+        .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+        .slice(0, 12)
+    : [];
   const [selectedDay, setSelectedDay] = useState(days[0]?.iso || "");
-  const [selectedSlot, setSelectedSlot] = useState(slots[0]);
+  const [selectedSlot, setSelectedSlot] = useState(configuredSlots[0] || "");
+  const primaryService = bundle.services?.[0] || null;
 
   return (
     <section
@@ -462,7 +487,7 @@ function InteractiveBookingCalendar({
             {section.title || "Agende seu Horário"}
           </h2>
           <p className="text-xs text-muted-foreground">
-            {section.config?.subtitle || "Escolha o melhor dia e horário disponível"}
+            {section.config?.subtitle || "Selecione a data desejada e confira horários reais disponíveis"}
           </p>
         </div>
       </div>
@@ -489,34 +514,40 @@ function InteractiveBookingCalendar({
         })}
       </div>
 
-      <div className="flex items-center gap-2 flex-wrap">
-        {slots.map((slot) => {
-          const active = selectedSlot === slot;
-          return (
-            <button
-              key={slot}
-              type="button"
-              onClick={() => setSelectedSlot(slot)}
-              className={cn(
-                "h-11 min-h-11 px-4 rounded-xl border text-xs font-mono font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                active
-                  ? "border-primary bg-primary/15 text-primary"
-                  : "border-border bg-background text-foreground hover:border-primary/40",
-              )}
-            >
-              {slot}
-            </button>
-          );
-        })}
-      </div>
+      {configuredSlots.length > 0 && (
+        <div className="flex items-center gap-2 flex-wrap">
+          {configuredSlots.map((slot) => {
+            const active = selectedSlot === slot;
+            return (
+              <button
+                key={slot}
+                type="button"
+                onClick={() => setSelectedSlot(slot)}
+                className={cn(
+                  "h-11 min-h-11 px-4 rounded-xl border text-xs font-mono font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  active
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border bg-background text-foreground hover:border-primary/40",
+                )}
+              >
+                {slot}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <Button
         type="button"
         variant="secondary"
-        disabled={!(bundle.services?.[0] && onBookService) && !onOpenDirectChat}
+        disabled={!(primaryService && onBookService) && !onOpenDirectChat}
         onClick={() => {
-          if (bundle.services?.[0] && onBookService) {
-            onBookService(bundle.services[0]);
+          if (primaryService && onBookService) {
+            onBookService({
+              ...primaryService,
+              preferredDate: selectedDay || undefined,
+              preferredSlot: selectedSlot || undefined,
+            });
           } else if (onOpenDirectChat) {
             onOpenDirectChat();
           }
@@ -524,9 +555,9 @@ function InteractiveBookingCalendar({
         className="h-11 min-h-11 w-full rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
       >
         <span>
-          {!(bundle.services?.[0] && onBookService) && !onOpenDirectChat
+          {!(primaryService && onBookService) && !onOpenDirectChat
             ? "Agenda indisponível no momento"
-            : section.config?.ctaLabel || `Agendar às ${selectedSlot}`}
+            : section.config?.ctaLabel || (selectedSlot ? `Ver agenda (${selectedSlot})` : "Consultar horários disponíveis")}
         </span>
         <ArrowRight className="size-4" weight="bold" />
       </Button>
@@ -567,6 +598,8 @@ function InlineContactForm({
     try {
       await submitContactMessage({
         data: {
+          storeId: bundle.store.id,
+          sourceTag: "branded_app_contact",
           name: name.trim(),
           email: email.trim(),
           phone: phone.trim() || undefined,
@@ -728,6 +761,8 @@ function InlineNewsletterCapture({
             try {
               await submitContactMessage({
                 data: {
+                  storeId: bundle.store.id,
+                  sourceTag: "branded_app_newsletter",
                   name: "Inscrito Lista VIP",
                   email: cleanEmail,
                   subject: `Lista VIP / Newsletter — ${section.title || "Aplicativo"}`,
@@ -780,15 +815,32 @@ function InlineNewsletterCapture({
 
 function TableComandaWidget({
   section,
+  storeId,
   surfaceBox,
   onTriggerDefault,
 }: {
   section: BrandedAppSectionDTO;
+  storeId: string;
   surfaceBox: string;
   onTriggerDefault: () => void;
 }) {
-  const [tableNumber, setTableNumber] = useState("");
-  const [activeTable, setActiveTable] = useState<string | null>(null);
+  const storageKey = `waesy_app_table_${storeId}`;
+  const [tableNumber, setTableNumber] = useState(() => {
+    if (typeof window === "undefined") return "";
+    try {
+      return window.sessionStorage.getItem(storageKey) || "";
+    } catch {
+      return "";
+    }
+  });
+  const [activeTable, setActiveTable] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return window.sessionStorage.getItem(storageKey);
+    } catch {
+      return null;
+    }
+  });
 
   const handleOpenTable = (e: React.FormEvent) => {
     e.preventDefault();
@@ -797,7 +849,15 @@ function TableComandaWidget({
       toast.error("Informe o número da mesa.");
       return;
     }
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage.setItem(storageKey, cleaned);
+      } catch {
+        // Ignora erro de storage
+      }
+    }
     setActiveTable(cleaned);
+    toast.success(`Mesa ${cleaned} vinculada à sua sessão.`);
     onTriggerDefault();
   };
 
@@ -879,6 +939,8 @@ function TableBookingWidget({
     try {
       const res = await submitContactMessage({
         data: {
+          storeId: bundle.store.id,
+          sourceTag: "branded_app_table_booking",
           name: guestName.trim(),
           email: guestEmail.trim(),
           subject: `Reserva de Mesa — ${bundle.store.name} (${guests} pessoas)`,

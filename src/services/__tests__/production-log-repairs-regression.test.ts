@@ -4,7 +4,7 @@ import React from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ArtifactCreativePost } from "@/components/chat/artifacts/ArtifactCreativePost";
-import { IFoodRecentStoresRail } from "@/components/commerce/ifood/IFoodRecentStoresRail";
+import { IFoodRecentStoresRail } from "@/components/commerce/delivery/DeliveryRecentStoresRail";
 
 function readRepoFile(relPath: string): string {
   return fs.readFileSync(path.resolve(process.cwd(), relPath), "utf8").replace(/\r\n/g, "\n");
@@ -104,7 +104,7 @@ describe("Produção — Regressão Forense de Logs, RPCs, Schema Drift e Rotas 
     );
     expect(html).toContain("Criativo Teste");
 
-    const railTsx = readRepoFile("src/components/commerce/ifood/IFoodRecentStoresRail.tsx");
+    const railTsx = readRepoFile("src/components/commerce/delivery/DeliveryRecentStoresRail.tsx");
     expect(railTsx).not.toContain('viewMoreTo = "/lojas"');
     expect(railTsx).toContain('viewMoreTo = "/diretorio"');
     expect(typeof IFoodRecentStoresRail).toBe("function");

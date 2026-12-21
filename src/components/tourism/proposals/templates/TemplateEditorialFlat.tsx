@@ -120,8 +120,8 @@ export default function TemplateEditorialFlat({ proposal: p, agency }: TemplateP
       <div className="px-8 sm:px-12 py-10 space-y-12">
         {/* Resumo Executivo */}
         {theme.isSectionVisible("summary") && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 break-inside-avoid">
-            <div className="p-surface-subtle border p-border-main p-6 rounded-xl flex flex-col justify-between">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pb-8 border-b p-border-main break-inside-avoid">
+            <div className="flex flex-col justify-between">
               <div>
                 <div className="text-xs uppercase p-text-faint font-bold tracking-widest mb-2">
                   Preparado especialmente para
@@ -141,7 +141,7 @@ export default function TemplateEditorialFlat({ proposal: p, agency }: TemplateP
               )}
             </div>
 
-            <div className="p-surface-subtle border p-border-main p-6 rounded-xl grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-4 sm:border-l sm:pl-6 p-border-subtle">
               <div>
                 <div className="text-xs uppercase p-text-faint font-bold tracking-widest mb-1">
                   {nc.destinationLabel}

@@ -3,15 +3,17 @@ import {
   executeMcpToolCall,
   readMcpResource,
   getMcpPrompt,
+  getFilteredMcpToolsForCaller,
+  getFilteredMcpResourcesForCaller,
   McpToolCallRequestSchema,
   MCP_TOOLS_MANIFEST,
-  MCP_RESOURCES_MANIFEST,
   MCP_PROMPTS_MANIFEST,
 } from "@/services/mcp-server.functions";
 import {
   buildAgentApiHeaders,
   buildStructuredApiErrorResponse,
 } from "@/lib/agentic/agentic-readiness-engine";
+import { AI_TOOLS_RISK_REGISTRY } from "@/registries/ai-tools-risk-registry";
 
 import type {} from "@tanstack/react-start";
 
@@ -68,6 +70,7 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
               supportedProtocolVersions: ["2025-03-26", "2024-11-05"],
               transport: "streamable-http",
               endpoint: "/api/mcp/v1/tools/call",
+              oauthMetadata: "/api/oauth/mcp/metadata",
               manifest: "/api/webmcp.json",
               openapi: "/api/openapi.json",
               capabilities: {
@@ -149,17 +152,32 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
             }
 
             if (method === "tools/list") {
+              const filteredTools = await getFilteredMcpToolsForCaller(inboundAuthToken);
               return new Response(
                 JSON.stringify(
                   {
                     jsonrpc: "2.0",
                     id: rpcId,
                     result: {
-                      tools: MCP_TOOLS_MANIFEST.map((t) => ({
-                        name: t.name,
-                        description: t.description,
-                        inputSchema: t.inputSchema,
-                      })),
+                      tools: filteredTools.map((t) => {
+                        const risk = AI_TOOLS_RISK_REGISTRY[t.name];
+                        const isReadOnly = risk ? risk.riskTier === "READ" : t.tier === "public";
+                        const isDestructive = risk
+                          ? risk.riskTier === "IRREVERSIBLE" || risk.riskTier === "FINANCIAL"
+                          : false;
+                        const isOpenWorld = risk ? risk.riskTier === "EXTERNAL_WRITE" : false;
+                        return {
+                          name: t.name,
+                          description: t.description,
+                          inputSchema: t.inputSchema,
+                          annotations: {
+                            readOnlyHint: isReadOnly,
+                            destructiveHint: isDestructive,
+                            idempotentHint: isReadOnly,
+                            openWorldHint: isOpenWorld,
+                          },
+                        };
+                      }),
                     },
                   },
                   null,
@@ -173,13 +191,14 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
             }
 
             if (method === "resources/list") {
+              const filteredResources = await getFilteredMcpResourcesForCaller(inboundAuthToken);
               return new Response(
                 JSON.stringify(
                   {
                     jsonrpc: "2.0",
                     id: rpcId,
                     result: {
-                      resources: MCP_RESOURCES_MANIFEST,
+                      resources: filteredResources,
                     },
                   },
                   null,

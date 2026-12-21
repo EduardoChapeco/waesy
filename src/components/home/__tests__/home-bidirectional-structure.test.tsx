@@ -23,7 +23,7 @@ vi.mock("@/lib/drawer-store", () => ({
   }),
 }));
 
-import { IFoodHeader } from "@/components/commerce/ifood/IFoodHeader";
+import { IFoodHeader } from "@/components/commerce/delivery/DeliveryHeader";
 import { checkHasCustomPageMobileHeader } from "@/components/shell/app-shell";
 import { HomeDesktopWebApp } from "../HomeDesktopWebApp";
 
