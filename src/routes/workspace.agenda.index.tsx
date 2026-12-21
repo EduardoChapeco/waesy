@@ -1,21 +1,23 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Calendar as CalendarIcon, Clock, CheckCircle2, FileText, Play, Ticket, ChevronLeft, ChevronRight, DollarSign, Users, MessageCircle, Smartphone, Plus, AlertTriangle, List, Kanban } from "lucide-react";
+import { Calendar as CalendarIcon, Clock, CheckCircle2, FileText, Play, Ticket, ChevronLeft, ChevronRight, DollarSign, Users, MessageCircle, Smartphone, Plus, AlertTriangle, List, Kanban, Search, X, Eye, UserCheck } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DigitalCompanionCard } from "@/components/documents/digital-companion-card";
-import { format, addDays, subDays, isSameDay } from "date-fns";
+import { format, addDays, subDays, isSameDay, startOfWeek } from "date-fns";
 import { ptBR } from "date-fns/locale/pt-BR";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useCallback } from "react";
 import { toast } from "sonner";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
 
-import { listAppointments, updateAppointmentStatus, listClinicalRecords, addClinicalRecord, reconcilePastAppointments } from "@/services/booking.functions";
+import { listAppointments, listResources, updateAppointmentStatus, listClinicalRecords, addClinicalRecord, reconcilePastAppointments } from "@/services/booking.functions";
 import { checkInAppointment, markAppointmentNoShow } from "@/services/service-packages.functions";
 import { BookingDossierModal } from "@/components/booking/booking-dossier-modal";
 import { ManualAppointmentModal } from "@/components/booking/manual-appointment-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import { ErrorState } from "@/components/state/states";
@@ -115,7 +117,7 @@ function ClinicalRecordDrawer({
  className="h-20 text-xs rounded-lg"
  />
  <Button
- className="w-full h-10 rounded-lg text-xs font-bold min-h-11 sm:min-h-0"
+ className="w-full h-11 min-h-11 rounded-lg text-xs font-bold focus-visible:ring-2"
  disabled={!content.trim() || addMutation.isPending}
  onClick={() => addMutation.mutate(content)}
  >
@@ -142,29 +144,50 @@ function AdminAppointmentsPage() {
  const [selectedAppt, setSelectedAppt] = useState<{ id: string; name: string } | null>(null);
  const [companionCardOpen, setCompanionCardOpen] = useState(false);
  const [companionData, setCompanionData] = useState<any>(null);
-  const [isManualModalOpen, setIsManualModalOpen] = useState(false);
-  const [selectedDossierAppt, setSelectedDossierAppt] = useState<any | null>(null);
+ const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+ const [selectedDossierAppt, setSelectedDossierAppt] = useState<any | null>(null);
+ const [searchQuery, setSearchQuery] = useState("");
+ const [resourceFilter, setResourceFilter] = useState<string>("all");
+ const [statusFilter, setStatusFilter] = useState<string>("all");
+
+ const resolveApptTitle = (appt: any) =>
+   appt.service_title || appt.booking_services?.title || "Atendimento";
+ const resolveApptPriceCents = (appt: any) =>
+   Number(appt.price_cents ?? appt.booking_services?.price_cents ?? 0);
+ const resolveApptStore = (appt: any) => appt.stores || appt.store || null;
+
+ const invalidateAgendaCaches = useCallback(() => {
+   void queryClient.invalidateQueries({ queryKey: ["admin-appointments"] });
+   void queryClient.invalidateQueries({ queryKey: ["admin-resources"] });
+   void queryClient.invalidateQueries({ queryKey: ["customer-appointments"] });
+   void queryClient.invalidateQueries({ queryKey: ["service-packages"] });
+   void queryClient.invalidateQueries({ queryKey: ["customer-passes"] });
+ }, [queryClient]);
 
  const handleOpenCompanion = (appt: any, resourceName: string) => {
- const serviceTitle = appt.booking_services?.title || "Atendimento";
+ const serviceTitle = resolveApptTitle(appt);
  const dateFormatted = format(new Date(appt.scheduled_at), "dd/MM/yyyy 'às' HH:mm");
- const duration = `${appt.duration_minutes || 60} minutos`;
- const priceFormatted = appt.booking_services?.price_cents ? formatMoney(appt.booking_services.price_cents) : "Sob consulta";
+ const duration = `${appt.duration_minutes || appt.booking_services?.duration_minutes || 60} minutos`;
+ const priceCents = resolveApptPriceCents(appt);
+ const priceFormatted = priceCents > 0 ? formatMoney(priceCents) : "Sob consulta";
+ const storeInfo = resolveApptStore(appt);
+ const contactPhone = storeInfo?.phone || appt.guest_phone || "";
+ const preNotes = appt.booking_services?.guidelines || "";
 
  setCompanionData({
  niche: "service" as const,
  title: serviceTitle,
  subtitle: `Profissional: ${resourceName}`,
  code: `AGE-${(appt.id || "").slice(0, 6).toUpperCase()}`,
- companyName: appt.store?.name || "Espaço de Atendimento",
- companyLogoUrl: appt.store?.logo_url,
+ companyName: storeInfo?.name || "Espaço de Atendimento",
+ companyLogoUrl: storeInfo?.logo_url,
  participantsLabel: "Cliente",
  participants: [appt.guest_name || "Cliente"],
  sections: [
  {
  type: "service_item" as const,
  title: "Detalhes do Horário Confirmado",
- badge: appt.status === "confirmed" ? "Confirmado" : "Pendente",
+ badge: appt.status === "confirmed" ? "Confirmado" : appt.status === "completed" ? "Concluído" : "Pendente",
  details: [
  { label: "Data e Horário", value: dateFormatted, highlight: true },
  { label: "Duração Estimada", value: duration },
@@ -183,21 +206,23 @@ function AdminAppointmentsPage() {
  title: "Reagendamento ou Cancelamento",
  description: "Caso precise remarcar, avise com no mínimo 24h de antecedência para liberar a vaga a outros clientes.",
  },
- ...(appt.booking_services?.preparation_notes ? [{
+ ...(preNotes ? [{
  title: "Orientações Pré-Atendimento",
- description: appt.booking_services.preparation_notes,
+ description: preNotes,
  }] : []),
  ],
- emergencyContacts: [
- {
- name: appt.store?.name || "Recepção / Atendimento",
- category: "Agendamentos & Recepção",
- phone: appt.store?.phone || appt.guest_phone || "(49) 99999-9999",
- whatsapp: true,
- is24h: false,
- },
- ],
- customWhatsAppText: `Olá, *${appt.guest_name || "Cliente"}*! Confirmamos seu agendamento de *${serviceTitle}* para *${dateFormatted}* com *${resourceName}*.\n\nLocal: ${appt.store?.name || "Nosso Espaço"}\nDuração: ${duration}\n\nQualquer dúvida ou necessidade de ajuste de horário, estamos à disposição!`,
+ emergencyContacts: contactPhone
+   ? [
+       {
+         name: storeInfo?.name || "Recepção / Atendimento",
+         category: "Agendamentos & Recepção",
+         phone: contactPhone,
+         whatsapp: true,
+         is24h: false,
+       },
+     ]
+   : [],
+ customWhatsAppText: `Olá, *${appt.guest_name || "Cliente"}*! Confirmamos seu agendamento de *${serviceTitle}* para *${dateFormatted}* com *${resourceName}*.\n\nLocal: ${storeInfo?.name || "Nosso Espaço"}\nDuração: ${duration}\n\nQualquer dúvida ou necessidade de ajuste de horário, estamos à disposição!`,
  });
  setCompanionCardOpen(true);
  };
@@ -206,6 +231,16 @@ function AdminAppointmentsPage() {
  queryKey: ["admin-appointments"],
  queryFn: () => listAppointments(),
  });
+
+ const { data: resourcesRes } = useQuery({
+   queryKey: ["admin-resources"],
+   queryFn: () => listResources(),
+   staleTime: 60_000,
+ });
+ const resources = useMemo(
+   () => (Array.isArray(resourcesRes?.data) ? resourcesRes.data : []),
+   [resourcesRes?.data],
+ );
 
  const statusMutation = useMutation({
     mutationFn: async ({ id, status, passId }: { id: string; status: any; passId?: string | null }) => {
@@ -232,68 +267,124 @@ function AdminAppointmentsPage() {
  } else {
  toast.success("Status atualizado!");
  }
- queryClient.invalidateQueries({ queryKey: ["admin-appointments"] });
+ invalidateAgendaCaches();
  },
  onError: (e: any) => toast.error(e.message || "Erro ao atualizar status"),
  });
 
- const appointments = appointmentsRes?.data || [];
+ const appointments = useMemo(
+   () => (Array.isArray(appointmentsRes?.data) ? appointmentsRes.data : []),
+   [appointmentsRes?.data],
+ );
 
  const weekDays = useMemo(() => {
- return Array.from({ length: 7 }, (_, i) => addDays(subDays(selectedDate, 3), i));
+   const monday = startOfWeek(selectedDate, { weekStartsOn: 1 });
+   return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
  }, [selectedDate]);
 
+ const scopedAppointments = useMemo(() => {
+   const q = searchQuery.trim().toLowerCase();
+   return appointments.filter((appt: any) => {
+     if (resourceFilter !== "all") {
+       const resId = appt.resource_id || appt.booking_resources?.id || "unassigned";
+       if (resId !== resourceFilter) return false;
+     }
+     if (q) {
+       const hay = `${appt.guest_name || ""} ${appt.guest_phone || ""} ${resolveApptTitle(appt)} ${appt.booking_resources?.name || ""}`.toLowerCase();
+       if (!hay.includes(q)) return false;
+     }
+     return true;
+   });
+ }, [appointments, resourceFilter, searchQuery]);
+
+ const dayCountByIso = useMemo(() => {
+   const counts: Record<string, number> = {};
+   for (const appt of scopedAppointments as any[]) {
+     if (!appt.scheduled_at || appt.status === "cancelled") continue;
+     const key = format(new Date(appt.scheduled_at), "yyyy-MM-dd");
+     counts[key] = (counts[key] || 0) + 1;
+   }
+   return counts;
+ }, [scopedAppointments]);
+
  const filteredAppointments = useMemo(() => {
- return appointments.filter((appt: any) => {
- if (!appt.scheduled_at) return false;
- const apptDate = new Date(appt.scheduled_at);
- return isSameDay(apptDate, selectedDate);
- });
- }, [appointments, selectedDate]);
+   return scopedAppointments.filter((appt: any) => {
+     if (!appt.scheduled_at) return false;
+     return isSameDay(new Date(appt.scheduled_at), selectedDate);
+   });
+ }, [scopedAppointments, selectedDate]);
+
+ const tableAppointments = useMemo(() => {
+   if (statusFilter === "all") return scopedAppointments;
+   return scopedAppointments.filter((a: any) => a.status === statusFilter);
+ }, [scopedAppointments, statusFilter]);
 
  const groupedAppointments = useMemo(() => {
- const map: Record<string, any[]> = {};
- filteredAppointments.forEach((appt: any) => {
- const resourceName = appt.booking_resources?.name || "Geral";
- if (!map[resourceName]) map[resourceName] = [];
- map[resourceName].push(appt);
+   const map: Record<string, { id: string; items: any[] }> = {};
+   // Semeia colunas dos profissionais ativos para exibir disponibilidade real
+   if (resourceFilter === "all") {
+     for (const r of resources as any[]) {
+       if (r?.status === "inactive" || r?.status === "archived") continue;
+       const name = r.name || "Profissional";
+       if (!map[name]) map[name] = { id: r.id, items: [] };
+     }
+   } else {
+     const selectedRes = (resources as any[]).find((r) => r.id === resourceFilter);
+     if (selectedRes?.name) map[selectedRes.name] = { id: selectedRes.id, items: [] };
+   }
+
+   for (const appt of filteredAppointments as any[]) {
+     const resourceName = appt.booking_resources?.name || "Sem profissional";
+     const resourceId = appt.resource_id || appt.booking_resources?.id || "unassigned";
+     if (!map[resourceName]) map[resourceName] = { id: resourceId, items: [] };
+     map[resourceName].items.push(appt);
+   }
+   return map;
+ }, [filteredAppointments, resources, resourceFilter]);
+
+ const hasActiveFilters = searchQuery.trim().length > 0 || resourceFilter !== "all" || statusFilter !== "all";
+ const clearFilters = () => {
+   setSearchQuery("");
+   setResourceFilter("all");
+   setStatusFilter("all");
+ };
+
+ const pastUnresolvedAppointments = useMemo(() => {
+   const now = new Date();
+   return appointments.filter((appt: any) => {
+     if (!appt.scheduled_at) return false;
+     const apptDate = new Date(appt.scheduled_at);
+     const duration = appt.duration_minutes || 60;
+     const endDate = new Date(apptDate.getTime() + duration * 60000);
+     return endDate < now && ["pending", "confirmed", "checked_in", "in_service"].includes(appt.status);
+   });
+ }, [appointments]);
+
+ const reconcileMutation = useMutation({
+   mutationFn: (action: "mark_completed" | "mark_no_show") =>
+     reconcilePastAppointments({
+       data: {
+         action,
+         appointment_ids: pastUnresolvedAppointments.map((a: any) => a.id),
+       },
+     }),
+   onSuccess: (res) => {
+     toast.success(`Fechamento de turno: ${res.updated_count} atendimento(s) atualizado(s)!`);
+     invalidateAgendaCaches();
+   },
+   onError: (e: any) => toast.error(e.message || "Erro ao reconciliar agendamentos."),
  });
- return map;
- }, [filteredAppointments]);
 
-   const pastUnresolvedAppointments = useMemo(() => {
-    const now = new Date();
-    return appointments.filter((appt: any) => {
-      if (!appt.scheduled_at) return false;
-      const apptDate = new Date(appt.scheduled_at);
-      const duration = appt.duration_minutes || 60;
-      const endDate = new Date(apptDate.getTime() + duration * 60000);
-      return endDate < now && ["pending", "confirmed", "checked_in", "in_service"].includes(appt.status);
-    });
-  }, [appointments]);
-
-  const reconcileMutation = useMutation({
-    mutationFn: (action: "mark_completed" | "mark_no_show") =>
-      reconcilePastAppointments({
-        data: {
-          action,
-          appointment_ids: pastUnresolvedAppointments.map((a: any) => a.id),
-        },
-      }),
-    onSuccess: (res) => {
-      toast.success(`Fechamento de turno: ${res.updated_count} atendimento(s) atualizado(s)!`);
-      queryClient.invalidateQueries({ queryKey: ["admin-appointments"] });
-    },
-    onError: (e: any) => toast.error(e.message || "Erro ao reconciliar agendamentos."),
-  });
-
-  const dayMetrics = useMemo(() => {
- const totalCount = filteredAppointments.length;
- const completedCount = filteredAppointments.filter((a: any) => a.status === "completed").length;
- const revenueCents = filteredAppointments
- .filter((a: any) => a.status !== "cancelled")
- .reduce((sum: number, a: any) => sum + (a.booking_services?.price_cents || 0), 0);
- return { totalCount, completedCount, revenueCents };
+ const dayMetrics = useMemo(() => {
+   const totalCount = filteredAppointments.length;
+   const completedCount = filteredAppointments.filter((a: any) => a.status === "completed").length;
+   const openCount = filteredAppointments.filter((a: any) =>
+     ["pending", "confirmed", "checked_in", "in_service"].includes(a.status),
+   ).length;
+   const revenueCents = filteredAppointments
+     .filter((a: any) => a.status !== "cancelled" && a.status !== "no_show")
+     .reduce((sum: number, a: any) => sum + resolveApptPriceCents(a), 0);
+   return { totalCount, completedCount, openCount, revenueCents };
  }, [filteredAppointments]);
 
  const getStatusBadge = (status: string) => {
@@ -360,23 +451,139 @@ function AdminAppointmentsPage() {
   ]}
   activeViewMode={viewMode}
   onViewModeChange={(m) => setViewMode(m as any)}
-  primaryAction={
-   <div className="flex items-center gap-2">
-    <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9">
-     <Link to="/workspace/pacotes">
-      <Ticket className="size-3.5 text-primary" />
-      <span>Pacotes e Passes</span>
-     </Link>
-    </Button>
-    <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9">
-     <Link to="/workspace/agenda/recursos">
-      <Users className="size-3.5 text-primary" />
-      <span>Profissionais</span>
-     </Link>
-    </Button>
-   </div>
-  }
+ primaryAction={
+  <div className="flex flex-wrap items-center gap-2">
+   <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
+    <Link to="/workspace/pacotes">
+     <Ticket className="size-3.5 text-primary" />
+     <span>Pacotes</span>
+    </Link>
+   </Button>
+   <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
+    <Link to="/workspace/agenda/servicos">
+     <FileText className="size-3.5 text-primary" />
+     <span>Serviços</span>
+    </Link>
+   </Button>
+   <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
+    <Link to="/workspace/agenda/recursos">
+     <Users className="size-3.5 text-primary" />
+     <span>Profissionais</span>
+    </Link>
+   </Button>
+   <Button
+    type="button"
+    size="sm"
+    onClick={() => setIsManualModalOpen(true)}
+    className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2"
+   >
+    <Plus className="size-4" />
+    <span>Novo Agendamento</span>
+   </Button>
+  </div>
+ }
  />
+
+ {/* ── Barra Unificada de Filtros & Reconciliação de Turno ── */}
+ <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+   <div className="relative flex-1 min-w-0">
+     <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+     <Input
+       type="search"
+       value={searchQuery}
+       onChange={(e) => setSearchQuery(e.target.value)}
+       placeholder="Buscar cliente, telefone ou serviço..."
+       aria-label="Buscar agendamentos"
+       className="h-11 min-h-11 pl-9 pr-9 text-base sm:text-sm focus-visible:ring-2"
+     />
+     {searchQuery && (
+       <button
+         type="button"
+         onClick={() => setSearchQuery("")}
+         aria-label="Limpar busca"
+         className="absolute right-1 top-1/2 -translate-y-1/2 size-9 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+       >
+         <X className="size-4" />
+       </button>
+     )}
+   </div>
+
+   <Select value={resourceFilter} onValueChange={setResourceFilter}>
+     <SelectTrigger className="h-11 min-h-11 sm:w-52 text-xs font-semibold focus-visible:ring-2" aria-label="Filtrar por profissional">
+       <SelectValue placeholder="Todos profissionais" />
+     </SelectTrigger>
+     <SelectContent>
+       <SelectItem value="all">Todos os profissionais</SelectItem>
+       {(resources as any[]).map((r) => (
+         <SelectItem key={r.id} value={r.id}>
+           {r.name}
+         </SelectItem>
+       ))}
+     </SelectContent>
+   </Select>
+
+   {viewMode === "table" && (
+     <Select value={statusFilter} onValueChange={setStatusFilter}>
+       <SelectTrigger className="h-11 min-h-11 sm:w-44 text-xs font-semibold focus-visible:ring-2" aria-label="Filtrar por status">
+         <SelectValue placeholder="Todos status" />
+       </SelectTrigger>
+       <SelectContent>
+         <SelectItem value="all">Todos os status</SelectItem>
+         <SelectItem value="pending">Pendente</SelectItem>
+         <SelectItem value="confirmed">Agendado</SelectItem>
+         <SelectItem value="checked_in">Na Recepção</SelectItem>
+         <SelectItem value="in_service">Em Atendimento</SelectItem>
+         <SelectItem value="completed">Concluído</SelectItem>
+         <SelectItem value="no_show">Faltou</SelectItem>
+         <SelectItem value="cancelled">Cancelado</SelectItem>
+       </SelectContent>
+     </Select>
+   )}
+
+   {hasActiveFilters && (
+     <Button type="button" variant="ghost" onClick={clearFilters} className="h-11 min-h-11 px-3 text-xs font-semibold focus-visible:ring-2">
+       Limpar filtros
+     </Button>
+   )}
+ </div>
+
+ {pastUnresolvedAppointments.length > 0 && (
+   <div
+     role="status"
+     className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4 text-xs"
+   >
+     <div className="flex items-start gap-2 text-warning-strong">
+       <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+       <div>
+         <p className="font-bold">
+           {pastUnresolvedAppointments.length} atendimento(s) vencido(s) aguardando fechamento
+         </p>
+         <p className="text-muted-foreground">
+           Encerre o turno em lote para manter métricas, repasses e pacotes sincronizados.
+         </p>
+       </div>
+     </div>
+     <div className="flex flex-wrap items-center gap-2 shrink-0">
+       <Button
+         type="button"
+         variant="outline"
+         disabled={reconcileMutation.isPending}
+         onClick={() => reconcileMutation.mutate("mark_no_show")}
+         className="h-11 min-h-11 px-3 text-xs font-bold focus-visible:ring-2"
+       >
+         Marcar Faltas
+       </Button>
+       <Button
+         type="button"
+         disabled={reconcileMutation.isPending}
+         onClick={() => reconcileMutation.mutate("mark_completed")}
+         className="h-11 min-h-11 px-3 text-xs font-bold focus-visible:ring-2"
+       >
+         Concluir Todos
+       </Button>
+     </div>
+   </div>
+ )}
 
       {viewMode === "heatmap" ? (
         <div className="space-y-4">
@@ -404,15 +611,18 @@ function AdminAppointmentsPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {appointments.length === 0 ? (
+              {tableAppointments.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={7} className="h-32 text-center text-xs text-muted-foreground">
-                    Nenhum agendamento registrado no sistema.
+                    {hasActiveFilters
+                      ? "Nenhum agendamento corresponde aos filtros selecionados."
+                      : "Nenhum agendamento registrado no sistema."}
                   </TableCell>
                 </TableRow>
               ) : (
-                appointments.map((appt: any) => {
-                  const resourceName = appt.booking_resources?.name || "Geral";
+                tableAppointments.map((appt: any) => {
+                  const resourceName = appt.booking_resources?.name || "Sem profissional";
+                  const priceCents = resolveApptPriceCents(appt);
                   return (
                     <TableRow key={appt.id} className="hover:bg-muted/20 transition-colors">
                       <TableCell className="font-mono text-xs text-foreground font-semibold py-3">
@@ -425,24 +635,41 @@ function AdminAppointmentsPage() {
                         )}
                       </TableCell>
                       <TableCell className="text-xs text-foreground py-3">
-                        <span className="font-semibold">{appt.booking_services?.title || "Atendimento"}</span>
+                        <span className="font-semibold">{resolveApptTitle(appt)}</span>
                         <span className="block text-muted-foreground text-xs">{appt.duration_minutes || 60} min</span>
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground py-3">
                         {resourceName}
                       </TableCell>
-                      <TableCell className="font-mono text-xs font-bold text-foreground py-3">
-                        {appt.booking_services?.price_cents ? formatMoney(appt.booking_services.price_cents) : "Sob consulta"}
+                      <TableCell className="font-mono text-xs font-bold text-foreground py-3 tabular-nums">
+                        {priceCents > 0 ? formatMoney(priceCents) : "Sob consulta"}
                       </TableCell>
                       <TableCell className="text-center py-3">
                         {getStatusBadge(appt.status)}
                       </TableCell>
                       <TableCell className="text-right py-3">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex items-center justify-end gap-1">
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+                            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2"
+                            onClick={() => setSelectedDossierAppt(appt)}
+                          >
+                            <Eye className="size-3.5 mr-1 text-primary" /> Dossiê
+                          </Button>
+                          {["pending", "confirmed", "checked_in", "in_service"].includes(appt.status) && (
+                            <Button
+                              size="sm"
+                              className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2"
+                              onClick={() => statusMutation.mutate({ id: appt.id, status: "completed", passId: appt.pass_id })}
+                            >
+                              <CheckCircle2 className="size-3.5 mr-1" /> Concluir
+                            </Button>
+                          )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2"
                             onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })}
                           >
                             <FileText className="size-3.5 mr-1 text-primary" /> {recordActionLabel}
@@ -450,7 +677,7 @@ function AdminAppointmentsPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+                            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer focus-visible:ring-2"
                             onClick={() => handleOpenCompanion(appt, resourceName)}
                           >
                             {passActionLabel}
@@ -472,15 +699,11 @@ function AdminAppointmentsPage() {
               id: "confirmed",
               title: "Agendados",
               color: "var(--warning)",
-              headerMeta: <p className="text-2xs text-muted-foreground">Aguardando chegada</p>,
-              items: appointments.filter((a: any) => a.status === "pending" || a.status === "confirmed"),
-              emptyState: (
-                <div className="py-8 text-center text-xs text-muted-foreground">
-                  Nenhum agendamento nesta fila
-                </div>
-              ),
+              headerMeta: <p className="text-xs text-muted-foreground">Aguardando chegada</p>,
+              items: scopedAppointments.filter((a: any) => a.status === "pending" || a.status === "confirmed"),
+              emptyState: <div className="py-8 text-center text-xs text-muted-foreground">Nenhum agendamento nesta fila</div>,
               renderItem: (appt: any) => {
-                const resourceName = appt.booking_resources?.name || "Geral";
+                const resourceName = appt.booking_resources?.name || "Sem profissional";
                 return (
                   <div
                     key={appt.id}
@@ -490,36 +713,24 @@ function AdminAppointmentsPage() {
                       e.dataTransfer.setData("text/plain", appt.id);
                       e.dataTransfer.effectAllowed = "move";
                     }}
-                    className="p-4 rounded-xl border border-border/60 bg-card shadow-2xs hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
+                    className="p-4 rounded-xl border border-border/60 bg-card hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-xs text-foreground truncate">
+                      <button type="button" onClick={() => setSelectedDossierAppt(appt)} className="font-bold text-xs text-foreground truncate hover:text-primary text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
                         {appt.guest_name || "Cliente"}
-                      </span>
+                      </button>
                       <span className="text-xs font-mono font-bold text-muted-foreground shrink-0">
-                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "HH:mm") : ""}
+                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "dd/MM HH:mm") : ""}
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground truncate">
-                      {appt.booking_services?.title || "Serviço"} • {resourceName}
+                      {resolveApptTitle(appt)} · {resourceName}
                     </p>
                     <div className="flex items-center gap-2 pt-1 border-t border-border/30">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md cursor-pointer focus-visible:ring-2"
-                        onClick={() => statusMutation.mutate({ id: appt.id, status: "checked_in" })}
-                      >
+                      <Button size="sm" variant="outline" className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md focus-visible:ring-2" onClick={() => statusMutation.mutate({ id: appt.id, status: "checked_in" })}>
                         Check-in Recepção
                       </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-11 min-h-11 min-w-11 rounded-md cursor-pointer focus-visible:ring-2"
-                        onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })}
-                        title="Prontuário"
-                        aria-label={`Prontuário de ${appt.guest_name || "Cliente"}`}
-                      >
+                      <Button size="icon" variant="ghost" className="size-11 min-h-11 min-w-11 rounded-md focus-visible:ring-2" onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })} aria-label={`${recordActionLabel} de ${appt.guest_name || "Cliente"}`}>
                         <FileText className="size-4" />
                       </Button>
                     </div>
@@ -531,15 +742,11 @@ function AdminAppointmentsPage() {
               id: "checked_in",
               title: "Na Recepção",
               color: "var(--info)",
-              headerMeta: <p className="text-2xs text-muted-foreground">Check-in realizado</p>,
-              items: appointments.filter((a: any) => a.status === "checked_in"),
-              emptyState: (
-                <div className="py-8 text-center text-xs text-muted-foreground">
-                  Nenhum agendamento nesta fila
-                </div>
-              ),
+              headerMeta: <p className="text-xs text-muted-foreground">Check-in realizado</p>,
+              items: scopedAppointments.filter((a: any) => a.status === "checked_in"),
+              emptyState: <div className="py-8 text-center text-xs text-muted-foreground">Nenhum agendamento nesta fila</div>,
               renderItem: (appt: any) => {
-                const resourceName = appt.booking_resources?.name || "Geral";
+                const resourceName = appt.booking_resources?.name || "Sem profissional";
                 return (
                   <div
                     key={appt.id}
@@ -549,35 +756,24 @@ function AdminAppointmentsPage() {
                       e.dataTransfer.setData("text/plain", appt.id);
                       e.dataTransfer.effectAllowed = "move";
                     }}
-                    className="p-4 rounded-xl border border-border/60 bg-card shadow-2xs hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
+                    className="p-4 rounded-xl border border-border/60 bg-card hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-xs text-foreground truncate">
+                      <button type="button" onClick={() => setSelectedDossierAppt(appt)} className="font-bold text-xs text-foreground truncate hover:text-primary text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
                         {appt.guest_name || "Cliente"}
-                      </span>
+                      </button>
                       <span className="text-xs font-mono font-bold text-muted-foreground shrink-0">
-                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "HH:mm") : ""}
+                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "dd/MM HH:mm") : ""}
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground truncate">
-                      {appt.booking_services?.title || "Serviço"} • {resourceName}
+                      {resolveApptTitle(appt)} · {resourceName}
                     </p>
                     <div className="flex items-center gap-2 pt-1 border-t border-border/30">
-                      <Button
-                        size="sm"
-                        className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2"
-                        onClick={() => statusMutation.mutate({ id: appt.id, status: "in_service" })}
-                      >
+                      <Button size="sm" className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md focus-visible:ring-2" onClick={() => statusMutation.mutate({ id: appt.id, status: "in_service" })}>
                         Iniciar Atendimento
                       </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-11 min-h-11 min-w-11 rounded-md cursor-pointer focus-visible:ring-2"
-                        onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })}
-                        title="Prontuário"
-                        aria-label={`Prontuário de ${appt.guest_name || "Cliente"}`}
-                      >
+                      <Button size="icon" variant="ghost" className="size-11 min-h-11 min-w-11 rounded-md focus-visible:ring-2" onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })} aria-label={`${recordActionLabel} de ${appt.guest_name || "Cliente"}`}>
                         <FileText className="size-4" />
                       </Button>
                     </div>
@@ -589,15 +785,11 @@ function AdminAppointmentsPage() {
               id: "in_service",
               title: "Em Atendimento",
               color: "var(--primary)",
-              headerMeta: <p className="text-2xs text-muted-foreground">Com especialista</p>,
-              items: appointments.filter((a: any) => a.status === "in_service"),
-              emptyState: (
-                <div className="py-8 text-center text-xs text-muted-foreground">
-                  Nenhum agendamento nesta fila
-                </div>
-              ),
+              headerMeta: <p className="text-xs text-muted-foreground">Com especialista</p>,
+              items: scopedAppointments.filter((a: any) => a.status === "in_service"),
+              emptyState: <div className="py-8 text-center text-xs text-muted-foreground">Nenhum agendamento nesta fila</div>,
               renderItem: (appt: any) => {
-                const resourceName = appt.booking_resources?.name || "Geral";
+                const resourceName = appt.booking_resources?.name || "Sem profissional";
                 return (
                   <div
                     key={appt.id}
@@ -607,35 +799,24 @@ function AdminAppointmentsPage() {
                       e.dataTransfer.setData("text/plain", appt.id);
                       e.dataTransfer.effectAllowed = "move";
                     }}
-                    className="p-4 rounded-xl border border-border/60 bg-card shadow-2xs hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
+                    className="p-4 rounded-xl border border-border/60 bg-card hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-xs text-foreground truncate">
+                      <button type="button" onClick={() => setSelectedDossierAppt(appt)} className="font-bold text-xs text-foreground truncate hover:text-primary text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
                         {appt.guest_name || "Cliente"}
-                      </span>
+                      </button>
                       <span className="text-xs font-mono font-bold text-muted-foreground shrink-0">
-                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "HH:mm") : ""}
+                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "dd/MM HH:mm") : ""}
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground truncate">
-                      {appt.booking_services?.title || "Serviço"} • {resourceName}
+                      {resolveApptTitle(appt)} · {resourceName}
                     </p>
                     <div className="flex items-center gap-2 pt-1 border-t border-border/30">
-                      <Button
-                        size="sm"
-                        className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md bg-success hover:bg-success/90 text-success-foreground cursor-pointer focus-visible:ring-2"
-                        onClick={() => statusMutation.mutate({ id: appt.id, status: "completed", passId: appt.pass_id })}
-                      >
+                      <Button size="sm" className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md bg-success hover:bg-success/90 text-success-foreground focus-visible:ring-2" onClick={() => statusMutation.mutate({ id: appt.id, status: "completed", passId: appt.pass_id })}>
                         Concluir Atendimento
                       </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-11 min-h-11 min-w-11 rounded-md cursor-pointer focus-visible:ring-2"
-                        onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })}
-                        title="Prontuário"
-                        aria-label={`Prontuário de ${appt.guest_name || "Cliente"}`}
-                      >
+                      <Button size="icon" variant="ghost" className="size-11 min-h-11 min-w-11 rounded-md focus-visible:ring-2" onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })} aria-label={`${recordActionLabel} de ${appt.guest_name || "Cliente"}`}>
                         <FileText className="size-4" />
                       </Button>
                     </div>
@@ -647,15 +828,11 @@ function AdminAppointmentsPage() {
               id: "completed",
               title: "Concluídos",
               color: "var(--success)",
-              headerMeta: <p className="text-2xs text-muted-foreground">Atendimento finalizado</p>,
-              items: appointments.filter((a: any) => a.status === "completed"),
-              emptyState: (
-                <div className="py-8 text-center text-xs text-muted-foreground">
-                  Nenhum agendamento nesta fila
-                </div>
-              ),
+              headerMeta: <p className="text-xs text-muted-foreground">Atendimento finalizado</p>,
+              items: scopedAppointments.filter((a: any) => a.status === "completed"),
+              emptyState: <div className="py-8 text-center text-xs text-muted-foreground">Nenhum agendamento nesta fila</div>,
               renderItem: (appt: any) => {
-                const resourceName = appt.booking_resources?.name || "Geral";
+                const resourceName = appt.booking_resources?.name || "Sem profissional";
                 return (
                   <div
                     key={appt.id}
@@ -665,28 +842,24 @@ function AdminAppointmentsPage() {
                       e.dataTransfer.setData("text/plain", appt.id);
                       e.dataTransfer.effectAllowed = "move";
                     }}
-                    className="p-4 rounded-xl border border-border/60 bg-card shadow-2xs hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
+                    className="p-4 rounded-xl border border-border/60 bg-card hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="font-bold text-xs text-foreground truncate">
+                      <button type="button" onClick={() => setSelectedDossierAppt(appt)} className="font-bold text-xs text-foreground truncate hover:text-primary text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
                         {appt.guest_name || "Cliente"}
-                      </span>
+                      </button>
                       <span className="text-xs font-mono font-bold text-muted-foreground shrink-0">
-                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "HH:mm") : ""}
+                        {appt.scheduled_at ? format(new Date(appt.scheduled_at), "dd/MM HH:mm") : ""}
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground truncate">
-                      {appt.booking_services?.title || "Serviço"} • {resourceName}
+                      {resolveApptTitle(appt)} · {resourceName}
                     </p>
                     <div className="flex items-center justify-end gap-2 pt-1 border-t border-border/30">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-11 min-h-11 min-w-11 rounded-md cursor-pointer focus-visible:ring-2"
-                        onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })}
-                        title="Prontuário"
-                        aria-label={`Prontuário de ${appt.guest_name || "Cliente"}`}
-                      >
+                      <Button size="icon" variant="ghost" className="size-11 min-h-11 min-w-11 rounded-md focus-visible:ring-2" onClick={() => setSelectedDossierAppt(appt)} aria-label={`Dossiê de ${appt.guest_name || "Cliente"}`}>
+                        <Eye className="size-4" />
+                      </Button>
+                      <Button size="icon" variant="ghost" className="size-11 min-h-11 min-w-11 rounded-md focus-visible:ring-2" onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })} aria-label={`${recordActionLabel} de ${appt.guest_name || "Cliente"}`}>
                         <FileText className="size-4" />
                       </Button>
                     </div>
@@ -701,92 +874,121 @@ function AdminAppointmentsPage() {
             statusMutation.mutate({
               id: appt.id,
               status: targetStatus,
-              ...(targetStatus === "completed" ? { passId: (appt as any).pass_id } : {}),
+              ...(targetStatus === "completed" || targetStatus === "no_show" ? { passId: (appt as any).pass_id } : {}),
             });
           }}
         />
       ) : (
         <>
- <div className="flex items-center justify-between gap-2 p-3 bg-card rounded-lg ">
- <Button
- variant="ghost"
- size="icon"
- onClick={() => setSelectedDate((prev) => subDays(prev, 1))}
- className="min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
- aria-label="Dia anterior"
- >
- <ChevronLeft className="size-4" />
- </Button>
+ <div className="flex items-center justify-between gap-2 p-3 bg-card rounded-lg border border-border/50">
+ <div className="flex items-center gap-1 shrink-0">
+   <Button
+     variant="ghost"
+     size="icon"
+     onClick={() => setSelectedDate((prev) => subDays(prev, 7))}
+     className="min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground focus-visible:ring-2"
+     aria-label="Semana anterior"
+   >
+     <ChevronLeft className="size-4" />
+   </Button>
+   <Button
+     variant="outline"
+     size="sm"
+     onClick={() => setSelectedDate(new Date())}
+     className="h-11 min-h-11 px-3 rounded-lg text-xs font-bold focus-visible:ring-2"
+   >
+     Hoje
+   </Button>
+ </div>
 
  <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar flex-1 justify-center py-1">
- {weekDays.map((d, idx) => {
- const isSelected = isSameDay(d, selectedDate);
- const isToday = isSameDay(d, new Date());
- return (
- <button
- key={idx}
- type="button"
- onClick={() => setSelectedDate(d)}
- className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
- "flex flex-col items-center justify-center min-w-14 sm:min-w-16 min-h-12 py-2 px-1 rounded-xl transition-colors duration-200 cursor-pointer",
- isSelected
- ? "bg-primary text-primary-foreground font-bold "
- : "hover:bg-muted/60 text-muted-foreground hover:text-foreground"
- )}
- >
- <span className="text-xs uppercase font-bold tracking-wider">
- {format(d, "EEE", { locale: ptBR })}
- </span>
- <span className="text-sm font-black mt-1 font-mono">
- {format(d, "dd")}
- </span>
- {isToday && !isSelected && (
- <span className="size-1 rounded-full bg-primary mt-1" />
- )}
- </button>
- );
+ {weekDays.map((d) => {
+   const key = format(d, "yyyy-MM-dd");
+   const count = dayCountByIso[key] || 0;
+   const isSelected = isSameDay(d, selectedDate);
+   const isToday = isSameDay(d, new Date());
+   return (
+     <button
+       key={key}
+       type="button"
+       onClick={() => setSelectedDate(d)}
+       className={cn(
+         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+         "flex flex-col items-center justify-center min-w-14 sm:min-w-16 min-h-12 py-2 px-2 rounded-xl transition-colors duration-200 cursor-pointer",
+         isSelected
+           ? "bg-primary text-primary-foreground font-bold"
+           : "hover:bg-muted/60 text-muted-foreground hover:text-foreground",
+       )}
+     >
+       <span className="text-xs uppercase font-bold tracking-wider">
+         {format(d, "EEE", { locale: ptBR })}
+       </span>
+       <span className="text-sm font-black mt-0.5 font-mono tabular-nums">
+         {format(d, "dd")}
+       </span>
+       {count > 0 ? (
+         <span className={cn("text-xs font-mono font-bold leading-none mt-1", isSelected ? "text-primary-foreground" : "text-primary")}>
+           {count}
+         </span>
+       ) : isToday && !isSelected ? (
+         <span className="size-1.5 rounded-full bg-primary mt-1" />
+       ) : (
+         <span className="h-1.5 mt-1" />
+       )}
+     </button>
+   );
  })}
  </div>
 
  <Button
  variant="ghost"
  size="icon"
- onClick={() => setSelectedDate((prev) => addDays(prev, 1))}
- className="min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
- aria-label="Próximo dia"
+ onClick={() => setSelectedDate((prev) => addDays(prev, 7))}
+ className="min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground shrink-0 focus-visible:ring-2"
+ aria-label="Próxima semana"
  >
  <ChevronRight className="size-4" />
  </Button>
  </div>
 
- <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
- <div className="p-4 rounded-lg bg-card flex items-center gap-3">
+ <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+ <div className="p-4 rounded-lg bg-card border border-border/50 flex items-center gap-3">
  <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
- <CalendarIcon className="size-5" />
+ <CalendarIcon className="size-5" aria-hidden="true" />
  </div>
  <div>
  <p className="text-xs font-bold text-muted-foreground">Agendamentos</p>
- <p className="text-base font-black text-foreground font-mono">{dayMetrics.totalCount}</p>
+ <p className="text-base font-black text-foreground font-mono tabular-nums">{dayMetrics.totalCount}</p>
  </div>
  </div>
 
- <div className="p-4 rounded-lg bg-card flex items-center gap-3">
+ <div className="p-4 rounded-lg bg-card border border-border/50 flex items-center gap-3">
  <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
- <CheckCircle2 className="size-5" />
+ <UserCheck className="size-5" aria-hidden="true" />
+ </div>
+ <div>
+ <p className="text-xs font-bold text-muted-foreground">Em Aberto</p>
+ <p className="text-base font-black text-foreground font-mono tabular-nums">{dayMetrics.openCount}</p>
+ </div>
+ </div>
+
+ <div className="p-4 rounded-lg bg-card border border-border/50 flex items-center gap-3">
+ <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+ <CheckCircle2 className="size-5" aria-hidden="true" />
  </div>
  <div>
  <p className="text-xs font-bold text-muted-foreground">Concluídos</p>
- <p className="text-base font-black text-foreground font-mono">{dayMetrics.completedCount}</p>
+ <p className="text-base font-black text-foreground font-mono tabular-nums">{dayMetrics.completedCount}</p>
  </div>
  </div>
 
- <div className="col-span-2 sm:col-span-1 p-4 rounded-lg bg-card flex items-center gap-3">
+ <div className="p-4 rounded-lg bg-card border border-border/50 flex items-center gap-3">
  <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
- <DollarSign className="size-5" />
+ <DollarSign className="size-5" aria-hidden="true" />
  </div>
  <div>
  <p className="text-xs font-bold text-muted-foreground">Previsão do Dia</p>
- <p className="text-base font-black text-foreground font-mono">
+ <p className="text-base font-black text-foreground font-mono tabular-nums">
  {formatMoney(dayMetrics.revenueCents)}
  </p>
  </div>
@@ -795,48 +997,106 @@ function AdminAppointmentsPage() {
 
  {isLoading ? (
  <div className="p-12 text-center text-xs text-muted-foreground">Carregando agendamentos...</div>
- ) : Object.keys(groupedAppointments).length === 0 ? (
- <div className="p-12 text-center border-0 rounded-lg bg-card space-y-2">
- <CalendarIcon className="size-8 mx-auto text-muted-foreground opacity-40" />
- <h3 className="text-sm font-bold text-foreground">Nenhum agendamento para este dia</h3>
- <p className="text-xs text-muted-foreground">
- Os horários marcados por clientes aparecerão aqui.
- </p>
+ ) : Object.keys(groupedAppointments).length === 0 || (filteredAppointments.length === 0 && resources.length === 0) ? (
+ <div className="p-10 text-center rounded-lg bg-card border border-border/50 space-y-4">
+ <CalendarIcon className="size-8 mx-auto text-muted-foreground opacity-50" aria-hidden="true" />
+ <div className="space-y-1">
+   <h3 className="text-sm font-bold text-foreground">
+     {hasActiveFilters ? "Nenhum horário encontrado para os filtros" : "Nenhum agendamento para este dia"}
+   </h3>
+   <p className="text-xs text-muted-foreground">
+     {format(selectedDate, "EEEE, dd 'de' MMMM 'de' yyyy", { locale: ptBR })}
+   </p>
+ </div>
+ <div className="flex flex-wrap items-center justify-center gap-2">
+   <Button type="button" onClick={() => setIsManualModalOpen(true)} className="h-11 min-h-11 px-4 gap-2 text-xs font-bold focus-visible:ring-2">
+     <Plus className="size-4" />
+     Novo Agendamento
+   </Button>
+   {hasActiveFilters ? (
+     <Button type="button" variant="outline" onClick={clearFilters} className="h-11 min-h-11 px-4 text-xs font-bold focus-visible:ring-2">
+       Limpar Filtros
+     </Button>
+   ) : (
+     <>
+       <Button asChild variant="outline" className="h-11 min-h-11 px-4 text-xs font-bold focus-visible:ring-2">
+         <Link to="/workspace/agenda/servicos">Configurar Serviços</Link>
+       </Button>
+       <Button asChild variant="outline" className="h-11 min-h-11 px-4 text-xs font-bold focus-visible:ring-2">
+         <Link to="/workspace/agenda/recursos">Cadastrar Profissionais</Link>
+       </Button>
+     </>
+   )}
+ </div>
  </div>
  ) : (
  <div className="flex-1 overflow-x-auto scroll-area-carousel no-scrollbar pb-4">
  <div className="flex gap-4 min-w-max items-start">
- {Object.keys(groupedAppointments).map((resourceName) => (
+ {Object.entries(groupedAppointments).map(([resourceName, col]) => (
  <div
  key={resourceName}
- className="w-80 flex flex-col gap-3 bg-card rounded-lg p-4 "
+ className="w-80 flex flex-col gap-3 bg-card rounded-lg border border-border/50 p-4"
  >
- <div className="flex items-center justify-between pb-2 ">
- <div className="flex items-center gap-2">
- <div className="size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center text-xs font-bold">
- {resourceName.charAt(0)}
+ <div className="flex items-center justify-between pb-2 border-b border-border/40">
+ <div className="flex items-center gap-2 min-w-0">
+ <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center text-xs font-bold shrink-0">
+ {resourceName.charAt(0).toUpperCase()}
  </div>
- <h3 className="font-bold text-sm text-foreground">{resourceName}</h3>
+ <h3 className="font-bold text-sm text-foreground truncate">{resourceName}</h3>
  </div>
- <Badge variant="secondary" className="text-xs font-bold">
- {groupedAppointments[resourceName].length}
- </Badge>
+ <div className="flex items-center gap-1 shrink-0">
+   <Badge variant="secondary" className="text-xs font-bold tabular-nums">
+     {col.items.length}
+   </Badge>
+   <Button
+     type="button"
+     variant="ghost"
+     size="icon"
+     onClick={() => setIsManualModalOpen(true)}
+     aria-label={`Novo agendamento para ${resourceName}`}
+     className="size-11 min-h-11 min-w-11 rounded-lg focus-visible:ring-2"
+   >
+     <Plus className="size-4" />
+   </Button>
+ </div>
  </div>
 
+ {col.items.length === 0 ? (
+   <div className="py-8 text-center space-y-2">
+     <p className="text-xs text-muted-foreground">Horários livres neste dia</p>
+     <Button
+       type="button"
+       variant="outline"
+       size="sm"
+       onClick={() => setIsManualModalOpen(true)}
+       className="h-11 min-h-11 px-3 text-xs font-bold focus-visible:ring-2"
+     >
+       <Plus className="size-3.5 mr-1" /> Agendar Horário
+     </Button>
+   </div>
+ ) : (
  <div className="space-y-3">
- {groupedAppointments[resourceName].map((appt: any) => (
+ {col.items.map((appt: any) => {
+   const apptPriceCents = resolveApptPriceCents(appt);
+   const apptTitle = resolveApptTitle(appt);
+   const canAct = ["pending", "confirmed", "checked_in", "in_service"].includes(appt.status);
+   return (
  <div
  key={appt.id}
- className="p-4 rounded-lg bg-background space-y-3 hover:border-primary/40 transition-colors"
+ className="p-4 rounded-lg bg-muted/30 space-y-3 transition-colors"
  >
  <div className="flex items-start justify-between gap-2">
- <div>
- <h4 className="font-bold text-xs text-foreground">
- {appt.booking_services?.title || "Atendimento"}
- </h4>
+ <div className="min-w-0">
+ <button
+   type="button"
+   onClick={() => setSelectedDossierAppt(appt)}
+   className="font-bold text-xs text-foreground hover:text-primary text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+ >
+   {apptTitle}
+ </button>
  {appt.pass_id && (
- <span className="inline-flex items-center gap-1 px-2 py-1 mt-1 rounded text-xs font-bold bg-primary/10 text-primary">
- <Ticket size={9} />
+ <span className="inline-flex items-center gap-1 px-2 py-0.5 mt-1 rounded text-xs font-bold bg-primary/10 text-primary">
+ <Ticket className="size-3" />
  Sessão #{appt.session_number || 1}
  </span>
  )}
@@ -844,11 +1104,11 @@ function AdminAppointmentsPage() {
  {getStatusBadge(appt.status)}
  </div>
 
- <div className="flex items-center justify-between text-xs text-muted-foreground font-mono">
+ <div className="flex items-center justify-between text-xs text-muted-foreground font-mono tabular-nums">
  <div className="flex items-center gap-1">
- <Clock className="size-3 text-primary" />
+ <Clock className="size-3.5 text-primary" aria-hidden="true" />
  <span>
- {format(new Date(appt.scheduled_at), "HH:mm")} -{""}
+ {format(new Date(appt.scheduled_at), "HH:mm")} -{" "}
  {format(
  new Date(
  new Date(appt.scheduled_at).getTime() +
@@ -858,102 +1118,122 @@ function AdminAppointmentsPage() {
  )}
  </span>
  </div>
- {appt.booking_services?.price_cents && (
+ {apptPriceCents > 0 && (
  <span className="font-bold text-foreground">
- {formatMoney(appt.booking_services.price_cents)}
+ {formatMoney(apptPriceCents)}
  </span>
  )}
  </div>
 
- <div className="pt-2 flex items-center justify-between text-xs">
- <span className="font-semibold text-foreground truncate max-w-32">
- {appt.guest_name || "Cliente"}
- </span>
- <div className="flex items-center gap-1">
+ <div className="pt-2 border-t border-border/30 flex items-center justify-between text-xs">
+ <button
+   type="button"
+   onClick={() => setSelectedDossierAppt(appt)}
+   className="font-semibold text-foreground hover:text-primary truncate max-w-36 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+ >
+   {appt.guest_name || "Cliente"}
+ </button>
+ <div className="flex items-center gap-0.5">
  {appt.guest_phone && (
  <a
  href={`https://api.whatsapp.com/send?phone=${appt.guest_phone.replace(/\D/g, "")}&text=${encodeURIComponent(
- `Olá, *${appt.guest_name || "Cliente"}*! Confirmamos seu agendamento de *${appt.booking_services?.title || "Atendimento"}* para *${format(new Date(appt.scheduled_at), "dd/MM 'às' HH:mm")}*. Qualquer dúvida estamos à disposição!`
+ `Olá, *${appt.guest_name || "Cliente"}*! Confirmamos seu agendamento de *${apptTitle}* para *${format(new Date(appt.scheduled_at), "dd/MM 'às' HH:mm")}*. Qualquer dúvida estamos à disposição!`
  )}`}
  target="_blank"
  rel="noopener noreferrer"
- className="size-11 min-h-11 min-w-11 rounded-lg text-success hover:text-success hover:bg-success/10 flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- title="Enviar Lembrete"
+ className="size-11 min-h-11 min-w-11 rounded-lg text-success hover:bg-success/10 flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+ aria-label={`Enviar lembrete via WhatsApp para ${appt.guest_name || "Cliente"}`}
  >
- <MessageCircle className="size-3.5" />
+ <MessageCircle className="size-4" />
  </a>
  )}
  <Button
  variant="ghost"
  size="icon"
- className="size-11 min-h-11 min-w-11 rounded-lg text-success hover:text-success hover:bg-success/10 flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- title="Abrir Cartão Digital 9:16 (WhatsApp)"
+ className="size-11 min-h-11 min-w-11 rounded-lg text-success hover:bg-success/10 focus-visible:ring-2"
+ aria-label={`Abrir comprovante digital de ${appt.guest_name || "Cliente"}`}
  onClick={() => handleOpenCompanion(appt, resourceName)}
  >
- <Smartphone className="size-3.5" />
+ <Smartphone className="size-4" />
  </Button>
  <Button
  variant="ghost"
  size="icon"
- className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
- title="Ver Prontuário / Evolução"
+ className="size-11 min-h-11 min-w-11 rounded-lg text-muted-foreground hover:text-foreground focus-visible:ring-2"
+ aria-label={`Abrir ${recordActionLabel} de ${appt.guest_name || "Cliente"}`}
  onClick={() =>
  setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })
  }
  >
- <FileText className="size-3.5 text-primary" />
+ <FileText className="size-4 text-primary" />
  </Button>
  </div>
  </div>
 
- {["pending", "confirmed"].includes(appt.status) && (
+ {canAct && (
  <div className="flex flex-col gap-2 pt-1">
  <div className="grid grid-cols-2 gap-2">
+ {["pending", "confirmed"].includes(appt.status) && (
+   <Button
+     size="sm"
+     variant="outline"
+     className="min-h-11 rounded-lg text-xs font-bold focus-visible:ring-2"
+     onClick={() => statusMutation.mutate({ id: appt.id, status: "checked_in" })}
+   >
+     <UserCheck className="size-3.5 mr-1 text-primary" />
+     Check-in
+   </Button>
+ )}
+ {appt.status === "checked_in" && (
+   <Button
+     size="sm"
+     variant="outline"
+     className="min-h-11 rounded-lg text-xs font-bold focus-visible:ring-2"
+     onClick={() => statusMutation.mutate({ id: appt.id, status: "in_service" })}
+   >
+     <Play className="size-3.5 mr-1 text-primary" />
+     Iniciar
+   </Button>
+ )}
  <Button
- size="sm"
- variant="outline"
- className="min-h-11 rounded-lg text-xs font-bold cursor-pointer"
- onClick={() =>
- statusMutation.mutate({ id: appt.id, status: "in_service" })
- }
+   size="sm"
+   className={cn(
+     "min-h-11 rounded-lg text-xs font-bold focus-visible:ring-2",
+     appt.status === "in_service" && "col-span-2",
+   )}
+   onClick={() =>
+     statusMutation.mutate({ id: appt.id, status: "completed", passId: appt.pass_id })
+   }
  >
- <Play className="size-3 mr-1 text-primary" />
- Iniciar
- </Button>
- <Button
- size="sm"
- className="min-h-11 rounded-lg text-xs font-bold bg-primary text-primary-foreground hover:bg-primary/90 cursor-pointer"
- onClick={() =>
- statusMutation.mutate({ id: appt.id, status: "completed", passId: appt.pass_id })
- }
- >
- <CheckCircle2 className="size-3 mr-1" />
- Concluir
+   <CheckCircle2 className="size-3.5 mr-1" />
+   Concluir
  </Button>
  </div>
  <div className="flex items-center justify-between gap-1">
  <Button
- size="sm"
- variant="ghost"
- className="min-h-11 text-xs text-muted-foreground hover:text-destructive cursor-pointer px-2"
- onClick={() => statusMutation.mutate({ id: appt.id, status: "cancelled" })}
+   size="sm"
+   variant="ghost"
+   className="min-h-11 text-xs text-muted-foreground hover:text-destructive px-2 focus-visible:ring-2"
+   onClick={() => statusMutation.mutate({ id: appt.id, status: "cancelled" })}
  >
- Cancelar
+   Cancelar
  </Button>
  <Button
- size="sm"
- variant="ghost"
- className="min-h-11 text-xs text-muted-foreground hover:text-destructive cursor-pointer px-2"
- onClick={() => statusMutation.mutate({ id: appt.id, status: "no_show", passId: appt.pass_id })}
+   size="sm"
+   variant="ghost"
+   className="min-h-11 text-xs text-muted-foreground hover:text-destructive px-2 focus-visible:ring-2"
+   onClick={() => statusMutation.mutate({ id: appt.id, status: "no_show", passId: appt.pass_id })}
  >
- Falta (No-Show)
+   Falta
  </Button>
  </div>
  </div>
  )}
  </div>
- ))}
+   );
+ })}
  </div>
+ )}
  </div>
  ))}
  </div>
@@ -969,7 +1249,7 @@ function AdminAppointmentsPage() {
         appointment={selectedDossierAppt}
         isStaff={true}
         onOpenClinicalRecords={(id, name) => setSelectedAppt({ id, name })}
-        onUpdated={() => queryClient.invalidateQueries({ queryKey: ["admin-appointments"] })}
+        onUpdated={invalidateAgendaCaches}
       />
 
       {/* ── Lançamento de Agendamento Manual (DEC-275) ── */}
@@ -977,7 +1257,7 @@ function AdminAppointmentsPage() {
         isOpen={isManualModalOpen}
         onClose={() => setIsManualModalOpen(false)}
         initialDate={selectedDate}
-        onSuccess={() => queryClient.invalidateQueries({ queryKey: ["admin-appointments"] })}
+        onSuccess={invalidateAgendaCaches}
       />
 
       <ClinicalRecordDrawer

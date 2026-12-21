@@ -867,45 +867,63 @@ export const deleteResource = createServerFn({ method: "POST" })
   });
 
 export const listAppointments = createServerFn({ method: "GET" })
- .validator(
- z.object({ date_from: z.string().optional(), date_to: z.string().optional() }).optional(),
- )
- .handler(async ({ data: input }) => {
- try {
- const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager", "gerente"]);
- const storeId = await resolveTenantStoreId();
- if (!storeId) throw new Error("Loja não encontrada no contexto.");
+  .validator(
+    z
+      .object({
+        date_from: z.string().optional(),
+        date_to: z.string().optional(),
+        resource_id: z.string().uuid().optional(),
+        location_id: z.string().uuid().optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data: input }) => {
+    try {
+      const identity = await getServerIdentity();
+      assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+      const storeId = await resolveTenantStoreId();
+      if (!storeId) throw new Error("Loja não encontrada no contexto.");
 
- const db = getServerClient();
+      const db = getServerClient();
 
- let query = db
- .from("booking_appointments")
- .select(
- `
- id, scheduled_at, duration_minutes, status, guest_name, guest_phone,
- booking_services(title),
- booking_resources(name)
- `,
- )
- .eq("store_id", storeId)
- .order("scheduled_at", { ascending: true });
+      let query = db
+        .from("booking_appointments")
+        .select(
+          `
+          id, store_id, service_id, resource_id, location_id, customer_id,
+          guest_name, guest_phone, scheduled_at, duration_minutes, status, notes,
+          pass_id, session_number, price_cents, service_title, cancellation_policy,
+          modality, payment_status, payment_method, reschedule_count, formula_notes,
+          return_reminder_at, supplies_deducted, created_at,
+          booking_services(id, title, price_cents, duration_minutes, modality, guidelines, cancellation_policy, category),
+          booking_resources(id, name, resource_type),
+          stores(id, name, slug, phone, logo_url)
+          `,
+        )
+        .eq("store_id", storeId)
+        .order("scheduled_at", { ascending: true });
 
- if (input?.date_from) {
- query = query.gte("scheduled_at", input.date_from);
- }
- if (input?.date_to) {
- query = query.lte("scheduled_at", input.date_to);
- }
+      if (input?.date_from) {
+        query = query.gte("scheduled_at", input.date_from);
+      }
+      if (input?.date_to) {
+        query = query.lte("scheduled_at", input.date_to);
+      }
+      if (input?.resource_id) {
+        query = query.eq("resource_id", input.resource_id);
+      }
+      if (input?.location_id) {
+        query = query.eq("location_id", input.location_id);
+      }
 
- const { data, error } = await query;
- if (error) throw error;
- return { status: "success" as const, data: data || [] };
- } catch (e: unknown) {
- console.error("[booking] listAppointments error:", e);
- throw new Error("Erro ao listar agendamentos.");
- }
- });
+      const { data, error } = await query;
+      if (error) throw error;
+      return { status: "success" as const, data: data || [] };
+    } catch (e: unknown) {
+      console.error("[booking] listAppointments error:", e);
+      throw new Error("Erro ao listar agendamentos.");
+    }
+  });
 
 export const getBookingService = createServerFn({ method: "GET" })
  .validator(z.object({ id: z.string().uuid() }))
