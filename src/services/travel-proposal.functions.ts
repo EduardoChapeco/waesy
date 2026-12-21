@@ -2308,25 +2308,24 @@ export const createTravelProposal = createServerFn({ method: "POST" })
         discount_cents: discountCents,
         total_price_cents: calculatedTotal,
         total_cents: calculatedTotal,
-        installments_options:
-          rawPricing.installments_options && rawPricing.installments_options.length > 0
-            ? rawPricing.installments_options
-            : calculatedTotal > 0
-              ? [
-                  {
-                    installments_count: 1,
-                    installment_value_cents: calculatedTotal,
-                    method: "pix",
-                    has_interest: false,
-                  },
-                  {
-                    installments_count: 10,
-                    installment_value_cents: Math.round(calculatedTotal / 10),
-                    method: "credit_card",
-                    has_interest: false,
-                  },
-                ]
-              : [],
+        installments_options: Array.isArray(rawPricing.installments_options)
+          ? rawPricing.installments_options
+          : calculatedTotal > 0
+            ? [
+                {
+                  installments_count: 1,
+                  installment_value_cents: calculatedTotal,
+                  method: "pix",
+                  has_interest: false,
+                },
+                {
+                  installments_count: 10,
+                  installment_value_cents: Math.round(calculatedTotal / 10),
+                  method: "credit_card",
+                  has_interest: false,
+                },
+              ]
+            : [],
         payment_terms: rawPricing.payment_terms || undefined,
         custom_fields: hasCustomFields ? normalizedCustomFields : undefined,
         source_listing_id: sourceListingId,

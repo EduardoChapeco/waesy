@@ -174,6 +174,8 @@ export default function WorkspaceGroupToursIndexPage() {
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
 
+  const hasActiveFilters = selectedStatus !== "all" || Boolean(search.trim());
+
   const { data: tours, refetch, isLoading } = useQuery({
     queryKey: ["agency-group-tours", selectedStatus, search],
     queryFn: () =>
@@ -183,7 +185,7 @@ export default function WorkspaceGroupToursIndexPage() {
           search: search || undefined,
         },
       }),
-    initialData: initialTours,
+    initialData: !hasActiveFilters ? initialTours : undefined,
   });
 
   const duplicateMutation = useMutation({
@@ -205,15 +207,19 @@ export default function WorkspaceGroupToursIndexPage() {
   });
 
   const toursList = tours || [];
+  const metricsSourceTours = useMemo(
+    () => (hasActiveFilters && Array.isArray(initialTours) && initialTours.length > 0 ? initialTours : toursList),
+    [hasActiveFilters, initialTours, toursList],
+  );
 
-  // Métricas Executivas da Frota & Grupos
+  // Métricas Executivas da Frota & Grupos (mantém total base mesmo ao filtrar abas)
   const metrics = useMemo(() => {
-    const totalTours = toursList.length;
+    const totalTours = metricsSourceTours.length;
     let totalSeatsOffered = 0;
     let totalSeatsOccupied = 0;
     let totalVolumeCents = 0;
 
-    toursList.forEach((t: GroupTourDTO) => {
+    metricsSourceTours.forEach((t: GroupTourDTO) => {
       totalSeatsOffered += t.total_seats || 0;
       const occ = (t.seats || []).filter((s) => s.status === "reserved").length;
       totalSeatsOccupied += occ;
@@ -230,7 +236,7 @@ export default function WorkspaceGroupToursIndexPage() {
       averageOccupancyPct,
       totalVolumeCents,
     };
-  }, [toursList]);
+  }, [metricsSourceTours]);
 
   // Filtro na Lista
   const filteredTours = useMemo(() => {
@@ -346,18 +352,36 @@ export default function WorkspaceGroupToursIndexPage() {
         ) : filteredTours.length === 0 ? (
           <div className="py-16 sm:py-20 text-center space-y-3 bg-card rounded-lg border border-dashed border-border/70 p-6 sm:p-8">
             <Bus className="size-12 mx-auto text-muted-foreground/40" />
-            <h3 className="text-sm font-bold text-foreground">Nenhuma excursão encontrada</h3>
+            <h3 className="text-sm font-bold text-foreground">
+              {hasActiveFilters ? "Nenhuma excursão corresponde aos filtros" : "Nenhuma excursão encontrada"}
+            </h3>
             <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-              Utilize o Studio de Excursões para cadastrar sua viagem com roteiro, ônibus virtual da frota e pontos de embarque.
+              {hasActiveFilters
+                ? "Ajuste ou limpe os filtros aplicados para visualizar as excursões cadastradas."
+                : "Utilize o Studio de Excursões para cadastrar sua viagem com roteiro, ônibus virtual da frota e pontos de embarque."}
             </p>
-            <Button
-              size="default"
-              onClick={() => setIsNewSheetOpen(true)}
-              className="h-11 px-5 rounded-lg text-xs font-bold gap-2 mt-2 cursor-pointer"
-            >
-              <Plus className="size-4" />
-              <span>Criar Primeira Excursão</span>
-            </Button>
+            {hasActiveFilters ? (
+              <Button
+                variant="outline"
+                size="default"
+                onClick={() => {
+                  setSelectedStatus("all");
+                  setSearch("");
+                }}
+                className="h-11 px-5 rounded-lg text-xs font-bold gap-2 mt-2 cursor-pointer"
+              >
+                <span>Limpar filtros</span>
+              </Button>
+            ) : (
+              <Button
+                size="default"
+                onClick={() => setIsNewSheetOpen(true)}
+                className="h-11 px-5 rounded-lg text-xs font-bold gap-2 mt-2 cursor-pointer"
+              >
+                <Plus className="size-4" />
+                <span>Criar Primeira Excursão</span>
+              </Button>
+            )}
           </div>
         ) : (
           <div className={viewMode === "cards" ? "waesy-card-grid gap-4" : "w-full"}>

@@ -4,6 +4,7 @@
  */
 
 import { TOKEN_HEX } from "@/lib/design-tokens";
+import { splitAmountIntoInstallments } from "@/lib/payment/installment-calculator";
 import type {
   ProposalCustomSealImage,
   ProposalPaymentMethodsLayout,
@@ -430,6 +431,9 @@ export interface InstallmentOptionSummary {
   installmentCents: number;
   totalCents: number;
   hasInterest: boolean;
+  /** Primeira parcela ajustada com resíduo de centavos (R21 — soma exata === totalCents). */
+  firstInstallmentCents?: number;
+  remainderCents?: number;
 }
 
 export interface ComputedCountdownState {
@@ -597,12 +601,17 @@ export function buildInstallmentTable(
       continue;
     }
 
-    const installmentCents = Math.round(safeTotal / count);
+    const schedule = splitAmountIntoInstallments(safeTotal, count);
+    const installmentCents = schedule.length > 0 ? Math.floor(safeTotal / count) : safeTotal;
+    const remainderCents = safeTotal - installmentCents * count;
+    const firstInstallmentCents = schedule[0] ?? safeTotal;
     table.push({
       count,
       installmentCents,
       totalCents: safeTotal,
       hasInterest: !interestFree && count > 1,
+      firstInstallmentCents,
+      remainderCents,
     });
   }
   return table;

@@ -399,9 +399,11 @@ function WorkspaceExtensionsHubPage() {
             ) : (
               <div className="h-11 rounded-md border border-border bg-muted/30 px-3 flex items-center justify-between text-xs text-muted-foreground">
                 <span>
-                  {tokenStatus?.hasActiveToken
-                    ? `${tokenStatus.activeTokenCount} token(s) ativo(s)`
-                    : "Nenhum token gerado nesta sessão"}
+                  {isLoading
+                    ? "Verificando tokens..."
+                    : tokenStatus?.hasActiveToken
+                      ? `${tokenStatus.activeTokenCount} token(s) ativo(s)`
+                      : "Nenhum token ativo"}
                 </span>
                 {tokenStatus?.lastUsedAt && (
                   <span className="tabular-nums">

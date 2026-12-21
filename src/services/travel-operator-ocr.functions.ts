@@ -37,6 +37,37 @@ import {
 } from "@/lib/tourism/quote-ocr-normalizer";
 import { reconcileFlightDates, sanitizeTripRange } from "@/lib/travel/trip-dates";
 
+export function hasMeaningfulOperatorQuoteData(validated: {
+  destination?: string | null;
+  gross_price_cents?: number | null;
+  flights?: unknown[] | null;
+  hotels?: unknown[] | null;
+  transfers?: unknown[] | null;
+  tours?: unknown[] | null;
+  tickets?: unknown[] | null;
+  cruises?: unknown[] | null;
+  insurances?: unknown[] | null;
+  car_rentals?: unknown[] | null;
+  bus_segments?: unknown[] | null;
+  itinerary_days?: unknown[] | null;
+}): boolean {
+  const dest = String(validated.destination || "").trim();
+  return (
+    Boolean(dest && dest !== "Destino a definir") ||
+    Boolean(validated.gross_price_cents && validated.gross_price_cents > 0) ||
+    Boolean(Array.isArray(validated.flights) && validated.flights.length > 0) ||
+    Boolean(Array.isArray(validated.hotels) && validated.hotels.length > 0) ||
+    Boolean(Array.isArray(validated.transfers) && validated.transfers.length > 0) ||
+    Boolean(Array.isArray(validated.tours) && validated.tours.length > 0) ||
+    Boolean(Array.isArray(validated.tickets) && validated.tickets.length > 0) ||
+    Boolean(Array.isArray(validated.cruises) && validated.cruises.length > 0) ||
+    Boolean(Array.isArray(validated.insurances) && validated.insurances.length > 0) ||
+    Boolean(Array.isArray(validated.car_rentals) && validated.car_rentals.length > 0) ||
+    Boolean(Array.isArray(validated.bus_segments) && validated.bus_segments.length > 0) ||
+    Boolean(Array.isArray(validated.itinerary_days) && validated.itinerary_days.length > 0)
+  );
+}
+
 // ─── CONTRATOS DE DADOS DE COTAÇÃO DE OPERADORA B2B ─────────────────────────
 
 export const OperatorFlightItemSchema = z.object({
@@ -1142,16 +1173,9 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       // Falha de persistência analítica é tolerada defensivamente
     }
 
-    const hasMeaningfulQuoteData =
-      (validated.destination && validated.destination !== "Destino a definir") ||
-      Boolean(validated.gross_price_cents && validated.gross_price_cents > 0) ||
-      Boolean(validated.flights && validated.flights.length > 0) ||
-      Boolean(validated.hotels && validated.hotels.length > 0) ||
-      Boolean(validated.transfers && validated.transfers.length > 0);
-
-    if (!hasMeaningfulQuoteData) {
+    if (!hasMeaningfulOperatorQuoteData(validated)) {
       throw new Error(
-        "Não foi possível extrair destino, voos, hotéis ou valores reais deste documento. Verifique o arquivo enviado.",
+        "Não foi possível extrair destino, serviços (voos, hotéis, traslados, passeios, ingressos) ou valores reais deste documento. Verifique o arquivo enviado.",
       );
     }
 

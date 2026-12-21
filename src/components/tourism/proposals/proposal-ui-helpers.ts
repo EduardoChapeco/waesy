@@ -356,3 +356,66 @@ export function buildWhatsappProposalShareUrl(proposal: TravelProposalDTO, origi
   );
   return cleanPhone ? `https://wa.me/${cleanPhone}?text=${text}` : `https://wa.me/?text=${text}`;
 }
+
+export interface ProposalHotelSummaryStatus {
+  label: string;
+  isIncomplete: boolean;
+  toneClassName: string;
+  hasNamedHotel: boolean;
+}
+
+export function formatProposalHotelDateRange(
+  checkinDate?: string | null,
+  checkoutDate?: string | null,
+): string | null {
+  const formatBr = (raw?: string | null) => {
+    const clean = (raw || "").trim().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return "";
+    return clean.split("-").reverse().join("/");
+  };
+  const ci = formatBr(checkinDate);
+  const co = formatBr(checkoutDate);
+  if (ci && co) return `${ci} a ${co}`;
+  if (ci) return `Check-in ${ci}`;
+  if (co) return `Check-out ${co}`;
+  return null;
+}
+
+export function resolveProposalHotelSummaryStatus(
+  hotels: Array<{
+    hotel_name?: string | null;
+    checkin_date?: string | null;
+    checkout_date?: string | null;
+  }>,
+  fallbackCheckin?: string | null,
+  fallbackCheckout?: string | null,
+): ProposalHotelSummaryStatus {
+  const namedHotels = hotels.filter((h) => Boolean((h?.hotel_name || "").trim()));
+  if (namedHotels.length === 0) {
+    return {
+      label: "Pendente",
+      isIncomplete: true,
+      toneClassName: "text-warning-strong",
+      hasNamedHotel: false,
+    };
+  }
+  const hasMissingDates = namedHotels.some((h) => {
+    const hasCheckin = Boolean((h.checkin_date || fallbackCheckin || "").trim());
+    const hasCheckout = Boolean((h.checkout_date || fallbackCheckout || "").trim());
+    return !hasCheckin || !hasCheckout;
+  });
+  if (hasMissingDates) {
+    return {
+      label: "Incompleta",
+      isIncomplete: true,
+      toneClassName: "text-warning-strong",
+      hasNamedHotel: true,
+    };
+  }
+  return {
+    label: "Na proposta",
+    isIncomplete: false,
+    toneClassName: "text-primary",
+    hasNamedHotel: true,
+  };
+}
