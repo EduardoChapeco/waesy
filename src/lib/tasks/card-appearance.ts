@@ -16,13 +16,45 @@ export type CardColorToken =
 export type CardCoverMode = "none" | "header" | "full";
 export type CardCoverKind = "color" | "image";
 
+/** Proporção canônica única para recorte e exibição de capa em cards Kanban e cabeçalhos de dossiê */
+export const KANBAN_COVER_ASPECT = 21 / 9;
+
+export interface CardStickerReaction {
+  token: string;
+  label?: string;
+  count: number;
+  iconUrl?: string | null;
+}
+
 export interface TaskCardCover {
   mode: CardCoverMode;
   kind: CardCoverKind;
   colorToken?: CardColorToken;
+  /** Quando true junto com imageUrl, mantém cor (faixa ou tint) simultaneamente à capa de imagem */
+  showColorWithImage?: boolean;
   imageUrl?: string | null;
   attachmentId?: string | null;
+  aspectRatio?: number;
+  iconToken?: string | null;
+  iconLabel?: string | null;
+  iconImageUrl?: string | null;
+  reactions?: CardStickerReaction[];
 }
+
+export const KANBAN_ICON_PRESETS: Array<{ token: string; label: string }> = [
+  { token: "star", label: "Destaque" },
+  { token: "flame", label: "Quente" },
+  { token: "sparkles", label: "VIP" },
+  { token: "rocket", label: "Lançamento" },
+  { token: "target", label: "Meta" },
+  { token: "shield", label: "Prioridade" },
+  { token: "plane", label: "Viagem" },
+  { token: "trophy", label: "Ganho" },
+  { token: "heart", label: "Favorito" },
+  { token: "zap", label: "Rápido" },
+  { token: "flag", label: "Atenção" },
+  { token: "bookmark", label: "Salvo" },
+];
 
 export interface TaskLocationData {
   label?: string | null;
@@ -187,18 +219,47 @@ export function normalizeTaskCardCover(raw: unknown): TaskCardCover | null {
   const mode: CardCoverMode =
     obj.mode === "full" ? "full" : obj.mode === "header" ? "header" : "none";
   if (mode === "none") return null;
-  const kind: CardCoverKind = obj.kind === "image" && obj.imageUrl ? "image" : "color";
+  const cleanImage =
+    typeof obj.imageUrl === "string" && obj.imageUrl.trim() ? obj.imageUrl.trim() : null;
+  const kind: CardCoverKind = obj.kind === "image" && cleanImage ? "image" : "color";
   const colorToken: CardColorToken =
     obj.colorToken && obj.colorToken in CARD_COLOR_PRESETS
       ? (obj.colorToken as CardColorToken)
-      : "primary";
-  if (kind === "color" && colorToken === "none") return null;
+      : kind === "image"
+        ? "none"
+        : "primary";
+  const iconToken =
+    typeof obj.iconToken === "string" && obj.iconToken.trim() ? obj.iconToken.trim() : null;
+  const iconImageUrl =
+    typeof obj.iconImageUrl === "string" && obj.iconImageUrl.trim()
+      ? obj.iconImageUrl.trim()
+      : null;
+  if (kind === "color" && colorToken === "none" && !iconToken && !iconImageUrl) return null;
+  const reactions = Array.isArray(obj.reactions)
+    ? obj.reactions
+        .filter((r: any) => r && typeof r.token === "string" && r.token.trim())
+        .map((r: any) => ({
+          token: String(r.token).trim(),
+          label: typeof r.label === "string" ? r.label : undefined,
+          count: Math.max(0, Number(r.count || 0)),
+          iconUrl: typeof r.iconUrl === "string" && r.iconUrl.trim() ? r.iconUrl.trim() : null,
+        }))
+    : undefined;
   return {
     mode,
     kind,
     colorToken,
-    imageUrl: typeof obj.imageUrl === "string" && obj.imageUrl.trim() ? obj.imageUrl.trim() : null,
+    showColorWithImage: Boolean(obj.showColorWithImage ?? (cleanImage && colorToken !== "none")),
+    imageUrl: cleanImage,
     attachmentId: typeof obj.attachmentId === "string" ? obj.attachmentId : null,
+    aspectRatio:
+      typeof obj.aspectRatio === "number" && Number.isFinite(obj.aspectRatio) && obj.aspectRatio > 0
+        ? obj.aspectRatio
+        : KANBAN_COVER_ASPECT,
+    iconToken,
+    iconLabel: typeof obj.iconLabel === "string" && obj.iconLabel.trim() ? obj.iconLabel.trim() : null,
+    iconImageUrl,
+    ...(reactions && reactions.length > 0 ? { reactions } : {}),
   };
 }
 

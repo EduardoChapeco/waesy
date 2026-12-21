@@ -14,6 +14,7 @@ import {
   sanitizeKanbanPeriodLabel,
 } from '@/lib/travel/lead-display-sanitizer';
 import { formatTravelPetsSummary, normalizeTravelPetsList } from '@/lib/tourism/pets';
+import { KanbanCardIconBadge } from '@/components/tasks/task-card-cover-picker';
 import {
   normalizeTaskCardCover,
   resolveCardColorPreset,
@@ -328,7 +329,7 @@ export function LeadCard({
     ? resolveCardColorPreset(resolvedCover.colorToken)
     : null;
   const isFullColorCover = Boolean(
-    resolvedCover && resolvedCover.mode === 'full' && resolvedCover.kind === 'color' && coverPreset,
+    resolvedCover && resolvedCover.mode === 'full' && resolvedCover.colorToken && resolvedCover.colorToken !== 'none' && coverPreset,
   );
 
   return (
@@ -356,16 +357,28 @@ export function LeadCard({
       )}
     >
       {resolvedCover && resolvedCover.kind === 'image' && resolvedCover.imageUrl && (
-        <div className="w-full aspect-video bg-muted overflow-hidden border-b border-border/40">
+        <div className="relative w-full aspect-[21/9] bg-muted overflow-hidden border-b border-border/40">
           <img
             src={resolvedCover.imageUrl}
             alt={displayFullName}
             loading="lazy"
             className="w-full h-full object-cover"
           />
+          {resolvedCover.colorToken && resolvedCover.colorToken !== 'none' && coverPreset && (
+            <div className={cn("absolute inset-x-0 bottom-0 h-1.5", coverPreset.headerBarClass)} />
+          )}
+          {(resolvedCover.iconToken || resolvedCover.iconImageUrl) && (
+            <div className="absolute left-2.5 bottom-2.5">
+              <KanbanCardIconBadge
+                iconToken={resolvedCover.iconToken}
+                iconImageUrl={resolvedCover.iconImageUrl}
+                label={resolvedCover.iconLabel}
+              />
+            </div>
+          )}
         </div>
       )}
-      {resolvedCover && resolvedCover.mode === 'header' && resolvedCover.kind === 'color' && coverPreset && (
+      {resolvedCover && resolvedCover.mode === 'header' && resolvedCover.kind === 'color' && resolvedCover.colorToken !== 'none' && coverPreset && (
         <div className={cn("h-2 w-full", coverPreset.headerBarClass)} />
       )}
       <div className="p-4 space-y-3">

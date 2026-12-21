@@ -23,6 +23,7 @@ import {
   SAC_FUNCTION_ROLES,
 } from "@/lib/entity-trace-hash";
 import { computeTaskSlaState, resolveTagTokenClasses } from "@/lib/tasks/pipe-engine";
+import { KanbanCardIconBadge } from "./task-card-cover-picker";
 import {
   CARD_COLOR_PRESETS,
   normalizeTaskCardCover,
@@ -81,7 +82,7 @@ export function TaskItemCard({
     ? resolveCardColorPreset(resolvedCover.colorToken)
     : null;
   const isFullColorCover = Boolean(
-    resolvedCover && resolvedCover.mode === "full" && resolvedCover.kind === "color" && coverPreset,
+    resolvedCover && resolvedCover.mode === "full" && resolvedCover.colorToken && resolvedCover.colorToken !== "none" && coverPreset,
   );
 
   const resolvedLocation = React.useMemo(
@@ -195,20 +196,32 @@ export function TaskItemCard({
         className
       )}
     >
-      {/* Capa de Imagem (aspect-video fixo => CLS = 0) */}
+      {/* Capa de Imagem (21:9 idêntica ao recorte e ao dossiê => CLS = 0) */}
       {resolvedCover && resolvedCover.kind === "image" && resolvedCover.imageUrl && (
-        <div className="w-full aspect-video bg-muted overflow-hidden border-b border-border/40">
+        <div className="relative w-full aspect-[21/9] bg-muted overflow-hidden border-b border-border/40">
           <img
             src={resolvedCover.imageUrl}
             alt={task.title}
             loading="lazy"
             className="w-full h-full object-cover"
           />
+          {resolvedCover.colorToken && resolvedCover.colorToken !== "none" && coverPreset && (
+            <div className={cn("absolute inset-x-0 bottom-0 h-1.5", coverPreset.headerBarClass)} />
+          )}
+          {(resolvedCover.iconToken || resolvedCover.iconImageUrl) && (
+            <div className="absolute left-2.5 bottom-2.5">
+              <KanbanCardIconBadge
+                iconToken={resolvedCover.iconToken}
+                iconImageUrl={resolvedCover.iconImageUrl}
+                label={resolvedCover.iconLabel}
+              />
+            </div>
+          )}
         </div>
       )}
 
       {/* Faixa de Capa de Cor no Topo (Header Strip) */}
-      {resolvedCover && resolvedCover.mode === "header" && resolvedCover.kind === "color" && coverPreset && (
+      {resolvedCover && resolvedCover.mode === "header" && resolvedCover.kind === "color" && resolvedCover.colorToken !== "none" && coverPreset && (
         <div className={cn("h-2 w-full", coverPreset.headerBarClass)} />
       )}
 

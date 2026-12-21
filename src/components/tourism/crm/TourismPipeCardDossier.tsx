@@ -171,7 +171,7 @@ import {
 } from "@/components/ui/dialog";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { TaskCardCoverPicker } from "@/components/tasks/task-card-cover-picker";
+import { KanbanCardIconBadge, TaskCardCoverPicker } from "@/components/tasks/task-card-cover-picker";
 import {
   normalizeTaskCardCover,
   resolveCardColorPreset,
@@ -3134,15 +3134,27 @@ export function TourismPipeCardDossier({
   return (
     <div className="dossier-container flex flex-col h-full bg-background overflow-hidden text-foreground">
       {leadCardCover?.kind === "image" && leadCardCover.imageUrl && (
-        <div className="w-full aspect-video max-h-36 bg-muted overflow-hidden border-b border-border/50 shrink-0">
+        <div className="relative w-full aspect-[21/9] max-h-40 bg-muted overflow-hidden border-b border-border/50 shrink-0">
           <img
             src={leadCardCover.imageUrl}
             alt={formData.name || "Capa da oportunidade"}
             className="w-full h-full object-cover"
           />
+          {leadCardCover.colorToken && leadCardCover.colorToken !== "none" && leadCoverPreset && (
+            <div className={cn("absolute inset-x-0 bottom-0 h-1.5", leadCoverPreset.headerBarClass)} />
+          )}
+          {(leadCardCover.iconToken || leadCardCover.iconImageUrl) && (
+            <div className="absolute left-4 bottom-3">
+              <KanbanCardIconBadge
+                iconToken={leadCardCover.iconToken}
+                iconImageUrl={leadCardCover.iconImageUrl}
+                label={leadCardCover.iconLabel}
+              />
+            </div>
+          )}
         </div>
       )}
-      {leadCardCover?.kind === "color" && leadCoverPreset && (
+      {leadCardCover?.kind === "color" && leadCoverPreset && leadCardCover.colorToken !== "none" && (
         <div className={cn("h-2 w-full shrink-0", leadCoverPreset.headerBarClass)} />
       )}
       {/* ── HEADER SOBERANO DO CARD (PIPEFY STYLE) ── */}
