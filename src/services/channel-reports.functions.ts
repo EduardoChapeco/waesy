@@ -171,6 +171,7 @@ export const getChannelDRE = createServerFn({ method: "GET" })
         channel_label: resolveChannelLabel(channel),
         order_count: 0,
         gross_revenue_cents: 0,
+        supplier_cost_cents: 0,
         platform_fees_cents: 0,
         gateway_fees_cents: 0,
         shipping_costs_cents: 0,
