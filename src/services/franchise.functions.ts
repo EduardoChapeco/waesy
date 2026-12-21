@@ -470,3 +470,220 @@ export const publishMasterCatalogToFranchiseesFn = createServerFn({ method: "POS
       upsertedProductsCount,
     };
   });
+
+export const UpdateFranchiseNetworkSettingsSchema = z.object({
+  networkId: z.string().uuid(),
+  name: z.string().min(2).max(120).optional(),
+  defaultRoyaltyPct: z.number().min(0).max(100).optional(),
+  defaultMarketingFundPct: z.number().min(0).max(100).optional(),
+  catalogGovernanceMode: z.enum(["locked", "price_band", "flexible"]).optional(),
+});
+
+export const updateFranchiseNetworkSettingsFn = createServerFn({ method: "POST" })
+  .validator(UpdateFranchiseNetworkSettingsSchema)
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin"]);
+    const db = getServerClient();
+
+    const { data: storeRow } = await db
+      .from("stores")
+      .select("organization_id")
+      .eq("id", identity.store_id)
+      .maybeSingle();
+
+    const patch: Record<string, any> = { updated_at: new Date().toISOString() };
+    if (data.name !== undefined) patch.name = data.name.trim();
+    if (data.defaultRoyaltyPct !== undefined) patch.default_royalty_pct = data.defaultRoyaltyPct;
+    if (data.defaultMarketingFundPct !== undefined)
+      patch.default_marketing_fund_pct = data.defaultMarketingFundPct;
+    if (data.catalogGovernanceMode !== undefined)
+      patch.catalog_governance_mode = data.catalogGovernanceMode;
+
+    let q = db.from("franchise_networks").update(patch).eq("id", data.networkId);
+    if (storeRow?.organization_id) {
+      q = q.eq("organization_id", storeRow.organization_id);
+    }
+
+    const { data: updated, error } = await q.select("*").single();
+    if (error || !updated) {
+      throw new Error(`Falha ao atualizar configurações da franqueadora: ${error?.message || "não encontrada"}`);
+    }
+
+    await logAuditAction(
+      identity,
+      "update_franchise_network_settings",
+      "franchise_networks",
+      updated.id,
+      patch,
+    ).catch(() => {});
+
+    return updated;
+  });
+
+export const getFranchiseAuditSnapshotFn = createServerFn({ method: "GET" })
+  .validator(
+    z
+      .object({
+        periodDays: z.number().int().min(1).max(365).optional().default(30),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+    const db = getServerClient();
+
+    const periodDays = data?.periodDays || 30;
+    const sinceIso = new Date(Date.now() - periodDays * 24 * 60 * 60 * 1000).toISOString();
+
+    const { data: storeRow } = await db
+      .from("stores")
+      .select("id, organization_id")
+      .eq("id", identity.store_id)
+      .maybeSingle();
+
+    let scopeStoreIds: string[] = identity.store_id ? [identity.store_id] : [];
+    if (storeRow?.organization_id) {
+      const { data: network } = await db
+        .from("franchise_networks")
+        .select("id")
+        .eq("organization_id", storeRow.organization_id)
+        .eq("is_active", true)
+        .maybeSingle();
+      if (network?.id) {
+        const { data: consentedUnits } = await db
+          .from("franchise_units")
+          .select("store_id")
+          .eq("network_id", network.id)
+          .not("data_sharing_consent_at", "is", null);
+        for (const u of (consentedUnits || []) as any[]) {
+          if (u.store_id && !scopeStoreIds.includes(u.store_id)) {
+            scopeStoreIds.push(u.store_id);
+          }
+        }
+      }
+    }
+
+    if (scopeStoreIds.length === 0) {
+      return {
+        periodDays,
+        scopeStoresCount: 0,
+        suppliers: [],
+        finance: { incomeCents: 0, expenseCents: 0, netCents: 0, count: 0, recent: [] },
+        invoices: { total: 0, issued: 0, pending: 0, cancelled: 0, totalCents: 0, recent: [] },
+        hr: { totalMembers: 0, activeMembers: 0, inactiveMembers: 0, byRole: [], alertsCount: 0 },
+      };
+    }
+
+    const safe = async <T,>(fn: () => PromiseLike<{ data: T | null; error: any }>): Promise<T[]> => {
+      try {
+        const res = await fn();
+        return !res.error && Array.isArray(res.data) ? res.data : [];
+      } catch {
+        return [];
+      }
+    };
+
+    const [suppliersRaw, finRaw, invoicesRaw, membersRaw] = await Promise.all([
+      safe<any>(() =>
+        db
+          .from("suppliers")
+          .select("id, name, trade_name, document, email, phone, status, category, created_at")
+          .in("store_id", scopeStoreIds)
+          .order("created_at", { ascending: false })
+          .limit(50),
+      ),
+      safe<any>(() =>
+        db
+          .from("financial_transactions")
+          .select("id, store_id, type, description, amount_cents, status, created_at")
+          .in("store_id", scopeStoreIds)
+          .gte("created_at", sinceIso)
+          .order("created_at", { ascending: false })
+          .limit(200),
+      ),
+      safe<any>(() =>
+        db
+          .from("fiscal_invoices")
+          .select("id, store_id, invoice_number, type, status, total_cents, issued_at, created_at")
+          .in("store_id", scopeStoreIds)
+          .gte("created_at", sinceIso)
+          .order("created_at", { ascending: false })
+          .limit(100),
+      ),
+      safe<any>(() =>
+        db
+          .from("workspace_members")
+          .select("id, store_id, role, is_active, created_at")
+          .in("store_id", scopeStoreIds)
+          .limit(500),
+      ),
+    ]);
+
+    let incomeCents = 0;
+    let expenseCents = 0;
+    for (const tx of finRaw) {
+      const amt = Number(tx.amount_cents || 0);
+      if (["revenue_sale", "revenue_pos_sale", "income"].includes(tx.type)) incomeCents += amt;
+      else if (["expense", "cost", "payout", "refund"].includes(tx.type)) expenseCents += amt;
+    }
+
+    let invIssued = 0;
+    let invPending = 0;
+    let invCancelled = 0;
+    let invTotalCents = 0;
+    for (const inv of invoicesRaw) {
+      const st = String(inv.status || "").toLowerCase();
+      if (["issued", "authorized", "approved"].includes(st)) invIssued += 1;
+      else if (["cancelled", "canceled", "rejected", "error"].includes(st)) invCancelled += 1;
+      else invPending += 1;
+      invTotalCents += Number(inv.total_cents || 0);
+    }
+
+    const activeMembers = membersRaw.filter((m) => m.is_active !== false).length;
+    const inactiveMembers = membersRaw.length - activeMembers;
+    const roleMap = new Map<string, number>();
+    for (const m of membersRaw) {
+      const r = String(m.role || "staff");
+      roleMap.set(r, (roleMap.get(r) || 0) + 1);
+    }
+    const byRole = Array.from(roleMap.entries())
+      .map(([role, count]) => ({ role, count }))
+      .sort((a, b) => b.count - a.count);
+
+    return {
+      periodDays,
+      scopeStoresCount: scopeStoreIds.length,
+      suppliers: suppliersRaw.map((s) => ({
+        id: s.id,
+        name: s.trade_name || s.name || "Fornecedor",
+        document: s.document || null,
+        category: s.category || null,
+        contact: s.phone || s.email || null,
+        status: s.status || "active",
+      })),
+      finance: {
+        incomeCents,
+        expenseCents,
+        netCents: incomeCents - expenseCents,
+        count: finRaw.length,
+        recent: finRaw.slice(0, 20),
+      },
+      invoices: {
+        total: invoicesRaw.length,
+        issued: invIssued,
+        pending: invPending,
+        cancelled: invCancelled,
+        totalCents: invTotalCents,
+        recent: invoicesRaw.slice(0, 20),
+      },
+      hr: {
+        totalMembers: membersRaw.length,
+        activeMembers,
+        inactiveMembers,
+        byRole,
+        alertsCount: inactiveMembers > 0 ? 1 : 0,
+      },
+    };
+  });

@@ -1,15 +1,23 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
+  ArrowUpRight,
   Building2,
   CheckCircle2,
+  FileCheck2,
   Network,
+  Percent,
   Plus,
+  Receipt,
   RefreshCw,
+  Save,
   ShieldCheck,
   Store,
+  Truck,
+  Users,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
@@ -43,9 +51,11 @@ import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-cano
 import { SegmentedControl } from "@/design-system/components";
 import {
   createFranchiseNetworkFn,
+  getFranchiseAuditSnapshotFn,
   getFranchiseNetworkConsoleFn,
   linkFranchiseUnitFn,
   publishMasterCatalogToFranchiseesFn,
+  updateFranchiseNetworkSettingsFn,
   updateFranchiseUnitGovernanceFn,
 } from "@/services/franchise.functions";
 import { formatMoney } from "@/lib/money";
@@ -63,6 +73,12 @@ function WorkspaceFranchiseConsolePage() {
   const [setupOpen, setSetupOpen] = useState(false);
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [publishCatalogOpen, setPublishCatalogOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"units" | "royalties" | "suppliers" | "audit" | "hr">("units");
+
+  const [cfgName, setCfgName] = useState("");
+  const [cfgRoyaltyPct, setCfgRoyaltyPct] = useState("5");
+  const [cfgMktPct, setCfgMktPct] = useState("2");
+  const [cfgGovernance, setCfgGovernance] = useState<"locked" | "price_band" | "flexible">("price_band");
 
   const [linkStoreId, setLinkStoreId] = useState("");
   const [linkUnitCode, setLinkUnitCode] = useState("");
@@ -87,6 +103,43 @@ function WorkspaceFranchiseConsolePage() {
         data: { periodDays: Number(periodDays) || 30 },
       }),
     staleTime: 30_000,
+  });
+
+  const { data: auditData, isLoading: loadingAudit } = useQuery({
+    queryKey: ["workspace-franchise-audit", periodDays],
+    enabled: Boolean(data?.network),
+    queryFn: () =>
+      getFranchiseAuditSnapshotFn({
+        data: { periodDays: Number(periodDays) || 30 },
+      }),
+    staleTime: 30_000,
+  });
+
+  useEffect(() => {
+    const net = data?.network;
+    if (!net) return;
+    setCfgName(String(net.name || ""));
+    setCfgRoyaltyPct(String(net.default_royalty_pct ?? 0));
+    setCfgMktPct(String(net.default_marketing_fund_pct ?? 0));
+    setCfgGovernance((net.catalog_governance_mode as any) || "price_band");
+  }, [data?.network?.id, data?.network?.updated_at]);
+
+  const saveSettingsMutation = useMutation({
+    mutationFn: () =>
+      updateFranchiseNetworkSettingsFn({
+        data: {
+          networkId: data!.network.id,
+          name: cfgName.trim(),
+          defaultRoyaltyPct: Number(cfgRoyaltyPct) || 0,
+          defaultMarketingFundPct: Number(cfgMktPct) || 0,
+          catalogGovernanceMode: cfgGovernance,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Regras de royalties e margens atualizadas.");
+      queryClient.invalidateQueries({ queryKey: ["workspace-franchise-console"] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Erro ao salvar regras."),
   });
 
   const createNetworkMutation = useMutation({
@@ -250,45 +303,126 @@ function WorkspaceFranchiseConsolePage() {
           <div className="h-16 rounded-xl bg-muted animate-pulse motion-reduce:animate-none" />
         </div>
       ) : !network ? (
-        <div className="p-6 sm:p-8 rounded-2xl bg-card space-y-5 max-w-2xl">
-          <div className="flex items-center gap-3">
-            <div className="size-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <Network className="size-5" />
+        <div className="min-h-[60vh] flex items-center justify-center py-6 px-2 sm:px-4">
+          <div className="w-full max-w-5xl mx-auto p-6 sm:p-10 rounded-3xl bg-card border border-border/60 space-y-8">
+            <div className="flex flex-col items-center text-center max-w-2xl mx-auto space-y-3">
+              <div className="size-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                <Network className="size-7" />
+              </div>
+              <div className="space-y-1.5">
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                  Central da Franqueadora
+                </h1>
+                <p className="text-sm text-muted-foreground">
+                  Administre toda a rede em um único painel real: royalties, margens, fornecedores, auditoria financeira/fiscal e compliance RH/DP — mantendo cada franqueado 100% isolado.
+                </p>
+              </div>
+              <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+                <Button
+                  type="button"
+                  size="lg"
+                  onClick={() => {
+                    setNetName(data?.store?.name ? `Rede ${data.store.name}` : "");
+                    setNetSlug(data?.store?.slug ? `${data.store.slug}-rede` : "");
+                    setSetupOpen(true);
+                  }}
+                  className="h-12 px-6 rounded-xl text-sm font-bold gap-2 bg-primary text-primary-foreground cursor-pointer"
+                >
+                  <Plus className="size-4" />
+                  <span>Ativar Rede Franqueadora</span>
+                </Button>
+                <Button
+                  asChild
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  className="h-12 px-5 rounded-xl text-sm font-semibold gap-2"
+                >
+                  <Link to="/workspace/lojas">
+                    <Store className="size-4" />
+                    <span>Ver Unidades e Filiais</span>
+                  </Link>
+                </Button>
+              </div>
             </div>
-            <div>
-              <h1 className="text-lg font-bold text-foreground">Painel da Franqueadora</h1>
-              <p className="text-xs text-muted-foreground">
-                Visão consolidada da rede preservando sistemas 100% isolados para cada franqueado.
-              </p>
-            </div>
-          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="p-4 rounded-xl bg-muted/40 space-y-1">
-              <ShieldCheck className="size-4 text-primary" />
-              <p className="text-xs font-bold text-foreground">Isolamento por Unidade</p>
-              <p className="text-2xs text-muted-foreground">
-                Cada franquia possui CNPJ, caixa, equipe e dados isolados.
-              </p>
-            </div>
-            <div className="p-4 rounded-xl bg-muted/40 space-y-1">
-              <Building2 className="size-4 text-primary" />
-              <p className="text-xs font-bold text-foreground">Royalties Auditados</p>
-              <p className="text-2xs text-muted-foreground">
-                Apuração automática de royalties e fundo de marketing por unidade.
-              </p>
-            </div>
-            <div className="p-4 rounded-xl bg-muted/40 space-y-1">
-              <Store className="size-4 text-primary" />
-              <p className="text-xs font-bold text-foreground">App Único da Marca</p>
-              <p className="text-2xs text-muted-foreground">
-                Cliente escolhe a franquia da cidade no mesmo app e o pedido cai no sistema dela.
-              </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="p-5 rounded-2xl bg-muted/40 space-y-2">
+                <ShieldCheck className="size-5 text-primary" />
+                <p className="text-sm font-bold text-foreground">Isolamento Multi-Tenant</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Cada franquia opera com CNPJ, caixa, equipe, estoque e dados 100% isolados e consentimento explícito.
+                </p>
+              </div>
+              <div className="p-5 rounded-2xl bg-muted/40 space-y-2">
+                <Percent className="size-5 text-primary" />
+                <p className="text-sm font-bold text-foreground">Royalties & Cobrança</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Defina % padrão e exceções por unidade para royalties e fundo de marketing com apuração automática real.
+                </p>
+              </div>
+              <div className="p-5 rounded-2xl bg-muted/40 space-y-2">
+                <Building2 className="size-5 text-primary" />
+                <p className="text-sm font-bold text-foreground">Margens & Catálogo Mestre</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Escolha entre preço travado, faixa de margem permitida ou liberdade controlada e publique o catálogo mestre.
+                </p>
+              </div>
+              <div className="p-5 rounded-2xl bg-muted/40 space-y-2">
+                <Truck className="size-5 text-primary" />
+                <p className="text-sm font-bold text-foreground">Controle de Fornecedores</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Centralize fornecedores homologados da rede, acompanhe status e padronize compras entre as unidades.
+                </p>
+              </div>
+              <div className="p-5 rounded-2xl bg-muted/40 space-y-2">
+                <Receipt className="size-5 text-primary" />
+                <p className="text-sm font-bold text-foreground">Auditoria & Notas Fiscais</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Audite entradas, saídas, saldo consolidado e situação das notas fiscais (emitidas, pendentes e canceladas).
+                </p>
+              </div>
+              <div className="p-5 rounded-2xl bg-muted/40 space-y-2">
+                <FileCheck2 className="size-5 text-primary" />
+                <p className="text-sm font-bold text-foreground">Compliance RH / DP</p>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Monitore quadro de colaboradores, papéis, acessos ativos/inativos e atalhos para compliance e ponto.
+                </p>
+              </div>
             </div>
           </div>
         </div>
       ) : (
         <>
+          {/* Abas Operacionais da Franqueadora */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-waesy">
+            {[
+              { id: "units" as const, label: `Unidades (${units.length})`, icon: Store },
+              { id: "royalties" as const, label: "Royalties & Margens", icon: Percent },
+              { id: "suppliers" as const, label: "Fornecedores", icon: Truck },
+              { id: "audit" as const, label: "Auditoria & Notas", icon: Receipt },
+              { id: "hr" as const, label: "Compliance RH/DP", icon: Users },
+            ].map((item) => {
+              const Icon = item.icon;
+              const isAct = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`px-3.5 h-11 sm:h-9 rounded-xl text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    isAct
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted/60 text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Icon className="size-4" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
           {/* KPIs Consolidados da Rede Franqueada */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="p-4 rounded-2xl bg-card space-y-1">
@@ -340,8 +474,8 @@ function WorkspaceFranchiseConsolePage() {
             </div>
           </div>
 
-          {/* Lista de Unidades Franqueadas */}
-          {units.length === 0 ? (
+          {/* Aba 1: Lista de Unidades Franqueadas */}
+          {activeTab === "units" && (units.length === 0 ? (
             <EmptyState
               icon={Building2}
               title="Nenhuma franquia vinculada ainda"
@@ -430,6 +564,322 @@ function WorkspaceFranchiseConsolePage() {
                   ))}
                 </TableBody>
               </Table>
+            </div>
+          ))}
+
+          {/* Aba 2: Royalties & Governança de Margens */}
+          {activeTab === "royalties" && (
+            <div className="space-y-6">
+              <div className="p-6 rounded-2xl bg-card border border-border/60 space-y-4">
+                <div>
+                  <h2 className="text-base font-bold text-foreground">
+                    Configuração de Royalties, Fundo de Marketing e Margens
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    Regras padrão aplicadas a toda a rede (cada unidade pode ter exceção individual).
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Nome da Rede</Label>
+                    <Input
+                      value={cfgName}
+                      onChange={(e) => setCfgName(e.target.value)}
+                      className="h-11 rounded-xl"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Royalties padrão (%)</Label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="100"
+                      value={cfgRoyaltyPct}
+                      onChange={(e) => setCfgRoyaltyPct(e.target.value)}
+                      className="h-11 rounded-xl font-mono tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Fundo Marketing (%)</Label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="100"
+                      value={cfgMktPct}
+                      onChange={(e) => setCfgMktPct(e.target.value)}
+                      className="h-11 rounded-xl font-mono tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs">Governança de Preço / Margem</Label>
+                    <Select value={cfgGovernance} onValueChange={(v) => setCfgGovernance(v as any)}>
+                      <SelectTrigger className="h-11 rounded-xl text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="locked">Travado (Preço idêntico)</SelectItem>
+                        <SelectItem value="price_band">Faixa de margem (Mestre + banda)</SelectItem>
+                        <SelectItem value="flexible">Flexível (Franqueado define)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    disabled={saveSettingsMutation.isPending || cfgName.trim().length < 2}
+                    onClick={() => saveSettingsMutation.mutate()}
+                    className="h-11 px-5 rounded-xl gap-2 text-xs font-bold"
+                  >
+                    <Save className="size-4" />
+                    <span>{saveSettingsMutation.isPending ? "Salvando..." : "Salvar Regras da Rede"}</span>
+                  </Button>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-card border border-border/60 overflow-hidden">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Unidade</TableHead>
+                      <TableHead className="text-right">Faturamento</TableHead>
+                      <TableHead className="text-right">Royalty %</TableHead>
+                      <TableHead className="text-right">Valor Royalty</TableHead>
+                      <TableHead className="text-right">Mkt %</TableHead>
+                      <TableHead className="text-right">Valor Fundo Mkt</TableHead>
+                      <TableHead className="text-right">Total a Cobrar</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {units.map((u: any) => (
+                      <TableRow key={u.id}>
+                        <TableCell className="text-xs font-semibold">{u.name}</TableCell>
+                        <TableCell className="text-right text-xs font-mono tabular-nums">
+                          {formatMoney(u.revenueCents || 0)}
+                        </TableCell>
+                        <TableCell className="text-right text-xs font-mono tabular-nums">
+                          {u.royaltyPct}%
+                        </TableCell>
+                        <TableCell className="text-right text-xs font-mono tabular-nums font-semibold">
+                          {formatMoney(u.estimatedRoyaltyCents || 0)}
+                        </TableCell>
+                        <TableCell className="text-right text-xs font-mono tabular-nums">
+                          {u.marketingFundPct}%
+                        </TableCell>
+                        <TableCell className="text-right text-xs font-mono tabular-nums">
+                          {formatMoney(u.estimatedMarketingFundCents || 0)}
+                        </TableCell>
+                        <TableCell className="text-right text-xs font-mono tabular-nums font-bold text-primary">
+                          {formatMoney((u.estimatedRoyaltyCents || 0) + (u.estimatedMarketingFundCents || 0))}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </div>
+          )}
+
+          {/* Aba 3: Controle de Fornecedores Homologados */}
+          {activeTab === "suppliers" && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-foreground">Fornecedores Homologados</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Escopo auditado: {auditData?.scopeStoresCount ?? 1} loja(s) com consentimento ativo.
+                  </p>
+                </div>
+                <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 rounded-xl gap-2 text-xs font-semibold">
+                  <Link to="/workspace/estoque">
+                    <span>Gerenciar Compras / Estoque</span>
+                    <ArrowUpRight className="size-3.5" />
+                  </Link>
+                </Button>
+              </div>
+              {loadingAudit ? (
+                <div className="h-32 rounded-2xl bg-muted animate-pulse" />
+              ) : (auditData?.suppliers || []).length === 0 ? (
+                <EmptyState
+                  icon={Truck}
+                  title="Nenhum fornecedor cadastrado"
+                  description="Cadastre fornecedores homologados para padronizar compras e controlar margens na rede."
+                />
+              ) : (
+                <div className="rounded-2xl bg-card border border-border/60 overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Fornecedor</TableHead>
+                        <TableHead>Documento</TableHead>
+                        <TableHead>Categoria</TableHead>
+                        <TableHead>Contato</TableHead>
+                        <TableHead>Status</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(auditData?.suppliers || []).map((s: any) => (
+                        <TableRow key={s.id}>
+                          <TableCell className="text-xs font-semibold">{s.name}</TableCell>
+                          <TableCell className="text-xs font-mono text-muted-foreground">{s.document || "--"}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground">{s.category || "Geral"}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground">{s.contact || "--"}</TableCell>
+                          <TableCell>
+                            <Badge variant={s.status === "active" ? "secondary" : "outline"} className="text-xs">
+                              {s.status === "active" ? "Ativo" : s.status}
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Aba 4: Auditoria de Entradas/Saídas & Notas Fiscais */}
+          {activeTab === "audit" && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-4 rounded-2xl bg-card border border-border/60 space-y-1">
+                  <span className="text-xs text-muted-foreground">Entradas ({periodDays}d)</span>
+                  <div className="text-xl font-bold font-mono tabular-nums text-success">
+                    {formatMoney(auditData?.finance?.incomeCents || 0)}
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-card border border-border/60 space-y-1">
+                  <span className="text-xs text-muted-foreground">Saídas ({periodDays}d)</span>
+                  <div className="text-xl font-bold font-mono tabular-nums text-destructive">
+                    {formatMoney(auditData?.finance?.expenseCents || 0)}
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-card border border-border/60 space-y-1">
+                  <span className="text-xs text-muted-foreground">Saldo Auditado</span>
+                  <div className="text-xl font-bold font-mono tabular-nums text-foreground">
+                    {formatMoney(auditData?.finance?.netCents || 0)}
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-card border border-border/60 space-y-1">
+                  <span className="text-xs text-muted-foreground">Notas Fiscais</span>
+                  <div className="text-xl font-bold font-mono tabular-nums text-foreground">
+                    {auditData?.invoices?.issued ?? 0}/{auditData?.invoices?.total ?? 0}
+                  </div>
+                  <span className="text-2xs text-muted-foreground">
+                    {auditData?.invoices?.pending ?? 0} pend. • {auditData?.invoices?.cancelled ?? 0} canc.
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-foreground">Últimos Lançamentos Auditados</h2>
+                <Button asChild variant="outline" size="sm" className="h-9 rounded-xl gap-2 text-xs font-semibold">
+                  <Link to="/workspace/financeiro">
+                    <span>Abrir Financeiro Completo</span>
+                    <ArrowUpRight className="size-3.5" />
+                  </Link>
+                </Button>
+              </div>
+
+              {(auditData?.finance?.recent || []).length === 0 ? (
+                <EmptyState
+                  icon={Receipt}
+                  title="Sem lançamentos no período"
+                  description="As movimentações de entrada e saída das unidades com consentimento aparecerão aqui."
+                />
+              ) : (
+                <div className="rounded-2xl bg-card border border-border/60 overflow-hidden">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Data</TableHead>
+                        <TableHead>Descrição</TableHead>
+                        <TableHead>Tipo</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead className="text-right">Valor</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(auditData?.finance?.recent || []).map((tx: any) => (
+                        <TableRow key={tx.id}>
+                          <TableCell className="text-xs font-mono text-muted-foreground">
+                            {tx.created_at ? new Date(tx.created_at).toLocaleDateString("pt-BR") : "--"}
+                          </TableCell>
+                          <TableCell className="text-xs font-medium">{tx.description || "Lançamento"}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground">{tx.type}</TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className="text-xs">{tx.status || "ok"}</Badge>
+                          </TableCell>
+                          <TableCell className="text-right text-xs font-mono tabular-nums font-semibold">
+                            {formatMoney(Number(tx.amount_cents || 0))}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Aba 5: Compliance RH / DP */}
+          {activeTab === "hr" && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-4 rounded-2xl bg-card border border-border/60 space-y-1">
+                  <span className="text-xs text-muted-foreground">Colaboradores Ativos</span>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-success">
+                    {auditData?.hr?.activeMembers ?? 0}
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-card border border-border/60 space-y-1">
+                  <span className="text-xs text-muted-foreground">Inativos / Desligados</span>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
+                    {auditData?.hr?.inactiveMembers ?? 0}
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-card border border-border/60 space-y-1">
+                  <span className="text-xs text-muted-foreground">Alertas de Compliance</span>
+                  <div className="text-2xl font-bold font-mono tabular-nums text-warning flex items-center gap-2">
+                    {auditData?.hr?.alertsCount ?? 0}
+                    {(auditData?.hr?.alertsCount ?? 0) > 0 && <AlertTriangle className="size-5" />}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-card border border-border/60 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-foreground">Distribuição por Função na Rede</h2>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button asChild variant="outline" size="sm" className="h-9 rounded-xl gap-1.5 text-xs font-semibold">
+                      <Link to="/workspace/rh/compliance">
+                        <span>Auditoria RH/Compliance</span>
+                        <ArrowUpRight className="size-3.5" />
+                      </Link>
+                    </Button>
+                    <Button asChild variant="outline" size="sm" className="h-9 rounded-xl gap-1.5 text-xs font-semibold">
+                      <Link to="/workspace/rh/ponto">
+                        <span>Espelho de Ponto</span>
+                        <ArrowUpRight className="size-3.5" />
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+                {(auditData?.hr?.byRole || []).length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Nenhum vínculo encontrado no escopo auditado.</p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {(auditData?.hr?.byRole || []).map((r: any) => (
+                      <div key={r.role} className="p-3 rounded-xl bg-muted/40 flex items-center justify-between">
+                        <span className="text-xs font-medium capitalize text-foreground">{r.role}</span>
+                        <span className="text-sm font-bold font-mono tabular-nums text-primary">{r.count}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </>
