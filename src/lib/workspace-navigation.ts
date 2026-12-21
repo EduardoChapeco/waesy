@@ -53,6 +53,7 @@ const GROUP_OVERVIEW: NavGroup = {
   section: "master",
   items: [
     { path: "/workspace", label: "Visão Geral", icon: LayoutDashboard },
+    { path: "/workspace/metricas", label: "Métricas", icon: BarChart3 },
     { path: "/workspace/relatorios", label: "Relatórios", icon: FileSpreadsheet },
   ],
 };
@@ -70,11 +71,13 @@ const GROUP_ACTIVATION: NavGroup = {
 
 const GROUP_MASTER_TASKS: NavGroup = {
   id: "master-tasks",
-  label: "Tarefas & Projetos",
+  label: "Projetos & Tarefas",
   icon: ClipboardList,
   section: "master",
   items: [
-    { path: "/workspace/tarefas", label: "Projetos & Tarefas", icon: ClipboardList },
+    { path: "/workspace/projetos", label: "Projetos", icon: Layers },
+    { path: "/workspace/tarefas", label: "Tarefas", icon: ClipboardList },
+    { path: "/workspace/metricas?module=projetos", label: "Métricas", icon: BarChart3 },
   ],
 };
 
@@ -2318,7 +2321,9 @@ const PATH_TO_NICHE_MODULE: Record<string, NicheModuleKey> = {
   "/workspace/turismo": "proposals",
   "/workspace/simlab": "simlab",
   "/workspace/estoque": "inventory",
+  "/workspace/projetos": "tasks",
   "/workspace/tarefas": "tasks",
+  "/workspace/metricas": "overview",
 };
 
 /**

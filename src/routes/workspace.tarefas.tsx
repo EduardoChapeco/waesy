@@ -2164,6 +2164,8 @@ function WorkspaceTasksPage() {
         title="Métricas de Tarefas"
         description="Lead time, cumprimento de prazos e produtividade por membro."
         metrics={dashboardMetrics}
+        contextualModule="tarefas"
+        projectId={selectedProjectId}
       >
         {analytics.byMember.length > 0 && (
           <div className="space-y-3 pt-2">

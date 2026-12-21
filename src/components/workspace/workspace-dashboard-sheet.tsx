@@ -1,7 +1,40 @@
 import React, { useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
-import { BarChart3, TrendingUp, Calendar, ArrowUpRight, CheckCircle2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { BarChart3, TrendingUp, Calendar, ArrowUpRight, CheckCircle2, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
+import type { ContextualMetricsModule } from "@/services/contextual-metrics.functions";
+import { ContextualMetricsDashboard } from "@/components/workspace/metrics/ContextualMetricsDashboard";
+
+function inferContextualModuleFromTitle(title: string): ContextualMetricsModule | null {
+  const t = String(title || "").toLowerCase();
+  if (t.includes("projeto")) return "projetos";
+  if (t.includes("tarefa")) return "tarefas";
+  if (t.includes("pedido") || t.includes("entregador") || t.includes("logíst")) return "pedidos";
+  if (t.includes("cliente") || t.includes("viajante") || t.includes("contato")) return "clientes";
+  if (t.includes("suporte") || t.includes("chamado") || t.includes("ticket") || t.includes("atendimento")) return "suporte";
+  if (
+    t.includes("turismo") ||
+    t.includes("viage") ||
+    t.includes("aéreo") ||
+    t.includes("aereo") ||
+    t.includes("hotel") ||
+    t.includes("hotéi") ||
+    t.includes("destino") ||
+    t.includes("voucher") ||
+    t.includes("frota") ||
+    t.includes("grupo") ||
+    t.includes("radar")
+  ) {
+    return "turismo";
+  }
+  if (t.includes("financ") || t.includes("conta") || t.includes("dre") || t.includes("caixa")) return "financeiro";
+  if (t.includes("agenda") || t.includes("reserva")) return "agenda";
+  if (t.includes("estoque") || t.includes("catálogo") || t.includes("produto")) return "estoque";
+  if (t.includes("comercial") || t.includes("orçamento") || t.includes("cotaç") || t.includes("crm") || t.includes("contrato") || t.includes("lead")) return "comercial";
+  return null;
+}
 
 export interface MetricCardItem {
   id?: string;
@@ -31,6 +64,8 @@ export interface WorkspaceDashboardSheetProps {
   metrics?: MetricCardItem[];
   items?: MetricCardItem[];
   breakdown?: any;
+  contextualModule?: ContextualMetricsModule;
+  projectId?: string | null;
   children?: React.ReactNode;
 }
 
@@ -44,6 +79,8 @@ export function WorkspaceDashboardSheet({
   description: descProp,
   metrics: metricsProp = [],
   items,
+  contextualModule,
+  projectId,
   children,
 }: WorkspaceDashboardSheetProps) {
   const open = openProp ?? isOpen ?? false;
@@ -54,6 +91,7 @@ export function WorkspaceDashboardSheet({
   const description = descProp || subtitle || "Acompanhamento em tempo real de produtividade, volume e conversões.";
   const metrics = metricsProp.length > 0 ? metricsProp : (items || []);
   const [period, setPeriod] = useState<"today" | "7d" | "30d" | "all">("today");
+  const resolvedModule = contextualModule || inferContextualModuleFromTitle(title);
 
   const getVariantStyles = (variant?: MetricCardItem["variant"]) => {
     switch (variant) {
@@ -141,9 +179,28 @@ export function WorkspaceDashboardSheet({
               </button>
             </div>
           </div>
-          <SheetDescription className="text-xs sm:text-sm text-muted-foreground">
-            {description}
-          </SheetDescription>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <SheetDescription className="text-xs sm:text-sm text-muted-foreground">
+              {description}
+            </SheetDescription>
+            {resolvedModule && (
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-xl gap-1.5 text-xs font-semibold shrink-0"
+              >
+                <Link
+                  to="/workspace/metricas"
+                  search={{ module: resolvedModule, projectId: projectId || undefined } as any}
+                  onClick={() => setOpen(false)}
+                >
+                  <span>Dashboard Completo</span>
+                  <ExternalLink className="size-3.5" />
+                </Link>
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* ── 2. Conteúdo com Scroll Suave ── */}
@@ -202,6 +259,18 @@ export function WorkspaceDashboardSheet({
 
           {/* Slot para Conteúdo Analítico Profundo (Gráficos, Quebras, Detalhes) */}
           {children}
+
+          {/* Dashboard Contextual Completo com Série Temporal & Alertas Reais */}
+          {open && resolvedModule && (
+            <div className="pt-4 border-t border-border/60">
+              <ContextualMetricsDashboard
+                module={resolvedModule}
+                projectId={projectId}
+                compact
+                showFullPageLink={false}
+              />
+            </div>
+          )}
         </div>
       </SheetContent>
     </Sheet>

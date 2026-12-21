@@ -717,6 +717,7 @@ function WorkspaceSupportPage() {
         onOpenChange={setIsDashboardOpen}
         title="Métricas de Suporte"
         description="Filas, prazos de resposta e resolução e avaliação de atendimento."
+        contextualModule="suporte"
         metrics={[
           {
             id: "open",
