@@ -95,6 +95,21 @@ function WorkspaceFranchiseConsolePage() {
   const [royaltyPct, setRoyaltyPct] = useState("5");
   const [mktPct, setMktPct] = useState("2");
   const [governanceMode, setGovernanceMode] = useState<"locked" | "price_band" | "flexible">("price_band");
+  const [setupStep, setSetupStep] = useState<0 | 1 | 2 | 3>(0);
+  const [netSupportEmail, setNetSupportEmail] = useState("");
+  const [netSupportPhone, setNetSupportPhone] = useState("");
+  const [netTerritoryKm, setNetTerritoryKm] = useState("15");
+  const [netInitialFeeReais, setNetInitialFeeReais] = useState("0");
+  const [netBillingDay, setNetBillingDay] = useState("10");
+  const [netRoyaltyBase, setNetRoyaltyBase] = useState<"gross_revenue" | "net_revenue">("gross_revenue");
+  const [netMinRoyaltyReais, setNetMinRoyaltyReais] = useState("0");
+  const [netMarginBandPct, setNetMarginBandPct] = useState("10");
+  const [netReqMktApproval, setNetReqMktApproval] = useState(true);
+  const [netReqFiscalAudit, setNetReqFiscalAudit] = useState(true);
+  const [netReqHrCompliance, setNetReqHrCompliance] = useState(true);
+  const [netShareSuppliers, setNetShareSuppliers] = useState(true);
+  const [netAutoSubEmail, setNetAutoSubEmail] = useState(true);
+  const [netExposeMasterApp, setNetExposeMasterApp] = useState(true);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["workspace-franchise-console", periodDays],
@@ -154,11 +169,28 @@ function WorkspaceFranchiseConsolePage() {
           defaultRoyaltyPct: Number(royaltyPct) || 0,
           defaultMarketingFundPct: Number(mktPct) || 0,
           catalogGovernanceMode: governanceMode,
+          settings: {
+            supportEmail: netSupportEmail.trim() || undefined,
+            supportPhone: netSupportPhone.trim() || undefined,
+            territoryRadiusKm: Number(netTerritoryKm) || 0,
+            initialFeeCents: Math.max(0, Math.round((Number(netInitialFeeReais) || 0) * 100)),
+            billingDay: Math.min(28, Math.max(1, Number(netBillingDay) || 10)),
+            royaltyBase: netRoyaltyBase,
+            minimumRoyaltyCents: Math.max(0, Math.round((Number(netMinRoyaltyReais) || 0) * 100)),
+            marginBandPct: Math.min(100, Math.max(0, Number(netMarginBandPct) || 0)),
+            requireMarketingApproval: netReqMktApproval,
+            requireFiscalAudit: netReqFiscalAudit,
+            requireHrCompliance: netReqHrCompliance,
+            shareApprovedSuppliers: netShareSuppliers,
+            autoCreateSubEmail: netAutoSubEmail,
+            exposeUnitsInMasterApp: netExposeMasterApp,
+          },
         },
       }),
     onSuccess: () => {
       toast.success("Rede franqueadora ativada com sucesso.");
       setSetupOpen(false);
+      setSetupStep(0);
       queryClient.invalidateQueries({ queryKey: ["workspace-franchise-console"] });
     },
     onError: (err: any) => toast.error(err?.message || "Erro ao ativar franqueadora."),
@@ -885,80 +917,384 @@ function WorkspaceFranchiseConsolePage() {
         </>
       )}
 
-      {/* Modal Ativação da Franqueadora */}
-      <Dialog open={setupOpen} onOpenChange={setSetupOpen}>
-        <DialogContent className="max-w-md pt-safe-modal rounded-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-base font-bold">Ativar Rede Franqueadora</DialogTitle>
+      {/* Modal Wizard Completo de Ativação da Franqueadora (4 Etapas Reais) */}
+      <Dialog
+        open={setupOpen}
+        onOpenChange={(open) => {
+          setSetupOpen(open);
+          if (!open) setSetupStep(0);
+        }}
+      >
+        <DialogContent className="sm:max-w-3xl max-h-overlay-max flex flex-col p-0 gap-0 rounded-2xl border border-border/80 bg-background overflow-hidden">
+          <DialogHeader className="px-6 pr-16 pt-5 pt-safe-modal pb-4 mb-0 shrink-0 border-b border-border/60 bg-muted/20">
+            <div className="flex items-center gap-3">
+              <div className="size-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                <Network className="size-5" />
+              </div>
+              <div className="min-w-0">
+                <DialogTitle className="text-base font-bold text-foreground">
+                  Ativar Rede Franqueadora
+                </DialogTitle>
+                <p className="text-xs text-muted-foreground">
+                  Configure identidade, royalties, margens, auditoria e governança da rede antes de vincular franqueados.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3">
+              {[
+                { idx: 0 as const, label: "1. Identidade" },
+                { idx: 1 as const, label: "2. Royalties & Margens" },
+                { idx: 2 as const, label: "3. Auditoria & Marca" },
+                { idx: 3 as const, label: "4. Revisão & Ativar" },
+              ].map((st) => (
+                <button
+                  key={st.idx}
+                  type="button"
+                  onClick={() => setSetupStep(st.idx)}
+                  className={`h-9 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring truncate ${
+                    setupStep === st.idx
+                      ? "bg-primary text-primary-foreground"
+                      : setupStep > st.idx
+                        ? "bg-primary/10 text-primary"
+                        : "bg-muted/60 text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
           </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <Label className="text-xs">Nome da Rede</Label>
-              <Input
-                value={netName}
-                onChange={(e) => setNetName(e.target.value)}
-                placeholder="Ex: Rede Excelência"
-                className="h-11 rounded-xl"
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Identificador (slug)</Label>
-              <Input
-                value={netSlug}
-                onChange={(e) => setNetSlug(e.target.value)}
-                placeholder="rede-excelencia"
-                className="h-11 rounded-xl font-mono text-xs"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs">Royalties padrão (%)</Label>
-                <Input
-                  value={royaltyPct}
-                  onChange={(e) => setRoyaltyPct(e.target.value)}
-                  className="h-11 rounded-xl font-mono"
-                />
+
+          <div className="flex-1 min-h-0 overflow-y-auto scrollbar-waesy p-6 space-y-5">
+            {setupStep === 0 && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Nome da Rede *</Label>
+                    <Input
+                      value={netName}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setNetName(v);
+                        if (!netSlug) {
+                          setNetSlug(
+                            v
+                              .toLowerCase()
+                              .normalize("NFD")
+                              .replace(/[\u0300-\u036f]/g, "")
+                              .replace(/[^a-z0-9]+/g, "-")
+                              .replace(/^-|-$/g, ""),
+                          );
+                        }
+                      }}
+                      placeholder="Ex: Rede Excelência"
+                      className="h-11 rounded-xl"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Identificador único (slug) *</Label>
+                    <Input
+                      value={netSlug}
+                      onChange={(e) => setNetSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, "-"))}
+                      placeholder="rede-excelencia"
+                      className="h-11 rounded-xl font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">E-mail de suporte ao franqueado</Label>
+                    <Input
+                      type="email"
+                      value={netSupportEmail}
+                      onChange={(e) => setNetSupportEmail(e.target.value)}
+                      placeholder="expansao@suamarca.com.br"
+                      className="h-11 rounded-xl"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">WhatsApp / Telefone de expansão</Label>
+                    <Input
+                      value={netSupportPhone}
+                      onChange={(e) => setNetSupportPhone(e.target.value)}
+                      placeholder="(49) 99999-9999"
+                      className="h-11 rounded-xl font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Raio de proteção territorial (km)</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="500"
+                      value={netTerritoryKm}
+                      onChange={(e) => setNetTerritoryKm(e.target.value)}
+                      className="h-11 rounded-xl font-mono tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Taxa inicial de franquia (R$)</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="100"
+                      value={netInitialFeeReais}
+                      onChange={(e) => setNetInitialFeeReais(e.target.value)}
+                      className="h-11 rounded-xl font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs">Fundo Marketing (%)</Label>
-                <Input
-                  value={mktPct}
-                  onChange={(e) => setMktPct(e.target.value)}
-                  className="h-11 rounded-xl font-mono"
-                />
+            )}
+
+            {setupStep === 1 && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Royalties padrão (%)</Label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="100"
+                      value={royaltyPct}
+                      onChange={(e) => setRoyaltyPct(e.target.value)}
+                      className="h-11 rounded-xl font-mono tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Fundo de Marketing (%)</Label>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="100"
+                      value={mktPct}
+                      onChange={(e) => setMktPct(e.target.value)}
+                      className="h-11 rounded-xl font-mono tabular-nums"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Dia de fechamento (1–28)</Label>
+                    <Input
+                      type="number"
+                      min="1"
+                      max="28"
+                      value={netBillingDay}
+                      onChange={(e) => setNetBillingDay(e.target.value)}
+                      className="h-11 rounded-xl font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Base de cálculo dos royalties</Label>
+                    <Select value={netRoyaltyBase} onValueChange={(v) => setNetRoyaltyBase(v as any)}>
+                      <SelectTrigger className="h-11 rounded-xl text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="gross_revenue">Faturamento Bruto (pedidos válidos)</SelectItem>
+                        <SelectItem value="net_revenue">Faturamento Líquido (após estornos/taxas)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Royalty mínimo mensal (R$)</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="50"
+                      value={netMinRoyaltyReais}
+                      onChange={(e) => setNetMinRoyaltyReais(e.target.value)}
+                      className="h-11 rounded-xl font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Governança de Catálogo & Preços</Label>
+                    <Select value={governanceMode} onValueChange={(v) => setGovernanceMode(v as any)}>
+                      <SelectTrigger className="h-11 rounded-xl text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="locked">Travado (Preço e catálogo idênticos)</SelectItem>
+                        <SelectItem value="price_band">Faixa de preço (Catálogo mestre + margem)</SelectItem>
+                        <SelectItem value="flexible">Flexível (Franqueado personaliza preços)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Variação máxima de margem (±%)</Label>
+                    <Input
+                      type="number"
+                      min="0"
+                      max="100"
+                      disabled={governanceMode !== "price_band"}
+                      value={netMarginBandPct}
+                      onChange={(e) => setNetMarginBandPct(e.target.value)}
+                      className="h-11 rounded-xl font-mono tabular-nums"
+                    />
+                  </div>
+                </div>
               </div>
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">Governança de Catálogo</Label>
-              <Select value={governanceMode} onValueChange={(v) => setGovernanceMode(v as any)}>
-                <SelectTrigger className="h-11 rounded-xl text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="locked">Travado (Preço e catálogo idênticos)</SelectItem>
-                  <SelectItem value="price_band">Faixa de preço (Catálogo mestre + margem)</SelectItem>
-                  <SelectItem value="flexible">Flexível (Franqueado personaliza preços)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            )}
+
+            {setupStep === 2 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[
+                  {
+                    checked: netReqMktApproval,
+                    onChange: setNetReqMktApproval,
+                    title: "Aprovação de Marketing & Peças",
+                    desc: "Campanhas e posts locais passam pela aprovação da franqueadora.",
+                  },
+                  {
+                    checked: netReqFiscalAudit,
+                    onChange: setNetReqFiscalAudit,
+                    title: "Auditoria Fiscal & Notas (NF-e)",
+                    desc: "Monitorar notas emitidas, pendentes e canceladas por unidade.",
+                  },
+                  {
+                    checked: netReqHrCompliance,
+                    onChange: setNetReqHrCompliance,
+                    title: "Compliance RH / DP",
+                    desc: "Acompanhar quadro de colaboradores, papéis e pendências.",
+                  },
+                  {
+                    checked: netShareSuppliers,
+                    onChange: setNetShareSuppliers,
+                    title: "Fornecedores Homologados",
+                    desc: "Padronizar base de fornecedores aprovados para toda a rede.",
+                  },
+                  {
+                    checked: netAutoSubEmail,
+                    onChange: setNetAutoSubEmail,
+                    title: "Sub-e-mails Corporativos",
+                    desc: "Habilitar padrão unidade@marca para novos franqueados.",
+                  },
+                  {
+                    checked: netExposeMasterApp,
+                    onChange: setNetExposeMasterApp,
+                    title: "App Único da Marca",
+                    desc: "Exibir unidades ativas no seletor de cidade do app oficial.",
+                  },
+                ].map((opt) => (
+                  <label
+                    key={opt.title}
+                    className="flex items-start gap-3 p-4 rounded-2xl border border-border/60 bg-muted/30 cursor-pointer hover:border-primary/40 transition-colors"
+                  >
+                    <Checkbox
+                      checked={opt.checked}
+                      onCheckedChange={(v) => opt.onChange(Boolean(v))}
+                      className="mt-0.5"
+                    />
+                    <div className="space-y-0.5">
+                      <span className="text-xs font-bold text-foreground block">{opt.title}</span>
+                      <span className="text-2xs text-muted-foreground block leading-relaxed">
+                        {opt.desc}
+                      </span>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            )}
+
+            {setupStep === 3 && (
+              <div className="space-y-4">
+                <div className="p-5 rounded-2xl bg-muted/40 grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div>
+                    <span className="text-2xs text-muted-foreground block">Rede</span>
+                    <span className="text-sm font-bold text-foreground">{netName || "--"}</span>
+                  </div>
+                  <div>
+                    <span className="text-2xs text-muted-foreground block">Slug</span>
+                    <span className="text-xs font-mono text-foreground">{netSlug || "--"}</span>
+                  </div>
+                  <div>
+                    <span className="text-2xs text-muted-foreground block">Royalty / Mkt</span>
+                    <span className="text-sm font-bold font-mono tabular-nums text-primary">
+                      {royaltyPct || 0}% / {mktPct || 0}%
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-2xs text-muted-foreground block">Fechamento</span>
+                    <span className="text-sm font-bold font-mono tabular-nums text-foreground">
+                      Dia {netBillingDay || 10}
+                    </span>
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl border border-border/60 space-y-2 text-xs text-muted-foreground">
+                  <p className="font-semibold text-foreground">Resumo da governança ativada:</p>
+                  <p>
+                    • Base de royalties:{" "}
+                    <strong className="text-foreground">
+                      {netRoyaltyBase === "gross_revenue" ? "Faturamento bruto" : "Faturamento líquido"}
+                    </strong>{" "}
+                    • Mínimo: <strong className="text-foreground">R$ {netMinRoyaltyReais || 0}</strong>
+                  </p>
+                  <p>
+                    • Catálogo:{" "}
+                    <strong className="text-foreground">
+                      {governanceMode === "locked"
+                        ? "Travado"
+                        : governanceMode === "price_band"
+                          ? `Faixa de margem (±${netMarginBandPct || 0}%)`
+                          : "Flexível"}
+                    </strong>{" "}
+                    • Raio territorial: <strong className="text-foreground">{netTerritoryKm || 0} km</strong>
+                  </p>
+                  <p>
+                    • Controles ativos:{" "}
+                    <strong className="text-foreground">
+                      {[
+                        netReqMktApproval && "Marketing",
+                        netReqFiscalAudit && "Auditoria Fiscal",
+                        netReqHrCompliance && "RH/DP",
+                        netShareSuppliers && "Fornecedores",
+                        netAutoSubEmail && "Sub-e-mails",
+                        netExposeMasterApp && "App Único",
+                      ]
+                        .filter(Boolean)
+                        .join(", ") || "Nenhum extra"}
+                    </strong>
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
-          <DialogFooter className="gap-2">
+
+          <DialogFooter className="p-4 shrink-0 border-t border-border/60 bg-muted/20 flex flex-row items-center justify-between gap-2">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setSetupOpen(false)}
+              onClick={() => (setupStep === 0 ? setSetupOpen(false) : setSetupStep((s) => (s - 1) as any))}
               className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold"
             >
-              Cancelar
+              {setupStep === 0 ? "Cancelar" : "Voltar"}
             </Button>
-            <Button
-              type="button"
-              disabled={createNetworkMutation.isPending || !netName.trim() || !netSlug.trim()}
-              onClick={() => createNetworkMutation.mutate()}
-              className="h-11 min-h-11 px-5 rounded-xl text-xs font-semibold bg-primary text-primary-foreground"
-            >
-              {createNetworkMutation.isPending ? "Ativando..." : "Ativar Rede"}
-            </Button>
+            {setupStep < 3 ? (
+              <Button
+                type="button"
+                disabled={setupStep === 0 && (!netName.trim() || !netSlug.trim())}
+                onClick={() => setSetupStep((s) => (s + 1) as any)}
+                className="h-11 min-h-11 px-5 rounded-xl text-xs font-semibold bg-primary text-primary-foreground"
+              >
+                Continuar
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                disabled={createNetworkMutation.isPending || !netName.trim() || !netSlug.trim()}
+                onClick={() => createNetworkMutation.mutate()}
+                className="h-11 min-h-11 px-5 rounded-xl text-xs font-bold bg-primary text-primary-foreground"
+              >
+                {createNetworkMutation.isPending ? "Ativando..." : "Ativar Rede Franqueadora"}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

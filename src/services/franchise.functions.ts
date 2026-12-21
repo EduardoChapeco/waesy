@@ -14,12 +14,32 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { logAuditAction } from "@/services/audit.functions";
 
+export const FranchiseNetworkSettingsSchema = z
+  .object({
+    supportEmail: z.string().email().optional().or(z.literal("")),
+    supportPhone: z.string().max(40).optional(),
+    territoryRadiusKm: z.number().min(0).max(500).optional(),
+    initialFeeCents: z.number().int().min(0).optional(),
+    billingDay: z.number().int().min(1).max(28).default(10),
+    royaltyBase: z.enum(["gross_revenue", "net_revenue"]).default("gross_revenue"),
+    minimumRoyaltyCents: z.number().int().min(0).default(0),
+    marginBandPct: z.number().min(0).max(100).default(10),
+    requireMarketingApproval: z.boolean().default(true),
+    requireFiscalAudit: z.boolean().default(true),
+    requireHrCompliance: z.boolean().default(true),
+    shareApprovedSuppliers: z.boolean().default(true),
+    autoCreateSubEmail: z.boolean().default(true),
+    exposeUnitsInMasterApp: z.boolean().default(true),
+  })
+  .partial();
+
 export const CreateFranchiseNetworkSchema = z.object({
   name: z.string().min(2).max(120),
   slug: z.string().min(2).max(80).regex(/^[a-z0-9-]+$/, "Use apenas letras minúsculas, números e hífen"),
   defaultRoyaltyPct: z.number().min(0).max(100).default(5),
   defaultMarketingFundPct: z.number().min(0).max(100).default(2),
   catalogGovernanceMode: z.enum(["locked", "price_band", "flexible"]).default("price_band"),
+  settings: FranchiseNetworkSettingsSchema.optional(),
 });
 
 export const LinkFranchiseUnitSchema = z.object({
@@ -202,6 +222,7 @@ export const createFranchiseNetworkFn = createServerFn({ method: "POST" })
         default_royalty_pct: data.defaultRoyaltyPct,
         default_marketing_fund_pct: data.defaultMarketingFundPct,
         catalog_governance_mode: data.catalogGovernanceMode,
+        settings: data.settings || {},
         is_active: true,
       })
       .select("*")
@@ -477,6 +498,7 @@ export const UpdateFranchiseNetworkSettingsSchema = z.object({
   defaultRoyaltyPct: z.number().min(0).max(100).optional(),
   defaultMarketingFundPct: z.number().min(0).max(100).optional(),
   catalogGovernanceMode: z.enum(["locked", "price_band", "flexible"]).optional(),
+  settings: FranchiseNetworkSettingsSchema.optional(),
 });
 
 export const updateFranchiseNetworkSettingsFn = createServerFn({ method: "POST" })
@@ -499,6 +521,7 @@ export const updateFranchiseNetworkSettingsFn = createServerFn({ method: "POST" 
       patch.default_marketing_fund_pct = data.defaultMarketingFundPct;
     if (data.catalogGovernanceMode !== undefined)
       patch.catalog_governance_mode = data.catalogGovernanceMode;
+    if (data.settings !== undefined) patch.settings = data.settings;
 
     let q = db.from("franchise_networks").update(patch).eq("id", data.networkId);
     if (storeRow?.organization_id) {
