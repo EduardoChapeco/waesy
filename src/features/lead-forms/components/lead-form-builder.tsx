@@ -15,10 +15,12 @@ import { LEAD_FORM_PRESETS } from "../presets";
 import type {
   BuilderFieldDraft,
   LeadFormAfterSubmitAction,
+  LeadFormBuilderState,
   LeadFormRoutingTarget,
   LeadFormStatus,
   LeadFormTriggerMode,
 } from "../types";
+export type { LeadFormBuilderState } from "../types";
 import {
   DEFAULT_CONSENT_CONFIG,
   DEFAULT_META_SYNC_CONFIG,
@@ -37,39 +39,6 @@ import { FormMetaAdsPanel } from "./form-meta-ads-panel";
 import { FormLivePreview } from "./form-live-preview";
 
 type BuilderSectionId = "geral" | "campos" | "roteamento" | "meta" | "gatilhos" | "preview";
-
-export interface LeadFormBuilderState {
-  id: string | null;
-  title: string;
-  slug: string;
-  description: string;
-  headline: string;
-  subheadline: string;
-  niche: string;
-  status: LeadFormStatus;
-  themeColor: string;
-  coverImageUrl: string;
-  backgroundImageUrl: string;
-  submitButtonText: string;
-  afterSubmitAction: LeadFormAfterSubmitAction;
-  routingTarget: LeadFormRoutingTarget;
-  whatsappPhone: string;
-  whatsappTemplate: string;
-  successMessage: string;
-  redirectUrl: string;
-  triggerMode: LeadFormTriggerMode;
-  scrollTriggerPct: number;
-  quickSignupEnabled: boolean;
-  displayMode: DisplayMode;
-  sectionsConfig: FormSectionConfig[];
-  routingConfig: RoutingConfig;
-  submissionIntentMode: SubmissionIntentMode;
-  consentConfig: ConsentConfig;
-  metaSyncConfig: MetaSyncConfig;
-  isTemplate: boolean;
-  templateCategory: string;
-  fields: BuilderFieldDraft[];
-}
 
 interface LeadFormBuilderProps {
   state: LeadFormBuilderState;

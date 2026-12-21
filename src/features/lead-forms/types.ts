@@ -35,7 +35,15 @@ export type LeadFormTriggerMode =
 
 export type LeadFormStatus = "active" | "paused" | "archived";
 
-import type { VisibilityRule } from "./schemas";
+import type {
+  ConsentConfig,
+  DisplayMode,
+  FormSectionConfig,
+  MetaSyncConfig,
+  RoutingConfig,
+  SubmissionIntentMode,
+  VisibilityRule,
+} from "./schemas";
 
 export interface BuilderFieldOptionDraft {
   clientId: string;
@@ -62,6 +70,39 @@ export interface BuilderFieldDraft {
   media_type?: "image" | "video" | null;
   visibility_rules?: VisibilityRule[];
   options: BuilderFieldOptionDraft[];
+}
+
+export interface LeadFormBuilderState {
+  id: string | null;
+  title: string;
+  slug: string;
+  description: string;
+  headline: string;
+  subheadline: string;
+  niche: string;
+  status: LeadFormStatus;
+  themeColor: string;
+  coverImageUrl: string;
+  backgroundImageUrl: string;
+  submitButtonText: string;
+  afterSubmitAction: LeadFormAfterSubmitAction;
+  routingTarget: LeadFormRoutingTarget;
+  whatsappPhone: string;
+  whatsappTemplate: string;
+  successMessage: string;
+  redirectUrl: string;
+  triggerMode: LeadFormTriggerMode;
+  scrollTriggerPct: number;
+  quickSignupEnabled: boolean;
+  displayMode: DisplayMode;
+  sectionsConfig: FormSectionConfig[];
+  routingConfig: RoutingConfig;
+  submissionIntentMode: SubmissionIntentMode;
+  consentConfig: ConsentConfig;
+  metaSyncConfig: MetaSyncConfig;
+  isTemplate: boolean;
+  templateCategory: string;
+  fields: BuilderFieldDraft[];
 }
 
 export interface LeadFormsKpisDTO {

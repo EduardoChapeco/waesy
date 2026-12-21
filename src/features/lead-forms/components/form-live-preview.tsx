@@ -8,7 +8,7 @@ import { Monitor, Smartphone } from "lucide-react";
 import { SegmentedControl } from "@/design-system/components";
 import { LeadFormRenderer } from "@/components/leads/lead-form-renderer";
 import type { LeadFormDTO, LeadFormFieldDTO } from "@/services/lead-forms.functions";
-import type { LeadFormBuilderState } from "./lead-form-builder";
+import type { LeadFormBuilderState } from "../types";
 
 interface FormLivePreviewProps {
   state: LeadFormBuilderState;

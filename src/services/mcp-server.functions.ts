@@ -516,7 +516,7 @@ export async function readMcpResource(
     }
 
     if (resourcePath.includes("/leads")) {
-      const { data: leads } = await (supabase.from("lead_submissions") as any)
+      const { data: leads } = await (supabase.from("crm_leads") as any)
         .select("id, name, status, source, created_at")
         .eq("store_id", resolvedStoreId)
         .order("created_at", { ascending: false })
@@ -530,8 +530,8 @@ export async function readMcpResource(
     }
 
     if (resourcePath.includes("/sponsors")) {
-      const { data: sponsors } = await (supabase.from("store_sponsors") as any)
-        .select("id, name, status, tier, created_at")
+      const { data: sponsors } = await (supabase.from("sponsors") as any)
+        .select("id, name, active, tier, created_at")
         .eq("store_id", resolvedStoreId)
         .order("created_at", { ascending: false })
         .limit(50);
