@@ -1856,7 +1856,7 @@ function PdvTerminal() {
 
       {/* ── MODAL TÁTIL DE PAGAMENTO & MÚLTIPLOS MEIOS ── */}
  <Dialog open={checkoutOpen} onOpenChange={setCheckoutOpen}>
- <DialogContent className="sm:max-w-xl w-full p-0 gap-0 overflow-hidden rounded-lg bg-card border border-border">
+ <DialogContent className="sm:max-w-xl w-full max-h-overlay-max p-0 gap-0 overflow-y-auto scrollbar-waesy rounded-lg bg-card border border-border">
  <DialogHeader className="p-6 pb-4 border-b border-border/80 bg-muted/20">
  <div className="flex items-center justify-between">
  <div>

@@ -150,6 +150,7 @@ import { Route as WorkspaceDesignSystemRouteImport } from './routes/workspace.de
 import { Route as WorkspaceExtensoesRouteImport } from './routes/workspace.extensoes'
 import { Route as WorkspaceLicitacoesRouteImport } from './routes/workspace.licitacoes'
 import { Route as WorkspaceMatchTimeRouteImport } from './routes/workspace.match-time'
+import { Route as WorkspaceMetricasRouteImport } from './routes/workspace.metricas'
 import { Route as WorkspaceMiningRouteImport } from './routes/workspace.mining'
 import { Route as WorkspaceNotificacoesRouteImport } from './routes/workspace.notificacoes'
 import { Route as WorkspaceQualidadeRouteImport } from './routes/workspace.qualidade'
@@ -416,6 +417,8 @@ import { Route as WorkspacePedidosFrotaRouteImport } from './routes/workspace.pe
 import { Route as WorkspacePedidosGestorRouteImport } from './routes/workspace.pedidos.gestor'
 import { Route as WorkspacePedidosTempoPreparoRouteImport } from './routes/workspace.pedidos.tempo-preparo'
 import { Route as WorkspacePedidosTrocasRouteImport } from './routes/workspace.pedidos.trocas'
+import { Route as WorkspaceProjetosIndexRouteImport } from './routes/workspace.projetos.index'
+import { Route as WorkspaceProjetosProjectIdRouteImport } from './routes/workspace.projetos.$projectId'
 import { Route as WorkspaceRelatoriosGastronomiaRouteImport } from './routes/workspace.relatorios.gastronomia'
 import { Route as WorkspaceRelatoriosMetasRouteImport } from './routes/workspace.relatorios.metas'
 import { Route as WorkspaceRhIndexRouteImport } from './routes/workspace.rh.index'
@@ -1220,6 +1223,11 @@ const WorkspaceLicitacoesRoute = WorkspaceLicitacoesRouteImport.update({
 const WorkspaceMatchTimeRoute = WorkspaceMatchTimeRouteImport.update({
   id: '/match-time',
   path: '/match-time',
+  getParentRoute: () => WorkspaceRoute,
+} as any)
+const WorkspaceMetricasRoute = WorkspaceMetricasRouteImport.update({
+  id: '/metricas',
+  path: '/metricas',
   getParentRoute: () => WorkspaceRoute,
 } as any)
 const WorkspaceMiningRoute = WorkspaceMiningRouteImport.update({
@@ -2637,6 +2645,17 @@ const WorkspacePedidosTrocasRoute = WorkspacePedidosTrocasRouteImport.update({
   path: '/pedidos/trocas',
   getParentRoute: () => WorkspaceRoute,
 } as any)
+const WorkspaceProjetosIndexRoute = WorkspaceProjetosIndexRouteImport.update({
+  id: '/projetos/',
+  path: '/projetos/',
+  getParentRoute: () => WorkspaceRoute,
+} as any)
+const WorkspaceProjetosProjectIdRoute =
+  WorkspaceProjetosProjectIdRouteImport.update({
+    id: '/projetos/$projectId',
+    path: '/projetos/$projectId',
+    getParentRoute: () => WorkspaceRoute,
+  } as any)
 const WorkspaceRelatoriosGastronomiaRoute =
   WorkspaceRelatoriosGastronomiaRouteImport.update({
     id: '/gastronomia',
@@ -3331,6 +3350,7 @@ export interface FileRoutesByFullPath {
   '/workspace/extensoes': typeof WorkspaceExtensoesRoute
   '/workspace/licitacoes': typeof WorkspaceLicitacoesRoute
   '/workspace/match-time': typeof WorkspaceMatchTimeRoute
+  '/workspace/metricas': typeof WorkspaceMetricasRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
   '/workspace/notificacoes': typeof WorkspaceNotificacoesRoute
   '/workspace/qualidade': typeof WorkspaceQualidadeRoute
@@ -3558,6 +3578,7 @@ export interface FileRoutesByFullPath {
   '/workspace/pedidos/gestor': typeof WorkspacePedidosGestorRoute
   '/workspace/pedidos/tempo-preparo': typeof WorkspacePedidosTempoPreparoRoute
   '/workspace/pedidos/trocas': typeof WorkspacePedidosTrocasRoute
+  '/workspace/projetos/$projectId': typeof WorkspaceProjetosProjectIdRoute
   '/workspace/relatorios/gastronomia': typeof WorkspaceRelatoriosGastronomiaRoute
   '/workspace/relatorios/metas': typeof WorkspaceRelatoriosMetasRoute
   '/workspace/rh/compliance': typeof WorkspaceRhComplianceRoute
@@ -3621,6 +3642,7 @@ export interface FileRoutesByFullPath {
   '/workspace/pacotes/': typeof WorkspacePacotesIndexRoute
   '/workspace/pdv/': typeof WorkspacePdvIndexRoute
   '/workspace/pedidos/': typeof WorkspacePedidosIndexRoute
+  '/workspace/projetos/': typeof WorkspaceProjetosIndexRoute
   '/workspace/rh/': typeof WorkspaceRhIndexRoute
   '/workspace/squads/': typeof WorkspaceSquadsIndexRoute
   '/workspace/turismo/': typeof WorkspaceTurismoIndexRoute
@@ -3828,6 +3850,7 @@ export interface FileRoutesByTo {
   '/workspace/extensoes': typeof WorkspaceExtensoesRoute
   '/workspace/licitacoes': typeof WorkspaceLicitacoesRoute
   '/workspace/match-time': typeof WorkspaceMatchTimeRoute
+  '/workspace/metricas': typeof WorkspaceMetricasRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
   '/workspace/notificacoes': typeof WorkspaceNotificacoesRoute
   '/workspace/qualidade': typeof WorkspaceQualidadeRoute
@@ -4054,6 +4077,7 @@ export interface FileRoutesByTo {
   '/workspace/pedidos/gestor': typeof WorkspacePedidosGestorRoute
   '/workspace/pedidos/tempo-preparo': typeof WorkspacePedidosTempoPreparoRoute
   '/workspace/pedidos/trocas': typeof WorkspacePedidosTrocasRoute
+  '/workspace/projetos/$projectId': typeof WorkspaceProjetosProjectIdRoute
   '/workspace/relatorios/gastronomia': typeof WorkspaceRelatoriosGastronomiaRoute
   '/workspace/relatorios/metas': typeof WorkspaceRelatoriosMetasRoute
   '/workspace/rh/compliance': typeof WorkspaceRhComplianceRoute
@@ -4117,6 +4141,7 @@ export interface FileRoutesByTo {
   '/workspace/pacotes': typeof WorkspacePacotesIndexRoute
   '/workspace/pdv': typeof WorkspacePdvIndexRoute
   '/workspace/pedidos': typeof WorkspacePedidosIndexRoute
+  '/workspace/projetos': typeof WorkspaceProjetosIndexRoute
   '/workspace/rh': typeof WorkspaceRhIndexRoute
   '/workspace/squads': typeof WorkspaceSquadsIndexRoute
   '/workspace/turismo': typeof WorkspaceTurismoIndexRoute
@@ -4333,6 +4358,7 @@ export interface FileRoutesById {
   '/workspace/extensoes': typeof WorkspaceExtensoesRoute
   '/workspace/licitacoes': typeof WorkspaceLicitacoesRoute
   '/workspace/match-time': typeof WorkspaceMatchTimeRoute
+  '/workspace/metricas': typeof WorkspaceMetricasRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
   '/workspace/notificacoes': typeof WorkspaceNotificacoesRoute
   '/workspace/qualidade': typeof WorkspaceQualidadeRoute
@@ -4561,6 +4587,7 @@ export interface FileRoutesById {
   '/workspace/pedidos/gestor': typeof WorkspacePedidosGestorRoute
   '/workspace/pedidos/tempo-preparo': typeof WorkspacePedidosTempoPreparoRoute
   '/workspace/pedidos/trocas': typeof WorkspacePedidosTrocasRoute
+  '/workspace/projetos/$projectId': typeof WorkspaceProjetosProjectIdRoute
   '/workspace/relatorios/gastronomia': typeof WorkspaceRelatoriosGastronomiaRoute
   '/workspace/relatorios/metas': typeof WorkspaceRelatoriosMetasRoute
   '/workspace/rh/compliance': typeof WorkspaceRhComplianceRoute
@@ -4624,6 +4651,7 @@ export interface FileRoutesById {
   '/workspace/pacotes/': typeof WorkspacePacotesIndexRoute
   '/workspace/pdv/': typeof WorkspacePdvIndexRoute
   '/workspace/pedidos/': typeof WorkspacePedidosIndexRoute
+  '/workspace/projetos/': typeof WorkspaceProjetosIndexRoute
   '/workspace/rh/': typeof WorkspaceRhIndexRoute
   '/workspace/squads/': typeof WorkspaceSquadsIndexRoute
   '/workspace/turismo/': typeof WorkspaceTurismoIndexRoute
@@ -4841,6 +4869,7 @@ export interface FileRouteTypes {
     | '/workspace/extensoes'
     | '/workspace/licitacoes'
     | '/workspace/match-time'
+    | '/workspace/metricas'
     | '/workspace/mining'
     | '/workspace/notificacoes'
     | '/workspace/qualidade'
@@ -5068,6 +5097,7 @@ export interface FileRouteTypes {
     | '/workspace/pedidos/gestor'
     | '/workspace/pedidos/tempo-preparo'
     | '/workspace/pedidos/trocas'
+    | '/workspace/projetos/$projectId'
     | '/workspace/relatorios/gastronomia'
     | '/workspace/relatorios/metas'
     | '/workspace/rh/compliance'
@@ -5131,6 +5161,7 @@ export interface FileRouteTypes {
     | '/workspace/pacotes/'
     | '/workspace/pdv/'
     | '/workspace/pedidos/'
+    | '/workspace/projetos/'
     | '/workspace/rh/'
     | '/workspace/squads/'
     | '/workspace/turismo/'
@@ -5338,6 +5369,7 @@ export interface FileRouteTypes {
     | '/workspace/extensoes'
     | '/workspace/licitacoes'
     | '/workspace/match-time'
+    | '/workspace/metricas'
     | '/workspace/mining'
     | '/workspace/notificacoes'
     | '/workspace/qualidade'
@@ -5564,6 +5596,7 @@ export interface FileRouteTypes {
     | '/workspace/pedidos/gestor'
     | '/workspace/pedidos/tempo-preparo'
     | '/workspace/pedidos/trocas'
+    | '/workspace/projetos/$projectId'
     | '/workspace/relatorios/gastronomia'
     | '/workspace/relatorios/metas'
     | '/workspace/rh/compliance'
@@ -5627,6 +5660,7 @@ export interface FileRouteTypes {
     | '/workspace/pacotes'
     | '/workspace/pdv'
     | '/workspace/pedidos'
+    | '/workspace/projetos'
     | '/workspace/rh'
     | '/workspace/squads'
     | '/workspace/turismo'
@@ -5842,6 +5876,7 @@ export interface FileRouteTypes {
     | '/workspace/extensoes'
     | '/workspace/licitacoes'
     | '/workspace/match-time'
+    | '/workspace/metricas'
     | '/workspace/mining'
     | '/workspace/notificacoes'
     | '/workspace/qualidade'
@@ -6070,6 +6105,7 @@ export interface FileRouteTypes {
     | '/workspace/pedidos/gestor'
     | '/workspace/pedidos/tempo-preparo'
     | '/workspace/pedidos/trocas'
+    | '/workspace/projetos/$projectId'
     | '/workspace/relatorios/gastronomia'
     | '/workspace/relatorios/metas'
     | '/workspace/rh/compliance'
@@ -6133,6 +6169,7 @@ export interface FileRouteTypes {
     | '/workspace/pacotes/'
     | '/workspace/pdv/'
     | '/workspace/pedidos/'
+    | '/workspace/projetos/'
     | '/workspace/rh/'
     | '/workspace/squads/'
     | '/workspace/turismo/'
@@ -7276,6 +7313,13 @@ declare module '@tanstack/react-router' {
       path: '/match-time'
       fullPath: '/workspace/match-time'
       preLoaderRoute: typeof WorkspaceMatchTimeRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
+    '/workspace/metricas': {
+      id: '/workspace/metricas'
+      path: '/metricas'
+      fullPath: '/workspace/metricas'
+      preLoaderRoute: typeof WorkspaceMetricasRouteImport
       parentRoute: typeof WorkspaceRoute
     }
     '/workspace/mining': {
@@ -9140,6 +9184,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspacePedidosTrocasRouteImport
       parentRoute: typeof WorkspaceRoute
     }
+    '/workspace/projetos/': {
+      id: '/workspace/projetos/'
+      path: '/projetos'
+      fullPath: '/workspace/projetos/'
+      preLoaderRoute: typeof WorkspaceProjetosIndexRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
+    '/workspace/projetos/$projectId': {
+      id: '/workspace/projetos/$projectId'
+      path: '/projetos/$projectId'
+      fullPath: '/workspace/projetos/$projectId'
+      preLoaderRoute: typeof WorkspaceProjetosProjectIdRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
     '/workspace/relatorios/gastronomia': {
       id: '/workspace/relatorios/gastronomia'
       path: '/gastronomia'
@@ -10497,6 +10555,7 @@ interface WorkspaceRouteChildren {
   WorkspaceExtensoesRoute: typeof WorkspaceExtensoesRoute
   WorkspaceLicitacoesRoute: typeof WorkspaceLicitacoesRoute
   WorkspaceMatchTimeRoute: typeof WorkspaceMatchTimeRoute
+  WorkspaceMetricasRoute: typeof WorkspaceMetricasRoute
   WorkspaceMiningRoute: typeof WorkspaceMiningRoute
   WorkspaceNotificacoesRoute: typeof WorkspaceNotificacoesRoute
   WorkspaceQualidadeRoute: typeof WorkspaceQualidadeRoute
@@ -10608,6 +10667,7 @@ interface WorkspaceRouteChildren {
   WorkspacePedidosGestorRoute: typeof WorkspacePedidosGestorRoute
   WorkspacePedidosTempoPreparoRoute: typeof WorkspacePedidosTempoPreparoRoute
   WorkspacePedidosTrocasRoute: typeof WorkspacePedidosTrocasRoute
+  WorkspaceProjetosProjectIdRoute: typeof WorkspaceProjetosProjectIdRoute
   WorkspaceRhComplianceRoute: typeof WorkspaceRhComplianceRoute
   WorkspaceRhFolhaRoute: typeof WorkspaceRhFolhaRoute
   WorkspaceRhPontoRoute: typeof WorkspaceRhPontoRoute
@@ -10655,6 +10715,7 @@ interface WorkspaceRouteChildren {
   WorkspacePacotesIndexRoute: typeof WorkspacePacotesIndexRoute
   WorkspacePdvIndexRoute: typeof WorkspacePdvIndexRoute
   WorkspacePedidosIndexRoute: typeof WorkspacePedidosIndexRoute
+  WorkspaceProjetosIndexRoute: typeof WorkspaceProjetosIndexRoute
   WorkspaceRhIndexRoute: typeof WorkspaceRhIndexRoute
   WorkspaceTurismoIndexRoute: typeof WorkspaceTurismoIndexRoute
   WorkspaceBuilderDocumentIdEditorRoute: typeof WorkspaceBuilderDocumentIdEditorRoute
@@ -10700,6 +10761,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceExtensoesRoute: WorkspaceExtensoesRoute,
   WorkspaceLicitacoesRoute: WorkspaceLicitacoesRoute,
   WorkspaceMatchTimeRoute: WorkspaceMatchTimeRoute,
+  WorkspaceMetricasRoute: WorkspaceMetricasRoute,
   WorkspaceMiningRoute: WorkspaceMiningRoute,
   WorkspaceNotificacoesRoute: WorkspaceNotificacoesRoute,
   WorkspaceQualidadeRoute: WorkspaceQualidadeRoute,
@@ -10817,6 +10879,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspacePedidosGestorRoute: WorkspacePedidosGestorRoute,
   WorkspacePedidosTempoPreparoRoute: WorkspacePedidosTempoPreparoRoute,
   WorkspacePedidosTrocasRoute: WorkspacePedidosTrocasRoute,
+  WorkspaceProjetosProjectIdRoute: WorkspaceProjetosProjectIdRoute,
   WorkspaceRhComplianceRoute: WorkspaceRhComplianceRoute,
   WorkspaceRhFolhaRoute: WorkspaceRhFolhaRoute,
   WorkspaceRhPontoRoute: WorkspaceRhPontoRoute,
@@ -10864,6 +10927,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspacePacotesIndexRoute: WorkspacePacotesIndexRoute,
   WorkspacePdvIndexRoute: WorkspacePdvIndexRoute,
   WorkspacePedidosIndexRoute: WorkspacePedidosIndexRoute,
+  WorkspaceProjetosIndexRoute: WorkspaceProjetosIndexRoute,
   WorkspaceRhIndexRoute: WorkspaceRhIndexRoute,
   WorkspaceTurismoIndexRoute: WorkspaceTurismoIndexRoute,
   WorkspaceBuilderDocumentIdEditorRoute: WorkspaceBuilderDocumentIdEditorRoute,

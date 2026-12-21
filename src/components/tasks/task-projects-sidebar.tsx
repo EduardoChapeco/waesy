@@ -428,14 +428,14 @@ export function TaskProjectsSidebar({
 
       {/* Dialog de Criar / Editar Projeto */}
       <Dialog open={modalOpen} onOpenChange={handleCloseModal}>
-        <DialogContent className="sm:max-w-lg p-0 rounded-2xl border border-border/80 bg-background overflow-hidden">
-          <DialogHeader className="pl-6 pr-16 pt-5 pt-safe-modal pb-4 border-b border-border/60 bg-muted/20">
+        <DialogContent className="sm:max-w-lg max-h-overlay-max flex flex-col p-0 gap-0 rounded-2xl border border-border/80 bg-background overflow-hidden">
+          <DialogHeader className="pl-6 pr-16 pt-5 pt-safe-modal pb-4 mb-0 shrink-0 border-b border-border/60 bg-muted/20">
             <DialogTitle className="text-sm font-bold text-foreground">
               {editingProject ? "Editar Projeto" : "Novo Projeto"}
             </DialogTitle>
           </DialogHeader>
 
-          <form onSubmit={handleSaveProject} className="p-6 space-y-4">
+          <form onSubmit={handleSaveProject} className="flex-1 min-h-0 overflow-y-auto scrollbar-waesy p-6 space-y-4">
             <div className="space-y-1">
               <label htmlFor="proj-name" className="text-xs font-semibold text-foreground block">
                 Nome do Projeto *

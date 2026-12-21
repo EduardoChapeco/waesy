@@ -925,7 +925,7 @@ function MySalesAndAgencyDashboardPage() {
       />
 
       <Dialog open={isRuleDialogOpen} onOpenChange={setIsRuleDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Regra de Comissão — {ruleForm.agentName}</DialogTitle>
             <DialogDescription>

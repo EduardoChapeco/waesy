@@ -598,7 +598,7 @@ export function EventoCredenciais({ eventId, eventTitle }: EventoCredenciaisProp
       {/* ── 6. Modal de Crachá Visual / Impressão (Design Apple HIG & WhatsApp Preview) ── */}
       {selectedBadge && (
         <Dialog open={Boolean(selectedBadge)} onOpenChange={(op) => !op && setSelectedBadge(null)}>
-          <DialogContent className="sm:max-w-sm p-0 rounded-lg overflow-hidden border border-border bg-card">
+          <DialogContent className="sm:max-w-sm max-h-overlay-max p-0 rounded-lg overflow-y-auto scrollbar-waesy border border-border bg-card">
             <div className="p-6 space-y-6 text-center">
               <div className="space-y-1">
                 <Badge variant="outline" className="text-2xs font-mono uppercase px-3 py-1">

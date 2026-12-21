@@ -7443,7 +7443,7 @@ export function AtendimentoChatWorkspace({
 
       {/* Modal Criar Novo Canal da Intranet */}
       <Dialog open={newChannelModalOpen} onOpenChange={setNewChannelModalOpen}>
-        <DialogContent className="sm:max-w-md p-0 overflow-hidden border-border/80 rounded-xl">
+        <DialogContent className="sm:max-w-md max-h-overlay-max p-0 overflow-y-auto scrollbar-waesy border-border/80 rounded-xl">
           <DialogHeader className="p-4 border-b border-border/50">
             <DialogTitle className="text-base font-bold text-foreground">
               Canais

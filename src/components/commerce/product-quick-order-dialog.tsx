@@ -138,7 +138,7 @@ export function ProductQuickOrderDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md p-5 sm:p-6 rounded-lg bg-card border-border/60 shadow-overlay overflow-hidden">
+      <DialogContent className="max-w-md max-h-overlay-max p-5 sm:p-6 rounded-lg bg-card border-border/60 shadow-overlay overflow-y-auto scrollbar-waesy">
         <DialogHeader className="text-left space-y-1">
           <DialogTitle className="text-lg font-bold text-foreground flex items-center gap-2">
             <ShoppingBag className="size-5 text-primary" />

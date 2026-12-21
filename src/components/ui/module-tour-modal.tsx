@@ -82,7 +82,7 @@ export function ModuleTourModal({
 
   return (
     <Dialog open={open} onOpenChange={(val) => (!val ? handleClose() : undefined)}>
-      <DialogContent className="sm:max-w-md p-0 overflow-hidden rounded-2xl bg-background">
+      <DialogContent className="sm:max-w-md max-h-overlay-max p-0 overflow-y-auto scrollbar-waesy rounded-2xl bg-background">
         {/* Faixa Superior com Barra de Progresso em Fio */}
         <div className="relative pt-6 pl-6 pr-16 pb-2">
           <div className="flex items-center justify-between pb-3">

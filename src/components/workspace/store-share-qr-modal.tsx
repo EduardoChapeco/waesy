@@ -98,7 +98,7 @@ export function StoreShareQrModal({
 
  return (
  <Dialog open={open} onOpenChange={onOpenChange}>
- <DialogContent className="sm:max-w-md p-0 overflow-hidden rounded-lg border-border/70">
+ <DialogContent className="sm:max-w-md max-h-overlay-max p-0 overflow-y-auto scrollbar-waesy rounded-lg border-border/70">
  <DialogHeader className="p-6 pb-2 text-left space-y-1">
  <div className="flex items-center gap-2">
  <Badge variant="outline" className="text-2xs font-mono border-primary/30 text-primary uppercase">
