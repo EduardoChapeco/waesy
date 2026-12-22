@@ -370,7 +370,7 @@ export function BookingDossierModal({
               <div className="p-4 rounded-lg bg-muted/30 space-y-2 text-xs">
                 {appointment.formula_notes && (
                   <div className="space-y-1">
-                    <span className="font-bold text-foreground flex items-center gap-1.5">
+                    <span className="font-bold text-foreground flex items-center gap-2">
                       <FlaskConical className="size-3.5 text-primary" aria-hidden="true" />
                       Fórmula / Protocolo Técnico:
                     </span>
@@ -378,7 +378,7 @@ export function BookingDossierModal({
                   </div>
                 )}
                 {appointment.return_reminder_at && (
-                  <div className="flex items-center gap-1.5 text-primary font-semibold pt-1">
+                  <div className="flex items-center gap-2 text-primary font-semibold pt-1">
                     <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
                     <span>
                       Retorno sugerido em {new Date(appointment.return_reminder_at).toLocaleDateString("pt-BR")}

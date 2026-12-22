@@ -131,7 +131,7 @@ export function PartnerLawAgreementDialog({
         ) : (
           <div className="space-y-4 py-2 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2">
                 <div>
                   <p className="font-semibold text-foreground">Enquadrar Lei Salão Parceiro</p>
                   <p className="text-2xs text-muted-foreground">Cota-parte fiscal profissional/salão</p>
@@ -139,7 +139,7 @@ export function PartnerLawAgreementDialog({
                 <Switch checked={isPartnerLaw} onCheckedChange={setIsPartnerLaw} aria-label="Enquadrar Lei Salão Parceiro" />
               </div>
 
-              <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2">
                 <div>
                   <p className="font-semibold text-foreground">Recebe Comissão</p>
                   <p className="text-2xs text-muted-foreground">Habilita apuração automática</p>
@@ -149,7 +149,7 @@ export function PartnerLawAgreementDialog({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label className="text-xs font-semibold">Quem arca com Taxa de Cartão / PIX</Label>
                 <Select value={gatewayFeeBearer} onValueChange={(v) => setGatewayFeeBearer(v as any)}>
                   <SelectTrigger className="h-11 min-h-11 text-xs focus-visible:ring-2" aria-label="Responsável taxa de cartão">
@@ -164,7 +164,7 @@ export function PartnerLawAgreementDialog({
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label className="text-xs font-semibold">Quem arca com Descontos</Label>
                 <Select value={discountBearer} onValueChange={(v) => setDiscountBearer(v as any)}>
                   <SelectTrigger className="h-11 min-h-11 text-xs focus-visible:ring-2" aria-label="Responsável descontos">
@@ -181,7 +181,7 @@ export function PartnerLawAgreementDialog({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label className="text-xs font-semibold">Abatimento de Insumos (Tintura/Produtos)</Label>
                 <Select value={consumedProductsDeduction} onValueChange={(v) => setConsumedProductsDeduction(v as any)}>
                   <SelectTrigger className="h-11 min-h-11 text-xs focus-visible:ring-2" aria-label="Abatimento de insumos">
@@ -195,7 +195,7 @@ export function PartnerLawAgreementDialog({
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label className="text-xs font-semibold">Base de Preço do Insumo</Label>
                 <Select value={consumedProductsPriceBasis} onValueChange={(v) => setConsumedProductsPriceBasis(v as any)}>
                   <SelectTrigger className="h-11 min-h-11 text-xs focus-visible:ring-2" aria-label="Base de preço dos insumos">
@@ -212,7 +212,7 @@ export function PartnerLawAgreementDialog({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label className="text-xs font-semibold">Regime de Apuração</Label>
                 <Select value={dateFilterMode} onValueChange={(v) => setDateFilterMode(v as any)}>
                   <SelectTrigger className="h-11 min-h-11 text-xs focus-visible:ring-2" aria-label="Regime de apuração">
@@ -225,7 +225,7 @@ export function PartnerLawAgreementDialog({
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <Label className="text-xs font-semibold">Status Considerado no Extrato</Label>
                 <Select value={orderStatusFilter} onValueChange={(v) => setOrderStatusFilter(v as any)}>
                   <SelectTrigger className="h-11 min-h-11 text-xs focus-visible:ring-2" aria-label="Status considerado">

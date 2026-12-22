@@ -358,7 +358,7 @@ function AutomacoesWorkflowsPage() {
   return (
     <div className="w-full px-0 sm:px-4 md:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
       {/* ── Contexto por Supermódulo ── */}
-      <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+      <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar pb-1"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
         {(Object.keys(AUTOMATION_CONTEXT_META) as AutomationContext[]).map((ctx) => {
           const isSelected = activeContext === ctx;
           return (

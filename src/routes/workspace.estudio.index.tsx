@@ -832,7 +832,7 @@ function StudioWorkspacePage() {
                   disabled={historyPast.length === 0}
                   onClick={undo}
                   title="Desfazer (Ctrl+Z)"
-                  className="size-7"
+                  className="size-11"
                 >
                   <Undo2 className="size-3.5" />
                 </Button>
@@ -843,7 +843,7 @@ function StudioWorkspacePage() {
                   disabled={historyFuture.length === 0}
                   onClick={redo}
                   title="Refazer (Ctrl+Y)"
-                  className="size-7"
+                  className="size-11"
                 >
                   <Redo2 className="size-3.5" />
                 </Button>
@@ -856,7 +856,7 @@ function StudioWorkspacePage() {
                   size="icon"
                   onClick={() => setShowGrid((v) => !v)}
                   title="Grade"
-                  className="size-7"
+                  className="size-11"
                 >
                   <Grid3x3 className="size-3.5" />
                 </Button>
@@ -866,7 +866,7 @@ function StudioWorkspacePage() {
                   size="icon"
                   onClick={() => setShowSafeZone((v) => !v)}
                   title="Zona Segura"
-                  className="size-7"
+                  className="size-11"
                 >
                   <Shield className="size-3.5" />
                 </Button>
@@ -1096,7 +1096,7 @@ function StudioWorkspacePage() {
               <>
                 <div className="space-y-2">
                   <Label className="text-xs font-bold text-foreground">Formato do Canvas</Label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-3 gap-2"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
                     {STUDIO_ASPECT_OPTIONS.map((opt) => (
                       <button
                         key={opt.id}
@@ -1200,16 +1200,16 @@ function StudioWorkspacePage() {
               <div className="space-y-4">
                 <div className="space-y-2">
                   <Label className="text-xs font-bold text-foreground">Tipografia</Label>
-                  <Button type="button" variant="outline" onClick={() => addTextPreset("h1")} className="w-full h-10 justify-start gap-2 text-xs font-black">
+                  <Button type="button" variant="outline" onClick={() => addTextPreset("h1")} className="w-full h-11 justify-start gap-2 text-xs font-black">
                     <Type className="size-4 text-primary" /> Título Grande
                   </Button>
-                  <Button type="button" variant="outline" onClick={() => addTextPreset("h2")} className="w-full h-9 justify-start gap-2 text-xs font-bold">
+                  <Button type="button" variant="outline" onClick={() => addTextPreset("h2")} className="w-full h-11 justify-start gap-2 text-xs font-bold">
                     <Type className="size-3.5 text-muted-foreground" /> Subtítulo
                   </Button>
-                  <Button type="button" variant="outline" onClick={() => addTextPreset("body")} className="w-full h-9 justify-start gap-2 text-xs">
+                  <Button type="button" variant="outline" onClick={() => addTextPreset("body")} className="w-full h-11 justify-start gap-2 text-xs">
                     <Type className="size-3.5 text-muted-foreground" /> Corpo de Texto
                   </Button>
-                  <Button type="button" variant="outline" onClick={() => addTextPreset("price")} className="w-full h-9 justify-start gap-2 text-xs font-mono font-bold">
+                  <Button type="button" variant="outline" onClick={() => addTextPreset("price")} className="w-full h-11 justify-start gap-2 text-xs font-mono font-bold">
                     <Type className="size-3.5 text-warning" /> Preço em Destaque
                   </Button>
                 </div>
@@ -1217,19 +1217,19 @@ function StudioWorkspacePage() {
                 <div className="space-y-2 pt-2 border-t border-border/60">
                   <Label className="text-xs font-bold text-foreground">Formas & Selos</Label>
                   <div className="grid grid-cols-2 gap-2">
-                    <Button type="button" variant="outline" onClick={() => addShape("rectangle")} className="h-9 text-xs gap-2">
+                    <Button type="button" variant="outline" onClick={() => addShape("rectangle")} className="h-11 text-xs gap-2">
                       <Square className="size-3.5" /> Retângulo
                     </Button>
-                    <Button type="button" variant="outline" onClick={() => addShape("circle")} className="h-9 text-xs gap-2">
+                    <Button type="button" variant="outline" onClick={() => addShape("circle")} className="h-11 text-xs gap-2">
                       <Circle className="size-3.5" /> Círculo
                     </Button>
-                    <Button type="button" variant="outline" onClick={() => addShape("badge")} className="h-9 text-xs gap-2">
+                    <Button type="button" variant="outline" onClick={() => addShape("badge")} className="h-11 text-xs gap-2">
                       <Award className="size-3.5" /> Botão
                     </Button>
-                    <Button type="button" variant="outline" onClick={() => addShape("sticker")} className="h-9 text-xs gap-2">
+                    <Button type="button" variant="outline" onClick={() => addShape("sticker")} className="h-11 text-xs gap-2">
                       <Sparkles className="size-3.5" /> Sticker
                     </Button>
-                    <Button type="button" variant="outline" onClick={() => addShape("line")} className="h-9 text-xs gap-2 col-span-2">
+                    <Button type="button" variant="outline" onClick={() => addShape("line")} className="h-11 text-xs gap-2 col-span-2">
                       <Minus className="size-3.5" /> Linha Divisória
                     </Button>
                   </div>
@@ -1237,7 +1237,7 @@ function StudioWorkspacePage() {
 
                 <div className="space-y-2 pt-2 border-t border-border/60">
                   <Label className="text-xs font-bold text-foreground">Utilitários</Label>
-                  <Button type="button" variant="outline" onClick={addQrCodeLayer} className="w-full h-9 justify-start gap-2 text-xs font-semibold">
+                  <Button type="button" variant="outline" onClick={addQrCodeLayer} className="w-full h-11 justify-start gap-2 text-xs font-semibold">
                     <QrCode className="size-4 text-primary" /> QR Code Dinâmico
                   </Button>
                 </div>
@@ -1305,7 +1305,7 @@ function StudioWorkspacePage() {
                         onClick={() => setBackground({ type: "color", value: hex })}
                         /* design-lint-ignore DL-05 reason:"Background color swatch" expiry:"2030-01-01" */
                         style={{ backgroundColor: hex }}
-                        className="size-7 rounded-md border border-border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="size-11 rounded-md border border-border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       />
                     ))}
                   </div>
@@ -1427,7 +1427,7 @@ function StudioWorkspacePage() {
 
             {activeTab === "projects" && (
               <div className="space-y-3">
-                <Button type="button" variant="outline" onClick={handleNewProject} className="w-full h-9 text-xs font-bold gap-2">
+                <Button type="button" variant="outline" onClick={handleNewProject} className="w-full h-11 text-xs font-bold gap-2">
                   <Plus className="size-3.5" /> Novo Projeto
                 </Button>
                 <div className="space-y-2">

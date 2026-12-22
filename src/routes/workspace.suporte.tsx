@@ -504,7 +504,7 @@ function WorkspaceSupportPage() {
 
       {/* ── 0. Barra Silenciosa de Alternância de Modo ── */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/60">
-        <div className="overflow-x-auto scrollbar-none max-w-full">
+        <div className="overflow-x-auto scrollbar-none max-w-full"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
           <SegmentedControl
             size="sm"
             value={operationMode}
@@ -574,7 +574,7 @@ function WorkspaceSupportPage() {
             <ShieldCheck className="size-4 text-primary" />
             <span>Métricas de Prazo</span>
             {metricsSummary.criticalSlaCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-destructive/15 text-destructive font-mono text-xs">
+              <span className="px-2 py-1 rounded bg-destructive/15 text-destructive font-mono text-xs">
                 {metricsSummary.criticalSlaCount}
               </span>
             )}

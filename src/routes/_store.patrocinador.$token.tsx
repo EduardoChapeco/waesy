@@ -208,14 +208,14 @@ function PublicSponsorReportPage() {
         metrics.cpcBRL != null) && (
         <div className="p-5 rounded-lg bg-card border space-y-4">
           {metrics.impressionsQuotaPercent != null && (
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-mono">
                 <span className="font-sans font-bold text-foreground">Progresso da Cota Contratada</span>
                 <span className="font-bold text-primary">{metrics.impressionsQuotaPercent}%</span>
               </div>
               <div className="h-2 rounded-full bg-muted overflow-hidden">
                 <div
-                  className="h-full bg-primary transition-all"
+                  className="h-full bg-primary transition-opacity duration-200"
                   style={{ width: `${metrics.impressionsQuotaPercent}%` }}
                 />
               </div>

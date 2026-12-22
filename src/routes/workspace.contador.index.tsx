@@ -121,8 +121,8 @@ function AccountantPortalPage() {
       {search.store && !inviteAccepted && (
         <div className="rounded-lg border border-primary/30 bg-primary/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
-            <ShieldCheck className="size-4 text-primary shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
+            <ShieldCheck className="size-4 text-primary shrink-0 mt-1" />
+            <div className="space-y-1">
               <p className="text-xs font-semibold text-foreground">Convite de Contabilidade</p>
               <p className="text-xs text-muted-foreground">
                 Confirme a conexão para vincular seu usuário autenticado ao painel fiscal desta empresa.

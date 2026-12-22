@@ -272,7 +272,7 @@ export function SponsorFormDialog({ open, onOpenChange, sponsor, onSaved }: Spon
 
         <form onSubmit={handleSubmit} className="flex flex-col">
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-            <div className="px-6 pt-3 border-b border-border/60 overflow-x-auto no-scrollbar">
+            <div className="px-6 pt-3 border-b border-border/60 overflow-x-auto no-scrollbar"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
               <TabsList variant="line" className="gap-4">
                 <TabsTrigger value="empresa" className="gap-2 text-xs font-bold">
                   <Building2 className="size-3.5" />
@@ -699,7 +699,7 @@ export function SponsorFormDialog({ open, onOpenChange, sponsor, onSaved }: Spon
                         size="sm"
                         variant={placementMode === "all" ? "default" : "outline"}
                         onClick={() => setPlacementMode("all")}
-                        className="h-9 rounded-lg text-xs font-bold"
+                        className="h-11 rounded-lg text-xs font-bold"
                       >
                         Todas as Zonas
                       </Button>
@@ -708,7 +708,7 @@ export function SponsorFormDialog({ open, onOpenChange, sponsor, onSaved }: Spon
                         size="sm"
                         variant={placementMode === "specific" ? "default" : "outline"}
                         onClick={() => setPlacementMode("specific")}
-                        className="h-9 rounded-lg text-xs font-bold"
+                        className="h-11 rounded-lg text-xs font-bold"
                       >
                         Selecionar Zonas
                       </Button>

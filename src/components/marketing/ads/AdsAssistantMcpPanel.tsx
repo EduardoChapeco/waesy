@@ -174,7 +174,7 @@ export function AdsAssistantMcpPanel({
               type="button"
               onClick={onToggleVoice}
               aria-label={isListeningVoice ? "Parar reconhecimento de voz" : "Falar comando"}
-              className={`absolute right-1 top-1/2 -translate-y-1/2 size-10 rounded-lg flex items-center justify-center transition-colors ${
+              className={`absolute right-1 top-1/2 -translate-y-1/2 size-11 rounded-lg flex items-center justify-center transition-colors ${
                 isListeningVoice
                   ? "bg-destructive text-destructive-foreground"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted"

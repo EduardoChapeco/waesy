@@ -3134,7 +3134,7 @@ export function TourismPipeCardDossier({
   return (
     <div className="dossier-container flex flex-col h-full bg-background overflow-hidden text-foreground">
       {leadCardCover?.kind === "image" && leadCardCover.imageUrl && (
-        <div className="relative w-full aspect-[21/9] max-h-40 bg-muted overflow-hidden border-b border-border/50 shrink-0">
+        <div className="relative w-full aspect-banner-hero max-h-40 bg-muted overflow-hidden border-b border-border/50 shrink-0">
           <img
             src={leadCardCover.imageUrl}
             alt={formData.name || "Capa da oportunidade"}

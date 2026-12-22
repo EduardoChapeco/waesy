@@ -579,7 +579,7 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
                 {formatHealthStatusLabel(status.remoteConnector.healthStatus)}
               </Badge>
             </div>
-            <div className="flex items-center gap-1.5 text-muted-foreground">
+            <div className="flex items-center gap-2 text-muted-foreground">
               <Clock className="size-3.5 shrink-0" />
               <span>Rotina 08:00: {status.scheduledMonitoring.enabled ? "Ativa" : "Pausada"}</span>
             </div>
@@ -589,7 +589,7 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
             asChild
             variant="outline"
             size="sm"
-            className="h-11 sm:h-9 px-3 text-xs font-medium gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="h-11 sm:h-9 px-3 text-xs font-medium gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             <Link to="/workspace/configuracoes/integracoes" search={{ tab: "growth_pixels" }}>
               <KeyRound className="size-3.5" />

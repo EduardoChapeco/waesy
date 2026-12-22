@@ -145,7 +145,7 @@ function BreakdownList({
               </div>
               <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-primary transition-all"
+                  className="h-full rounded-full bg-primary transition-opacity duration-200"
                   style={{ width: `${Math.max(4, item.percent)}%` }}
                 />
               </div>

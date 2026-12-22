@@ -190,7 +190,7 @@ export function SalonComandasBoard() {
       {isLoading ? (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-36 rounded-xl bg-muted/40 animate-pulse" />
+            <div key={i} className="h-36 rounded-xl bg-muted/40 animate-pulse motion-reduce:animate-none" />
           ))}
         </div>
       ) : filtered.length === 0 ? (
@@ -271,7 +271,7 @@ export function SalonComandasBoard() {
                         size="sm"
                         disabled={quickStatusMutation.isPending}
                         onClick={() => quickStatusMutation.mutate({ id: appt.id, status: "checked_in" })}
-                        className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-1.5 focus-visible:ring-2"
+                        className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-2 focus-visible:ring-2"
                       >
                         <UserCheck className="size-3.5 text-primary" aria-hidden="true" />
                         <span>Check-in</span>
@@ -284,7 +284,7 @@ export function SalonComandasBoard() {
                         size="sm"
                         disabled={quickStatusMutation.isPending}
                         onClick={() => quickStatusMutation.mutate({ id: appt.id, status: "in_service" })}
-                        className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-1.5 focus-visible:ring-2"
+                        className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-2 focus-visible:ring-2"
                       >
                         <Play className="size-3.5 text-primary" aria-hidden="true" />
                         <span>Iniciar</span>
@@ -294,7 +294,7 @@ export function SalonComandasBoard() {
                       type="button"
                       size="sm"
                       onClick={() => setCheckoutAppt(appt)}
-                      className="h-11 min-h-11 sm:h-9 px-4 text-xs font-bold gap-1.5 focus-visible:ring-2"
+                      className="h-11 min-h-11 sm:h-9 px-4 text-xs font-bold gap-2 focus-visible:ring-2"
                     >
                       <Receipt className="size-3.5" aria-hidden="true" />
                       <span>Fechar Comanda</span>

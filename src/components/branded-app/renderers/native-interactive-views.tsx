@@ -646,7 +646,7 @@ function InlineContactForm({
         <div className="rounded-xl bg-primary/10 p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <CheckCircle className="size-5 text-primary shrink-0" weight="fill" />
-            <div className="text-xs text-foreground space-y-0.5">
+            <div className="text-xs text-foreground space-y-1">
               <p className="font-bold">
                 {createdTicket
                   ? `Chamado aberto — ${createdTicket.code}`

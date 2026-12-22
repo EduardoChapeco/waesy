@@ -486,7 +486,7 @@ export function StoreShareQrModal({
                       setFgColor(e.target.value);
                     }}
                     aria-label="Cor principal do QR Code"
-                    className="size-9 rounded-lg border border-border bg-background cursor-pointer p-0.5"
+                    className="size-9 rounded-lg border border-border bg-background cursor-pointer p-1"
                   />
                 </label>
                 {useGradient && (
@@ -500,7 +500,7 @@ export function StoreShareQrModal({
                         setFgColorEnd(e.target.value);
                       }}
                       aria-label="Cor secundária do gradiente"
-                      className="size-9 rounded-lg border border-border bg-background cursor-pointer p-0.5"
+                      className="size-9 rounded-lg border border-border bg-background cursor-pointer p-1"
                     />
                   </label>
                 )}
@@ -510,7 +510,7 @@ export function StoreShareQrModal({
             {/* Formato dos Módulos */}
             <div className="space-y-2">
               <Label className="text-xs font-semibold text-foreground">Formato dos Pontos</Label>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-4 gap-2"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
                 {DOT_STYLE_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}
@@ -533,7 +533,7 @@ export function StoreShareQrModal({
             {/* Formato dos Cantos */}
             <div className="space-y-2">
               <Label className="text-xs font-semibold text-foreground">Formato dos Cantos</Label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
                 {EYE_STYLE_OPTIONS.map((opt) => (
                   <button
                     key={opt.id}

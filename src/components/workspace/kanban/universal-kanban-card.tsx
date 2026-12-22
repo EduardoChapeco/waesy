@@ -131,7 +131,7 @@ export function UniversalKanbanCard({
       )}
     >
       {resolvedCover && resolvedCover.kind === "image" && resolvedCover.imageUrl && (
-        <div className="relative w-full aspect-[21/9] bg-muted overflow-hidden border-b border-border/40">
+        <div className="relative w-full aspect-banner-hero bg-muted overflow-hidden border-b border-border/40">
           <img
             src={resolvedCover.imageUrl}
             alt={title}

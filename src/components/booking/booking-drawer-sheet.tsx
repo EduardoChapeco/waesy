@@ -131,7 +131,7 @@ export function BookingDrawerSheet({
               {/* 1. Escolha do Dia */}
               <div className="space-y-2">
                 <Label className="text-xs font-bold text-foreground">1. Escolha a Data</Label>
-                <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+                <div className="grid grid-cols-4 sm:grid-cols-7 gap-2"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
                   {nextDays.map((day) => {
                     const isSelected = selectedDate === day.iso;
                     return (
@@ -200,7 +200,7 @@ export function BookingDrawerSheet({
                           }}
                           className={cn(
                             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            "min-h-11 px-3 py-1.5 rounded-lg text-xs font-medium border shrink-0 transition-colors duration-200 cursor-pointer flex items-center gap-2 text-left",
+                            "min-h-11 px-3 py-2 rounded-lg text-xs font-medium border shrink-0 transition-colors duration-200 cursor-pointer flex items-center gap-2 text-left",
                             isSelected
                               ? "bg-primary text-primary-foreground border-primary font-bold shadow-xs"
                               : "bg-muted/40 border-border/50 text-muted-foreground hover:bg-muted",
@@ -261,7 +261,7 @@ export function BookingDrawerSheet({
                     Nenhum horário disponível para esta data. Selecione outro dia.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1">
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
                     {slots.map((slotIso: string) => {
                       const timeStr = new Date(slotIso).toLocaleTimeString("pt-BR", {
                         hour: "2-digit",
@@ -366,7 +366,7 @@ export function BookingDrawerSheet({
               </div>
 
               {(service.cancellation_policy || service.guidelines || service.requires_deposit) && (
-                <div className="rounded-xl bg-muted/40 p-3.5 space-y-1.5 text-xs">
+                <div className="rounded-xl bg-muted/40 p-4 space-y-2 text-xs">
                   {service.requires_deposit && (
                     <p className="font-semibold text-foreground">
                       Sinal / Garantia:{" "}

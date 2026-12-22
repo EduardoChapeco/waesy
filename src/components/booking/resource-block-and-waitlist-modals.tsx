@@ -144,7 +144,7 @@ export function ResourceBlockModal({
 
         <div className="space-y-4 py-2">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-xs font-semibold">Profissional / Escopo</Label>
               <Select value={resourceId} onValueChange={setResourceId}>
                 <SelectTrigger className="h-11 min-h-11 text-xs focus-visible:ring-2" aria-label="Profissional do bloqueio">
@@ -161,7 +161,7 @@ export function ResourceBlockModal({
               </Select>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-xs font-semibold">Tipo</Label>
               <Select value={blockType} onValueChange={setBlockType}>
                 <SelectTrigger className="h-11 min-h-11 text-xs focus-visible:ring-2" aria-label="Tipo de bloqueio">
@@ -178,8 +178,8 @@ export function ResourceBlockModal({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2">
-            <div className="space-y-1.5">
+          <div className="grid grid-cols-3 gap-2"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
+            <div className="space-y-2">
               <Label htmlFor="block-date" className="text-xs font-semibold">
                 Data
               </Label>
@@ -191,7 +191,7 @@ export function ResourceBlockModal({
                 className="h-11 min-h-11 text-xs focus-visible:ring-2"
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label htmlFor="block-start" className="text-xs font-semibold">
                 Início
               </Label>
@@ -203,7 +203,7 @@ export function ResourceBlockModal({
                 className="h-11 min-h-11 text-xs focus-visible:ring-2"
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label htmlFor="block-end" className="text-xs font-semibold">
                 Término
               </Label>
@@ -217,7 +217,7 @@ export function ResourceBlockModal({
             </div>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label htmlFor="block-reason" className="text-xs font-semibold">
               Motivo (opcional)
             </Label>
@@ -493,9 +493,9 @@ export function BookingWaitlistSheet({
                           )}
                         </p>
                         {entry.booking_services?.title && (
-                          <p className="text-xs text-foreground mt-0.5">{entry.booking_services.title}</p>
+                          <p className="text-xs text-foreground mt-1">{entry.booking_services.title}</p>
                         )}
-                        {entry.notes && <p className="text-2xs text-muted-foreground mt-0.5">{entry.notes}</p>}
+                        {entry.notes && <p className="text-2xs text-muted-foreground mt-1">{entry.notes}</p>}
                       </div>
                       <Badge variant={entry.status === "booked" ? "default" : "secondary"} className="text-2xs shrink-0">
                         {entry.status === "waiting"
@@ -515,7 +515,7 @@ export function BookingWaitlistSheet({
                             asChild
                             variant="outline"
                             size="sm"
-                            className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-1.5"
+                            className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-2"
                             onClick={() => statusMutation.mutate({ id: entry.id, status: "notified" })}
                           >
                             <a href={waUrl} target="_blank" rel="noopener noreferrer">
@@ -528,7 +528,7 @@ export function BookingWaitlistSheet({
                           type="button"
                           size="sm"
                           onClick={() => statusMutation.mutate({ id: entry.id, status: "booked" })}
-                          className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-1.5"
+                          className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-2"
                         >
                           <CheckCircle2 className="size-3.5" aria-hidden="true" />
                           <span>Agendado</span>

@@ -396,7 +396,7 @@ export function SponsorDossierSheet({
             <SheetHeader className="px-6 pt-6 pb-4 bg-muted/30 border-b border-border/60 shrink-0">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pr-8">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="size-12 rounded-xl bg-card border border-border/60 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+                  <div className="size-12 rounded-xl bg-card border border-border/60 flex items-center justify-center shrink-0 overflow-hidden p-2">
                     {sp.logo_url ? (
                       <img
                         src={sp.logo_url}
@@ -419,7 +419,7 @@ export function SponsorDossierSheet({
                         {getTierLabel(sp.tier)}
                       </Badge>
                     </div>
-                    <SheetDescription className="text-xs text-muted-foreground truncate mt-0.5">
+                    <SheetDescription className="text-xs text-muted-foreground truncate mt-1">
                       {sp.industry_category || "Anunciante"} · {getContractStatusLabel(sp.contract_status)} ·{" "}
                       {formatCurrencyBRL(sp.investment_cents)}
                     </SheetDescription>
@@ -441,7 +441,7 @@ export function SponsorDossierSheet({
             </SheetHeader>
 
             <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col min-h-0">
-              <div className="px-6 pt-2 border-b border-border/60 shrink-0 overflow-x-auto no-scrollbar">
+              <div className="px-6 pt-2 border-b border-border/60 shrink-0 overflow-x-auto no-scrollbar"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
                 <TabsList variant="line" className="gap-5">
                   <TabsTrigger value="roi" className="gap-2 text-xs font-bold">
                     <BarChart3 className="size-3.5" />
@@ -473,14 +473,14 @@ export function SponsorDossierSheet({
                     <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                       Desempenho Consolidado
                     </p>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       {PERIOD_OPTIONS.map((p) => (
                         <Button
                           key={p.value}
                           size="sm"
                           variant={periodDays === p.value ? "default" : "ghost"}
                           onClick={() => setPeriodDays(p.value)}
-                          className="h-9 rounded-lg text-xs font-bold"
+                          className="h-11 rounded-lg text-xs font-bold"
                         >
                           {p.label}
                         </Button>
@@ -489,7 +489,7 @@ export function SponsorDossierSheet({
                         size="sm"
                         variant="outline"
                         onClick={handleExportCsv}
-                        className="h-9 rounded-lg text-xs font-bold gap-1.5 ml-1"
+                        className="h-11 rounded-lg text-xs font-bold gap-2 ml-1"
                       >
                         <Download className="size-3.5" />
                         <span>CSV</span>
@@ -549,7 +549,7 @@ export function SponsorDossierSheet({
                         Consumo de Quotas Contratadas
                       </h4>
                       {dossier.metrics.impressionsQuotaPercent != null && (
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <div className="flex justify-between text-xs font-mono">
                             <span>Impressões</span>
                             <span className="font-bold">
@@ -560,14 +560,14 @@ export function SponsorDossierSheet({
                           </div>
                           <div className="h-2 rounded-full bg-border overflow-hidden">
                             <div
-                              className="h-full bg-primary transition-all"
+                              className="h-full bg-primary transition-opacity duration-200"
                               style={{ width: `${dossier.metrics.impressionsQuotaPercent}%` }}
                             />
                           </div>
                         </div>
                       )}
                       {dossier.metrics.clicksQuotaPercent != null && (
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <div className="flex justify-between text-xs font-mono">
                             <span>Cliques</span>
                             <span className="font-bold">
@@ -578,7 +578,7 @@ export function SponsorDossierSheet({
                           </div>
                           <div className="h-2 rounded-full bg-border overflow-hidden">
                             <div
-                              className="h-full bg-emerald-600 transition-all"
+                              className="h-full bg-emerald-600 transition-opacity duration-200"
                               style={{ width: `${dossier.metrics.clicksQuotaPercent}%` }}
                             />
                           </div>
@@ -602,7 +602,7 @@ export function SponsorDossierSheet({
                         Nenhum evento segmentado por zona registrado nos últimos {periodDays} dias.
                       </div>
                     ) : (
-                      <div className="overflow-x-auto rounded-xl border border-border/60">
+                      <div className="overflow-x-auto rounded-xl border border-border/60"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
                         <table className="w-full text-xs">
                           <thead className="bg-muted/40 text-muted-foreground">
                             <tr>
@@ -646,7 +646,7 @@ export function SponsorDossierSheet({
                           Evolução Diária de Entrega
                         </h4>
                         <div className="p-4 rounded-xl border border-border/60 bg-card space-y-3">
-                          <div className="flex items-end gap-1.5 h-28">
+                          <div className="flex items-end gap-2 h-28">
                             {dossier.dailyPoints.slice(-30).map((pt) => {
                               const pct = Math.max(6, Math.round((pt.impressions / maxImp) * 100));
                               return (
@@ -656,7 +656,7 @@ export function SponsorDossierSheet({
                                   title={`${pt.date}: ${pt.impressions} views / ${pt.clicks} cliques`}
                                 >
                                   <div
-                                    className="w-full rounded-t bg-primary/80 transition-all"
+                                    className="w-full rounded-t bg-primary/80 transition-opacity duration-200"
                                     style={{ height: `${pct}%` }}
                                   />
                                 </div>
@@ -765,14 +765,14 @@ export function SponsorDossierSheet({
                           variant="ghost"
                           size="sm"
                           onClick={resetCreativeForm}
-                          className="h-9 text-xs"
+                          className="h-11 text-xs"
                         >
                           Cancelar
                         </Button>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <Label className="text-xs font-bold">Nome do Criativo *</Label>
                           <Input
                             placeholder="Ex: Banner Natal Superbanner"
@@ -781,7 +781,7 @@ export function SponsorDossierSheet({
                             className="h-11 rounded-lg text-xs bg-background"
                           />
                         </div>
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <Label className="text-xs font-bold">Canal / Zona Alvo</Label>
                           <select
                             value={cZone}
@@ -798,7 +798,7 @@ export function SponsorDossierSheet({
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <Label className="text-xs font-bold">Tipo de Mídia</Label>
                           <select
                             value={cMediaType}
@@ -809,7 +809,7 @@ export function SponsorDossierSheet({
                             <option value="video">Vídeo (MP4 / WebM)</option>
                           </select>
                         </div>
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <Label className="text-xs font-bold">Proporção</Label>
                           <select
                             value={cAspect}
@@ -823,7 +823,7 @@ export function SponsorDossierSheet({
                             ))}
                           </select>
                         </div>
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <Label className="text-xs font-bold">Texto do Botão (CTA)</Label>
                           <Input
                             value={cCta}
@@ -834,7 +834,7 @@ export function SponsorDossierSheet({
                       </div>
 
                       {cMediaType === "image" ? (
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <Label className="text-xs font-bold">Upload do Banner</Label>
                           <ImageUpload
                             value={cImageUrl}
@@ -851,7 +851,7 @@ export function SponsorDossierSheet({
                           />
                         </div>
                       ) : (
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <Label className="text-xs font-bold">URL do Vídeo (MP4 / WebM)</Label>
                           <Input
                             placeholder="https://exemplo.com/criativo.mp4"
@@ -863,7 +863,7 @@ export function SponsorDossierSheet({
                       )}
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <Label className="text-xs font-bold">Título de Exibição (Headline)</Label>
                           <Input
                             placeholder="Opcional — usa o nome da marca se vazio"
@@ -872,7 +872,7 @@ export function SponsorDossierSheet({
                             className="h-11 rounded-lg text-xs bg-background"
                           />
                         </div>
-                        <div className="space-y-1.5">
+                        <div className="space-y-2">
                           <Label className="text-xs font-bold">Link de Destino Específico</Label>
                           <Input
                             placeholder="https://..."
@@ -883,7 +883,7 @@ export function SponsorDossierSheet({
                         </div>
                       </div>
 
-                      <div className="space-y-1.5">
+                      <div className="space-y-2">
                         <Label className="text-xs font-bold">Campanha UTM (Opcional)</Label>
                         <Input
                           placeholder="ex: natal_2026_superbanner"
@@ -1062,7 +1062,7 @@ export function SponsorDossierSheet({
 
                   {/* Segmentação */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/60">
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                         Cidades-alvo
                       </span>
@@ -1072,7 +1072,7 @@ export function SponsorDossierSheet({
                           : "Todas as cidades"}
                       </p>
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                         Editorias-alvo
                       </span>
@@ -1099,7 +1099,7 @@ export function SponsorDossierSheet({
                           setShowArticlePicker(next);
                           if (next) handleLoadArticles(articleSearch);
                         }}
-                        className="h-9 rounded-lg text-xs font-bold gap-1.5"
+                        className="h-11 rounded-lg text-xs font-bold gap-2"
                       >
                         <Plus className="size-3.5" />
                         <span>{showArticlePicker ? "Fechar Seletor" : "Vincular Matéria"}</span>
@@ -1119,7 +1119,7 @@ export function SponsorDossierSheet({
                             type="button"
                             size="sm"
                             onClick={() => handleLoadArticles(articleSearch)}
-                            className="h-10 rounded-lg text-xs font-bold shrink-0"
+                            className="h-11 rounded-lg text-xs font-bold shrink-0"
                           >
                             Buscar
                           </Button>
@@ -1153,7 +1153,7 @@ export function SponsorDossierSheet({
                                     variant={isExcl ? "secondary" : "outline"}
                                     disabled={linkingArticleId === art.id}
                                     onClick={() => handleToggleArticleExclusive(art.id, !isExcl)}
-                                    className="h-9 rounded-lg text-xs font-bold shrink-0"
+                                    className="h-11 rounded-lg text-xs font-bold shrink-0"
                                   >
                                     {isExcl ? "Remover" : "Fixar Exclusivo"}
                                   </Button>
@@ -1174,7 +1174,7 @@ export function SponsorDossierSheet({
                         {dossier.linkedArticles.map((art) => (
                           <div
                             key={art.id}
-                            className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                            className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                           >
                             <div className="min-w-0">
                               <p className="text-xs font-bold text-foreground truncate">
@@ -1184,7 +1184,7 @@ export function SponsorDossierSheet({
                                 {art.category} · {art.views_count} leituras
                               </p>
                             </div>
-                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
                               {art.isExclusive && <Badge className="text-xs">Exclusivo</Badge>}
                               {art.placementZones.map((z) => (
                                 <Badge key={z} variant="outline" className="text-xs">
@@ -1198,7 +1198,7 @@ export function SponsorDossierSheet({
                                   size="sm"
                                   disabled={linkingArticleId === art.id}
                                   onClick={() => handleToggleArticleExclusive(art.id, false)}
-                                  className="h-8 text-xs text-muted-foreground"
+                                  className="h-11 text-xs text-muted-foreground"
                                 >
                                   Remover
                                 </Button>
@@ -1282,7 +1282,7 @@ export function SponsorDossierSheet({
                   </div>
 
                   {sp.internal_notes && (
-                    <div className="p-4 rounded-xl bg-muted/20 space-y-1.5 text-xs">
+                    <div className="p-4 rounded-xl bg-muted/20 space-y-2 text-xs">
                       <span className="font-bold text-muted-foreground uppercase tracking-wider">
                         Observações Internas
                       </span>

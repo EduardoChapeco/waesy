@@ -132,7 +132,7 @@ export function LeadSubmissionsInboxTab({
           )}
         </div>
 
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 lg:pb-0"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
           <SegmentedControl
             size="sm"
             value={viewMode}
@@ -170,7 +170,7 @@ export function LeadSubmissionsInboxTab({
           </p>
         </div>
       ) : viewMode === "sheet" ? (
-        <div className="overflow-x-auto rounded-xl bg-card border border-border/60">
+        <div className="overflow-x-auto rounded-xl bg-card border border-border/60"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
           <table className="w-full text-xs text-left border-collapse">
             <thead>
               <tr className="border-b border-border/60 bg-muted/40 text-muted-foreground">
@@ -294,7 +294,7 @@ export function LeadSubmissionsInboxTab({
                           {sub.contact_name}
                         </h4>
                         {sub.is_new_registered_user && (
-                          <span className="text-xs bg-primary/10 text-primary font-medium px-2 py-0.5 rounded-full flex items-center gap-1">
+                          <span className="text-xs bg-primary/10 text-primary font-medium px-2 py-1 rounded-full flex items-center gap-1">
                             <Star className="w-3 h-3" />
                             Registro Rápido
                           </span>
@@ -405,7 +405,7 @@ export function LeadSubmissionsInboxTab({
                       <div className="font-semibold text-foreground">Respostas</div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-muted/30 rounded-lg">
                         {Object.entries(sub.raw_answers || {}).map(([k, v]) => (
-                          <div key={k} className="space-y-0.5">
+                          <div key={k} className="space-y-1">
                             <span className="text-xs text-muted-foreground font-medium block">
                               {k.replace(/_/g, " ")}
                             </span>

@@ -408,7 +408,7 @@ export function ProductPreviewPane({
                   type="button"
                   onClick={() => setModalViewport("compact")}
                   className={cn(
-                    "flex items-center gap-1 px-3 h-9 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    "flex items-center gap-1 px-3 h-11 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                     modalViewport === "compact"
                       ? "bg-card text-foreground font-bold"
                       : "text-muted-foreground hover:text-foreground",
@@ -422,7 +422,7 @@ export function ProductPreviewPane({
                   type="button"
                   onClick={() => setModalViewport("medium")}
                   className={cn(
-                    "flex items-center gap-1 px-3 h-9 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    "flex items-center gap-1 px-3 h-11 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                     modalViewport === "medium"
                       ? "bg-card text-foreground font-bold"
                       : "text-muted-foreground hover:text-foreground",
@@ -436,7 +436,7 @@ export function ProductPreviewPane({
                   type="button"
                   onClick={() => setModalViewport("expanded")}
                   className={cn(
-                    "flex items-center gap-1 px-3 h-9 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    "flex items-center gap-1 px-3 h-11 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                     modalViewport === "expanded"
                       ? "bg-card text-foreground font-bold"
                       : "text-muted-foreground hover:text-foreground",

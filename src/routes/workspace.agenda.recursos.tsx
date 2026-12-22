@@ -471,7 +471,7 @@ function AdminResourcesPage() {
                 )}
                 <div className="min-w-0">
                   <h3 className="font-bold text-base leading-tight text-foreground truncate">{res.name}</h3>
-                  <p className="text-xs text-muted-foreground font-medium mt-0.5 truncate">
+                  <p className="text-xs text-muted-foreground font-medium mt-1 truncate">
                     {kind === "person"
                       ? res.specialty || nicheCopy.singular
                       : res.resource_type === "room"
@@ -489,7 +489,7 @@ function AdminResourcesPage() {
             </div>
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-2">
                 {kind === "person" ? (
                   <Users className="size-3.5 text-primary" aria-hidden="true" />
                 ) : (
@@ -497,18 +497,18 @@ function AdminResourcesPage() {
                 )}
                 {res.capacity <= 1 ? "1 por horário" : `Até ${res.capacity} simultâneos`}
               </span>
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-2">
                 <Clock className="size-3.5 text-primary" aria-hidden="true" />
                 {summary}
               </span>
-              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-2">
                 <Link2 className="size-3.5 text-primary" aria-hidden="true" />
                 {linkedCount > 0 ? `${linkedCount} serviço(s)` : "Sem serviço vinculado"}
               </span>
             </div>
 
             {availList.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-2 border-t border-border/60">
+              <div className="flex flex-wrap gap-2 pt-2 border-t border-border/60">
                 {DAYS.filter((d) => availList.some((a: any) => a.day_of_week === d.id)).map((d) => {
                   const slot = availList.find((a: any) => a.day_of_week === d.id);
                   return (
@@ -533,7 +533,7 @@ function AdminResourcesPage() {
                   variant="ghost"
                   size="sm"
                   onClick={() => setPartnerDialogTarget({ employeeId: res.employee_id, name: res.name })}
-                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-1.5 text-primary hover:bg-primary/10 focus-visible:ring-2"
+                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2 text-primary hover:bg-primary/10 focus-visible:ring-2"
                 >
                   <Scale className="size-3.5" aria-hidden="true" />
                   <span>Salão Parceiro</span>
@@ -826,7 +826,7 @@ function AdminResourcesPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-foreground">Exibir no Agendamento Online</p>
                     <p className="text-2xs text-muted-foreground">
@@ -864,20 +864,20 @@ function AdminResourcesPage() {
                       : `${availabilities.length} dia(s) ativo(s).`}
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <Button type="button" variant="outline" size="sm" onClick={() => applyPreset("weekdays")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2.5 focus-visible:ring-2">
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => applyPreset("weekdays")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-3 focus-visible:ring-2">
                     Seg–Sex
                   </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={() => applyPreset("mon_sat")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2.5 focus-visible:ring-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => applyPreset("mon_sat")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-3 focus-visible:ring-2">
                     Seg–Sáb
                   </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={() => applyPreset("allweek")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2.5 focus-visible:ring-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => applyPreset("allweek")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-3 focus-visible:ring-2">
                     Todos
                   </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => applyPreset("clear")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2.5 focus-visible:ring-2">
+                  <Button type="button" variant="ghost" size="sm" onClick={() => applyPreset("clear")} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-3 focus-visible:ring-2">
                     Limpar
                   </Button>
-                  <Button type="button" variant="outline" size="sm" onClick={replicateFirstDayHours} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-2.5 gap-1 focus-visible:ring-2">
+                  <Button type="button" variant="outline" size="sm" onClick={replicateFirstDayHours} className="text-xs h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg px-3 gap-1 focus-visible:ring-2">
                     <Copy className="size-3" aria-hidden="true" />
                     Replicar
                   </Button>
@@ -905,7 +905,7 @@ function AdminResourcesPage() {
                         isInvalid ? "bg-destructive/5" : isChecked ? "bg-card" : "bg-muted/30",
                       )}
                     >
-                      <label className="flex items-center gap-2.5 font-medium cursor-pointer select-none min-h-9 min-w-36">
+                      <label className="flex items-center gap-2 font-medium cursor-pointer select-none min-h-9 min-w-36">
                         <Checkbox
                           checked={isChecked}
                           onCheckedChange={() => toggleDayAvailability(d.id)}
@@ -918,7 +918,7 @@ function AdminResourcesPage() {
 
                       {isChecked && slot ? (
                         <div className="flex flex-wrap items-center gap-2">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-2">
                             <Input
                               type="time"
                               value={slot.start_time}
@@ -935,7 +935,7 @@ function AdminResourcesPage() {
                               className="h-11 sm:h-9 w-24 text-xs font-mono rounded-lg focus-visible:ring-2"
                             />
                           </div>
-                          <div className="flex items-center gap-1.5 pl-1 border-l border-border/50">
+                          <div className="flex items-center gap-2 pl-1 border-l border-border/50">
                             <span className="text-2xs text-muted-foreground">Pausa:</span>
                             <Input
                               type="time"
@@ -975,7 +975,7 @@ function AdminResourcesPage() {
                   </p>
                 </div>
                 {services.length > 0 && (
-                  <div className="flex gap-1.5">
+                  <div className="flex gap-2">
                     <Button
                       type="button"
                       variant="ghost"
@@ -1008,7 +1008,7 @@ function AdminResourcesPage() {
                         type="button"
                         onClick={() => toggleServiceLink(svc.id)}
                         className={cn(
-                          "inline-flex items-center gap-1.5 min-h-11 sm:min-h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          "inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                           active
                             ? "border-primary bg-primary/10 text-primary"
                             : "border-border bg-card text-muted-foreground hover:text-foreground",

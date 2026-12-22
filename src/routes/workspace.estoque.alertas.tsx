@@ -592,7 +592,7 @@ function StockAlertsPage() {
                   Gerenciar Insumos
                 </Link>
               </div>
-              <div className="rounded-lg border border-border/70 bg-card overflow-x-auto">
+              <div className="rounded-lg border border-border/70 bg-card overflow-x-auto"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
                 <Table>
                   <TableHeader>
                     <TableRow className="bg-muted/20">

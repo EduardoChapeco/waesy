@@ -325,18 +325,18 @@ function WorkspacePatrocinadoresPage() {
           )}
         </div>
       ) : viewMode === "table" ? (
-        <div className="overflow-x-auto rounded-xl border border-border/60 bg-card">
+        <div className="overflow-x-auto rounded-xl border border-border/60 bg-card"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
           <table className="w-full text-xs">
             <thead className="bg-muted/40 text-muted-foreground">
               <tr>
-                <th className="text-left p-3.5 font-bold">Patrocinador</th>
-                <th className="text-left p-3.5 font-bold">Cota / Status</th>
-                <th className="text-right p-3.5 font-bold">Investimento</th>
-                <th className="text-right p-3.5 font-bold">Views</th>
-                <th className="text-right p-3.5 font-bold">Cliques / CTR</th>
-                <th className="text-right p-3.5 font-bold">CPM / CPC</th>
-                <th className="text-center p-3.5 font-bold">Criativos</th>
-                <th className="text-right p-3.5 font-bold">Ações</th>
+                <th className="text-left p-4 font-bold">Patrocinador</th>
+                <th className="text-left p-4 font-bold">Cota / Status</th>
+                <th className="text-right p-4 font-bold">Investimento</th>
+                <th className="text-right p-4 font-bold">Views</th>
+                <th className="text-right p-4 font-bold">Cliques / CTR</th>
+                <th className="text-right p-4 font-bold">CPM / CPC</th>
+                <th className="text-center p-4 font-bold">Criativos</th>
+                <th className="text-right p-4 font-bold">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/50">
@@ -361,7 +361,7 @@ function WorkspacePatrocinadoresPage() {
                       }
                     }}
                   >
-                    <td className="p-3.5">
+                    <td className="p-4">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="size-9 rounded-lg bg-muted p-1 flex items-center justify-center shrink-0 overflow-hidden">
                           {sp.logo_url ? (
@@ -382,7 +382,7 @@ function WorkspacePatrocinadoresPage() {
                         </div>
                       </div>
                     </td>
-                    <td className="p-3.5">
+                    <td className="p-4">
                       <div className="flex flex-col gap-1 items-start">
                         <Badge variant="outline" className="text-xs">
                           {getTierLabel(sp.tier)}
@@ -392,27 +392,27 @@ function WorkspacePatrocinadoresPage() {
                         </span>
                       </div>
                     </td>
-                    <td className="p-3.5 text-right font-mono font-bold text-foreground">
+                    <td className="p-4 text-right font-mono font-bold text-foreground">
                       {formatCurrencyBRL(sp.investment_cents)}
                     </td>
-                    <td className="p-3.5 text-right font-mono">
+                    <td className="p-4 text-right font-mono">
                       {(sp.views_count || 0).toLocaleString("pt-BR")}
                     </td>
-                    <td className="p-3.5 text-right font-mono">
+                    <td className="p-4 text-right font-mono">
                       <span className="font-bold">{(sp.clicks_count || 0).toLocaleString("pt-BR")}</span>
                       <span className="text-emerald-600 dark:text-emerald-400 block">
                         {roi.ctrPercent}%
                       </span>
                     </td>
-                    <td className="p-3.5 text-right font-mono text-muted-foreground">
+                    <td className="p-4 text-right font-mono text-muted-foreground">
                       <div>{roi.cpmBRL != null ? `R$ ${roi.cpmBRL.toFixed(2)}` : "—"}</div>
                       <div>{roi.cpcBRL != null ? `R$ ${roi.cpcBRL.toFixed(2)}` : "—"}</div>
                     </td>
-                    <td className="p-3.5 text-center font-mono font-bold">
+                    <td className="p-4 text-center font-mono font-bold">
                       {sp.creatives_count || 0}
                     </td>
                     <td
-                      className="p-3.5 text-right focus-visible:outline-none"
+                      className="p-4 text-right focus-visible:outline-none"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="inline-flex items-center gap-1">
@@ -420,7 +420,7 @@ function WorkspacePatrocinadoresPage() {
                           variant="ghost"
                           size="sm"
                           onClick={() => handleOpenDossier(sp)}
-                          className="h-9 rounded-lg text-xs font-bold"
+                          className="h-11 rounded-lg text-xs font-bold"
                         >
                           Painel
                         </Button>
@@ -493,7 +493,7 @@ function WorkspacePatrocinadoresPage() {
                             {sp.active ? "Ativo" : "Pausado"}
                           </Badge>
                         </div>
-                        <p className="text-xs text-muted-foreground truncate mt-0.5">
+                        <p className="text-xs text-muted-foreground truncate mt-1">
                           {getTierLabel(sp.tier)} · {sp.industry_category || "Anunciante"} ·{" "}
                           {sp.creatives_count || 0} criativo(s)
                         </p>
@@ -530,27 +530,27 @@ function WorkspacePatrocinadoresPage() {
 
                   {/* Métricas de ROI */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center font-mono">
-                    <div className="p-2.5 rounded-lg bg-muted/40">
+                    <div className="p-3 rounded-lg bg-muted/40">
                       <span className="text-xs text-muted-foreground font-sans block">Investido</span>
-                      <p className="text-xs font-bold text-foreground mt-0.5 truncate">
+                      <p className="text-xs font-bold text-foreground mt-1 truncate">
                         {formatCurrencyBRL(sp.investment_cents)}
                       </p>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-muted/40">
+                    <div className="p-3 rounded-lg bg-muted/40">
                       <span className="text-xs text-muted-foreground font-sans block">Views</span>
-                      <p className="text-xs font-bold text-foreground mt-0.5">
+                      <p className="text-xs font-bold text-foreground mt-1">
                         {views.toLocaleString("pt-BR")}
                       </p>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-muted/40">
+                    <div className="p-3 rounded-lg bg-muted/40">
                       <span className="text-xs text-muted-foreground font-sans block">Cliques</span>
-                      <p className="text-xs font-bold text-foreground mt-0.5">
+                      <p className="text-xs font-bold text-foreground mt-1">
                         {clicks.toLocaleString("pt-BR")}
                       </p>
                     </div>
-                    <div className="p-2.5 rounded-lg bg-muted/40">
+                    <div className="p-3 rounded-lg bg-muted/40">
                       <span className="text-xs text-muted-foreground font-sans block">CTR</span>
-                      <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                      <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-1">
                         {roi.ctrPercent}%
                       </p>
                     </div>
@@ -566,7 +566,7 @@ function WorkspacePatrocinadoresPage() {
                       </div>
                       <div className="h-1.5 rounded-full bg-border overflow-hidden">
                         <div
-                          className="h-full bg-primary transition-all"
+                          className="h-full bg-primary transition-opacity duration-200"
                           style={{ width: `${roi.impressionsQuotaPercent}%` }}
                         />
                       </div>

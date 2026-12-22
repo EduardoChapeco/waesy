@@ -253,7 +253,7 @@ export function AppointmentCheckoutModal({
 
           {/* Adicionar Produtos Homecare ou Serviços Extras */}
           <div className="space-y-3">
-            <Label className="text-xs font-bold text-foreground flex items-center gap-1.5">
+            <Label className="text-xs font-bold text-foreground flex items-center gap-2">
               <ShoppingBag className="size-3.5 text-primary" aria-hidden="true" />
               Adicionar Produtos Homecare ou Serviços Extras
             </Label>
@@ -287,16 +287,20 @@ export function AppointmentCheckoutModal({
                 </SelectTrigger>
                 <SelectContent>
                   {addKind === "product"
-                    ? (products as any[]).map((p) => (
-                        <SelectItem key={p.id} value={p.id}>
-                          {p.title} — {formatMoney(Number(p.price_cents || 0))}
-                        </SelectItem>
-                      ))
-                    : (services as any[]).map((s) => (
-                        <SelectItem key={s.id} value={s.id}>
-                          {s.title} — {formatMoney(Number(s.price_cents || 0))}
-                        </SelectItem>
-                      ))}
+                    ? (products as any[]).length === 0
+                      ? <div className="px-3 py-2 text-xs text-muted-foreground">Nenhum produto disponível.</div>
+                      : (products as any[]).map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.title} — {formatMoney(Number(p.price_cents || 0))}
+                          </SelectItem>
+                        ))
+                    : (services as any[]).length === 0
+                      ? <div className="px-3 py-2 text-xs text-muted-foreground">Nenhum serviço disponível.</div>
+                      : (services as any[]).map((s) => (
+                          <SelectItem key={s.id} value={s.id}>
+                            {s.title} — {formatMoney(Number(s.price_cents || 0))}
+                          </SelectItem>
+                        ))}
                 </SelectContent>
               </Select>
 
@@ -305,7 +309,7 @@ export function AppointmentCheckoutModal({
                 variant="outline"
                 onClick={handleAddExtraItem}
                 disabled={!selectedRefId}
-                className="h-11 min-h-11 px-4 text-xs font-bold gap-1.5 shrink-0 focus-visible:ring-2"
+                className="h-11 min-h-11 px-4 text-xs font-bold gap-2 shrink-0 focus-visible:ring-2"
               >
                 <Plus className="size-4" aria-hidden="true" />
                 <span>Incluir</span>
@@ -315,7 +319,7 @@ export function AppointmentCheckoutModal({
             {extraItems.length > 0 && (
               <div className="divide-y divide-border/50 rounded-xl bg-muted/30 px-3">
                 {extraItems.map((item) => (
-                  <div key={item.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div key={item.id} className="py-2 flex items-center justify-between gap-2 text-xs">
                     <div className="min-w-0 flex items-center gap-2">
                       <Badge variant="outline" className="text-2xs shrink-0">
                         {item.item_type === "product" ? "Homecare" : "Serviço"}
@@ -347,7 +351,7 @@ export function AppointmentCheckoutModal({
 
           {/* Profissional para Comissão + Desconto + Gorjeta */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label className="text-xs font-semibold flex items-center gap-1">
                 <UserCheck className="size-3.5 text-muted-foreground" aria-hidden="true" />
                 Beneficiário Comissão
@@ -367,7 +371,7 @@ export function AppointmentCheckoutModal({
               </Select>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label htmlFor="comanda-discount" className="text-xs font-semibold">
                 Desconto (R$)
               </Label>
@@ -382,7 +386,7 @@ export function AppointmentCheckoutModal({
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label htmlFor="comanda-tip" className="text-xs font-semibold flex items-center gap-1">
                 <Sparkles className="size-3.5 text-muted-foreground" aria-hidden="true" />
                 Gorjeta (R$)
@@ -412,7 +416,7 @@ export function AppointmentCheckoutModal({
                     type="button"
                     onClick={() => setPaymentMethod(opt.id)}
                     className={cn(
-                      "h-11 min-h-11 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      "h-11 min-h-11 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       active
                         ? "border-primary bg-primary/10 text-primary"
                         : "border-border bg-background text-muted-foreground hover:text-foreground",
@@ -427,7 +431,7 @@ export function AppointmentCheckoutModal({
           </div>
 
           {/* Resumo Financeiro */}
-          <div className="rounded-xl bg-muted/50 p-4 space-y-1.5 text-xs">
+          <div className="rounded-xl bg-muted/50 p-4 space-y-2 text-xs">
             <div className="flex items-center justify-between text-muted-foreground">
               <span>Subtotal a cobrar</span>
               <span className="font-mono tabular-nums">{formatMoney(totals.subtotalCents)}</span>

@@ -494,7 +494,7 @@ export function LeadFormRenderer({
             const mediaType = (field as any).media_type as "image" | "video" | null | undefined;
 
             return (
-              <div key={field.id || field.field_key} className="space-y-1.5">
+              <div key={field.id || field.field_key} className="space-y-2">
                 {mediaUrl && mediaType === "video" && (
                   <video
                     src={mediaUrl}
@@ -658,7 +658,7 @@ export function LeadFormRenderer({
       {/* Consentimento LGPD customizável */}
       {consentConfig?.enabled && (
         <div className="space-y-1">
-          <label className="flex items-start gap-2.5 p-3 rounded-lg bg-muted/30 cursor-pointer">
+          <label className="flex items-start gap-2 p-3 rounded-lg bg-muted/30 cursor-pointer">
             <input
               type="checkbox"
               checked={consentAccepted}
@@ -672,7 +672,7 @@ export function LeadFormRenderer({
                   });
                 }
               }}
-              className="mt-0.5 size-4 accent-primary rounded shrink-0"
+              className="mt-1 size-4 accent-primary rounded shrink-0"
             />
             <span className="text-xs text-muted-foreground leading-relaxed">
               {consentConfig.text || "Autorizo o contato comercial conforme a LGPD."}
@@ -724,7 +724,7 @@ export function LeadFormRenderer({
             variant="ghost"
             size="sm"
             onClick={() => setIsReviewingIntent(false)}
-            className="h-9 text-xs px-2"
+            className="h-11 text-xs px-2"
           >
             Editar respostas
           </Button>

@@ -341,7 +341,7 @@ function WorkspaceFranchiseConsolePage() {
               <div className="size-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
                 <Network className="size-7" />
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
                   Central da Franqueadora
                 </h1>
@@ -427,7 +427,7 @@ function WorkspaceFranchiseConsolePage() {
       ) : (
         <>
           {/* Abas Operacionais da Franqueadora */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-waesy">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-waesy"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
             {[
               { id: "units" as const, label: `Unidades (${units.length})`, icon: Store },
               { id: "royalties" as const, label: "Royalties & Margens", icon: Percent },
@@ -442,7 +442,7 @@ function WorkspaceFranchiseConsolePage() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`px-3.5 h-11 sm:h-9 rounded-xl text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  className={`px-4 h-11 sm:h-9 rounded-xl text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                     isAct
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted/60 text-muted-foreground hover:text-foreground"
@@ -612,7 +612,7 @@ function WorkspaceFranchiseConsolePage() {
                   </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs">Nome da Rede</Label>
                     <Input
                       value={cfgName}
@@ -620,7 +620,7 @@ function WorkspaceFranchiseConsolePage() {
                       className="h-11 rounded-xl"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs">Royalties padrão (%)</Label>
                     <Input
                       type="number"
@@ -632,7 +632,7 @@ function WorkspaceFranchiseConsolePage() {
                       className="h-11 rounded-xl font-mono tabular-nums"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs">Fundo Marketing (%)</Label>
                     <Input
                       type="number"
@@ -644,7 +644,7 @@ function WorkspaceFranchiseConsolePage() {
                       className="h-11 rounded-xl font-mono tabular-nums"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs">Governança de Preço / Margem</Label>
                     <Select value={cfgGovernance} onValueChange={(v) => setCfgGovernance(v as any)}>
                       <SelectTrigger className="h-11 rounded-xl text-xs">
@@ -807,7 +807,7 @@ function WorkspaceFranchiseConsolePage() {
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-foreground">Últimos Lançamentos Auditados</h2>
-                <Button asChild variant="outline" size="sm" className="h-9 rounded-xl gap-2 text-xs font-semibold">
+                <Button asChild variant="outline" size="sm" className="h-11 rounded-xl gap-2 text-xs font-semibold">
                   <Link to="/workspace/financeiro">
                     <span>Abrir Financeiro Completo</span>
                     <ArrowUpRight className="size-3.5" />
@@ -885,13 +885,13 @@ function WorkspaceFranchiseConsolePage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-foreground">Distribuição por Função na Rede</h2>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button asChild variant="outline" size="sm" className="h-9 rounded-xl gap-1.5 text-xs font-semibold">
+                    <Button asChild variant="outline" size="sm" className="h-11 rounded-xl gap-2 text-xs font-semibold">
                       <Link to="/workspace/rh/compliance">
                         <span>Auditoria RH/Compliance</span>
                         <ArrowUpRight className="size-3.5" />
                       </Link>
                     </Button>
-                    <Button asChild variant="outline" size="sm" className="h-9 rounded-xl gap-1.5 text-xs font-semibold">
+                    <Button asChild variant="outline" size="sm" className="h-11 rounded-xl gap-2 text-xs font-semibold">
                       <Link to="/workspace/rh/ponto">
                         <span>Espelho de Ponto</span>
                         <ArrowUpRight className="size-3.5" />
@@ -951,7 +951,7 @@ function WorkspaceFranchiseConsolePage() {
                   key={st.idx}
                   type="button"
                   onClick={() => setSetupStep(st.idx)}
-                  className={`h-9 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring truncate ${
+                  className={`h-11 px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring truncate ${
                     setupStep === st.idx
                       ? "bg-primary text-primary-foreground"
                       : setupStep > st.idx
@@ -969,7 +969,7 @@ function WorkspaceFranchiseConsolePage() {
             {setupStep === 0 && (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Nome da Rede *</Label>
                     <Input
                       value={netName}
@@ -991,7 +991,7 @@ function WorkspaceFranchiseConsolePage() {
                       className="h-11 rounded-xl"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Identificador único (slug) *</Label>
                     <Input
                       value={netSlug}
@@ -1002,7 +1002,7 @@ function WorkspaceFranchiseConsolePage() {
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">E-mail de suporte ao franqueado</Label>
                     <Input
                       type="email"
@@ -1012,7 +1012,7 @@ function WorkspaceFranchiseConsolePage() {
                       className="h-11 rounded-xl"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">WhatsApp / Telefone de expansão</Label>
                     <Input
                       value={netSupportPhone}
@@ -1023,7 +1023,7 @@ function WorkspaceFranchiseConsolePage() {
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Raio de proteção territorial (km)</Label>
                     <Input
                       type="number"
@@ -1034,7 +1034,7 @@ function WorkspaceFranchiseConsolePage() {
                       className="h-11 rounded-xl font-mono tabular-nums"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Taxa inicial de franquia (R$)</Label>
                     <Input
                       type="number"
@@ -1052,7 +1052,7 @@ function WorkspaceFranchiseConsolePage() {
             {setupStep === 1 && (
               <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Royalties padrão (%)</Label>
                     <Input
                       type="number"
@@ -1064,7 +1064,7 @@ function WorkspaceFranchiseConsolePage() {
                       className="h-11 rounded-xl font-mono tabular-nums"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Fundo de Marketing (%)</Label>
                     <Input
                       type="number"
@@ -1076,7 +1076,7 @@ function WorkspaceFranchiseConsolePage() {
                       className="h-11 rounded-xl font-mono tabular-nums"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Dia de fechamento (1–28)</Label>
                     <Input
                       type="number"
@@ -1089,7 +1089,7 @@ function WorkspaceFranchiseConsolePage() {
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Base de cálculo dos royalties</Label>
                     <Select value={netRoyaltyBase} onValueChange={(v) => setNetRoyaltyBase(v as any)}>
                       <SelectTrigger className="h-11 rounded-xl text-xs">
@@ -1101,7 +1101,7 @@ function WorkspaceFranchiseConsolePage() {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Royalty mínimo mensal (R$)</Label>
                     <Input
                       type="number"
@@ -1114,7 +1114,7 @@ function WorkspaceFranchiseConsolePage() {
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Governança de Catálogo & Preços</Label>
                     <Select value={governanceMode} onValueChange={(v) => setGovernanceMode(v as any)}>
                       <SelectTrigger className="h-11 rounded-xl text-xs">
@@ -1127,7 +1127,7 @@ function WorkspaceFranchiseConsolePage() {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Variação máxima de margem (±%)</Label>
                     <Input
                       type="number"
@@ -1190,9 +1190,9 @@ function WorkspaceFranchiseConsolePage() {
                     <Checkbox
                       checked={opt.checked}
                       onCheckedChange={(v) => opt.onChange(Boolean(v))}
-                      className="mt-0.5"
+                      className="mt-1"
                     />
-                    <div className="space-y-0.5">
+                    <div className="space-y-1">
                       <span className="text-xs font-bold text-foreground block">{opt.title}</span>
                       <span className="text-2xs text-muted-foreground block leading-relaxed">
                         {opt.desc}

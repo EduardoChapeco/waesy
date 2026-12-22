@@ -279,7 +279,7 @@ export function GlobalCatalogMinerPanel({ onCommitted }: { onCommitted?: () => v
             Nenhuma sincronização gravada ainda.
           </div>
         ) : (
-          <div className="overflow-x-auto border border-border rounded-lg">
+          <div className="overflow-x-auto border border-border rounded-lg"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
             <table className="w-full text-xs text-left">
               <thead className="bg-muted/40 text-muted-foreground">
                 <tr>

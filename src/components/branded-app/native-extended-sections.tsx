@@ -223,7 +223,7 @@ function CmsCollectionViewSection({ section, bundle, isPreview }: ExtendedNative
       {viewMode === "carousel" ? (
         <HorizontalRail title={section.title || selected.name}>{publicItems.map(renderCard)}</HorizontalRail>
       ) : viewMode === "table" ? (
-        <div className="rounded-xl border border-border bg-card overflow-x-auto">
+        <div className="rounded-xl border border-border bg-card overflow-x-auto"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
           <table className="w-full text-left text-xs">
             <thead className="border-b border-border bg-muted/40">
               <tr>
@@ -267,7 +267,7 @@ function CmsCollectionViewSection({ section, bundle, isPreview }: ExtendedNative
           })}
         </ol>
       ) : viewMode === "kanban" ? (
-        <div className="flex gap-3 overflow-x-auto pb-2">
+        <div className="flex gap-3 overflow-x-auto pb-2"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
           {kanbanGroups.map(([stage, groupItems]) => (
             <div key={stage} className="w-72 shrink-0 rounded-xl border border-border bg-muted/30 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2">

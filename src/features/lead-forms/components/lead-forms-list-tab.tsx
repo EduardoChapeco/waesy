@@ -90,7 +90,7 @@ export function LeadFormsListTab({
             className="pl-9 h-11 sm:h-9 rounded-lg text-xs bg-card"
           />
         </div>
-        <div className="overflow-x-auto pb-1 sm:pb-0">
+        <div className="overflow-x-auto pb-1 sm:pb-0"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
           <SegmentedControl
             size="sm"
             value={statusFilter}
@@ -136,7 +136,7 @@ export function LeadFormsListTab({
                           {form.niche_id}
                         </Badge>
                         <span
-                          className={`text-xs font-medium px-2 py-0.5 rounded-full ${
+                          className={`text-xs font-medium px-2 py-1 rounded-full ${
                             STATUS_BADGE_CLASSES[form.status] || STATUS_BADGE_CLASSES.archived
                           }`}
                         >

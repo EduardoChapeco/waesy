@@ -279,7 +279,7 @@ export function TravelerMemoriesFeedTab({
           <div
             className={
               post.media_items.length > 1
-                ? "flex gap-2 overflow-x-auto snap-x no-scrollbar px-4 pb-4"
+                ? "flex gap-2 overflow-x-auto snap-x no-scrollbar px-4 pb-4" /* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */
                 : "w-full"
             }
           >
@@ -370,7 +370,7 @@ export function TravelerMemoriesFeedTab({
         </div>
 
         {/* Seletor de template */}
-        <div className="flex gap-2 overflow-x-auto no-scrollbar py-1">
+        <div className="flex gap-2 overflow-x-auto no-scrollbar py-1"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
           {TEMPLATES.map((tpl) => {
             const Icon = tpl.icon;
             const active = templateType === tpl.id;
@@ -442,7 +442,7 @@ export function TravelerMemoriesFeedTab({
           </div>
 
           {mediaItems.length > 0 && (
-            <div className="flex gap-2 overflow-x-auto no-scrollbar py-1">
+            <div className="flex gap-2 overflow-x-auto no-scrollbar py-1"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
               {mediaItems.map((m, idx) => (
                 <div key={idx} className="relative size-20 rounded-xl overflow-hidden bg-muted shrink-0">
                   {m.type === "video" ? (
@@ -454,7 +454,7 @@ export function TravelerMemoriesFeedTab({
                     type="button"
                     aria-label="Remover mídia"
                     onClick={() => setMediaItems((prev) => prev.filter((_, i) => i !== idx))}
-                    className="absolute top-1 right-1 size-7 rounded-full bg-overlay text-primary-foreground text-xs font-bold flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    className="absolute top-1 right-1 size-11 rounded-full bg-overlay text-primary-foreground text-xs font-bold flex items-center justify-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     ×
                   </button>

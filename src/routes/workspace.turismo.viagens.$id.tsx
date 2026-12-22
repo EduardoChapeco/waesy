@@ -1727,7 +1727,7 @@ function WorkspaceTripDetailPage() {
               {aggregate.vouchers.length > 0 && (
                 <Button
                   type="button"
-                  variant="default"
+                      variant="outline"
                   onClick={async () => {
                     try {
                       await releaseTripVouchersToTraveler({ data: { tripId: trip.id } });
@@ -2993,7 +2993,7 @@ function WorkspaceTripDetailPage() {
               {aggregate.vouchers.length > 0 && (
                 <Button
                   type="button"
-                  variant="default"
+                      variant="outline"
                   onClick={async () => {
                     try {
                       await releaseTripVouchersToTraveler({ data: { tripId: trip.id } });

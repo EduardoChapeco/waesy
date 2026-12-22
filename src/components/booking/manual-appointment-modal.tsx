@@ -182,7 +182,7 @@ export function ManualAppointmentModal({
 
         <div className="space-y-4 py-2 text-xs">
           {/* Busca rápida no CRM (evita redigitar cliente recorrente) */}
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label htmlFor="manual-crm-search" className="text-xs font-bold text-foreground">
               Buscar Cliente Cadastrado (CRM)
             </Label>

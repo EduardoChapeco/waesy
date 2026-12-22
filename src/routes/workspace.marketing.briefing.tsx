@@ -429,7 +429,7 @@ export function BrandBriefingPage() {
           <div className="mt-3">
             <div className="h-2 bg-muted/50 rounded-full overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all duration-200 motion-reduce:transition-none ${scoreToneClass}`}
+                className={`h-full rounded-full transition-opacity duration-200 motion-reduce:transition-none ${scoreToneClass}`}
                 style={{ width: `${score}%` }}
               />
             </div>

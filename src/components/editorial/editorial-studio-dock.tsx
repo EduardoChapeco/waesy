@@ -213,7 +213,7 @@ export function EditorialTemplatesPanel({
       </div>
 
       {/* Filtro de nicho */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
         {NICHE_FILTER_OPTIONS.map((opt) => (
           <Button
             key={opt.id}
@@ -243,7 +243,7 @@ export function EditorialTemplatesPanel({
           <div className="flex justify-center">
             <div
               className="rounded-lg border border-border/70 overflow-hidden bg-background"
-              style={{ width: previewW, height: previewH }}
+              style={{ width: previewW, height: previewH }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
             >
               <div
                 style={{
@@ -313,7 +313,7 @@ export function EditorialTemplatesPanel({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-foreground truncate">{tpl.name}</p>
-                  <p className="text-2xs text-muted-foreground mt-0.5 line-clamp-2">
+                  <p className="text-2xs text-muted-foreground mt-1 line-clamp-2">
                     {tpl.description}
                   </p>
                 </div>
@@ -321,11 +321,11 @@ export function EditorialTemplatesPanel({
                   {tpl.niche}
                 </Badge>
               </div>
-              <div className="flex items-center gap-1.5 mt-2">
+              <div className="flex items-center gap-2 mt-2">
                 {tpl.supportedRatios.map((r) => (
                   <span
                     key={r}
-                    className="text-2xs font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
+                    className="text-2xs font-mono px-2 py-1 rounded bg-muted text-muted-foreground"
                   >
                     {r}
                   </span>
@@ -342,7 +342,7 @@ export function EditorialTemplatesPanel({
           aria-hidden="true"
           className="fixed -left-full -top-full pointer-events-none opacity-0"
         >
-          <div ref={hiddenRenderRef} style={{ width: renderWidth, height: renderHeight }}>
+          <div ref={hiddenRenderRef} style={{ width: renderWidth, height: renderHeight }}> {/* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */}
             <TemplateComponent data={templateData} />
           </div>
         </div>
@@ -422,7 +422,7 @@ export function EditorialArtPanel({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <Label className="text-xs font-semibold flex items-center gap-1.5">
+        <Label className="text-xs font-semibold flex items-center gap-2">
           <Palette className="size-3.5 text-primary" />
           <span>Tema Editorial</span>
         </Label>
@@ -431,14 +431,14 @@ export function EditorialArtPanel({
           variant="ghost"
           size="sm"
           onClick={handleSyncFromPost}
-          className="h-11 sm:h-9 px-2.5 rounded-lg text-2xs gap-1.5"
+          className="h-11 sm:h-9 px-3 rounded-lg text-2xs gap-2"
         >
           <RefreshCw className="size-3.5" />
           <span>Sincronizar texto</span>
         </Button>
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         {Object.values(CREATIVE_THEMES).map((theme) => (
           <Button
             key={theme.id}
@@ -455,7 +455,7 @@ export function EditorialArtPanel({
 
       <div className="space-y-2">
         <Label className="text-xs font-semibold">Arquétipo</Label>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {ARCHETYPE_OPTIONS.map((opt) => (
             <Button
               key={opt.id}
@@ -542,7 +542,7 @@ export function EditorialArtPanel({
         </div>
       </div>
 
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <div className="flex items-center justify-between text-xs">
           <Label htmlFor="editorial-art-overlay">Opacidade do fundo</Label>
           <span className="font-mono text-2xs text-muted-foreground tabular-nums">
@@ -605,7 +605,7 @@ export function EditorialArtPanel({
       >
         <div
           ref={artRef}
-          style={{ width: formatSpec.widthPx, height: formatSpec.heightPx }}
+          style={{ width: formatSpec.widthPx, height: formatSpec.heightPx }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
         >
           <CreativeArtboardRenderer
             archetype={archetype}

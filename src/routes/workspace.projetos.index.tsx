@@ -278,7 +278,7 @@ function WorkspaceProjectsSuperModulePage() {
                 <Clock className="size-4 text-primary" />
                 <h2 className="text-sm font-bold text-foreground">Próximas Tarefas</h2>
               </div>
-              <Button asChild variant="ghost" size="sm" className="h-9 text-xs font-semibold">
+              <Button asChild variant="ghost" size="sm" className="h-11 text-xs font-semibold">
                 <Link to="/workspace/tarefas">Ver todas</Link>
               </Button>
             </div>

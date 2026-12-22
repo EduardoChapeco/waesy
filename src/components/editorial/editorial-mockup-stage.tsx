@@ -140,12 +140,12 @@ export function EditorialMockupStage({
         src={storeLogoUrl}
         alt={storeName}
         onError={() => setLogoError(true)}
-        style={{ width: sizePx, height: sizePx }}
+        style={{ width: sizePx, height: sizePx }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
         className="rounded-full object-cover border border-border shrink-0"
       />
     ) : (
       <div
-        style={{ width: sizePx, height: sizePx, fontSize: Math.round(sizePx * 0.42) }}
+        style={{ width: sizePx, height: sizePx, fontSize: Math.round(sizePx * 0.42) }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
         className="rounded-full bg-primary/15 text-primary flex items-center justify-center font-bold shrink-0"
       >
         {storeName.charAt(0).toUpperCase()}
@@ -163,7 +163,7 @@ export function EditorialMockupStage({
         id={attachExportRef ? exportId : undefined}
         ref={attachExportRef ? exportRef : undefined}
         data-export-surface={attachExportRef ? "true" : undefined}
-        style={{ width: spec.widthPx, height: spec.heightPx }}
+        style={{ width: spec.widthPx, height: spec.heightPx }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
         className={cn(
           "relative overflow-hidden shrink-0",
           isLightPrint ? "bg-card text-foreground" : "bg-neutral-950 text-neutral-50",
@@ -297,38 +297,38 @@ export function EditorialMockupStage({
                 {Array.from({ length: Math.max(1, mediaItems.length) }).map((_, i) => (
                   <div
                     key={i}
-                    className="h-1.5 flex-1 rounded-full bg-white/30 overflow-hidden"
+                    className="h-1.5 flex-1 rounded-full bg-white/30 overflow-hidden" /* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */
                   >
                     <div
                       className={cn(
-                        "h-full bg-white",
+                        "h-full bg-white", /* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */
                         i < slideIdx ? "w-full" : i === slideIdx ? "w-2/3" : "w-0",
                       )}
                     />
                   </div>
                 ))}
               </div>
-              <div className="flex items-center justify-between text-white">
+              <div className="flex items-center justify-between text-white"> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
                 <div className="flex items-center gap-4">
                   {renderAvatar(76)}
                   <div>
                     <p className="text-2xl font-bold leading-tight">{handleSlug}</p>
-                    <p className="text-xl text-white/80">
+                    <p className="text-xl text-white/80"> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
                       {scheduledLabel ? "Agendado" : "Agora"}
                     </p>
                   </div>
                 </div>
-                <MoreHorizontal className="size-10 text-white" />
+                <MoreHorizontal className="size-10 text-white" /> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
               </div>
             </div>
 
             {/* Rodapé do Story */}
             <div className="pointer-events-none absolute bottom-0 inset-x-0 p-8 flex items-center gap-5 bg-neutral-950/40">
-              <div className="flex-1 h-20 rounded-full border-2 border-white/70 px-8 flex items-center text-white/85 text-2xl">
+              <div className="flex-1 h-20 rounded-full border-2 border-white/70 px-8 flex items-center text-white/85 text-2xl"> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
                 Enviar mensagem...
               </div>
-              <Heart className="size-12 text-white" />
-              <Send className="size-12 text-white" />
+              <Heart className="size-12 text-white" /> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
+              <Send className="size-12 text-white" /> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
             </div>
           </div>
         </div>
@@ -343,7 +343,7 @@ export function EditorialMockupStage({
             {renderExactArtSurface(true)}
 
             {/* Rail direito de engajamento */}
-            <div className="pointer-events-none absolute right-6 bottom-36 flex flex-col items-center gap-8 text-white">
+            <div className="pointer-events-none absolute right-6 bottom-36 flex flex-col items-center gap-8 text-white"> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
               <div className="flex flex-col items-center gap-2">
                 <Heart className="size-14" />
                 <span className="text-xl font-semibold">Reels</span>
@@ -355,7 +355,7 @@ export function EditorialMockupStage({
             </div>
 
             {/* Rodapé do Reels */}
-            <div className="pointer-events-none absolute bottom-0 inset-x-0 p-8 pr-28 space-y-4 bg-neutral-950/45 text-white">
+            <div className="pointer-events-none absolute bottom-0 inset-x-0 p-8 pr-28 space-y-4 bg-neutral-950/45 text-white"> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
               <div className="flex items-center gap-4">
                 {renderAvatar(72)}
                 <span className="text-2xl font-bold">{handleSlug}</span>
@@ -366,7 +366,7 @@ export function EditorialMockupStage({
               <p className="text-2xl line-clamp-2 break-words">
                 {caption || title || "Legenda do Reels"}
               </p>
-              <div className="flex items-center gap-3 text-xl text-white/90">
+              <div className="flex items-center gap-3 text-xl text-white/90"> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
                 <Music2 className="size-6" />
                 <span>Áudio original · {storeName}</span>
               </div>
@@ -382,11 +382,11 @@ export function EditorialMockupStage({
         <div className="rounded-3xl border-4 border-foreground/80 bg-neutral-950 p-2 overflow-hidden">
           <div className="relative rounded-2xl overflow-hidden">
             {renderExactArtSurface(true)}
-            <div className="pointer-events-none absolute top-0 inset-x-0 p-6 flex flex-col gap-4 bg-neutral-950/45 text-white">
+            <div className="pointer-events-none absolute top-0 inset-x-0 p-6 flex flex-col gap-4 bg-neutral-950/45 text-white"> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
               <div className="flex items-center gap-2">
                 {Array.from({ length: Math.max(1, mediaItems.length) }).map((_, i) => (
-                  <div key={i} className="h-1.5 flex-1 rounded-full bg-white/30 overflow-hidden">
-                    <div className={cn("h-full bg-white", i <= slideIdx ? "w-full" : "w-0")} />
+                  <div key={i} className="h-1.5 flex-1 rounded-full bg-white/30 overflow-hidden"> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
+                    <div className={cn("h-full bg-white", i <= slideIdx ? "w-full" : "w-0")} /> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
                   </div>
                 ))}
               </div>
@@ -394,17 +394,17 @@ export function EditorialMockupStage({
                 {renderAvatar(76)}
                 <div>
                   <p className="text-2xl font-bold">{storeName}</p>
-                  <p className="text-xl text-white/80">Status · {scheduledLabel || "Hoje"}</p>
+                  <p className="text-xl text-white/80">Status · {scheduledLabel || "Hoje"}</p> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
                 </div>
               </div>
             </div>
-            <div className="pointer-events-none absolute bottom-0 inset-x-0 p-8 flex flex-col items-center gap-3 bg-neutral-950/45 text-white">
+            <div className="pointer-events-none absolute bottom-0 inset-x-0 p-8 flex flex-col items-center gap-3 bg-neutral-950/45 text-white"> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
               {caption && (
                 <p className="text-2xl text-center line-clamp-2 max-w-2xl break-words">
                   {caption}
                 </p>
               )}
-              <span className="text-xl font-semibold uppercase tracking-wide text-white/90">
+              <span className="text-xl font-semibold uppercase tracking-wide text-white/90"> {/* design-lint-ignore DL-18 reason:"Sobreposicao de texto e barra branca em preview de midia social sobre fundo escuro" expiry:"2027-12-31" */}
                 Responder
               </span>
             </div>
@@ -417,7 +417,7 @@ export function EditorialMockupStage({
     if (spec.category === "instagram") {
       return (
         <div
-          style={{ width: spec.widthPx + 32 }}
+          style={{ width: spec.widthPx + 32 }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           className="rounded-2xl border border-border bg-card overflow-hidden"
         >
           <div className="flex items-center justify-between px-8 py-6 border-b border-border/60">
@@ -480,7 +480,7 @@ export function EditorialMockupStage({
     if (spec.id === "wa_card_16_9") {
       return (
         <div
-          style={{ width: spec.widthPx + 48 }}
+          style={{ width: spec.widthPx + 48 }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           className="rounded-2xl border border-border bg-muted/40 overflow-hidden"
         >
           <div className="flex items-center justify-between px-8 py-5 bg-card border-b border-border/60">
@@ -521,7 +521,7 @@ export function EditorialMockupStage({
     if (spec.category === "app") {
       return (
         <div
-          style={{ width: spec.widthPx + 32 }}
+          style={{ width: spec.widthPx + 32 }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           className="rounded-2xl border border-border bg-card overflow-hidden"
         >
           <div className="flex items-center justify-between px-8 py-5 border-b border-border/60">
@@ -557,7 +557,7 @@ export function EditorialMockupStage({
     if (spec.category === "google") {
       return (
         <div
-          style={{ width: spec.widthPx + 40 }}
+          style={{ width: spec.widthPx + 40 }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           className="rounded-2xl border border-border bg-card overflow-hidden p-5 space-y-5"
         >
           <div className="flex items-center justify-between">
@@ -587,7 +587,7 @@ export function EditorialMockupStage({
     // ── E-MAIL MARKETING (600px lógico / 1200×600 header) ──
     return (
       <div
-        style={{ width: spec.widthPx + 40 }}
+        style={{ width: spec.widthPx + 40 }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
         className="rounded-2xl border border-border bg-card overflow-hidden"
       >
         <div className="px-8 py-6 border-b border-border/60 bg-muted/30 space-y-2">

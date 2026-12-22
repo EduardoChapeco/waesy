@@ -1437,7 +1437,7 @@ function NovoOrcamentoTravelosPage({
  type="button"
  onClick={() => setItineraryEditorView("table")}
  className={cn(
- "px-3 h-9 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+ "px-3 h-11 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
  itineraryEditorView === "table" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground",
  )}
  >
@@ -1447,7 +1447,7 @@ function NovoOrcamentoTravelosPage({
  type="button"
  onClick={() => setItineraryEditorView("cards")}
  className={cn(
- "px-3 h-9 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+ "px-3 h-11 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
  itineraryEditorView === "cards" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground",
  )}
  >
@@ -1528,7 +1528,7 @@ function NovoOrcamentoTravelosPage({
  return next;
  })
  }
- className="size-8 rounded-lg"
+ className="size-11 rounded-lg"
  >
  ↑
  </Button>
@@ -1545,7 +1545,7 @@ function NovoOrcamentoTravelosPage({
  return next;
  })
  }
- className="size-8 rounded-lg"
+ className="size-11 rounded-lg"
  >
  ↓
  </Button>
@@ -1556,7 +1556,7 @@ function NovoOrcamentoTravelosPage({
  variant="ghost"
  size="icon"
  aria-label={`Remover Dia ${idx + 1}`}
- className="size-8 text-destructive hover:bg-destructive/10 rounded-lg"
+ className="size-11 text-destructive hover:bg-destructive/10 rounded-lg"
  >
  <Trash2 className="size-3.5" />
  </Button>

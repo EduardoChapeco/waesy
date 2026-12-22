@@ -228,13 +228,13 @@ export function EditorialChannelPreview({
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-2">
           <Button
             type="button"
             variant={showGuides ? "secondary" : "outline"}
             size="sm"
             onClick={() => setShowGuides((v) => !v)}
-            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-1.5"
+            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-2"
             aria-label={showGuides ? "Ocultar guias" : "Mostrar guias"}
           >
             {showGuides ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
@@ -246,7 +246,7 @@ export function EditorialChannelPreview({
             variant="outline"
             size="sm"
             onClick={handleCopyCaption}
-            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-1.5"
+            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-2"
             aria-label="Copiar legenda"
           >
             {copiedCaption ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
@@ -260,7 +260,7 @@ export function EditorialChannelPreview({
             onClick={handleExportPng}
             disabled={isExporting !== null || isVideoActive}
             title={isVideoActive ? "Exportação PNG indisponível para vídeo" : "Exportar PNG em proporção real"}
-            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-1.5"
+            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-2"
             aria-label="Exportar PNG"
           >
             {isExporting === "png" ? (
@@ -278,7 +278,7 @@ export function EditorialChannelPreview({
             onClick={handleExportPdf}
             disabled={isExporting !== null || isVideoActive}
             title={isVideoActive ? "Exportação PDF indisponível para vídeo" : "Exportar PDF"}
-            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-1.5"
+            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-2"
             aria-label="Exportar PDF"
           >
             {isExporting === "pdf" ? (
@@ -306,7 +306,7 @@ export function EditorialChannelPreview({
               size="sm"
               onClick={() => handleCategorySelect(tab.id)}
               className={cn(
-                "h-11 sm:h-9 px-3 rounded-lg text-xs font-medium gap-1.5",
+                "h-11 sm:h-9 px-3 rounded-lg text-xs font-medium gap-2",
                 isSelected && "text-foreground font-semibold",
               )}
             >
@@ -330,7 +330,7 @@ export function EditorialChannelPreview({
                 variant={selected ? "default" : "outline"}
                 size="sm"
                 onClick={() => setFormat(fmt.id)}
-                className="h-11 sm:h-8 px-2.5 rounded-md text-2xs font-semibold"
+                className="h-11 sm:h-8 px-3 rounded-md text-2xs font-semibold"
               >
                 {fmt.shortLabel}
               </Button>
@@ -356,8 +356,8 @@ export function EditorialChannelPreview({
 
       {/* Controles físicos de substrato e faca de corte (apenas em Impressão) */}
       {activeCategory === "print" && (
-        <div className="rounded-lg border border-border/70 bg-card p-2.5 space-y-2 shrink-0">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="rounded-lg border border-border/70 bg-card p-3 space-y-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             {PRINT_SUBSTRATES.map((sub) => (
               <Button
                 key={sub.id}
@@ -365,13 +365,13 @@ export function EditorialChannelPreview({
                 variant={substrateId === sub.id ? "secondary" : "outline"}
                 size="sm"
                 onClick={() => setSubstrateId(sub.id)}
-                className="h-11 sm:h-8 px-2.5 rounded-md text-2xs"
+                className="h-11 sm:h-8 px-3 rounded-md text-2xs"
               >
                 {sub.label}
               </Button>
             ))}
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <span className="text-2xs text-muted-foreground mr-1">Corte:</span>
             {CUT_SHAPE_OPTIONS.map((shape) => {
               const activeShape = cutShape ?? activeSpec.defaultCutShape ?? "rect";
@@ -382,7 +382,7 @@ export function EditorialChannelPreview({
                   variant={activeShape === shape.id ? "secondary" : "ghost"}
                   size="sm"
                   onClick={() => setCutShape(shape.id)}
-                  className="h-11 sm:h-8 px-2.5 rounded-md text-2xs"
+                  className="h-11 sm:h-8 px-3 rounded-md text-2xs"
                 >
                   {shape.label}
                 </Button>

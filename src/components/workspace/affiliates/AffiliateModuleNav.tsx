@@ -67,7 +67,7 @@ export function AffiliateModuleNav({ activeTabOverride }: { activeTabOverride?: 
   return (
     <nav
       aria-label="Submódulos de Afiliados e Parceiros"
-      className="flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar rounded-lg border border-border/70 bg-muted/40 p-1 w-full"
+      className="flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar rounded-lg border border-border/70 bg-muted/40 p-1 w-full" /* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */
     >
       {AFFILIATE_MODULE_ITEMS.map((item) => {
         const Icon = item.icon;

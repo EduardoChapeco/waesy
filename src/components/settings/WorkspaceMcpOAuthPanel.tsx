@@ -160,7 +160,7 @@ export function WorkspaceMcpOAuthPanel() {
             <h4 className="text-sm font-bold text-foreground">Nova Chave MCP com Escopos Mínimos</h4>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label htmlFor="mcp-key-name" className="text-xs">Nome da integração</Label>
             <Input
               id="mcp-key-name"
@@ -173,7 +173,7 @@ export function WorkspaceMcpOAuthPanel() {
 
           <div className="space-y-2">
             <Label className="text-xs">Escopos permitidos ({selectedScopes.length})</Label>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {overview.scopeCatalog.map((item) => {
                 const active = selectedScopes.includes(item.scope);
                 const disabledWrite = Boolean(item.write && !overview.allowWriteTools);
@@ -209,7 +209,7 @@ export function WorkspaceMcpOAuthPanel() {
                   setCopiedKey(true);
                   setTimeout(() => setCopiedKey(false), 2000);
                 }}
-                className="h-11 px-3 rounded-lg text-xs gap-1.5 shrink-0"
+                className="h-11 px-3 rounded-lg text-xs gap-2 shrink-0"
               >
                 {copiedKey ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
                 <span>Copiar</span>
@@ -238,7 +238,7 @@ export function WorkspaceMcpOAuthPanel() {
         ) : (
           <div className="divide-y divide-border/50">
             {overview.oauthSessions.map((s: any) => (
-              <div key={s.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+              <div key={s.id} className="py-2 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
                   <p className="font-mono font-semibold text-foreground truncate">{s.client_id}</p>
                   <p className="text-2xs text-muted-foreground truncate">
@@ -250,7 +250,7 @@ export function WorkspaceMcpOAuthPanel() {
                   variant="outline"
                   size="sm"
                   onClick={() => void handleRevoke("oauth_token", s.id)}
-                  className="h-11 px-3 rounded-lg text-xs text-destructive gap-1.5 shrink-0"
+                  className="h-11 px-3 rounded-lg text-xs text-destructive gap-2 shrink-0"
                 >
                   <Trash2 className="size-3.5" />
                   <span>Revogar</span>
@@ -260,7 +260,7 @@ export function WorkspaceMcpOAuthPanel() {
             {overview.apiKeys
               .filter((k: any) => k.is_active)
               .map((k: any) => (
-                <div key={k.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                <div key={k.id} className="py-2 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
                     <p className="font-semibold text-foreground truncate">
                       {k.name} <span className="font-mono text-muted-foreground">({k.key_prefix}...)</span>
@@ -274,7 +274,7 @@ export function WorkspaceMcpOAuthPanel() {
                     variant="outline"
                     size="sm"
                     onClick={() => void handleRevoke("api_key", k.id)}
-                    className="h-11 px-3 rounded-lg text-xs text-destructive gap-1.5 shrink-0"
+                    className="h-11 px-3 rounded-lg text-xs text-destructive gap-2 shrink-0"
                   >
                     <Trash2 className="size-3.5" />
                     <span>Revogar</span>

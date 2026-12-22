@@ -93,7 +93,7 @@ export function FormLivePreview({ state, storeName }: FormLivePreviewProps) {
 
       <div className="p-4 rounded-xl bg-muted/30 flex justify-center">
         <div
-          className={`w-full bg-background rounded-2xl border border-border/60 p-4 sm:p-5 space-y-4 transition-all ${
+          className={`w-full bg-background rounded-2xl border border-border/60 p-4 sm:p-5 space-y-4 transition-colors ${
             device === "mobile" ? "max-w-sm" : "max-w-2xl"
           }`}
         >

@@ -159,7 +159,7 @@ export function TravelMenuB2cConfigPanel() {
           disabled={isLoading}
           className="h-11 min-h-11 px-4 gap-2 self-start sm:self-auto focus-visible:ring-2"
         >
-          <RefreshCw className={`size-4 ${isLoading ? "animate-spin" : ""}`} aria-hidden="true" />
+          <RefreshCw className={`size-4 ${isLoading ? "animate-spin motion-reduce:animate-none" : ""}`} aria-hidden="true" />
           Recarregar
         </Button>
       </div>
@@ -179,7 +179,7 @@ export function TravelMenuB2cConfigPanel() {
           className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"
         >
           <div className="flex items-start gap-2">
-            <AlertCircle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <AlertCircle className="size-4 shrink-0 mt-1" aria-hidden="true" />
             <span>{loadError}</span>
           </div>
           <Button
@@ -197,7 +197,7 @@ export function TravelMenuB2cConfigPanel() {
             htmlFor="travelmenu-enabled-switch"
             className="flex min-h-11 items-center justify-between gap-4 border-b border-border pb-3 cursor-pointer"
           >
-            <div className="space-y-0.5">
+            <div className="space-y-1">
               <span className="text-sm font-semibold text-foreground block">
                 Ativar consulta server-side
               </span>
@@ -271,7 +271,7 @@ export function TravelMenuB2cConfigPanel() {
               role="alert"
               className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive"
             >
-              <AlertCircle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <AlertCircle className="size-4 shrink-0 mt-1" aria-hidden="true" />
               <span>{saveError}</span>
             </div>
           )}
@@ -283,7 +283,7 @@ export function TravelMenuB2cConfigPanel() {
               className="h-11 min-h-11 px-5 gap-2 focus-visible:ring-2"
             >
               {isSaving ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
               ) : (
                 <Save className="size-4" aria-hidden="true" />
               )}
@@ -369,7 +369,7 @@ export function TravelMenuB2cConfigPanel() {
                 className="h-11 min-h-11 w-full px-4 gap-2 focus-visible:ring-2"
               >
                 {isQuoting ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 ) : (
                   <Search className="size-4" aria-hidden="true" />
                 )}
@@ -391,7 +391,7 @@ export function TravelMenuB2cConfigPanel() {
             role="alert"
             className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive"
           >
-            <AlertCircle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+            <AlertCircle className="size-4 shrink-0 mt-1" aria-hidden="true" />
             <span>{quoteError}</span>
           </div>
         )}

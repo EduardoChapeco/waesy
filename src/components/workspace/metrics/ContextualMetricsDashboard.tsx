@@ -195,7 +195,7 @@ export function ContextualMetricsDashboard({
             variant="outline"
             size="sm"
             onClick={handleExportCsv}
-            className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-xl text-xs font-semibold gap-1.5"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-xl text-xs font-semibold gap-2"
           >
             <Download className="size-3.5" />
             <span>CSV</span>

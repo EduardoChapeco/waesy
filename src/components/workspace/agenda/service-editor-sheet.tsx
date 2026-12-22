@@ -390,23 +390,23 @@ export function ServiceEditorSheet({
               <TabsTrigger value="operacao" className="rounded-md font-semibold text-xs shrink-0">
                 Preço & Domicílio
               </TabsTrigger>
-              <TabsTrigger value="equipe" className="rounded-md font-semibold text-xs gap-1.5 shrink-0">
+              <TabsTrigger value="equipe" className="rounded-md font-semibold text-xs gap-2 shrink-0">
                 <Users className="size-3.5" aria-hidden="true" />
                 Equipe ({form.resource_ids.length})
               </TabsTrigger>
-              <TabsTrigger value="insumos" className="rounded-md font-semibold text-xs gap-1.5 shrink-0">
+              <TabsTrigger value="insumos" className="rounded-md font-semibold text-xs gap-2 shrink-0">
                 <Boxes className="size-3.5" aria-hidden="true" />
                 Composto ({materials.length})
               </TabsTrigger>
-              <TabsTrigger value="adicionais" className="rounded-md font-semibold text-xs gap-1.5 shrink-0">
+              <TabsTrigger value="adicionais" className="rounded-md font-semibold text-xs gap-2 shrink-0">
                 <PackagePlus className="size-3.5" aria-hidden="true" />
                 Adicionais ({form.addons.length + form.linked_product_ids.length})
               </TabsTrigger>
-              <TabsTrigger value="protecao" className="rounded-md font-semibold text-xs gap-1.5 shrink-0">
+              <TabsTrigger value="protecao" className="rounded-md font-semibold text-xs gap-2 shrink-0">
                 <ShieldCheck className="size-3.5" aria-hidden="true" />
                 Contrato & Garantia
               </TabsTrigger>
-              <TabsTrigger value="canais" className="rounded-md font-semibold text-xs gap-1.5 shrink-0">
+              <TabsTrigger value="canais" className="rounded-md font-semibold text-xs gap-2 shrink-0">
                 <Globe className="size-3.5" aria-hidden="true" />
                 Canais & SEO
               </TabsTrigger>
@@ -534,10 +534,10 @@ export function ServiceEditorSheet({
                 {form.included_items.length > 0 && (
                   <div className="flex flex-wrap gap-2 pt-1">
                     {form.included_items.map((item) => (
-                      <Badge key={item} variant="secondary" className="gap-1.5 py-1 px-2.5 text-xs font-medium">
+                      <Badge key={item} variant="secondary" className="gap-2 py-1 px-3 text-xs font-medium">
                         <Check className="size-3 text-success shrink-0" />
                         <span>{item}</span>
-                        <button type="button" onClick={() => removeChip("included_items", item)} aria-label={`Remover ${item}`} className="ml-0.5 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
+                        <button type="button" onClick={() => removeChip("included_items", item)} aria-label={`Remover ${item}`} className="ml-1 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
                           <X className="size-3" />
                         </button>
                       </Badge>
@@ -570,9 +570,9 @@ export function ServiceEditorSheet({
                   </Button>
                 </div>
                 {form.tags.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
+                  <div className="flex flex-wrap gap-2 pt-1">
                     {form.tags.map((tag) => (
-                      <Badge key={tag} variant="outline" className="gap-1.5 py-1 px-2.5 text-xs">
+                      <Badge key={tag} variant="outline" className="gap-2 py-1 px-3 text-xs">
                         <span>{tag}</span>
                         <button type="button" onClick={() => removeChip("tags", tag)} aria-label={`Remover tag ${tag}`} className="hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded">
                           <X className="size-3" />
@@ -626,7 +626,7 @@ export function ServiceEditorSheet({
                             type="button"
                             onClick={() => onFormChange((prev) => ({ ...prev, gallery_urls: prev.gallery_urls.filter((u) => u !== url) }))}
                             aria-label="Remover foto da galeria"
-                            className="absolute top-1 right-1 size-8 rounded-full bg-background/90 text-foreground flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="absolute top-1 right-1 size-11 rounded-full bg-background/90 text-foreground flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <X className="size-3.5" />
                           </button>
@@ -637,7 +637,7 @@ export function ServiceEditorSheet({
                 </div>
 
                 <div className="space-y-2 pt-2">
-                  <Label htmlFor="service-video-url" className="text-xs font-bold text-foreground inline-flex items-center gap-1.5">
+                  <Label htmlFor="service-video-url" className="text-xs font-bold text-foreground inline-flex items-center gap-2">
                     <Video className="size-3.5 text-primary" aria-hidden="true" />
                     Vídeo Demonstrativo (URL opcional)
                   </Label>
@@ -705,7 +705,7 @@ export function ServiceEditorSheet({
                 </label>
                 {form.requires_deposit && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       <Label className="text-xs font-semibold">Sinal Fixo (R$)</Label>
                       <CurrencyField
                         value={form.deposit_cents ?? 0}
@@ -713,7 +713,7 @@ export function ServiceEditorSheet({
                         className="h-11 min-h-11 text-xs font-mono rounded-lg focus-visible:ring-2"
                       />
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       <Label htmlFor="deposit-percent" className="text-xs font-semibold">Ou Percentual (%)</Label>
                       <Input
                         id="deposit-percent"
@@ -787,7 +787,7 @@ export function ServiceEditorSheet({
                   {form.modality === "at_home" && <Badge variant="default" className="text-xs">Ativo</Badge>}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Taxa Fixa (R$)</Label>
                     <CurrencyField
                       value={form.travel_fee_cents}
@@ -795,7 +795,7 @@ export function ServiceEditorSheet({
                       className="h-11 min-h-11 text-xs font-mono rounded-lg focus-visible:ring-2"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label className="text-xs font-semibold">Adicional por km (R$)</Label>
                     <CurrencyField
                       value={form.travel_fee_per_km_cents}
@@ -803,7 +803,7 @@ export function ServiceEditorSheet({
                       className="h-11 min-h-11 text-xs font-mono rounded-lg focus-visible:ring-2"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="space-y-2">
                     <Label htmlFor="travel-radius" className="text-xs font-semibold">Raio Máximo (km)</Label>
                     <Input
                       id="travel-radius"
@@ -817,7 +817,7 @@ export function ServiceEditorSheet({
                     />
                   </div>
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Label htmlFor="home-service-notes" className="text-xs font-semibold">Instruções de Acesso / Local</Label>
                   <Input
                     id="home-service-notes"
@@ -882,7 +882,7 @@ export function ServiceEditorSheet({
               ) : (
                 <div className="rounded-lg border border-border divide-y divide-border overflow-hidden">
                   {resources.map((res) => (
-                    <label key={res.id} className="flex items-center justify-between gap-3 px-3 py-2.5 hover:bg-muted/30 cursor-pointer min-h-11">
+                    <label key={res.id} className="flex items-center justify-between gap-3 px-3 py-2 hover:bg-muted/30 cursor-pointer min-h-11">
                       <div className="flex items-center gap-3 min-w-0">
                         <Checkbox checked={form.resource_ids.includes(res.id)} onCheckedChange={() => toggleResource(res.id)} aria-label={`Vincular ${res.name}`} />
                         <span className="text-xs font-semibold text-foreground break-words">{res.name}</span>
@@ -913,7 +913,7 @@ export function ServiceEditorSheet({
                 </div>
                 <div>
                   <span className="text-xs text-muted-foreground font-semibold block">Margem</span>
-                  <Badge variant="secondary" className="font-mono tabular-nums text-xs mt-0.5">{marginPct}%</Badge>
+                  <Badge variant="secondary" className="font-mono tabular-nums text-xs mt-1">{marginPct}%</Badge>
                 </div>
               </div>
 
@@ -1122,7 +1122,7 @@ export function ServiceEditorSheet({
                           type="button"
                           onClick={() => toggleLinkedProduct(prod.id)}
                           className={cn(
-                            "inline-flex items-center gap-1.5 min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            "inline-flex items-center gap-2 min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                             active ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:text-foreground",
                           )}
                         >
@@ -1143,7 +1143,7 @@ export function ServiceEditorSheet({
                   <FileSignature className="size-4 text-primary" aria-hidden="true" />
                   <h4 className="text-xs font-bold text-foreground">Contrato & Termo de Consentimento</h4>
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Label className="text-xs font-semibold">Modelo de Contrato Vinculado</Label>
                   <Select
                     value={form.contract_template_id || "none"}
@@ -1182,11 +1182,11 @@ export function ServiceEditorSheet({
                 </label>
                 {form.warranty_enabled && (
                   <div className="space-y-3">
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       <Label htmlFor="warranty-days" className="text-xs font-semibold">Prazo de Garantia (dias)</Label>
                       <Input id="warranty-days" type="number" min={1} max={3650} value={form.warranty_days ?? ""} onChange={(e) => onFormChange((prev) => ({ ...prev, warranty_days: e.target.value ? Math.max(0, Number(e.target.value)) : null }))} placeholder="Ex: 90" className="h-11 min-h-11 text-base sm:text-sm font-mono rounded-lg focus-visible:ring-2" />
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="space-y-2">
                       <Label htmlFor="warranty-terms" className="text-xs font-semibold">Termos da Garantia</Label>
                       <Textarea id="warranty-terms" rows={2} value={form.warranty_terms} onChange={(e) => onFormChange((prev) => ({ ...prev, warranty_terms: e.target.value }))} placeholder="Descreva cobertura, exclusões e prazo de acionamento." className="rounded-lg text-base sm:text-sm resize-none focus-visible:ring-2" />
                     </div>
@@ -1220,9 +1220,9 @@ export function ServiceEditorSheet({
                     <Button type="button" variant="outline" onClick={() => addChip("pre_service_checklist", newPreCheck, setNewPreCheck)} className="h-11 min-h-11 px-3 text-xs shrink-0 focus-visible:ring-2"><Plus className="size-4" /></Button>
                   </div>
                   {form.pre_service_checklist.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-2">
                       {form.pre_service_checklist.map((item) => (
-                        <Badge key={item} variant="secondary" className="gap-1.5 text-xs">
+                        <Badge key={item} variant="secondary" className="gap-2 text-xs">
                           {item}
                           <button type="button" onClick={() => removeChip("pre_service_checklist", item)} aria-label={`Remover ${item}`} className="rounded-sm hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" /></button>
                         </Badge>
@@ -1238,9 +1238,9 @@ export function ServiceEditorSheet({
                     <Button type="button" variant="outline" onClick={() => addChip("post_service_checklist", newPostCheck, setNewPostCheck)} className="h-11 min-h-11 px-3 text-xs shrink-0 focus-visible:ring-2"><Plus className="size-4" /></Button>
                   </div>
                   {form.post_service_checklist.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-2">
                       {form.post_service_checklist.map((item) => (
-                        <Badge key={item} variant="secondary" className="gap-1.5 text-xs">
+                        <Badge key={item} variant="secondary" className="gap-2 text-xs">
                           {item}
                           <button type="button" onClick={() => removeChip("post_service_checklist", item)} aria-label={`Remover ${item}`} className="rounded-sm hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" /></button>
                         </Badge>
@@ -1251,15 +1251,15 @@ export function ServiceEditorSheet({
               </div>
 
               <div className="space-y-3 border-t border-border pt-4">
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Label htmlFor="return-cycle" className="text-xs font-bold text-foreground">Ciclo de Retorno Recomendado (dias)</Label>
                   <Input id="return-cycle" type="number" min={0} max={730} value={form.return_cycle_days ?? ""} onChange={(e) => onFormChange((prev) => ({ ...prev, return_cycle_days: e.target.value ? Math.max(0, Number(e.target.value)) : null }))} placeholder="Ex: 30" className="h-11 min-h-11 text-base sm:text-sm font-mono rounded-lg sm:w-44 focus-visible:ring-2" />
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Label htmlFor="pre-care" className="text-xs font-bold text-foreground">Orientações Pré/Pós-Atendimento</Label>
                   <Textarea id="pre-care" rows={2} value={form.guidelines} onChange={(e) => onFormChange((prev) => ({ ...prev, guidelines: e.target.value }))} placeholder="Ex: Chegar com 5 minutos de antecedência..." className="rounded-lg text-base sm:text-sm resize-none focus-visible:ring-2" />
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Label htmlFor="cancel-policy" className="text-xs font-bold text-foreground">Política de Cancelamento e Pontualidade</Label>
                   <Textarea id="cancel-policy" rows={2} value={form.cancellation_policy} onChange={(e) => onFormChange((prev) => ({ ...prev, cancellation_policy: e.target.value }))} placeholder="Ex: Reagendamento sem custo até 2h antes." className="rounded-lg text-base sm:text-sm resize-none focus-visible:ring-2" />
                 </div>
@@ -1293,11 +1293,11 @@ export function ServiceEditorSheet({
               </div>
 
               <div className="space-y-3 border-t border-border pt-4">
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Label htmlFor="seo-title" className="text-xs font-bold text-foreground">Título SEO</Label>
                   <Input id="seo-title" maxLength={70} value={form.seo_title} onChange={(e) => onFormChange((prev) => ({ ...prev, seo_title: e.target.value }))} placeholder={form.title || "Título exibido no Google"} className="h-11 min-h-11 text-base sm:text-sm rounded-lg focus-visible:ring-2" />
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   <Label htmlFor="seo-desc" className="text-xs font-bold text-foreground">Descrição SEO</Label>
                   <Textarea id="seo-desc" maxLength={160} rows={2} value={form.seo_description} onChange={(e) => onFormChange((prev) => ({ ...prev, seo_description: e.target.value }))} placeholder={form.description || "Resumo exibido nos resultados de busca"} className="rounded-lg text-base sm:text-sm resize-none focus-visible:ring-2" />
                 </div>

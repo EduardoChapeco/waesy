@@ -306,8 +306,8 @@ export function LiveCompanyPreview({
                       <img src={logoUrl} alt={name || "Logo"} className="size-full object-cover" />
                     ) : (
                       <span
-                        className="size-full flex items-center justify-center text-sm font-bold text-primary-foreground"
-                        style={{ backgroundColor: effectivePrimary }}
+                        className="size-full flex items-center justify-center text-sm font-bold text-primary-foreground waesy-dyn-bg"
+                        style={{ "--dyn-bg": effectivePrimary } as React.CSSProperties}
                       >
                         {name ? name.charAt(0).toUpperCase() : (brandName ? brandName.charAt(0).toUpperCase() : "W")}
                       </span>
@@ -418,8 +418,8 @@ export function LiveCompanyPreview({
                           </p>
                         </div>
                         <div
-                          className="h-10 px-4 rounded-xl inline-flex items-center justify-center text-xs font-semibold text-primary-foreground"
-                          style={{ backgroundColor: effectivePrimary }}
+                          className="h-10 px-4 rounded-xl inline-flex items-center justify-center text-xs font-semibold text-primary-foreground waesy-dyn-bg"
+                          style={{ "--dyn-bg": effectivePrimary } as React.CSSProperties}
                         >
                           {heroCtaText}
                         </div>
@@ -449,8 +449,8 @@ export function LiveCompanyPreview({
                                   </p>
                                 </div>
                                 <span
-                                  className="text-xs font-mono font-semibold shrink-0"
-                                  style={{ color: effectivePrimary }}
+                                  className="text-xs font-mono font-semibold shrink-0 waesy-dyn-fg"
+                                  style={{ "--dyn-fg": effectivePrimary } as React.CSSProperties}
                                 >
                                   {prod.price_cents > 0
                                     ? (prod.price_cents / 100).toLocaleString("pt-BR", {
@@ -467,7 +467,7 @@ export function LiveCompanyPreview({
                             {displaySections.slice(0, 3).map((sec, idx) => (
                               <div
                                 key={`sec-prev-${idx}`}
-                                className="px-3 py-2.5 rounded-xl bg-muted/25 flex items-center justify-between gap-2"
+                                className="px-3 py-2 rounded-xl bg-muted/25 flex items-center justify-between gap-2"
                               >
                                 <div className="flex items-center gap-2 min-w-0">
                                   {sec.section_type === "specialist_team_grid" ? (
@@ -499,7 +499,7 @@ export function LiveCompanyPreview({
                     </div>
 
                     {/* Barra Inferior Real de Abas do App Próprio */}
-                    <div className="px-3 py-2.5 bg-background border-t border-border/60 grid grid-cols-4 gap-1 text-2xs font-semibold text-muted-foreground">
+                    <div className="px-3 py-2 bg-background border-t border-border/60 grid grid-cols-4 gap-1 text-2xs font-semibold text-muted-foreground"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
                       {defaultTabs.map((tab, idx) => (
                         <span
                           key={tab.id}

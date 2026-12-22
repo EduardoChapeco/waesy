@@ -69,7 +69,7 @@ export function LeadFormBuilder({
           <h3 className="text-base font-semibold text-foreground">
             {state.id ? "Editar Formulário" : "Novo Formulário de Captura"}
           </h3>
-          <p className="text-xs text-muted-foreground mt-0.5">
+          <p className="text-xs text-muted-foreground mt-1">
             {state.fields.length} campo(s) configurado(s) • Status: {state.status === "active" ? "Ativo" : state.status === "paused" ? "Pausado" : "Arquivado"}
           </p>
         </div>
@@ -92,7 +92,7 @@ export function LeadFormBuilder({
       </div>
 
       {/* Sub-abas lógicas do Form Studio */}
-      <div className="overflow-x-auto pb-1">
+      <div className="overflow-x-auto pb-1"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
         <SegmentedControl
           size="sm"
           value={section}

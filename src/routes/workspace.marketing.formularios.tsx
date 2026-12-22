@@ -467,7 +467,7 @@ function WorkspaceLeadFormsPage() {
       </div>
 
       {/* Navegação de Abas Unificadas */}
-      <div className="overflow-x-auto pb-1">
+      <div className="overflow-x-auto pb-1"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
         <SegmentedControl
           size="default"
           value={activeTab}

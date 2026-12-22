@@ -582,7 +582,7 @@ function WorkspaceProjectDetailHubPage() {
                     variant="ghost"
                     aria-label={`Remover ${m.full_name}`}
                     onClick={() => removeMemberMutation.mutate(m.profile_id)}
-                    className="size-11 sm:size-9 text-destructive"
+                    className="size-11 sm:size-11 text-destructive"
                   >
                     <Trash2 className="size-4" />
                   </Button>
@@ -700,7 +700,7 @@ function WorkspaceProjectDetailHubPage() {
                       variant="ghost"
                       aria-label={`Excluir ${e.description}`}
                       onClick={() => deleteBudgetMutation.mutate(e.id)}
-                      className="size-11 sm:size-9 text-destructive"
+                      className="size-11 sm:size-11 text-destructive"
                     >
                       <Trash2 className="size-4" />
                     </Button>

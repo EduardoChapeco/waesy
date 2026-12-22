@@ -242,7 +242,7 @@ export function TaskCardCoverPicker({
           )}
         >
           {hasImage && activeImageUrl && (
-            <div className="relative w-full aspect-[21/9] bg-muted overflow-hidden">
+            <div className="relative w-full aspect-banner-hero bg-muted overflow-hidden">
               <img src={activeImageUrl} alt="Prévia da capa" className="w-full h-full object-cover" />
               {activeColor !== "none" && (
                 <div className={cn("absolute inset-x-0 bottom-0 h-1.5", CARD_COLOR_PRESETS[activeColor].headerBarClass)} />
@@ -391,7 +391,7 @@ export function TaskCardCoverPicker({
                 setPendingCropSrc(activeImageUrl);
                 setCropOpen(true);
               }}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-medium gap-1.5 cursor-pointer shrink-0"
+              className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-medium gap-2 cursor-pointer shrink-0"
               title="Reajustar recorte da capa"
             >
               <Crop className="size-3.5" />
@@ -440,7 +440,7 @@ export function TaskCardCoverPicker({
         <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
           Ícone / Selo do Card
         </span>
-        <div className="grid grid-cols-6 gap-1.5">
+        <div className="grid grid-cols-6 gap-2"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
           {KANBAN_ICON_PRESETS.map((preset) => {
             const IconComp = ICON_COMPONENTS[preset.token];
             const isSelected = activeIconToken === preset.token;
@@ -454,7 +454,7 @@ export function TaskCardCoverPicker({
                 aria-label={`Ícone ${preset.label}`}
                 aria-pressed={isSelected}
                 className={cn(
-                  "h-10 sm:h-8 rounded-lg border flex items-center justify-center transition-transform cursor-pointer hover:scale-105 motion-reduce:hover:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "h-11 sm:h-11 rounded-lg border flex items-center justify-center transition-transform cursor-pointer hover:scale-105 motion-reduce:hover:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isSelected
                     ? "border-primary bg-primary/10 text-primary"
                     : "border-border/60 bg-background text-muted-foreground hover:text-foreground",

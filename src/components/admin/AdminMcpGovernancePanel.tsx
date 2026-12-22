@@ -144,7 +144,7 @@ export function AdminMcpGovernancePanel() {
       {/* Kill-Switches Globais + Endpoint Exclusivo Admin */}
       <div className="rounded-xl border border-border bg-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             <ShieldAlert className="size-5 text-destructive shrink-0" />
             <div>
               <h3 className="text-sm font-bold text-foreground">Governança MCP & Kill-Switches</h3>
@@ -159,7 +159,7 @@ export function AdminMcpGovernancePanel() {
               variant="outline"
               size="sm"
               onClick={() => void loadState()}
-              className="h-11 px-3 rounded-lg text-xs gap-1.5"
+              className="h-11 px-3 rounded-lg text-xs gap-2"
             >
               <RefreshCw className="size-3.5" />
               <span>Atualizar</span>
@@ -169,7 +169,7 @@ export function AdminMcpGovernancePanel() {
               size="sm"
               disabled={savingKey === "global"}
               onClick={() => void handleSaveGlobal()}
-              className="h-11 px-4 rounded-lg text-xs font-semibold gap-1.5"
+              className="h-11 px-4 rounded-lg text-xs font-semibold gap-2"
             >
               <Save className="size-3.5" />
               <span>Salvar Controles</span>
@@ -293,7 +293,7 @@ export function AdminMcpGovernancePanel() {
                   variant="outline"
                   disabled={savingKey === `plan:${plan.planTier}`}
                   onClick={() => void handleSavePlan(plan)}
-                  className="h-11 px-4 rounded-lg text-xs font-semibold gap-1.5"
+                  className="h-11 px-4 rounded-lg text-xs font-semibold gap-2"
                 >
                   <Save className="size-3.5" />
                   <span>Salvar</span>
@@ -383,7 +383,7 @@ export function AdminMcpGovernancePanel() {
         ) : (
           <div className="divide-y divide-border/50">
             {sessions.map((s) => (
-              <div key={s.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+              <div key={s.id} className="py-2 flex items-center justify-between gap-3 text-xs">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-semibold text-foreground">{s.client_id}</span>
@@ -404,7 +404,7 @@ export function AdminMcpGovernancePanel() {
                   size="sm"
                   disabled={savingKey === `revoke:${s.id}`}
                   onClick={() => void handleRevokeSession(s.id)}
-                  className="h-11 px-3 rounded-lg text-xs text-destructive gap-1.5 shrink-0"
+                  className="h-11 px-3 rounded-lg text-xs text-destructive gap-2 shrink-0"
                 >
                   <Trash2 className="size-3.5" />
                   <span>Revogar</span>

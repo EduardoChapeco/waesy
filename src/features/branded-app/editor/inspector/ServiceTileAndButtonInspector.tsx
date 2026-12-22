@@ -632,7 +632,7 @@ export function GlobalButtonsThemeEditor({
           /* design-lint-ignore DL-05 reason:"Live preview of user-configured primary button style" expiry:"2030-01-01" */
           style={getPreviewStyle(theme.buttons.primary, true)}
           className={cn(
-            "h-10 px-3 text-xs font-bold truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "h-11 px-3 text-xs font-bold truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             role === "primary" && "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
           )}
         >
@@ -646,7 +646,7 @@ export function GlobalButtonsThemeEditor({
           /* design-lint-ignore DL-05 reason:"Live preview of user-configured secondary button style" expiry:"2030-01-01" */
           style={getPreviewStyle(theme.buttons.secondary, false)}
           className={cn(
-            "h-10 px-3 text-xs font-bold truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "h-11 px-3 text-xs font-bold truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             role === "secondary" && "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
           )}
         >

@@ -154,11 +154,11 @@ function ClinicalRecordDrawer({
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="flex-1 flex flex-col min-h-0 pt-3">
         <TabsList className="grid grid-cols-2 w-full">
-          <TabsTrigger value="records" className="h-10 text-xs font-semibold gap-1.5">
+          <TabsTrigger value="records" className="h-10 text-xs font-semibold gap-2">
             <Camera className="size-3.5" aria-hidden="true" />
             <span>Anamnese & Fotos ({records.length})</span>
           </TabsTrigger>
-          <TabsTrigger value="formula" className="h-10 text-xs font-semibold gap-1.5">
+          <TabsTrigger value="formula" className="h-10 text-xs font-semibold gap-2">
             <FlaskConical className="size-3.5" aria-hidden="true" />
             <span>Fórmula & Retorno</span>
           </TabsTrigger>
@@ -189,7 +189,7 @@ function ClinicalRecordDrawer({
                     <div className="grid grid-cols-2 gap-2 pt-2">
                       {r.attachments.map((att: any, idx: number) => (
                         <div key={`${r.id}_att_${idx}`} className="rounded-lg overflow-hidden bg-background">
-                          <div className="aspect-[4/3] w-full overflow-hidden bg-muted">
+                          <div className="aspect-banner-classic w-full overflow-hidden bg-muted">
                             <img
                               src={att.url}
                               alt={att.caption || att.label || "Foto clínica"}
@@ -204,7 +204,7 @@ function ClinicalRecordDrawer({
                     </div>
                   )}
                   {r.consent_signer_name && (
-                    <div className="flex items-center gap-1.5 text-2xs text-success pt-1">
+                    <div className="flex items-center gap-2 text-2xs text-success pt-1">
                       <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
                       <span>Termo de consentimento assinado por {r.consent_signer_name}</span>
                     </div>
@@ -717,7 +717,7 @@ function AdminAppointmentsPage() {
          type="button"
          onClick={() => setSearchQuery("")}
          aria-label="Limpar busca"
-         className="absolute right-1 top-1/2 -translate-y-1/2 size-9 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+         className="absolute right-1 top-1/2 -translate-y-1/2 size-11 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
        >
          <X className="size-4" />
        </button>
@@ -769,7 +769,7 @@ function AdminAppointmentsPage() {
      className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-warning/30 bg-warning/10 p-4 text-xs"
    >
      <div className="flex items-start gap-2 text-warning-strong">
-       <AlertTriangle className="size-4 shrink-0 mt-0.5" aria-hidden="true" />
+       <AlertTriangle className="size-4 shrink-0 mt-1" aria-hidden="true" />
        <div>
          <p className="font-bold">
            {pastUnresolvedAppointments.length} atendimento(s) vencido(s) aguardando fechamento
@@ -877,7 +877,7 @@ function AdminAppointmentsPage() {
                             asChild
                             variant="outline"
                             size="sm"
-                            className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-1.5"
+                            className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-2"
                           >
                             <a href={waUrl} target="_blank" rel="noopener noreferrer">
                               <MessageCircle className="size-3.5 text-success" aria-hidden="true" />
@@ -889,7 +889,7 @@ function AdminAppointmentsPage() {
                           type="button"
                           size="sm"
                           onClick={() => setIsManualModalOpen(true)}
-                          className="h-11 min-h-11 sm:h-9 px-3 text-xs font-bold gap-1.5 focus-visible:ring-2"
+                          className="h-11 min-h-11 sm:h-9 px-3 text-xs font-bold gap-2 focus-visible:ring-2"
                         >
                           <Plus className="size-3.5" aria-hidden="true" />
                           <span>Agendar Retorno</span>
@@ -930,13 +930,13 @@ function AdminAppointmentsPage() {
             </Button>
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5 text-center text-2xs font-bold uppercase text-muted-foreground">
+          <div className="grid grid-cols-7 gap-2 text-center text-2xs font-bold uppercase text-muted-foreground"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
             {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((wd) => (
               <div key={wd} className="py-1">{wd}</div>
             ))}
           </div>
 
-          <div className="grid grid-cols-7 gap-1.5">
+          <div className="grid grid-cols-7 gap-2"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
             {Array.from({ length: startOfMonth(selectedDate).getDay() }).map((_, i) => (
               <div key={`pad_${i}`} className="min-h-20 rounded-lg bg-muted/20" />
             ))}
@@ -1319,7 +1319,7 @@ function AdminAppointmentsPage() {
        <span className="text-xs uppercase font-bold tracking-wider">
          {format(d, "EEE", { locale: ptBR })}
        </span>
-       <span className="text-sm font-black mt-0.5 font-mono tabular-nums">
+       <span className="text-sm font-black mt-1 font-mono tabular-nums">
          {format(d, "dd")}
        </span>
        {count > 0 ? (
@@ -1491,7 +1491,7 @@ function AdminAppointmentsPage() {
    {apptTitle}
  </button>
  {appt.pass_id && (
- <span className="inline-flex items-center gap-1 px-2 py-0.5 mt-1 rounded text-xs font-bold bg-primary/10 text-primary">
+ <span className="inline-flex items-center gap-1 px-2 py-1 mt-1 rounded text-xs font-bold bg-primary/10 text-primary">
  <Ticket className="size-3" />
  Sessão #{appt.session_number || 1}
  </span>
@@ -1529,7 +1529,7 @@ function AdminAppointmentsPage() {
  >
    {appt.guest_name || "Cliente"}
  </button>
- <div className="flex items-center gap-0.5">
+ <div className="flex items-center gap-1">
  {appt.guest_phone && (
  <a
  href={`https://api.whatsapp.com/send?phone=${appt.guest_phone.replace(/\D/g, "")}&text=${encodeURIComponent(

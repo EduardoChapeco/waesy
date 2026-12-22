@@ -192,7 +192,7 @@ function McpOAuthAuthorizePage() {
                         active ? "border-primary bg-primary/5" : "border-border bg-background hover:bg-muted/40",
                       )}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
                         <Store className="size-4 text-primary shrink-0" />
                         <div className="min-w-0">
                           <p className="text-xs font-semibold text-foreground truncate">{st.name}</p>
@@ -215,7 +215,7 @@ function McpOAuthAuthorizePage() {
           <p className="text-xs font-semibold text-foreground">
             Permissões concedidas ({selectedScopes.length})
           </p>
-          <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+          <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
             {context.availableScopes.map((item: { scope: string; label: string; write?: boolean }) => {
               const checked = selectedScopes.includes(item.scope);
               return (

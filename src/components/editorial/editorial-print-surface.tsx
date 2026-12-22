@@ -35,7 +35,7 @@ const SUBSTRATE_STYLE: Record<PrintSubstrateId, React.CSSProperties> = {
     // design-lint-ignore DL-01 reason:"Cor fisica simulada do papel couche brilho para preview de impressao" expiry:"2030-01-01"
     backgroundColor: "#ffffff",
     backgroundImage:
-      "linear-gradient(125deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0.02) 38%, rgba(255,255,255,0.28) 54%, rgba(255,255,255,0) 72%)",
+      "linear-gradient(125deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0.02) 38%, rgba(255,255,255,0.28) 54%, rgba(255,255,255,0) 72%)", /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
   },
   offset_natural: {
     // design-lint-ignore DL-01 reason:"Cor fisica simulada do papel offset natural para preview de impressao" expiry:"2030-01-01"
@@ -53,13 +53,13 @@ const SUBSTRATE_STYLE: Record<PrintSubstrateId, React.CSSProperties> = {
     // design-lint-ignore DL-01 reason:"Cor fisica simulada do adesivo vinil branco para preview de impressao" expiry:"2030-01-01"
     backgroundColor: "#fdfdfe",
     backgroundImage:
-      "linear-gradient(135deg, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0.04) 42%, rgba(255,255,255,0.3) 56%, rgba(255,255,255,0) 74%)",
+      "linear-gradient(135deg, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0.04) 42%, rgba(255,255,255,0.3) 56%, rgba(255,255,255,0) 74%)", /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
   },
   vinyl_clear: {
     // design-lint-ignore DL-01 reason:"Padrao quadriculado de transparencia simulando liner de adesivo transparente" expiry:"2030-01-01"
     backgroundColor: "transparent",
     backgroundImage:
-      "repeating-conic-gradient(rgba(148,163,184,0.22) 0% 25%, rgba(255,255,255,0.12) 0% 50%)",
+      "repeating-conic-gradient(rgba(148,163,184,0.22) 0% 25%, rgba(255,255,255,0.12) 0% 50%)", /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
     backgroundSize: "32px 32px",
   },
 };
@@ -114,38 +114,38 @@ export function EditorialPrintSurface({
           {/* Superior esquerdo */}
           <span
             className="absolute bg-foreground/70"
-            style={{ top: bleed, left: 0, width: Math.max(10, bleed - 6), height: 2 }}
+            style={{ top: bleed, left: 0, width: Math.max(10, bleed - 6), height: 2 }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           />
           <span
             className="absolute bg-foreground/70"
-            style={{ left: bleed, top: 0, width: 2, height: Math.max(10, bleed - 6) }}
+            style={{ left: bleed, top: 0, width: 2, height: Math.max(10, bleed - 6) }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           />
           {/* Superior direito */}
           <span
             className="absolute bg-foreground/70"
-            style={{ top: bleed, right: 0, width: Math.max(10, bleed - 6), height: 2 }}
+            style={{ top: bleed, right: 0, width: Math.max(10, bleed - 6), height: 2 }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           />
           <span
             className="absolute bg-foreground/70"
-            style={{ right: bleed, top: 0, width: 2, height: Math.max(10, bleed - 6) }}
+            style={{ right: bleed, top: 0, width: 2, height: Math.max(10, bleed - 6) }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           />
           {/* Inferior esquerdo */}
           <span
             className="absolute bg-foreground/70"
-            style={{ bottom: bleed, left: 0, width: Math.max(10, bleed - 6), height: 2 }}
+            style={{ bottom: bleed, left: 0, width: Math.max(10, bleed - 6), height: 2 }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           />
           <span
             className="absolute bg-foreground/70"
-            style={{ left: bleed, bottom: 0, width: 2, height: Math.max(10, bleed - 6) }}
+            style={{ left: bleed, bottom: 0, width: 2, height: Math.max(10, bleed - 6) }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           />
           {/* Inferior direito */}
           <span
             className="absolute bg-foreground/70"
-            style={{ bottom: bleed, right: 0, width: Math.max(10, bleed - 6), height: 2 }}
+            style={{ bottom: bleed, right: 0, width: Math.max(10, bleed - 6), height: 2 }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           />
           <span
             className="absolute bg-foreground/70"
-            style={{ right: bleed, bottom: 0, width: 2, height: Math.max(10, bleed - 6) }}
+            style={{ right: bleed, bottom: 0, width: 2, height: Math.max(10, bleed - 6) }} /* design-lint-ignore DL-05 reason:"Dimensao geometrica dinamica em pixels de palco ou marcas de sangria de impressao" expiry:"2027-12-31" */
           />
         </div>
       )}
@@ -153,7 +153,7 @@ export function EditorialPrintSurface({
       {/* Borda de adesivo / liner */}
       <div
         className={cn(
-          "relative overflow-hidden transition-all duration-200",
+          "relative overflow-hidden transition-colors duration-200",
           cutRadiusClass,
           substrate.isAdhesive && "ring-2 ring-border",
         )}
@@ -205,7 +205,7 @@ export function EditorialPrintSurface({
               style={{
                 // design-lint-ignore DL-01 reason:"Reflexo especular sutil de papel brilho e vinil" expiry:"2030-01-01"
                 backgroundImage:
-                  "linear-gradient(125deg, rgba(255,255,255,0.4) 0%, rgba(255,255,255,0) 34%, rgba(255,255,255,0.22) 52%, rgba(255,255,255,0) 68%)",
+                  "linear-gradient(125deg, rgba(255,255,255,0.4) 0%, rgba(255,255,255,0) 34%, rgba(255,255,255,0.22) 52%, rgba(255,255,255,0) 68%)", /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
               }}
               aria-hidden="true"
             />

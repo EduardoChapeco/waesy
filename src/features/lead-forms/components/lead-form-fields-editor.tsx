@@ -309,7 +309,7 @@ export function LeadFormFieldsEditor({ fields, onChange }: LeadFormFieldsEditorP
                         ];
                         updateField(field.clientId, { options: nextOpts });
                       }}
-                      className="h-9 text-xs text-primary px-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      className="h-11 text-xs text-primary px-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       + Adicionar Opção
                     </Button>

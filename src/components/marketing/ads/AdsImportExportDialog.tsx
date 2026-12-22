@@ -101,7 +101,7 @@ export function AdsImportExportDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-xl max-h-dvh overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-base font-bold">Exportar e Importar Campanhas</DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">

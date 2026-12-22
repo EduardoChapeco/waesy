@@ -149,7 +149,7 @@ function ConfigParceirosPage() {
       />
 
       <div className="rounded-lg border border-border/60 bg-muted/30 px-4 py-3 flex items-start gap-3 text-xs text-muted-foreground">
-        <ShieldCheck className="size-4 text-primary shrink-0 mt-0.5" />
+        <ShieldCheck className="size-4 text-primary shrink-0 mt-1" />
         <p>
           O escritório convidado recebe um link de cadastro autenticado. Somente quem acessar com o e-mail e senha autorizados poderá visualizar DRE, XMLs e liquidações desta empresa.
         </p>
