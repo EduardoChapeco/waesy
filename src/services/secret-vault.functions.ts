@@ -131,9 +131,9 @@ export const listConfiguredSecrets = createServerFn({ method: "GET" }).handler(a
  );
 
  if (storeId) {
-  query = query.or(`owner_id.eq.${identity.id},store_id.eq.${storeId}`);
+  query = query.or(`store_id.eq.${storeId},and(store_id.is.null,owner_id.eq.${identity.id})`);
  } else {
-  query = query.eq("owner_id", identity.id);
+  query = query.is("store_id", null).eq("owner_id", identity.id);
  }
 
  const { data, error } = await query.order("created_at", { ascending: false });
@@ -363,11 +363,11 @@ export async function getActiveSecretForProvider(
         query = query.eq("is_active", true);
       }
       if (storeId && ownerId && typeof query?.or === "function") {
-        query = query.or(`store_id.eq.${storeId},owner_id.eq.${ownerId}`);
+        query = query.or(`store_id.eq.${storeId},and(store_id.is.null,owner_id.eq.${ownerId})`);
       } else if (storeId && typeof query?.eq === "function") {
         query = query.eq("store_id", storeId);
       } else if (ownerId && typeof query?.eq === "function") {
-        query = query.eq("owner_id", ownerId);
+        query = typeof query?.is === "function" ? query.is("store_id", null).eq("owner_id", ownerId) : query.eq("owner_id", ownerId);
       }
       if (typeof query?.order === "function") {
         query = query.order("created_at", { ascending: false });
@@ -511,11 +511,11 @@ export async function getBatchActiveSecretsForProviders(
           query = query.in("provider", uniqueProviders);
           if (typeof query?.eq === "function") query = query.eq("is_active", true);
           if (storeId && ownerId && typeof query?.or === "function") {
-            query = query.or(`store_id.eq.${storeId},owner_id.eq.${ownerId}`);
+            query = query.or(`store_id.eq.${storeId},and(store_id.is.null,owner_id.eq.${ownerId})`);
           } else if (storeId && typeof query?.eq === "function") {
             query = query.eq("store_id", storeId);
           } else if (ownerId && typeof query?.eq === "function") {
-            query = query.eq("owner_id", ownerId);
+            query = typeof query?.is === "function" ? query.is("store_id", null).eq("owner_id", ownerId) : query.eq("owner_id", ownerId);
           }
           if (typeof query?.order === "function") {
             query = query.order("created_at", { ascending: false });

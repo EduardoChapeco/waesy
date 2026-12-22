@@ -215,11 +215,11 @@ export const queryMemory = createServerFn({ method: "POST" })
     // Filtro estrito de isolamento por dono (Fase E: Provar isolamento cross-tenant)
     if (identity?.id && identity?.store_id) {
       query = query.or(
-        `owner_user_id.eq.${identity.id},owner_store_id.eq.${identity.store_id},layer_type.eq.niche${input.sessionId ? `,session_id.eq.${input.sessionId}` : ""}`
+        `owner_store_id.eq.${identity.store_id},and(owner_store_id.is.null,owner_user_id.eq.${identity.id}),layer_type.eq.niche${input.sessionId ? `,session_id.eq.${input.sessionId}` : ""}`
       );
     } else if (identity?.id) {
       query = query.or(
-        `owner_user_id.eq.${identity.id},layer_type.eq.niche${input.sessionId ? `,session_id.eq.${input.sessionId}` : ""}`
+        `and(owner_store_id.is.null,owner_user_id.eq.${identity.id}),layer_type.eq.niche${input.sessionId ? `,session_id.eq.${input.sessionId}` : ""}`
       );
     } else if (input.sessionId) {
       query = query.or(`session_id.eq.${input.sessionId},layer_type.eq.niche`);

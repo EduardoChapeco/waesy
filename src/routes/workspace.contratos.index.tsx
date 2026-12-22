@@ -81,6 +81,8 @@ import { WorkspaceCanonicalToolbar, type WorkspaceToolbarTab } from "@/component
 import { ErrorState } from "@/components/state/states";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/workspace/workspace-dashboard-sheet";
+import { useWorkspaceStore } from "@/components/workspace/workspace-store-context";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 
 export const Route = createFileRoute("/workspace/contratos/")({
   validateSearch: (search: Record<string, unknown>): { tab?: string; folderId?: string } => ({
@@ -91,14 +93,17 @@ export const Route = createFileRoute("/workspace/contratos/")({
         : undefined,
   }),
   head: () => ({ meta: [{ title: "Contratos | Workspace Waesy" }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
+      const storeId = store?.id || null;
       const contracts = await listContracts();
-      return { contracts, loadError: null as string | null };
+      return { contracts, storeId, loadError: null as string | null };
     } catch (err: any) {
       console.error("[loader:workspace.contratos.index] Unhandled error:", err);
       return {
         contracts: null,
+        storeId: null as string | null,
         loadError: err?.message || "Não foi possível carregar a listagem de contratos.",
       };
     }
@@ -107,6 +112,7 @@ export const Route = createFileRoute("/workspace/contratos/")({
 });
 
 const CATEGORY_LABELS: Record<string, string> = {
+  tourism: "Turismo & Viagens",
   tourism_package: "Turismo & Viagens",
   real_estate_rental: "Imóveis & Locação",
   real_estate_sale: "Imóveis & Venda",
@@ -128,28 +134,33 @@ const CATEGORY_LABELS: Record<string, string> = {
 function ContractsDashboard() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { contracts: initialContracts, loadError } = ((Route.useLoaderData?.() as any) || {});
+  const activeStore = useWorkspaceStore<{ id?: string }>();
+  const { contracts: initialContracts, storeId: loaderStoreId, loadError } = ((Route.useLoaderData?.() as any) || {});
+  const scopedStoreId = activeStore?.id || loaderStoreId || "none";
 
   const { data: contracts = [], isLoading: isLoadingContracts, isError, refetch } = useQuery({
-    queryKey: ["contracts-list"],
+    queryKey: ["contracts-list", scopedStoreId],
     queryFn: () => listContracts(),
-    initialData: Array.isArray(initialContracts) ? initialContracts : undefined,
+    initialData:
+      Array.isArray(initialContracts) && (!activeStore?.id || activeStore.id === loaderStoreId)
+        ? initialContracts
+        : undefined,
   });
 
   const { data: foldersData, refetch: refetchFolders } = useQuery({
-    queryKey: ["contracts-vault-folders"],
+    queryKey: ["contracts-vault-folders", scopedStoreId],
     queryFn: () => listContractFolders(),
     staleTime: 30_000,
   });
 
   const { data: teamSigStatuses = [] } = useQuery({
-    queryKey: ["team-signature-statuses"],
+    queryKey: ["team-signature-statuses", scopedStoreId],
     queryFn: () => listTeamSignatureStatuses(),
     staleTime: 60_000,
   });
 
   const { data: userSigProfile } = useQuery({
-    queryKey: ["contract-user-signature-profile"],
+    queryKey: ["contract-user-signature-profile", scopedStoreId],
     queryFn: () => getUserSignatureProfile(),
     staleTime: 60_000,
   });

@@ -3904,9 +3904,9 @@ export const listStoreBusinessClassifieds = createServerFn({ method: "GET" }).ha
   let query = supabase.from("classifieds").select("*").order("created_at", { ascending: false });
 
   if (identity.store_id) {
-    query = query.or(`store_id.eq.${identity.store_id},author_profile_id.eq.${identity.id}`);
+    query = query.or(`store_id.eq.${identity.store_id},and(store_id.is.null,author_profile_id.eq.${identity.id})`);
   } else {
-    query = query.eq("author_profile_id", identity.id);
+    query = query.is("store_id", null).eq("author_profile_id", identity.id);
   }
 
   const { data, error } = await query;
@@ -3931,9 +3931,9 @@ export const listStoreAllNdaSignatures = createServerFn({ method: "GET" }).handl
   const supabase = getServerClient();
   let adsQuery = supabase.from("classifieds").select("id, title");
   if (identity.store_id) {
-    adsQuery = adsQuery.or(`store_id.eq.${identity.store_id},author_profile_id.eq.${identity.id}`);
+    adsQuery = adsQuery.or(`store_id.eq.${identity.store_id},and(store_id.is.null,author_profile_id.eq.${identity.id})`);
   } else {
-    adsQuery = adsQuery.eq("author_profile_id", identity.id);
+    adsQuery = adsQuery.is("store_id", null).eq("author_profile_id", identity.id);
   }
 
   const { data: ads, error: adsErr } = await adsQuery;
@@ -3983,9 +3983,9 @@ export const listStoreDonations = createServerFn({ method: "GET" }).handler(asyn
   let query = supabase.from("classifieds").select("*").order("created_at", { ascending: false });
 
   if (identity.store_id) {
-    query = query.or(`store_id.eq.${identity.store_id},author_profile_id.eq.${identity.id}`);
+    query = query.or(`store_id.eq.${identity.store_id},and(store_id.is.null,author_profile_id.eq.${identity.id})`);
   } else {
-    query = query.eq("author_profile_id", identity.id);
+    query = query.is("store_id", null).eq("author_profile_id", identity.id);
   }
 
   const { data, error } = await query;

@@ -434,11 +434,11 @@ export const listCopilotHierarchy = createServerFn({ method: "GET" })
       .order("updated_at", { ascending: false });
 
     if (targetStoreId) {
-      foldersQuery = foldersQuery.or(`user_id.eq.${identity.id},store_id.eq.${targetStoreId}`);
-      projectsQuery = projectsQuery.or(`user_id.eq.${identity.id},store_id.eq.${targetStoreId}`);
+      foldersQuery = foldersQuery.or(`store_id.eq.${targetStoreId},and(store_id.is.null,user_id.eq.${identity.id})`);
+      projectsQuery = projectsQuery.or(`store_id.eq.${targetStoreId},and(store_id.is.null,user_id.eq.${identity.id})`);
     } else {
-      foldersQuery = foldersQuery.eq("user_id", identity.id);
-      projectsQuery = projectsQuery.eq("user_id", identity.id);
+      foldersQuery = foldersQuery.is("store_id", null).eq("user_id", identity.id);
+      projectsQuery = projectsQuery.is("store_id", null).eq("user_id", identity.id);
     }
 
     const [{ data: folders, error: folderErr }, { data: projects, error: projErr }] = await Promise.all([

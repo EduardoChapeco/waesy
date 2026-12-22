@@ -1186,9 +1186,9 @@ export const listUnifiedBuilderDocumentsFn = createServerFn({ method: "GET" }).h
       .limit(50);
 
     if (hasSafeStoreUuid && hasSafeAuthorUuid) {
-      builderQuery = builderQuery.or(`author_profile_id.eq.${identity.id},store_id.eq.${storeId}`);
+      builderQuery = builderQuery.or(`store_id.eq.${storeId},and(store_id.is.null,author_profile_id.eq.${identity.id})`);
     } else {
-      builderQuery = builderQuery.eq("author_profile_id", identity.id);
+      builderQuery = builderQuery.is("store_id", null).eq("author_profile_id", identity.id);
     }
 
     const expQuery = hasSafeStoreUuid

@@ -7,16 +7,20 @@ import { Badge } from "@/components/ui/badge";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { listStoreAllNdaSignatures } from "@/services/classifieds.functions";
+import { useWorkspaceStore } from "@/components/workspace/workspace-store-context";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 
 export const Route = createFileRoute("/workspace/captacao/ndas")({
   head: () => ({ meta: [{ title: "Auditoria de NDAs Assinados | Workspace Waesy" }] }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
+      const storeId = store?.id || null;
       const ndas = await listStoreAllNdaSignatures().catch(() => []);
-      return { ndas: ndas || [] };
+      return { ndas: ndas || [], storeId };
     } catch (err) {
       console.warn("[workspace.captacao.ndas] Loader fallback:", err);
-      return { ndas: [] };
+      return { ndas: [], storeId: null as string | null };
     }
   },
   component: WorkspaceCaptacaoNdasPage,
@@ -24,13 +28,16 @@ export const Route = createFileRoute("/workspace/captacao/ndas")({
 
 function WorkspaceCaptacaoNdasPage() {
   const loaderData = Route.useLoaderData();
+  const activeStore = useWorkspaceStore<{ id?: string }>();
+  const scopedStoreId = activeStore?.id || loaderData.storeId || "none";
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState("");
 
   const { data: ndas = loaderData.ndas, isLoading, isError, refetch } = useQuery({
-    queryKey: ["workspace", "nda-signatures-all"],
+    queryKey: ["workspace", "nda-signatures-all", scopedStoreId],
     queryFn: () => listStoreAllNdaSignatures(),
-    initialData: loaderData.ndas,
+    initialData:
+      !activeStore?.id || activeStore.id === loaderData.storeId ? loaderData.ndas : undefined,
   });
 
   const filteredNdas = useMemo(() => {

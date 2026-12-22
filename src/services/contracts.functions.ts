@@ -1724,8 +1724,8 @@ export const listContracts = createServerFn({ method: "GET" }).handler(async () 
           (identity as any).memberships.some((m: any) => m.store_id === identity.store_id))));
 
   const accessFilter = hasVerifiedStoreScope
-    ? `creator_id.eq.${identity.id},store_id.eq.${identity.store_id},metadata->>store_id.eq.${identity.store_id}`
-    : `creator_id.eq.${identity.id}`;
+    ? `store_id.eq.${identity.store_id},and(store_id.is.null,metadata->>store_id.eq.${identity.store_id})`
+    : `and(store_id.is.null,creator_id.eq.${identity.id})`;
 
   const { data, error } = await supabase
     .from("contracts")
@@ -1773,8 +1773,8 @@ export const getContractById = createServerFn({ method: "GET" })
             (identity as any).memberships.some((m: any) => m.store_id === identity.store_id))));
 
     const accessFilter = hasVerifiedStoreScope
-      ? `creator_id.eq.${identity.id},store_id.eq.${identity.store_id},metadata->>store_id.eq.${identity.store_id}`
-      : `creator_id.eq.${identity.id}`;
+      ? `store_id.eq.${identity.store_id},and(store_id.is.null,metadata->>store_id.eq.${identity.store_id})`
+      : `and(store_id.is.null,creator_id.eq.${identity.id})`;
 
     const { data: contract } = await supabase
       .from("contracts")
@@ -1830,8 +1830,9 @@ export const getContractById = createServerFn({ method: "GET" })
 
     if (
       legacyTravelContract &&
-      (legacyTravelContract.created_by_profile_id === identity.id ||
-        (identity.store_id && legacyTravelContract.store_id === identity.store_id))
+      (hasVerifiedStoreScope
+        ? legacyTravelContract.store_id === identity.store_id
+        : !legacyTravelContract.store_id && legacyTravelContract.created_by_profile_id === identity.id)
     ) {
       const compiledLegacy = compileContractDocument({
         title: legacyTravelContract.contract_title || "Contrato de Viagem",
@@ -3116,7 +3117,14 @@ export const listContractTemplates = createServerFn({ method: "GET" })
 
     try {
       const supabase = getServerClient();
+      const identity = await getIdentity().catch(() => null);
       let dbQuery = supabase.from("contract_templates").select("*");
+
+      if (identity?.store_id) {
+        dbQuery = dbQuery.or(`store_id.is.null,store_id.eq.${identity.store_id}`);
+      } else {
+        dbQuery = dbQuery.is("store_id", null);
+      }
 
       if (category) {
         dbQuery = dbQuery.eq("category", category);
