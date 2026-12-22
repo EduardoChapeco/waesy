@@ -314,7 +314,7 @@ export default function WorkspaceDashboardPage() {
           to: "/workspace/agenda",
         },
         {
-          label: "Faltas (No-Shows)",
+          label: "Faltas",
           value: String(nicheMetrics.noShowsTodayCount ?? 0),
           sub: "Hoje",
           to: "/workspace/agenda",
@@ -635,7 +635,7 @@ export default function WorkspaceDashboardPage() {
             <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
               {formatMoney(perf?.grossRevenueCents ?? 0)}
             </div>
-            <div className="flex items-center justify-between gap-2 text-2xs font-mono tabular-nums text-muted-foreground">
+            <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums text-muted-foreground">
               <span>
                 {perf?.comparisonLabel || "Anterior"}: {formatMoney(perf?.prevGrossRevenueCents ?? 0)}
               </span>
@@ -666,7 +666,7 @@ export default function WorkspaceDashboardPage() {
             <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
               {formatMoney(perf?.netRevenueCents ?? 0)}
             </div>
-            <div className="text-2xs font-mono tabular-nums text-muted-foreground">
+            <div className="text-xs font-mono tabular-nums text-muted-foreground">
               {perf?.comparisonLabel || "Anterior"}: {formatMoney(perf?.prevNetRevenueCents ?? 0)}
             </div>
           </div>
@@ -679,7 +679,7 @@ export default function WorkspaceDashboardPage() {
             <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
               {perf?.completedCount ?? 0}
             </div>
-            <div className="flex items-center justify-between gap-2 text-2xs font-mono tabular-nums text-muted-foreground">
+            <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums text-muted-foreground">
               <span>
                 {perf?.comparisonLabel || "Anterior"}: {perf?.prevCompletedCount ?? 0}
               </span>
@@ -705,7 +705,7 @@ export default function WorkspaceDashboardPage() {
             <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
               {formatMoney(perf?.averageTicketCents ?? 0)}
             </div>
-            <div className="text-2xs font-mono tabular-nums text-muted-foreground">
+            <div className="text-xs font-mono tabular-nums text-muted-foreground">
               {perf?.comparisonLabel || "Anterior"}: {formatMoney(perf?.prevAverageTicketCents ?? 0)}
             </div>
           </div>
@@ -723,18 +723,19 @@ export default function WorkspaceDashboardPage() {
                 {formatMoney(perf?.cancelledLossCents ?? 0)}
               </span>
             </div>
-            <div className="text-2xs font-mono tabular-nums text-muted-foreground">
+            <div className="text-xs font-mono tabular-nums text-muted-foreground">
               {nicheConfig.kpiLabels.cancellationLossSub} ({perf?.cancellationRatePct ?? 0}%)
             </div>
           </div>
         </div>
       </div>
 
-      {/* ── 4. Bloco Analítico: Evolução de Vendas (8 cols) + Saúde Operacional (4 cols) ── */}
+      {/* ── 4. Bloco Analítico: Evolução do Período (8 cols) + Resumo Operacional (4 cols) ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <div className="lg:col-span-8 min-w-0">
           <DashboardSalesChart
             series={salesSeries}
+            title={nicheConfig.kpiLabels.chartTitle}
             revenueLabel={nicheConfig.kpiLabels.grossRevenue}
             netLabel={nicheConfig.kpiLabels.netRevenue}
             volumeLabel={nicheConfig.kpiLabels.volume}
@@ -747,7 +748,7 @@ export default function WorkspaceDashboardPage() {
             <div className="flex items-center justify-between pb-3 border-b border-border/40">
               <div className="flex items-center gap-2">
                 <Activity className="size-4 text-muted-foreground" />
-                <h2 className="text-sm font-bold text-foreground">Saúde Operacional</h2>
+                <h2 className="text-sm font-bold text-foreground">{nicheConfig.kpiLabels.summaryTitle}</h2>
               </div>
               <Link
                 to={nicheConfig.ordersDestination as any}
@@ -780,7 +781,7 @@ export default function WorkspaceDashboardPage() {
               </div>
 
               <div className="flex items-center justify-between text-xs">
-                <span className="text-muted-foreground">Em andamento / fila</span>
+                <span className="text-muted-foreground">{nicheConfig.kpiLabels.inProgressLabel}</span>
                 <span className="font-mono tabular-nums font-semibold text-foreground">
                   {(ordersBreakdown?.needsSeparation ?? 0) + (ordersBreakdown?.shippedOrReady ?? 0)}
                 </span>
@@ -798,7 +799,7 @@ export default function WorkspaceDashboardPage() {
               {dashboardMetrics?.financialSummary && (
                 <div className="pt-2 border-t border-border/40 space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Lucro líquido (Livro-Caixa)</span>
+                    <span className="text-muted-foreground">Resultado do caixa</span>
                     <span
                       className={`font-mono tabular-nums font-bold ${
                         dashboardMetrics.financialSummary.netProfitCents >= 0
@@ -809,7 +810,7 @@ export default function WorkspaceDashboardPage() {
                       {formatMoney(dashboardMetrics.financialSummary.netProfitCents)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between text-2xs text-muted-foreground font-mono tabular-nums">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground font-mono tabular-nums">
                     <span>Entradas: {formatMoney(dashboardMetrics.financialSummary.totalIncomeCents)}</span>
                     <span>Despesas: {formatMoney(dashboardMetrics.financialSummary.totalExpenseCents)}</span>
                   </div>
@@ -818,7 +819,7 @@ export default function WorkspaceDashboardPage() {
 
               {dashboardMetrics?.catalogSummary && (
                 <div className="flex items-center justify-between text-xs pt-2 border-t border-border/40">
-                  <span className="text-muted-foreground">Catálogo ativo</span>
+                  <span className="text-muted-foreground">{nicheConfig.kpiLabels.catalogActiveLabel}</span>
                   <span className="font-mono tabular-nums font-semibold text-foreground">
                     {dashboardMetrics.catalogSummary.activeProductsCount}/{dashboardMetrics.catalogSummary.totalProductsCount}
                     {dashboardMetrics.catalogSummary.outOfStockCount > 0
@@ -837,7 +838,7 @@ export default function WorkspaceDashboardPage() {
                 <p className="text-xs font-semibold text-foreground">
                   Ativação da loja ({setupProgress}%)
                 </p>
-                <p className="text-2xs text-muted-foreground truncate">
+                <p className="text-xs text-muted-foreground truncate">
                   Próximo: {pendingSetupSteps[0]?.label}
                 </p>
               </div>

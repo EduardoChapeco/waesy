@@ -158,7 +158,15 @@ function computeDeltaPct(current: number, previous: number): number | null {
   return Math.round(((current - previous) / previous) * 100);
 }
 
-const WEEKDAY_SHORT_PT = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const WEEKDAY_LAST_PT = [
+  "Dom. passado",
+  "Seg. passada",
+  "Ter. passada",
+  "Qua. passada",
+  "Qui. passada",
+  "Sex. passada",
+  "Sáb. passado",
+];
 
 function resolvePeriodWindows(
   period: DashboardPeriod,
@@ -197,7 +205,7 @@ function resolvePeriodWindows(
       currentEnd: now,
       prevStart,
       prevEnd,
-      comparisonLabel: `Último(a) ${WEEKDAY_SHORT_PT[now.getDay()]}`,
+      comparisonLabel: WEEKDAY_LAST_PT[now.getDay()],
       bucketMode: "hour" as const,
     };
   }

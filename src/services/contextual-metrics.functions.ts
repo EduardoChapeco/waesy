@@ -821,7 +821,7 @@ export const getContextualModuleMetricsFn = createServerFn({ method: "GET" })
     return {
       ...emptyBase(
         "Métricas de Estoque",
-        "Saúde do catálogo, rupturas e itens em nível crítico.",
+        "Situação do catálogo, rupturas e itens críticos.",
         "/workspace/estoque",
         "Catálogo por Status",
         "Resumo",

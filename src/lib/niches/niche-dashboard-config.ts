@@ -45,6 +45,10 @@ export interface NicheDashboardKpiLabels {
   cancellation: string;
   cancellationLossSub: string;
   slaLabel: string;
+  summaryTitle: string;
+  chartTitle: string;
+  inProgressLabel: string;
+  catalogActiveLabel: string;
 }
 
 export interface NicheQuickLink {
@@ -206,7 +210,11 @@ export function resolveNicheDashboardConfig(
           averageTicket: "Ticket Médio",
           cancellation: "Cancelamentos",
           cancellationLossSub: "Perda por cancelamento",
-          slaLabel: "Emissão Média",
+          slaLabel: "Tempo médio de emissão",
+          summaryTitle: "Resumo de Cotações",
+          chartTitle: "Evolução de Reservas",
+          inProgressLabel: "Em negociação",
+          catalogActiveLabel: "Roteiros ativos",
         };
       case "gastronomy":
         return {
@@ -216,7 +224,11 @@ export function resolveNicheDashboardConfig(
           averageTicket: "Ticket Médio",
           cancellation: "Cancelados pela Loja",
           cancellationLossSub: "Perda por cancelamentos",
-          slaLabel: "Tempo Médio Preparo",
+          slaLabel: "Tempo médio de preparo",
+          summaryTitle: "Resumo da Operação",
+          chartTitle: "Evolução de Vendas",
+          inProgressLabel: "Em preparo",
+          catalogActiveLabel: "Cardápio ativo",
         };
       case "appointments":
         return {
@@ -226,7 +238,13 @@ export function resolveNicheDashboardConfig(
           averageTicket: "Ticket Médio",
           cancellation: "Faltas / Cancelados",
           cancellationLossSub: "Receita não realizada",
-          slaLabel: "Taxa de Ocupação",
+          slaLabel: "Tempo médio de atendimento",
+          summaryTitle: "Resumo da Agenda",
+          chartTitle: HEALTH_NICHES.has(unifiedNicheId)
+            ? "Evolução de Consultas"
+            : "Evolução de Atendimentos",
+          inProgressLabel: "Em atendimento",
+          catalogActiveLabel: "Serviços ativos",
         };
       case "service_orders":
         return {
@@ -236,7 +254,11 @@ export function resolveNicheDashboardConfig(
           averageTicket: "Ticket Médio OS",
           cancellation: "OS Canceladas",
           cancellationLossSub: "Perda em cancelamentos",
-          slaLabel: "Tempo Médio Execução",
+          slaLabel: "Tempo médio de execução",
+          summaryTitle: "Resumo das Ordens",
+          chartTitle: "Evolução de Ordens",
+          inProgressLabel: "Em execução",
+          catalogActiveLabel: "Serviços e peças ativos",
         };
       case "high_value":
         return {
@@ -246,7 +268,11 @@ export function resolveNicheDashboardConfig(
           averageTicket: "Ticket Médio",
           cancellation: "Distratos / Perdas",
           cancellationLossSub: "Valor perdido",
-          slaLabel: "Propostas Ativas",
+          slaLabel: "Tempo médio de resposta",
+          summaryTitle: "Resumo Comercial",
+          chartTitle: "Evolução de Negócios",
+          inProgressLabel: "Em negociação",
+          catalogActiveLabel: "Carteira ativa",
         };
       case "events":
         return {
@@ -256,7 +282,11 @@ export function resolveNicheDashboardConfig(
           averageTicket: "Ticket Médio",
           cancellation: "Estornos",
           cancellationLossSub: "Valor estornado",
-          slaLabel: "Check-in Realizado",
+          slaLabel: "Tempo médio de atendimento",
+          summaryTitle: "Resumo de Ingressos",
+          chartTitle: "Evolução de Ingressos",
+          inProgressLabel: "Em validação",
+          catalogActiveLabel: "Eventos ativos",
         };
       default:
         return {
@@ -266,7 +296,11 @@ export function resolveNicheDashboardConfig(
           averageTicket: "Ticket Médio",
           cancellation: "Cancelamentos",
           cancellationLossSub: "Perda por cancelamentos",
-          slaLabel: "Tempo Médio Separação",
+          slaLabel: "Tempo médio de separação",
+          summaryTitle: "Resumo de Pedidos",
+          chartTitle: "Evolução de Vendas",
+          inProgressLabel: "Em separação",
+          catalogActiveLabel: "Produtos ativos",
         };
     }
   })();

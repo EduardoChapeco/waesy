@@ -8,6 +8,7 @@ type MetricTabId = "revenue" | "net" | "count" | "ticket" | "cancelled";
 
 export interface DashboardSalesChartProps {
   series: DashboardSalesSeriesPoint[];
+  title?: string;
   volumeLabel?: string;
   revenueLabel?: string;
   netLabel?: string;
@@ -16,6 +17,7 @@ export interface DashboardSalesChartProps {
 
 export function DashboardSalesChart({
   series,
+  title = "Evolução de Vendas",
   volumeLabel = "Volume",
   revenueLabel = "Faturamento",
   netLabel = "Receita Líquida",
@@ -60,7 +62,7 @@ export function DashboardSalesChart({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <BarChart3 className="size-4 text-muted-foreground shrink-0" />
-            <h2 className="text-sm font-semibold text-foreground">Evolução de Vendas</h2>
+            <h2 className="text-sm font-semibold text-foreground">{title}</h2>
           </div>
           <span className="text-xs font-mono tabular-nums font-semibold text-muted-foreground">
             {activeTab === "ticket"
@@ -110,7 +112,7 @@ export function DashboardSalesChart({
           <p className="text-xs font-semibold text-muted-foreground">
             Sem movimentação registrada neste período
           </p>
-          <p className="text-2xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             As barras serão preenchidas automaticamente conforme novas operações forem registradas.
           </p>
         </div>
@@ -128,7 +130,7 @@ export function DashboardSalesChart({
                   key={pt.bucket}
                   className="group relative flex-1 h-full flex flex-col justify-end items-center min-w-0"
                 >
-                  <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity motion-reduce:transition-none absolute -top-9 z-10 px-2 py-1 rounded-md bg-popover border border-border text-2xs font-mono tabular-nums text-foreground whitespace-nowrap">
+                  <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity motion-reduce:transition-none absolute -top-9 z-10 px-2 py-1 rounded-md bg-popover border border-border text-xs font-mono tabular-nums text-foreground whitespace-nowrap">
                     {pt.label}: {formatVal(pt.value)}
                   </div>
                   <svg
@@ -157,7 +159,7 @@ export function DashboardSalesChart({
               );
             })}
           </div>
-          <div className="flex items-center justify-between text-2xs font-mono tabular-nums text-muted-foreground pt-1 border-t border-border/40">
+          <div className="flex items-center justify-between text-xs font-mono tabular-nums text-muted-foreground pt-1 border-t border-border/40">
             <span>{points[0]?.label}</span>
             {points.length > 2 && <span>{points[Math.floor(points.length / 2)]?.label}</span>}
             <span>{points[points.length - 1]?.label}</span>

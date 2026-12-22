@@ -213,7 +213,7 @@ export function CrmDashboardView({
                 <Kanban className="size-4" />
               </span>
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-foreground">Saúde do Funil Comercial</h2>
+                <h2 className="text-sm font-semibold text-foreground">Resumo do Funil</h2>
                 <p className="text-xs text-muted-foreground">
                   Pipeline aberto: {formatMoney(funnel.openPipelineCents)}
                 </p>
