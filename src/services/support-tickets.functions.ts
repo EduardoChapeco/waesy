@@ -10,10 +10,12 @@ import {
   computeDualSlaState,
   filterPublicSupportMessages,
   formatTicketProtocol,
+  normalizeStoreSupportFaqs,
   type HelpdeskCategory,
   type HelpdeskChannel,
   type HelpdeskPriority,
   type HelpdeskStatus,
+  type StoreSupportFaqItem,
   type SupportMacroItem,
 } from "@/lib/support/helpdesk-engine";
 import type { TaskAttachmentItem } from "@/lib/tasks/pipe-engine";
@@ -123,7 +125,7 @@ export function computePausableSlaState(
 }
 
 export { computeDualSlaState, filterPublicSupportMessages, formatTicketProtocol };
-export type { SupportMacroItem };
+export type { StoreSupportFaqItem, SupportMacroItem };
 
 export interface CustomerSuccessSheetRowDTO {
  id: string;
@@ -687,25 +689,215 @@ export const getSupportTicketDetails = createServerFn({ method: "GET" })
  throw new Error("Chamado não encontrado.");
  });
 
+export interface CanonicalSupportTicketInput {
+  store_id: string;
+  created_by_profile_id?: string | null;
+  author_name?: string | null;
+  subject: string;
+  initial_message: string;
+  category?: TicketCategory;
+  reason_label?: string | null;
+  priority?: TicketPriority;
+  channel?: TicketChannel;
+  customer_id?: string | null;
+  customer_name?: string | null;
+  customer_email?: string | null;
+  customer_phone?: string | null;
+  department_slug?: string | null;
+  assigned_to_profile_id?: string | null;
+  thread_id?: string | null;
+  order_id?: string | null;
+  booking_id?: string | null;
+  tour_id?: string | null;
+  sla_minutes?: number | null;
+  attachment_urls?: string[];
+  attachments?: TaskAttachmentItem[];
+  is_staff_author?: boolean;
+  notify_assignee?: boolean;
+}
+
+export async function insertCanonicalSupportTicket(
+  db: any,
+  input: CanonicalSupportTicketInput,
+): Promise<any> {
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const priority: TicketPriority = input.priority || "normal";
+  const category: TicketCategory = input.category || "other";
+  const channel: TicketChannel = input.channel || "web_portal";
+  const slaCfg = HELPDESK_PRIORITY_SLA_MINUTES[priority] || HELPDESK_PRIORITY_SLA_MINUTES.normal;
+  const resolutionMinutes = input.sla_minutes || slaCfg.resolutionMinutes;
+  const firstResponseDueAt = new Date(nowMs + slaCfg.firstResponseMinutes * 60_000).toISOString();
+  const slaDueAt = new Date(nowMs + resolutionMinutes * 60_000).toISOString();
+
+  const { count } = await db
+    .from("operator_support_tickets")
+    .select("id", { count: "exact", head: true })
+    .eq("store_id", input.store_id);
+  const ticketCode = formatTicketProtocol((count ?? 0) + 1, nowIso);
+
+  const attachmentUrls = Array.from(
+    new Set([
+      ...(input.attachment_urls || []),
+      ...((input.attachments || []).map((a) => a.url)),
+    ]),
+  );
+
+  let routedAssigneeId: string | null = input.assigned_to_profile_id || null;
+  let routedDeptSlug: string | null = input.department_slug || null;
+  let routedReason = "";
+  try {
+    const { routeSupportTicketAutomatically } = await import(
+      "@/services/attendance-routing-engine.server"
+    );
+    const routing = await routeSupportTicketAutomatically({
+      db,
+      storeId: input.store_id,
+      departmentSlug: input.department_slug || null,
+      category,
+      preferredAssigneeId: input.assigned_to_profile_id || null,
+    });
+    routedDeptSlug = routing.departmentSlug || routedDeptSlug;
+    routedAssigneeId = routing.assignedToProfileId || routedAssigneeId || input.created_by_profile_id || null;
+    routedReason = routing.decision.reason;
+  } catch {
+    routedAssigneeId = routedAssigneeId || input.created_by_profile_id || null;
+  }
+
+  const baseInsert: Record<string, any> = {
+    store_id: input.store_id,
+    created_by_profile_id: input.created_by_profile_id || null,
+    ticket_code: ticketCode,
+    subject: input.subject.trim().slice(0, 200),
+    category,
+    priority,
+    status: "open",
+    customer_id: input.customer_id || null,
+    customer_name: input.customer_name?.trim() || null,
+    order_id: input.order_id || null,
+    booking_id: input.booking_id || null,
+    tour_id: input.tour_id || null,
+    attachment_urls: attachmentUrls,
+    sla_due_at: slaDueAt,
+    sla_minutes: resolutionMinutes,
+  };
+
+  let { data: ticket, error: tErr } = await db
+    .from("operator_support_tickets")
+    .insert({
+      ...baseInsert,
+      channel,
+      reason_label: input.reason_label?.trim() || null,
+      customer_email: input.customer_email?.trim() || null,
+      customer_phone: input.customer_phone?.trim() || null,
+      department_slug: routedDeptSlug,
+      assigned_to_profile_id: routedAssigneeId,
+      thread_id: input.thread_id || null,
+      first_response_sla_due_at: firstResponseDueAt,
+    })
+    .select()
+    .single();
+
+  if (tErr && /column .* does not exist/i.test(tErr.message || "")) {
+    const fb = await db
+      .from("operator_support_tickets")
+      .insert({
+        ...baseInsert,
+        channel,
+        reason_label: input.reason_label?.trim() || null,
+        customer_email: input.customer_email?.trim() || null,
+        customer_phone: input.customer_phone?.trim() || null,
+        assigned_to_profile_id: routedAssigneeId,
+        thread_id: input.thread_id || null,
+        first_response_sla_due_at: firstResponseDueAt,
+      })
+      .select()
+      .single();
+    ticket = fb.data;
+    tErr = fb.error;
+    if (tErr && /column .* does not exist/i.test(tErr.message || "")) {
+      const fb2 = await db
+        .from("operator_support_tickets")
+        .insert(baseInsert)
+        .select()
+        .single();
+      ticket = fb2.data;
+      tErr = fb2.error;
+    }
+  }
+
+  if (tErr || !ticket) throw tErr || new Error("Erro ao abrir chamado.");
+
+  if (
+    input.notify_assignee !== false &&
+    routedAssigneeId &&
+    routedAssigneeId !== input.created_by_profile_id
+  ) {
+    await db
+      .from("notifications")
+      .insert({
+        user_id: routedAssigneeId,
+        store_id: ticket.store_id || input.store_id || null,
+        type: "support_ticket_assigned",
+        title: `Novo chamado ${ticketCode} atribuído`,
+        message: `${input.subject.trim()}${routedReason ? ` — ${routedReason}` : ""}`,
+        link_url: `/workspace/suporte?ticketId=${ticket.id}`,
+      })
+      .then(() => null, () => null);
+  }
+
+  if (input.customer_id) {
+    await db
+      .from("customers_crm")
+      .update({ last_commercial_touch_at: nowIso })
+      .eq("store_id", input.store_id)
+      .or(`id.eq.${input.customer_id},profile_id.eq.${input.customer_id}`)
+      .then(() => null, () => null);
+  }
+
+  const trimmedMessage = input.initial_message.trim();
+  if (trimmedMessage) {
+    const initialMsg = await db
+      .from("operator_support_messages")
+      .insert({
+        ticket_id: ticket.id,
+        sender_profile_id: input.created_by_profile_id || null,
+        author_name: input.author_name || input.customer_name || "Atendimento",
+        is_staff_reply: Boolean(input.is_staff_author),
+        is_internal: false,
+        message: trimmedMessage,
+        attachment_url: attachmentUrls[0] || null,
+        attachments: input.attachments || [],
+      });
+
+    if (initialMsg.error && /column .* does not exist/i.test(initialMsg.error.message || "")) {
+      const fbMsg = await db.from("operator_support_messages").insert({
+        ticket_id: ticket.id,
+        sender_profile_id: input.created_by_profile_id || null,
+        is_staff_reply: Boolean(input.is_staff_author),
+        message: trimmedMessage,
+        attachment_url: attachmentUrls[0] || null,
+      });
+      if (fbMsg.error) throw fbMsg.error;
+    } else if (initialMsg.error) {
+      throw initialMsg.error;
+    }
+  }
+
+  return {
+    ...ticket,
+    ticket_code: ticketCode,
+    channel,
+    first_response_sla_due_at: firstResponseDueAt,
+    tracking_path: `/chamado/${ticket.id}`,
+  };
+}
+
 export const createSupportTicket = createServerFn({ method: "POST" })
  .validator(CreateSupportTicketSchema)
  .handler(async ({ data }) => {
  const identity = await requireSupportStoreAccess(data.store_id);
  const db = getServerClient();
-
- const nowMs = Date.now();
- const nowIso = new Date(nowMs).toISOString();
- const slaCfg = HELPDESK_PRIORITY_SLA_MINUTES[data.priority] || HELPDESK_PRIORITY_SLA_MINUTES.normal;
- const resolutionMinutes = data.sla_minutes || slaCfg.resolutionMinutes;
- const firstResponseDueAt = new Date(nowMs + slaCfg.firstResponseMinutes * 60_000).toISOString();
- const slaDueAt = new Date(nowMs + resolutionMinutes * 60_000).toISOString();
-
- const { count } = await db
-   .from("operator_support_tickets")
-   .select("id", { count: "exact", head: true })
-   .eq("store_id", data.store_id);
- const nextSeq = (count ?? 0) + 1;
- const ticketCode = formatTicketProtocol(nextSeq, nowIso);
 
  const attachmentUrls = Array.from(
    new Set([
@@ -715,146 +907,30 @@ export const createSupportTicket = createServerFn({ method: "POST" })
    ]),
  );
 
- // Roteamento automático 3 níveis (Empresa -> Setor/Fila -> Atendente Online com capacidade de tickets)
- let routedAssigneeId: string | null = data.assigned_to_profile_id || null;
- let routedDeptSlug: string | null = data.department_slug || null;
- let routedReason = "";
- try {
-   const { routeSupportTicketAutomatically } = await import(
-     "@/services/attendance-routing-engine.server"
-   );
-   const routing = await routeSupportTicketAutomatically({
-     db,
-     storeId: data.store_id,
-     departmentSlug: data.department_slug || null,
-     category: data.category,
-     preferredAssigneeId: data.assigned_to_profile_id || null,
-   });
-   routedDeptSlug = routing.departmentSlug || routedDeptSlug;
-   routedAssigneeId = routing.assignedToProfileId || routedAssigneeId || identity.id;
-   routedReason = routing.decision.reason;
- } catch {
-   routedAssigneeId = routedAssigneeId || identity.id;
- }
-
- const baseInsert: Record<string, any> = {
+ return insertCanonicalSupportTicket(db, {
    store_id: data.store_id,
    created_by_profile_id: identity.id,
-   ticket_code: ticketCode,
-   subject: data.subject.trim(),
+   author_name: identity.name || identity.fullName || "Atendimento",
+   subject: data.subject,
+   initial_message: data.initial_message,
    category: data.category,
+   reason_label: data.reason_label,
    priority: data.priority,
-   status: "open",
-   customer_id: data.customer_id || null,
-   customer_name: data.customer_name?.trim() || null,
-   order_id: data.order_id || null,
-   booking_id: data.booking_id || null,
-   tour_id: data.tour_id || null,
-   attachment_urls: attachmentUrls,
-   sla_due_at: slaDueAt,
-   sla_minutes: resolutionMinutes,
- };
-
- let { data: ticket, error: tErr } = await db
-   .from("operator_support_tickets")
-   .insert({
-     ...baseInsert,
-     channel: data.channel || "web_portal",
-     reason_label: data.reason_label?.trim() || null,
-     customer_email: data.customer_email?.trim() || null,
-     customer_phone: data.customer_phone?.trim() || null,
-     department_slug: routedDeptSlug,
-     assigned_to_profile_id: routedAssigneeId,
-     thread_id: data.thread_id || null,
-     first_response_sla_due_at: firstResponseDueAt,
-   })
-   .select()
-   .single();
-
- if (tErr && /column .* does not exist/i.test(tErr.message || "")) {
-   const fb = await db
-     .from("operator_support_tickets")
-     .insert({
-       ...baseInsert,
-       channel: data.channel || "web_portal",
-       reason_label: data.reason_label?.trim() || null,
-       customer_email: data.customer_email?.trim() || null,
-       customer_phone: data.customer_phone?.trim() || null,
-       assigned_to_profile_id: routedAssigneeId,
-       thread_id: data.thread_id || null,
-       first_response_sla_due_at: firstResponseDueAt,
-     })
-     .select()
-     .single();
-   ticket = fb.data;
-   tErr = fb.error;
-   if (tErr && /column .* does not exist/i.test(tErr.message || "")) {
-     const fb2 = await db
-       .from("operator_support_tickets")
-       .insert(baseInsert)
-       .select()
-       .single();
-     ticket = fb2.data;
-     tErr = fb2.error;
-   }
- }
-
- if (tErr || !ticket) throw tErr || new Error("Erro ao abrir chamado.");
-
- if (routedAssigneeId && routedAssigneeId !== identity.id) {
-   await db
-     .from("notifications")
-     .insert({
-       user_id: routedAssigneeId,
-       store_id: ticket.store_id || identity.store_id || null,
-       type: "support_ticket_assigned",
-       title: `Novo chamado ${ticketCode} atribuído`,
-       message: `${data.subject.trim()}${routedReason ? ` — ${routedReason}` : ""}`,
-       link_url: `/workspace/suporte?ticketId=${ticket.id}`,
-     })
-     .then(() => null, () => null);
- }
- if (data.customer_id) {
-   await db
-     .from("customers_crm")
-     .update({ last_commercial_touch_at: nowIso })
-     .eq("store_id", data.store_id)
-     .or(`id.eq.${data.customer_id},profile_id.eq.${data.customer_id}`)
-     .then(() => null, () => null);
- }
-
- const initialMsg = await db
-   .from("operator_support_messages")
-   .insert({
-     ticket_id: ticket.id,
-     sender_profile_id: identity.id,
-     author_name: identity.name || identity.fullName || "Atendimento",
-     is_staff_reply: false,
-     is_internal: false,
-     message: data.initial_message.trim(),
-     attachment_url: attachmentUrls[0] || null,
-     attachments: data.attachments || [],
-   });
-
- if (initialMsg.error && /column .* does not exist/i.test(initialMsg.error.message || "")) {
-   const fbMsg = await db.from("operator_support_messages").insert({
-     ticket_id: ticket.id,
-     sender_profile_id: identity.id,
-     is_staff_reply: false,
-     message: data.initial_message.trim(),
-     attachment_url: attachmentUrls[0] || null,
-   });
-   if (fbMsg.error) throw fbMsg.error;
- } else if (initialMsg.error) {
-   throw initialMsg.error;
- }
-
- return {
-   ...ticket,
-   ticket_code: ticketCode,
    channel: data.channel || "web_portal",
-   first_response_sla_due_at: firstResponseDueAt,
- };
+   customer_id: data.customer_id,
+   customer_name: data.customer_name,
+   customer_email: data.customer_email,
+   customer_phone: data.customer_phone,
+   department_slug: data.department_slug,
+   assigned_to_profile_id: data.assigned_to_profile_id,
+   thread_id: data.thread_id,
+   order_id: data.order_id,
+   booking_id: data.booking_id,
+   tour_id: data.tour_id,
+   sla_minutes: data.sla_minutes,
+   attachment_urls: attachmentUrls,
+   attachments: data.attachments || [],
+ });
  });
 
 export const addSupportTicketMessage = createServerFn({ method: "POST" })
@@ -2850,7 +2926,7 @@ export const suggestSupportReplyFromKb = createServerFn({ method: "POST" })
 
     const { data: storeRow } = await db
       .from("stores")
-      .select("id, name, ai_knowledge_base")
+      .select("id, name, ai_knowledge_base, settings")
       .eq("id", data.store_id)
       .maybeSingle();
 
@@ -2861,9 +2937,122 @@ export const suggestSupportReplyFromKb = createServerFn({ method: "POST" })
       protocolCode: data.protocol_code || formatTicketProtocol(1),
       storeName: storeRow?.name || null,
       knowledgeBase: (storeRow as any)?.ai_knowledge_base || null,
+      faqs: normalizeStoreSupportFaqs((storeRow as any)?.settings?.support_faqs),
     });
 
     return suggestion;
+  });
+
+export interface SupportInboundInquiryDTO {
+  id: string;
+  source_tag: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  subject: string;
+  message: string;
+  lead_id: string | null;
+  ticket_id: string | null;
+  ticket_code: string | null;
+  status: string;
+  submitted_at: string;
+}
+
+export const listSupportInboundInquiries = createServerFn({ method: "GET" })
+  .validator(z.object({ store_id: z.string().uuid() }))
+  .handler(async ({ data }): Promise<SupportInboundInquiryDTO[]> => {
+    await requireSupportStoreAccess(data.store_id);
+    const db = getServerClient();
+    const { data: rows, error } = await db
+      .from("audit_logs")
+      .select("id, entity_type, payload_snapshot, created_at")
+      .eq("store_id", data.store_id)
+      .eq("action", "contact_form_submission")
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) throw new Error(error.message || "Falha ao carregar solicitações de formulário.");
+    return (rows || []).map((row: any) => {
+      const snap = (row.payload_snapshot && typeof row.payload_snapshot === "object"
+        ? row.payload_snapshot
+        : {}) as Record<string, any>;
+      return {
+        id: row.id,
+        source_tag: String(row.entity_type || "support_inquiry"),
+        name: String(snap.name || "Visitante"),
+        email: snap.email ? String(snap.email) : null,
+        phone: snap.phone ? String(snap.phone) : null,
+        subject: String(snap.subject || "Contato via formulário"),
+        message: String(snap.message || ""),
+        lead_id: snap.lead_id ? String(snap.lead_id) : null,
+        ticket_id: snap.ticket_id ? String(snap.ticket_id) : null,
+        ticket_code: snap.ticket_code ? String(snap.ticket_code) : null,
+        status: String(snap.status || (snap.ticket_id ? "converted" : "unread")),
+        submitted_at: String(snap.submitted_at || row.created_at),
+      };
+    });
+  });
+
+export const getStoreSupportKnowledgeSettings = createServerFn({ method: "GET" })
+  .validator(z.object({ store_id: z.string().uuid() }))
+  .handler(async ({ data }): Promise<{ knowledgeBase: string; faqs: StoreSupportFaqItem[] }> => {
+    await requireSupportStoreAccess(data.store_id);
+    const db = getServerClient();
+    const { data: storeRow, error } = await db
+      .from("stores")
+      .select("ai_knowledge_base, settings")
+      .eq("id", data.store_id)
+      .maybeSingle();
+
+    if (error) throw new Error(error.message || "Falha ao carregar base de conhecimento.");
+    return {
+      knowledgeBase: String((storeRow as any)?.ai_knowledge_base || ""),
+      faqs: normalizeStoreSupportFaqs((storeRow as any)?.settings?.support_faqs),
+    };
+  });
+
+const StoreSupportFaqItemSchema = z.object({
+  id: z.string().min(1).max(80),
+  question: z.string().trim().min(3).max(240),
+  answer: z.string().trim().min(3).max(2000),
+  category: z.string().trim().max(60).optional(),
+  active: z.boolean().optional(),
+});
+
+export const saveStoreSupportKnowledgeSettings = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+      knowledge_base: z.string().max(20000),
+      faqs: z.array(StoreSupportFaqItemSchema).max(100),
+    }),
+  )
+  .handler(async ({ data }) => {
+    await requireSupportStoreAccess(data.store_id);
+    const db = getServerClient();
+    const { data: current } = await db
+      .from("stores")
+      .select("settings")
+      .eq("id", data.store_id)
+      .maybeSingle();
+
+    const mergedSettings = {
+      ...((current as any)?.settings && typeof (current as any).settings === "object"
+        ? (current as any).settings
+        : {}),
+      support_faqs: data.faqs,
+    };
+
+    const { error } = await db
+      .from("stores")
+      .update({
+        ai_knowledge_base: data.knowledge_base.trim(),
+        settings: mergedSettings,
+      })
+      .eq("id", data.store_id);
+
+    if (error) throw new Error(error.message || "Falha ao salvar base de conhecimento.");
+    return { success: true, faqs: data.faqs, knowledgeBase: data.knowledge_base.trim() };
   });
 
 export const createSupportTicketFromChatThread = createServerFn({ method: "POST" })

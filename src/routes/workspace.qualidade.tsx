@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { SupportSubmoduleNavigation } from "@/components/support/SupportSubmoduleNavigation";
 import { getStoreMysteryAudits, reportStoreHardshipOrDispute } from "@/services/curadoria.functions";
 
 export const Route = createFileRoute("/workspace/qualidade")({
@@ -79,7 +80,8 @@ export default function WorkspaceQualidadePage() {
  : "5.0";
 
  return (
- <div className="flex-1 overflow-y-auto no-scrollbar p-6 md:p-8 space-y-6 bg-background">
+ <div className="flex-1 overflow-y-auto no-scrollbar px-0 sm:px-4 md:px-6 py-4 space-y-6 bg-background">
+ <SupportSubmoduleNavigation activeModule="qualidade" />
  {/* Header Silencioso */}
  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/40 pb-5">
  <div>

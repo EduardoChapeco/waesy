@@ -22,6 +22,11 @@ import {
   Star,
   Inbox,
   AlertTriangle,
+  SlidersHorizontal,
+  BarChart3,
+  Mail,
+  Package,
+  BookOpen,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -48,15 +53,18 @@ import {
   computePausableSlaState,
   computeDualSlaState,
   listCustomerSuccessOnboardingSheet,
+  listSupportInboundInquiries,
   type SupportTicketItem,
   type SupportMessageItem,
   type SupportMacroItem,
+  type SupportInboundInquiryDTO,
   type TicketCategory,
   type TicketChannel,
   type TicketPriority,
   type TicketStatus,
   type CustomerSuccessSheetRowDTO,
 } from "@/services/support-tickets.functions";
+import { listStoreRmaRequests } from "@/services/rma.functions";
 import {
   HELPDESK_CATEGORY_LABELS,
   HELPDESK_CHANNEL_LABELS,
@@ -72,6 +80,13 @@ import {
 import { CustomerSuccessOnboardingSheet } from "@/components/support/CustomerSuccessOnboardingSheet";
 import { HelpdeskTriPaneWorkspace } from "@/components/support/HelpdeskTriPaneWorkspace";
 import { SupportMacrosAndSupervisionSheet } from "@/components/support/support-macros-and-supervision-sheet";
+import { SupportSubmoduleNavigation } from "@/components/support/SupportSubmoduleNavigation";
+import { SupportKpiStrip, SupportDashboardPanel } from "@/components/support/SupportDashboardPanel";
+import {
+  SupportInboundFormsPanel,
+  SupportRmaPanel,
+  SupportKnowledgePanel,
+} from "@/components/support/SupportKbAndFormsPanels";
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
@@ -153,7 +168,15 @@ function WorkspaceSupportPage() {
   const [supportStages, setSupportStages] = useState<KanbanStageDTO[]>(initialKanbanStages || []);
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
   const [macrosSheetOpen, setMacrosSheetOpen] = useState(false);
-  const [operationMode, setOperationMode] = useState<"inbox_tri_pane" | "pepinos_kanban" | "cs_sheet">("inbox_tri_pane");
+  const [operationMode, setOperationMode] = useState<
+    "inbox_tri_pane" | "pepinos_kanban" | "cs_sheet" | "dashboard" | "forms" | "rma" | "kb"
+  >("inbox_tri_pane");
+  const [inquiries, setInquiries] = useState<SupportInboundInquiryDTO[]>([]);
+  const [inquiriesLoading, setInquiriesLoading] = useState(false);
+  const [inquiriesError, setInquiriesError] = useState<string | null>(null);
+  const [rmaRows, setRmaRows] = useState<any[]>([]);
+  const [rmaLoading, setRmaLoading] = useState(false);
+  const [rmaError, setRmaError] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState<"all" | SacFunctionRoleKey>("all");
   const [activeTab, setActiveTab] = useState<"all" | "open" | "in_progress" | "waiting_customer" | "resolved">("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -201,6 +224,44 @@ function WorkspaceSupportPage() {
     }
   };
 
+  const reloadInquiries = async () => {
+    if (!storeId) return;
+    setInquiriesLoading(true);
+    setInquiriesError(null);
+    try {
+      const rows = await listSupportInboundInquiries({ data: { store_id: storeId } });
+      setInquiries(rows || []);
+    } catch (err: any) {
+      setInquiriesError(err?.message || "Erro ao carregar solicitações de formulário.");
+    } finally {
+      setInquiriesLoading(false);
+    }
+  };
+
+  const reloadRmas = async () => {
+    if (!storeId) return;
+    setRmaLoading(true);
+    setRmaError(null);
+    try {
+      const rows = await listStoreRmaRequests({ data: { storeId } });
+      setRmaRows(rows || []);
+    } catch (err: any) {
+      setRmaError(err?.message || "Erro ao carregar trocas e devoluções.");
+    } finally {
+      setRmaLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!storeId) return;
+    if (operationMode === "forms" || operationMode === "dashboard") {
+      void reloadInquiries();
+    }
+    if (operationMode === "rma" || operationMode === "dashboard") {
+      void reloadRmas();
+    }
+  }, [operationMode, storeId]);
+
   useEffect(() => {
     const deepTicketId = routeSearch?.ticketId;
     if (deepTicketId && storeId && selectedTicketId !== deepTicketId) {
@@ -243,6 +304,8 @@ function WorkspaceSupportPage() {
   const handleOpenTicketDetails = async (ticketId: string) => {
     try {
       setSelectedTicketId(ticketId);
+      setActiveTicket(null);
+      setThreadMessages([]);
       const data = await getSupportTicketDetails({ data: { ticket_id: ticketId, store_id: storeId } });
       setActiveTicket(data.ticket);
       setThreadMessages(data.messages);
@@ -425,32 +488,70 @@ function WorkspaceSupportPage() {
 
   return (
     <div className="flex flex-col gap-4 min-h-96 w-full px-0 sm:px-4 md:px-0">
-      {/* ── 0. Barra Silenciosa de Alternância de Modo (Inbox Tri-Painel / Kanban SAC / Planilha CS) ── */}
+      <SupportSubmoduleNavigation
+        activeModule="tickets"
+        openTicketsCount={metricsSummary.openCount + metricsSummary.inProgressCount}
+        criticalSlaCount={metricsSummary.criticalSlaCount}
+      />
+
+      <SupportKpiStrip
+        tickets={tickets}
+        onFilterCritical={() => {
+          setOperationMode("pepinos_kanban");
+          setActiveTab("open");
+        }}
+      />
+
+      {/* ── 0. Barra Silenciosa de Alternância de Modo ── */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/60">
-        <SegmentedControl
-          size="sm"
-          value={operationMode}
-          onChange={(id) => setOperationMode(id as any)}
-          options={[
-            {
-              id: "inbox_tri_pane",
-              label: "Inbox Helpdesk",
-              icon: <Inbox className="size-3.5" />,
-              badge: tickets.length > 0 ? String(tickets.length) : undefined,
-            },
-            {
-              id: "pepinos_kanban",
-              label: "Kanban SAC",
-              icon: <Kanban className="size-3.5" />,
-            },
-            {
-              id: "cs_sheet",
-              label: "Modo Planilha",
-              icon: <Table2 className="size-3.5" />,
-              badge: sheetRows.length > 0 ? String(sheetRows.length) : undefined,
-            },
-          ]}
-        />
+        <div className="overflow-x-auto scrollbar-none max-w-full">
+          <SegmentedControl
+            size="sm"
+            value={operationMode}
+            onChange={(id) => setOperationMode(id as any)}
+            options={[
+              {
+                id: "inbox_tri_pane",
+                label: "Inbox",
+                icon: <Inbox className="size-3.5" />,
+                badge: tickets.length > 0 ? String(tickets.length) : undefined,
+              },
+              {
+                id: "pepinos_kanban",
+                label: "Kanban SAC",
+                icon: <Kanban className="size-3.5" />,
+              },
+              {
+                id: "cs_sheet",
+                label: "Planilha CS",
+                icon: <Table2 className="size-3.5" />,
+                badge: sheetRows.length > 0 ? String(sheetRows.length) : undefined,
+              },
+              {
+                id: "dashboard",
+                label: "Dashboard",
+                icon: <BarChart3 className="size-3.5" />,
+              },
+              {
+                id: "forms",
+                label: "Formulários",
+                icon: <Mail className="size-3.5" />,
+                badge: inquiries.length > 0 ? String(inquiries.length) : undefined,
+              },
+              {
+                id: "rma",
+                label: "Trocas & RMA",
+                icon: <Package className="size-3.5" />,
+                badge: rmaRows.length > 0 ? String(rmaRows.length) : undefined,
+              },
+              {
+                id: "kb",
+                label: "Base & FAQ",
+                icon: <BookOpen className="size-3.5" />,
+              },
+            ]}
+          />
+        </div>
 
         <div className="flex items-center gap-2">
           <Button
@@ -460,7 +561,7 @@ function WorkspaceSupportPage() {
             onClick={() => setMacrosSheetOpen(true)}
             className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
           >
-            <AlertTriangle className="size-4 text-primary" />
+            <SlidersHorizontal className="size-4 text-primary" />
             <span>Macros & Supervisão</span>
           </Button>
           <Button
@@ -473,7 +574,7 @@ function WorkspaceSupportPage() {
             <ShieldCheck className="size-4 text-primary" />
             <span>Métricas de Prazo</span>
             {metricsSummary.criticalSlaCount > 0 && (
-              <span className="px-1 rounded bg-destructive/15 text-destructive font-mono text-2xs">
+              <span className="px-1.5 py-0.5 rounded bg-destructive/15 text-destructive font-mono text-xs">
                 {metricsSummary.criticalSlaCount}
               </span>
             )}
@@ -503,6 +604,44 @@ function WorkspaceSupportPage() {
           onNewTicketClick={() => setNewModalOpen(true)}
         />
       )}
+
+      {/* ── 1B. Dashboard Consolidado ── */}
+      {operationMode === "dashboard" && (
+        <SupportDashboardPanel
+          tickets={tickets}
+          formsCount={inquiries.length}
+          rmaCount={rmaRows.length}
+        />
+      )}
+
+      {/* ── 1C. Solicitações de Formulários ── */}
+      {operationMode === "forms" && (
+        <SupportInboundFormsPanel
+          storeId={storeId}
+          inquiries={inquiries}
+          loading={inquiriesLoading}
+          error={inquiriesError}
+          onRefresh={() => void reloadInquiries()}
+          onTicketCreated={(ticketId) => {
+            void reloadTickets();
+            setOperationMode("pepinos_kanban");
+            void handleOpenTicketDetails(ticketId);
+          }}
+        />
+      )}
+
+      {/* ── 1D. Trocas & Devoluções (RMA) ── */}
+      {operationMode === "rma" && (
+        <SupportRmaPanel
+          rmaRows={rmaRows}
+          loading={rmaLoading}
+          error={rmaError}
+          onRefresh={() => void reloadRmas()}
+        />
+      )}
+
+      {/* ── 1E. Base de Conhecimento & FAQ ── */}
+      {operationMode === "kb" && <SupportKnowledgePanel storeId={storeId} />}
 
       {/* ── 2A. Planilha Viva CS ── */}
       {operationMode === "cs_sheet" && (
@@ -622,10 +761,10 @@ function WorkspaceSupportPage() {
                       className="p-3 rounded-xl border border-border/70 bg-card hover:border-border transition-colors cursor-grab active:cursor-grabbing space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-2xs font-bold text-primary">
+                        <span className="font-mono text-xs font-bold text-primary">
                           {t.ticket_code || `#${t.ticket_number}`}
                         </span>
-                        <Badge variant="outline" className={cn("text-3xs font-mono", sla.resolution.toneClass)}>
+                        <Badge variant="outline" className={cn("text-xs font-mono", sla.resolution.toneClass)}>
                           {sla.resolution.label}
                         </Badge>
                       </div>
@@ -647,7 +786,7 @@ function WorkspaceSupportPage() {
                           variant="secondary"
                           size="sm"
                           onClick={(e) => void handleQuickCreateTaskFromTicket(t, e)}
-                          className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-2xs gap-1"
+                          className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs gap-1"
                         >
                           <ListTodo className="size-3 text-primary" />
                           <span>+ Tarefa</span>
@@ -659,7 +798,7 @@ function WorkspaceSupportPage() {
                             variant="outline"
                             size="sm"
                             onClick={(e) => void handleQuickMoveTicketStatus(t, "in_progress", e)}
-                            className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-2xs text-info border-info/30 hover:bg-info/10 gap-1"
+                            className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs text-info border-info/30 hover:bg-info/10 gap-1"
                           >
                             <span>Assumir</span>
                             <ArrowRight className="size-3" />
@@ -671,7 +810,7 @@ function WorkspaceSupportPage() {
                             variant="outline"
                             size="sm"
                             onClick={(e) => void handleQuickMoveTicketStatus(t, "resolved", e)}
-                            className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-2xs text-success border-success/30 hover:bg-success/10 gap-1"
+                            className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs text-success border-success/30 hover:bg-success/10 gap-1"
                           >
                             <CheckCircle2 className="size-3" />
                             <span>Resolver</span>
@@ -1054,7 +1193,7 @@ function WorkspaceSupportPage() {
                         : "bg-muted/40 text-foreground border-border/60 mr-auto",
                   )}
                 >
-                  <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground font-mono">
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground font-mono">
                     <span className="inline-flex items-center gap-1">
                       {isInternal && <Lock className="size-3 text-warning-strong" />}
                       <span>{isInternal ? "Nota Interna (Equipe)" : m.is_staff_reply ? "Atendimento" : "Cliente"}</span>

@@ -1,13 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Star, MessageSquare, CheckCircle2, AlertTriangle, CornerDownRight, Send, Share2, Copy, Check, Search, Filter, ShieldCheck, TrendingUp, User, ShoppingBag } from "lucide-react";
+import { Star, CornerDownRight, Send, Copy, Check, ShoppingBag, LifeBuoy } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { listStoreDealReviews, respondToDealReview } from "@/services/deal-reviews.functions";
+import { createSupportTicket } from "@/services/support-tickets.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
+import { useWorkspaceStore } from "@/components/workspace/workspace-store-context";
+import { SupportSubmoduleNavigation } from "@/components/support/SupportSubmoduleNavigation";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { ErrorState } from "@/components/state/states";
 import { cn } from "@/lib/utils";
@@ -16,21 +19,26 @@ export const Route = createFileRoute("/workspace/avaliacoes")({
   head: () => ({
     meta: [{ title: "Avaliações | Workspace Waesy" }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-      const data = await listStoreDealReviews({ data: { limit: 50 } });
-      return { initialData: data };
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient).catch(() => null);
+      const storeId = store?.id || undefined;
+      const data = await listStoreDealReviews({ data: { storeId, limit: 50 } });
+      return { initialData: data, initialStoreId: storeId || null };
     } catch (err: any) {
       console.error("[loader:workspace.avaliacoes] error:", err);
-      return { initialData: { reviews: [], stats: null } };
+      return { initialData: { reviews: [], stats: null }, initialStoreId: null };
     }
   },
   component: WorkspaceReviewsPage,
 });
 
 export default function WorkspaceReviewsPage() {
-  const { initialData } = Route.useLoaderData();
+  const { initialData, initialStoreId } = Route.useLoaderData();
+  const activeStore = useWorkspaceStore<{ id?: string }>();
+  const scopedStoreId = activeStore?.id || initialStoreId || undefined;
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   // Estados de filtro e visão (Operação vs Dashboard)
   const [activeView, setActiveView] = useState<"operacao" | "dashboard">("operacao");
@@ -41,9 +49,10 @@ export default function WorkspaceReviewsPage() {
   const [copiedLink, setCopiedLink] = useState(false);
 
   const { data = initialData, isError: isReviewsError, error: reviewsError, refetch } = useQuery({
-    queryKey: ["store-reviews-list"],
-    queryFn: () => listStoreDealReviews({ data: { limit: 50 } }),
-    initialData,
+    queryKey: ["store-reviews-list", scopedStoreId || "none"],
+    queryFn: () => listStoreDealReviews({ data: { storeId: scopedStoreId, limit: 50 } }),
+    initialData: scopedStoreId === (initialStoreId || undefined) ? initialData : undefined,
+    enabled: Boolean(scopedStoreId),
   });
 
   const reviews = data?.reviews || [];
@@ -65,10 +74,37 @@ export default function WorkspaceReviewsPage() {
       toast.success("Resposta publicada com sucesso!");
       setReplyingToId(null);
       setReplyText("");
-      queryClient.invalidateQueries({ queryKey: ["store-reviews-list"] });
+      queryClient.invalidateQueries({ queryKey: ["store-reviews-list", scopedStoreId || "none"] });
     },
     onError: (err: any) => {
       toast.error(err?.message || "Erro ao publicar resposta.");
+    },
+  });
+
+  const recoveryTicketMutation = useMutation({
+    mutationFn: async (review: any) => {
+      if (!scopedStoreId) throw new Error("Loja ativa não identificada.");
+      return createSupportTicket({
+        data: {
+          store_id: scopedStoreId,
+          subject: `Recuperação de avaliação ${review.rating}/5 — ${review.reviewer?.full_name || "Cliente"}`,
+          category: "other",
+          priority: review.rating <= 2 ? "high" : "normal",
+          channel: "internal",
+          customer_name: review.reviewer?.full_name || null,
+          initial_message: `Chamado aberto a partir de avaliação crítica (${review.rating}/5)${review.classified?.title ? ` em "${review.classified.title}"` : ""}.\n\nComentário: ${review.comment || "(sem comentário escrito)"}`,
+          attachment_urls: [],
+        },
+      });
+    },
+    onSuccess: (ticket: any) => {
+      toast.success(`Chamado ${ticket?.ticket_code || ""} aberto para recuperação.`);
+      if (ticket?.id) {
+        void navigate({ to: "/workspace/suporte", search: { ticketId: ticket.id } });
+      }
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Erro ao abrir chamado de recuperação.");
     },
   });
 
@@ -117,6 +153,7 @@ export default function WorkspaceReviewsPage() {
 
   return (
     <div className="w-full px-0 sm:px-4 md:px-0 py-4 space-y-5">
+      <SupportSubmoduleNavigation activeModule="avaliacoes" />
       <WorkspaceCanonicalToolbar
         title="Avaliações"
         tabs={[
@@ -346,18 +383,32 @@ export default function WorkspaceReviewsPage() {
                     </div>
                   </div>
                 ) : (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setReplyingToId(review.id);
-                      setReplyText("");
-                    }}
-                    className="h-8 px-3 text-xs text-muted-foreground hover:text-foreground gap-2 min-h-11 sm:min-h-0"
-                  >
-                    <CornerDownRight className="w-3.5 h-3.5" />
-                    <span>Responder Cliente</span>
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setReplyingToId(review.id);
+                        setReplyText("");
+                      }}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 text-xs text-muted-foreground hover:text-foreground gap-2"
+                    >
+                      <CornerDownRight className="w-3.5 h-3.5" />
+                      <span>Responder Cliente</span>
+                    </Button>
+                    {review.rating <= 3 && review.rating > 0 && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={recoveryTicketMutation.isPending}
+                        onClick={() => recoveryTicketMutation.mutate(review)}
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 text-xs gap-2"
+                      >
+                        <LifeBuoy className="w-3.5 h-3.5" />
+                        <span>Abrir Chamado</span>
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

@@ -469,6 +469,33 @@ export function interpolateSupportMacro(
  * Motor determinístico de sugestão de resposta a partir da Base de Conhecimento da loja.
  * Recupera os parágrafos mais relevantes sem depender de API externa (zero crash).
  */
+export interface StoreSupportFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+  category?: string;
+  active?: boolean;
+}
+
+export function normalizeStoreSupportFaqs(raw: unknown): StoreSupportFaqItem[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((item, idx) => {
+      const obj = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+      const question = String(obj.question ?? obj.q ?? "").trim();
+      const answer = String(obj.answer ?? obj.a ?? "").trim();
+      if (!question || !answer) return null;
+      return {
+        id: typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `faq-${idx + 1}`,
+        question: question.slice(0, 240),
+        answer: answer.slice(0, 2000),
+        category: typeof obj.category === "string" && obj.category.trim() ? obj.category.trim() : "Geral",
+        active: obj.active !== false,
+      } satisfies StoreSupportFaqItem;
+    })
+    .filter((entry): entry is StoreSupportFaqItem => Boolean(entry));
+}
+
 export function buildDeterministicKbReplySuggestion(params: {
   subject: string;
   lastCustomerMessage?: string | null;
@@ -476,10 +503,48 @@ export function buildDeterministicKbReplySuggestion(params: {
   protocolCode: string;
   storeName?: string | null;
   knowledgeBase?: string | null;
+  faqs?: StoreSupportFaqItem[] | null;
 }): { suggestedReply: string; matchedSnippets: string[]; source: "knowledge_base" | "template" } {
   const client = params.customerName?.trim() || "Cliente";
   const store = params.storeName?.trim() || "nossa equipe";
   const kb = String(params.knowledgeBase || "").trim();
+  const activeFaqs = (params.faqs || []).filter(
+    (f) => f.active !== false && f.question?.trim() && f.answer?.trim(),
+  );
+
+  const normalizeText = (value: string) =>
+    value
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+
+  const queryTerms = normalizeText(`${params.subject} ${params.lastCustomerMessage || ""}`)
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 3);
+
+  if (activeFaqs.length > 0 && queryTerms.length > 0) {
+    const faqMatches = activeFaqs
+      .map((faq) => {
+        const hay = normalizeText(`${faq.question} ${faq.answer} ${faq.category || ""}`);
+        let score = 0;
+        for (const term of queryTerms) {
+          if (hay.includes(term)) score += 1;
+        }
+        return { faq, score };
+      })
+      .filter((m) => m.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 2);
+
+    if (faqMatches.length > 0) {
+      const matchedSnippets = faqMatches.map((m) => `${m.faq.question}: ${m.faq.answer.slice(0, 280)}`);
+      return {
+        suggestedReply: `Olá ${client}, referente ao protocolo ${params.protocolCode} ("${params.subject}"):\n\n${matchedSnippets.join("\n\n")}\n\nSe precisar de mais algum detalhe, estou à disposição pela equipe ${store}.`,
+        matchedSnippets,
+        source: "knowledge_base",
+      };
+    }
+  }
 
   if (!kb) {
     return {
@@ -489,13 +554,6 @@ export function buildDeterministicKbReplySuggestion(params: {
     };
   }
 
-  const queryTerms = `${params.subject} ${params.lastCustomerMessage || ""}`
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length >= 3);
-
   const chunks = kb
     .split(/\n{2,}|(?=\n#{1,3}\s)|(?=\n[-*]\s)/)
     .map((c) => c.trim())
@@ -503,10 +561,7 @@ export function buildDeterministicKbReplySuggestion(params: {
 
   const scored = chunks
     .map((chunk) => {
-      const norm = chunk
-        .toLowerCase()
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "");
+      const norm = normalizeText(chunk);
       let score = 0;
       for (const term of queryTerms) {
         if (norm.includes(term)) score += 1;
@@ -703,5 +758,184 @@ export function computeTasksAnalyticsMetrics(
     overdueCount,
     completedTotal,
     byMember,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Métricas Consolidadas de Suporte (Dashboard & KPIs Reais)
+// ---------------------------------------------------------------------------
+
+export interface SupportDashboardBreakdownItem {
+  key: string;
+  label: string;
+  count: number;
+  percent: number;
+}
+
+export interface SupportDashboardMetrics {
+  total: number;
+  openCount: number;
+  inProgressCount: number;
+  waitingCount: number;
+  resolvedCount: number;
+  activeCount: number;
+  criticalSlaCount: number;
+  slaCompliancePct: number | null;
+  avgFirstResponseMinutes: number | null;
+  avgResolutionHours: number | null;
+  avgCsat: number | null;
+  ratedCount: number;
+  byStatus: SupportDashboardBreakdownItem[];
+  byChannel: SupportDashboardBreakdownItem[];
+  byCategory: SupportDashboardBreakdownItem[];
+  byPriority: SupportDashboardBreakdownItem[];
+}
+
+export function computeSupportDashboardMetrics(
+  tickets: Array<{
+    status: string;
+    channel?: string | null;
+    category?: string | null;
+    priority?: string | null;
+    created_at?: string | null;
+    first_responded_at?: string | null;
+    first_response_sla_due_at?: string | null;
+    resolved_at?: string | null;
+    sla_due_at?: string | null;
+    sla_paused_at?: string | null;
+    csat_score?: number | null;
+  }>,
+  nowMs: number = Date.now(),
+): SupportDashboardMetrics {
+  const total = tickets.length;
+  let openCount = 0;
+  let inProgressCount = 0;
+  let waitingCount = 0;
+  let resolvedCount = 0;
+  let criticalSlaCount = 0;
+  let slaEvaluated = 0;
+  let slaMet = 0;
+  let firstRespSumMin = 0;
+  let firstRespCount = 0;
+  let resSumHours = 0;
+  let resCount = 0;
+  let csatSum = 0;
+  let ratedCount = 0;
+
+  const statusMap = new Map<string, number>();
+  const channelMap = new Map<string, number>();
+  const categoryMap = new Map<string, number>();
+  const priorityMap = new Map<string, number>();
+
+  for (const t of tickets) {
+    const st = t.status || "open";
+    statusMap.set(st, (statusMap.get(st) || 0) + 1);
+    const ch = t.channel || "web_portal";
+    channelMap.set(ch, (channelMap.get(ch) || 0) + 1);
+    const cat = t.category || "other";
+    categoryMap.set(cat, (categoryMap.get(cat) || 0) + 1);
+    const prio = t.priority || "normal";
+    priorityMap.set(prio, (priorityMap.get(prio) || 0) + 1);
+
+    const isClosed = st === "resolved" || st === "closed";
+    if (st === "open") openCount += 1;
+    else if (st === "in_progress") inProgressCount += 1;
+    else if (st === "waiting_customer") waitingCount += 1;
+    else if (isClosed) resolvedCount += 1;
+
+    if (!isClosed) {
+      const dual = computeDualSlaState(
+        {
+          priority: prio,
+          status: st,
+          created_at: t.created_at || new Date(nowMs).toISOString(),
+          first_responded_at: t.first_responded_at,
+          first_response_sla_due_at: t.first_response_sla_due_at,
+          sla_due_at: t.sla_due_at,
+          sla_paused_at: t.sla_paused_at,
+        },
+        nowMs,
+      );
+      if (dual.isCritical) criticalSlaCount += 1;
+    }
+
+    if (t.sla_due_at) {
+      const dueMs = new Date(t.sla_due_at).getTime();
+      if (Number.isFinite(dueMs)) {
+        if (isClosed && t.resolved_at) {
+          slaEvaluated += 1;
+          if (new Date(t.resolved_at).getTime() <= dueMs) slaMet += 1;
+        } else if (!isClosed && !t.sla_paused_at && st !== "waiting_customer") {
+          slaEvaluated += 1;
+          if (nowMs <= dueMs) slaMet += 1;
+        }
+      }
+    }
+
+    if (t.created_at && t.first_responded_at) {
+      const diffMin =
+        (new Date(t.first_responded_at).getTime() - new Date(t.created_at).getTime()) / 60_000;
+      if (Number.isFinite(diffMin) && diffMin >= 0) {
+        firstRespSumMin += diffMin;
+        firstRespCount += 1;
+      }
+    }
+
+    if (t.created_at && t.resolved_at) {
+      const diffHours =
+        (new Date(t.resolved_at).getTime() - new Date(t.created_at).getTime()) / 3_600_000;
+      if (Number.isFinite(diffHours) && diffHours >= 0) {
+        resSumHours += diffHours;
+        resCount += 1;
+      }
+    }
+
+    if (typeof t.csat_score === "number" && t.csat_score > 0) {
+      csatSum += t.csat_score;
+      ratedCount += 1;
+    }
+  }
+
+  const toBreakdown = (
+    map: Map<string, number>,
+    labelResolver: (key: string) => string,
+  ): SupportDashboardBreakdownItem[] =>
+    Array.from(map.entries())
+      .map(([key, count]) => ({
+        key,
+        label: labelResolver(key),
+        count,
+        percent: total > 0 ? Math.round((count / total) * 100) : 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+
+  return {
+    total,
+    openCount,
+    inProgressCount,
+    waitingCount,
+    resolvedCount,
+    activeCount: openCount + inProgressCount + waitingCount,
+    criticalSlaCount,
+    slaCompliancePct: slaEvaluated > 0 ? Math.round((slaMet / slaEvaluated) * 100) : null,
+    avgFirstResponseMinutes:
+      firstRespCount > 0 ? Math.round(firstRespSumMin / firstRespCount) : null,
+    avgResolutionHours:
+      resCount > 0 ? Math.round((resSumHours / resCount) * 10) / 10 : null,
+    avgCsat: ratedCount > 0 ? Math.round((csatSum / ratedCount) * 10) / 10 : null,
+    ratedCount,
+    byStatus: toBreakdown(
+      statusMap,
+      (k) => HELPDESK_STATUS_META[k as HelpdeskStatus]?.label || k,
+    ),
+    byChannel: toBreakdown(
+      channelMap,
+      (k) => HELPDESK_CHANNEL_LABELS[k as HelpdeskChannel] || k,
+    ),
+    byCategory: toBreakdown(categoryMap, (k) => HELPDESK_CATEGORY_LABELS[k] || k),
+    byPriority: toBreakdown(
+      priorityMap,
+      (k) => HELPDESK_PRIORITY_SLA_MINUTES[k as HelpdeskPriority]?.label || k,
+    ),
   };
 }

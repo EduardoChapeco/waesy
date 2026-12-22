@@ -582,6 +582,7 @@ function InlineContactForm({
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
+  const [createdTicket, setCreatedTicket] = useState<{ code: string; path: string | null } | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -596,10 +597,12 @@ function InlineContactForm({
     }
     setIsSubmitting(true);
     try {
-      await submitContactMessage({
+      const res = await submitContactMessage({
         data: {
           storeId: bundle.store.id,
           sourceTag: "branded_app_contact",
+          intent: "support",
+          createSupportTicket: section.config?.createSupportTicket !== false,
           name: name.trim(),
           email: email.trim(),
           phone: phone.trim() || undefined,
@@ -607,8 +610,15 @@ function InlineContactForm({
           message: message.trim(),
         },
       });
+      if (res?.ticket_code) {
+        setCreatedTicket({ code: res.ticket_code, path: res.tracking_path || null });
+      }
       setSent(true);
-      toast.success(`Mensagem registrada para ${bundle.store.name}!`);
+      toast.success(
+        res?.ticket_code
+          ? `Chamado ${res.ticket_code} aberto para ${bundle.store.name}!`
+          : `Mensagem registrada para ${bundle.store.name}!`,
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erro ao enviar mensagem. Tente novamente.");
     } finally {
@@ -633,12 +643,28 @@ function InlineContactForm({
       </div>
 
       {sent ? (
-        <div className="rounded-xl bg-primary/10 p-4 flex items-center justify-between gap-3">
+        <div className="rounded-xl bg-primary/10 p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <CheckCircle className="size-5 text-primary shrink-0" weight="fill" />
-            <div className="text-xs text-foreground">
-              <p className="font-bold">Mensagem registrada!</p>
-              <p className="text-muted-foreground">Nossa equipe retornará em breve.</p>
+            <div className="text-xs text-foreground space-y-0.5">
+              <p className="font-bold">
+                {createdTicket
+                  ? `Chamado aberto — ${createdTicket.code}`
+                  : "Mensagem registrada!"}
+              </p>
+              <p className="text-muted-foreground">
+                {createdTicket
+                  ? "Acompanhe o andamento da sua solicitação pelo protocolo."
+                  : "Nossa equipe retornará em breve."}
+              </p>
+              {createdTicket?.path && (
+                <a
+                  href={createdTicket.path}
+                  className="inline-block font-semibold text-primary underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                >
+                  Acompanhar chamado
+                </a>
+              )}
             </div>
           </div>
           {onOpenDirectChat && (

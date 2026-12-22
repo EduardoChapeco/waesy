@@ -4373,6 +4373,9 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
       leadId: string | null;
       quoteRequestId: string | null;
       customerId: string | null;
+      ticketId: string | null;
+      ticketCode: string | null;
+      trackingPath: string | null;
     }> => {
       const db = getServerClient();
       let resolvedStoreId = data.storeId || null;
@@ -4399,6 +4402,9 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
       let leadId: string | null = null;
       let customerId: string | null = null;
       let quoteRequestId: string | null = null;
+      let ticketId: string | null = null;
+      let ticketCode: string | null = null;
+      let trackingPath: string | null = null;
 
       if (resolvedStoreId) {
         // 1. Ingestao canonica unificada no CRM da loja (leads_crm + customers_crm)
@@ -4520,6 +4526,35 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
             // Resiliente se a loja não operar módulo de turismo
           }
         }
+        const wantsSupportTicket =
+          Boolean((data.metadata as any)?.createSupportTicket) ||
+          data.blockType.includes("support");
+        if (wantsSupportTicket) {
+          try {
+            const { insertCanonicalSupportTicket } = await import("./support-tickets.functions");
+            const createdTicket = await insertCanonicalSupportTicket(db, {
+              store_id: resolvedStoreId,
+              author_name: data.name.trim(),
+              subject: `Site — ${data.name.trim()}`,
+              initial_message:
+                data.message?.trim() || "Solicitação de suporte enviada pelo site oficial.",
+              category: "other",
+              priority: "normal",
+              channel: "web_portal",
+              customer_id: customerId,
+              customer_name: data.name.trim(),
+              customer_email: data.email?.trim() || null,
+              customer_phone: data.phone?.trim() || null,
+              is_staff_author: false,
+              notify_assignee: true,
+            });
+            ticketId = createdTicket?.id || null;
+            ticketCode = createdTicket?.ticket_code || null;
+            trackingPath = createdTicket?.tracking_path || (ticketId ? `/chamado/${ticketId}` : null);
+          } catch (ticketErr) {
+            console.warn("[builder.functions] Falha ao abrir ticket de suporte:", ticketErr);
+          }
+        }
       }
 
       return {
@@ -4527,6 +4562,9 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
         leadId,
         quoteRequestId,
         customerId,
+        ticketId,
+        ticketCode,
+        trackingPath,
       };
     },
   );
