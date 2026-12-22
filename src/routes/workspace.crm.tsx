@@ -377,8 +377,8 @@ export default function WorkspaceCrmPage() {
         onTabChange={(tabId) => setActiveTab(tabId as any)}
         onOpenDashboard={activeTab !== "dashboard" ? () => setActiveTab("dashboard") : undefined}
         dashboardLabel="Dashboard"
-        searchValue={activeTab === "clientes" ? search : undefined}
-        onSearchChange={activeTab === "clientes" ? setSearch : undefined}
+        searchValue={activeTab === "clientes" || activeTab === "funil" ? search : undefined}
+        onSearchChange={activeTab === "clientes" || activeTab === "funil" ? setSearch : undefined}
         searchPlaceholder="Buscar por nome, telefone, email..."
         filters={
           activeTab === "clientes"
@@ -448,6 +448,12 @@ export default function WorkspaceCrmPage() {
                 label: "Novo Cliente",
                 icon: Plus,
                 onClick: () => void navigate({ to: "/workspace/clientes", search: { novo: true } as any }),
+              }
+            : activeTab === "funil"
+            ? {
+                label: "Novo Lead",
+                icon: Plus,
+                onClick: () => void navigate({ to: "/workspace/comercial" }),
               }
             : undefined
         }

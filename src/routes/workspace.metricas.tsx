@@ -69,7 +69,7 @@ function WorkspaceContextualMetricsPage() {
           {
             label: `Ir para ${CONTEXTUAL_MODULE_LABELS[module]}`,
             icon: ArrowUpRight,
-            onClick: () => void navigate({ to: MODULE_PRIMARY_ROUTES[module] }),
+            onClick: () => void navigate({ to: MODULE_PRIMARY_ROUTES[module] as never }),
           },
         ]}
       />
@@ -78,7 +78,7 @@ function WorkspaceContextualMetricsPage() {
         module={module}
         projectId={projectId}
         periodDays={days}
-        onPeriodChange={(nextDays) =>
+        onPeriodChange={(nextDays: number) =>
           navigate({
             search: {
               module,

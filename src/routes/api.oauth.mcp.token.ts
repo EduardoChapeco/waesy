@@ -41,16 +41,21 @@ export const Route = createFileRoute("/api/oauth/mcp/token")({
 
           if (body.action === "revoke" || (!grantType && body.token)) {
             const rawToken = String(body.token || "").trim();
+            const reqClientId = String(body.client_id || "").trim();
             if (rawToken) {
               const hash = sha256Hex(rawToken);
               const supabase = getServerClient();
-              await (supabase.from("mcp_oauth_tokens") as any)
+              let revokeQuery = (supabase.from("mcp_oauth_tokens") as any)
                 .update({ revoked_at: new Date().toISOString() })
                 .or(`access_token_hash.eq.${hash},refresh_token_hash.eq.${hash}`);
+              if (reqClientId) {
+                revokeQuery = revokeQuery.eq("client_id", reqClientId);
+              }
+              await revokeQuery;
             }
             return new Response(JSON.stringify({ revoked: true }), {
               status: 200,
-              headers: buildAgentApiHeaders(),
+              headers: buildAgentApiHeaders({ extraHeaders: { "Cache-Control": "no-store" } }),
             });
           }
 

@@ -1,9 +1,10 @@
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { DollarSign, CheckCircle, Users, Percent, Edit2, FileSpreadsheet, TrendingUp, Clock, CheckCircle2, Wallet, ArrowDownLeft, Loader2, ShieldCheck, Award, BarChart3, SlidersHorizontal } from "lucide-react";
+import { DollarSign, CheckCircle, Users, Percent, Edit2, FileSpreadsheet, TrendingUp, Clock, CheckCircle2, Wallet, ArrowDownLeft, Loader2, ShieldCheck, Award, BarChart3, SlidersHorizontal, Scale } from "lucide-react";
 import { toast } from "sonner";
 import { useState, useMemo, useEffect } from "react";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { CommercialPoliciesPanel } from "@/components/commercial/commercial-governance-drawer";
+import { PartnerLawAgreementDialog } from "@/components/booking/partner-law-agreement-dialog";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
@@ -65,6 +66,7 @@ function CommissionsPage() {
   const [payingSellerId, setPayingSellerId] = useState<string | null>(null);
   const [editingSellerId, setEditingSellerId] = useState<string | null>(null);
   const [editingRate, setEditingRate] = useState<string>("");
+  const [partnerAgreementTarget, setPartnerAgreementTarget] = useState<{ employeeId: string; name: string } | null>(null);
 
   // ── KPIS FINANCEIROS DE COMISSÕES ────────────────────────────────────────
   const kpis = useMemo(() => {
@@ -657,6 +659,21 @@ function CommissionsPage() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
+                                  onClick={() =>
+                                    setPartnerAgreementTarget({
+                                      employeeId: seller.id,
+                                      name: seller.full_name || "Profissional",
+                                    })
+                                  }
+                                  className="min-h-11 px-3 rounded-lg text-xs font-bold gap-1 text-primary hover:bg-primary/10 focus-visible:ring-2"
+                                >
+                                  <Scale className="size-3.5" aria-hidden="true" />
+                                  <span>Salão Parceiro</span>
+                                </Button>
+
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
                                     onClick={() => {
                                       setEditingRate((seller.commission_rate ?? 0).toString());
                                       setEditingSellerId(seller.id);
@@ -783,6 +800,13 @@ function CommissionsPage() {
           </div>
         </div>
       )}
+
+      <PartnerLawAgreementDialog
+        isOpen={Boolean(partnerAgreementTarget)}
+        onClose={() => setPartnerAgreementTarget(null)}
+        employeeId={partnerAgreementTarget?.employeeId || null}
+        professionalName={partnerAgreementTarget?.name || ""}
+      />
     </div>
   );
 }

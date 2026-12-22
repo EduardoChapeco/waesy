@@ -90,7 +90,10 @@ export const getMcpOAuthConsentContextFn = createServerFn({ method: "GET" })
 
     const storeIds = new Set<string>();
     const roleByStore = new Map<string, string>();
-    if (identity.store_id) {
+    const hasElevatedRole = ["owner", "admin", "manager", "store_owner", "merchant"].includes(
+      String(identity.role || "").toLowerCase(),
+    );
+    if (identity.store_id && hasElevatedRole) {
       storeIds.add(identity.store_id);
       roleByStore.set(identity.store_id, "owner");
     }
@@ -142,6 +145,31 @@ export const approveMcpOAuthConsentFn = createServerFn({ method: "POST" })
       throw new Error("401 Unauthorized: Sessão expirada.");
     }
 
+    const supabase = getServerClient();
+    const { data: client } = await (supabase.from("mcp_oauth_clients") as any)
+      .select("client_id, redirect_uris, audience, is_active")
+      .eq("client_id", data.clientId)
+      .eq("is_active", true)
+      .maybeSingle();
+
+    if (!client) {
+      throw new Error("Cliente OAuth MCP não encontrado ou inativo.");
+    }
+    if (client.audience !== data.audience) {
+      throw new Error("Audiência OAuth divergente do cliente registrado.");
+    }
+    if (!Array.isArray(client.redirect_uris) || !client.redirect_uris.includes(data.redirectUri)) {
+      throw new Error("redirect_uri não autorizado para este cliente OAuth.");
+    }
+
+    const catalog =
+      data.audience === "waesy-mcp-admin" ? ADMIN_MCP_SCOPE_CATALOG : TENANT_MCP_SCOPE_CATALOG;
+    const allowedScopeSet = new Set(catalog.map((s) => s.scope));
+    const invalidScopes = data.scopes.filter((s) => !allowedScopeSet.has(s));
+    if (invalidScopes.length > 0) {
+      throw new Error(`Escopos inválidos ou não autorizados: ${invalidScopes.join(", ")}.`);
+    }
+
     if (data.audience === "waesy-mcp-admin") {
       assertPlatformAdmin(identity);
       return issueMcpOAuthAuthorizationCode({
@@ -160,12 +188,36 @@ export const approveMcpOAuthConsentFn = createServerFn({ method: "POST" })
     }
     assertStoreAccess(identity, ["owner", "admin", "manager"], data.storeId);
 
-    // Verifica se o plano da loja permite OAuth externo
+    // Verifica se o plano da loja permite OAuth externo e escrita
     const { policy } = await loadEffectiveStoreMcpPolicy(data.storeId);
     if (!policy.allowExternalOauth) {
       throw new Error(
         `O plano atual (${policy.planTier}) não permite conexões OAuth MCP externas. Faça upgrade ou solicite liberação ao Admin Master.`,
       );
+    }
+
+    const writeScopeSet = new Set(TENANT_MCP_SCOPE_CATALOG.filter((s) => s.write).map((s) => s.scope));
+    const requestedWriteScopes = data.scopes.filter((s) => writeScopeSet.has(s));
+    if (requestedWriteScopes.length > 0 && !policy.allowWriteTools) {
+      throw new Error(
+        `O plano atual (${policy.planTier}) não permite escopos de escrita via OAuth (${requestedWriteScopes.join(", ")}).`,
+      );
+    }
+
+    if (policy.maxOauthClients >= 0) {
+      const { data: activeSessions } = await (supabase.from("mcp_oauth_tokens") as any)
+        .select("client_id")
+        .eq("store_id", data.storeId)
+        .eq("audience", "waesy-mcp-tenant")
+        .is("revoked_at", null);
+      const distinctClients = new Set<string>(
+        (activeSessions || []).map((r: any) => String(r.client_id || "")).filter(Boolean),
+      );
+      if (!distinctClients.has(data.clientId) && distinctClients.size >= policy.maxOauthClients) {
+        throw new Error(
+          `Limite de clientes OAuth conectados atingido (${policy.maxOauthClients} no plano ${policy.planTier}). Revogue uma conexão existente.`,
+        );
+      }
     }
 
     return issueMcpOAuthAuthorizationCode({

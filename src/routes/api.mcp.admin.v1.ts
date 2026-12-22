@@ -63,13 +63,43 @@ async function resolveStrictAdminMcpCaller(request: Request): Promise<{
   }
 }
 
-function forbiddenResponse(): Response {
+function buildAdminHeaders(request?: Request): Record<string, string> {
+  const origin = request ? request.headers.get("origin") : null;
+  const reqOrigin = request ? new URL(request.url).origin : null;
+  const allowOrigin = origin && reqOrigin && origin === reqOrigin ? origin : "";
+  return {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Vary": "Origin",
+    ...(allowOrigin
+      ? {
+          "Access-Control-Allow-Origin": allowOrigin,
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization, Accept, MCP-Protocol-Version",
+          "Access-Control-Allow-Credentials": "true",
+        }
+      : {}),
+  };
+}
+
+function isSameOriginCookieRequest(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (!origin) return true;
+  try {
+    return new URL(origin).origin === new URL(request.url).origin;
+  } catch {
+    return false;
+  }
+}
+
+function forbiddenResponse(request?: Request): Response {
   return new Response(
     JSON.stringify({
       error: "forbidden",
       message: "Acesso negado.",
     }),
-    { status: 403, headers: buildAgentApiHeaders() },
+    { status: 403, headers: buildAdminHeaders(request) },
   );
 }
 
@@ -114,7 +144,10 @@ export const Route = createFileRoute("/api/mcp/admin/v1")({
     handlers: {
       GET: async ({ request }: { request: Request }) => {
         const caller = await resolveStrictAdminMcpCaller(request);
-        if (!caller) return forbiddenResponse();
+        if (!caller) return forbiddenResponse(request);
+        if (caller.authVia === "cookie_session" && !isSameOriginCookieRequest(request)) {
+          return forbiddenResponse(request);
+        }
 
         return new Response(
           JSON.stringify(
@@ -129,12 +162,15 @@ export const Route = createFileRoute("/api/mcp/admin/v1")({
             null,
             2,
           ),
-          { status: 200, headers: buildAgentApiHeaders() },
+          { status: 200, headers: buildAdminHeaders(request) },
         );
       },
       POST: async ({ request }: { request: Request }) => {
         const caller = await resolveStrictAdminMcpCaller(request);
-        if (!caller) return forbiddenResponse();
+        if (!caller) return forbiddenResponse(request);
+        if (caller.authVia === "cookie_session" && !isSameOriginCookieRequest(request)) {
+          return forbiddenResponse(request);
+        }
 
         // Verifica kill-switch global de Admin MCP (sessão cookie pode sempre reativar)
         if (caller.authVia === "oauth_admin") {
@@ -320,7 +356,8 @@ export const Route = createFileRoute("/api/mcp/admin/v1")({
           { status: 400, headers: buildAgentApiHeaders() },
         );
       },
-      OPTIONS: async () => new Response(null, { status: 204, headers: buildAgentApiHeaders() }),
+      OPTIONS: async ({ request }: { request: Request }) =>
+        new Response(null, { status: 204, headers: buildAdminHeaders(request) }),
     },
   },
 } as never);

@@ -480,7 +480,7 @@ function AutomacoesWorkflowsPage() {
                 return (
                   <div key={node.id} className="flex flex-col sm:flex-row items-center gap-4">
                     <div
-                      className={`p-4 rounded-lg border w-52 text-center space-y-2 ${colors[idx]} transition-transform duration-200 hover:scale-105 cursor-default`}
+                      className={`p-4 rounded-lg border w-52 text-center space-y-2 ${colors[idx]} transition-transform duration-200 motion-reduce:transition-none hover:scale-105 cursor-default`}
                     >
                       <div className="flex items-center justify-center">
                         <Icon className="h-6 w-6" />
@@ -545,7 +545,7 @@ function AutomacoesWorkflowsPage() {
                         </Badge>
                         <Badge
                           variant={isActive ? "default" : "secondary"}
-                          className={`text-xs font-bold px-2 py-0 ${isActive ? "bg-success text-foreground" : ""}`}
+                          className={`text-xs font-bold px-2 py-0 ${isActive ? "bg-success text-success-foreground" : ""}`}
                         >
                           {isActive ? "Ativo" : wf.status === "draft" ? "Rascunho" : "Inativo"}
                         </Badge>

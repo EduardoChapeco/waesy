@@ -182,8 +182,8 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     },
     handler: async (ctx, args) => {
       const supabase = getServerClient();
-      let q = (supabase.from("lead_submissions") as any)
-        .select("id, form_id, name, status, source, created_at")
+      let q = (supabase.from("lead_form_submissions") as any)
+        .select("id, form_id, crm_status, utm_source, created_at")
         .eq("store_id", ctx.storeId)
         .order("created_at", { ascending: false })
         .limit(args.limit);
@@ -212,8 +212,8 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     },
     handler: async (ctx, args) => {
       const supabase = getServerClient();
-      const { data } = await (supabase.from("store_sponsors") as any)
-        .select("id, name, status, tier, monthly_value_cents, starts_at, ends_at, created_at")
+      const { data } = await (supabase.from("sponsors") as any)
+        .select("id, name, active, tier, created_at")
         .eq("store_id", ctx.storeId)
         .order("created_at", { ascending: false })
         .limit(args.limit);
@@ -240,12 +240,12 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     },
     handler: async (ctx, args) => {
       const supabase = getServerClient();
-      const { data } = await (supabase.from("store_affiliates") as any)
-        .select("id, name, code, commission_percent, status, created_at")
+      const { data } = await (supabase.from("affiliate_commission_ledger") as any)
+        .select("id, affiliate_user_id, order_id, total_commission_cents, affiliate_share_cents, status, created_at")
         .eq("store_id", ctx.storeId)
         .order("created_at", { ascending: false })
         .limit(args.limit);
-      return { storeId: ctx.storeId, affiliates: data || [] };
+      return { storeId: ctx.storeId, commissions: data || [] };
     },
   },
 
@@ -340,11 +340,18 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     inputSchema: { type: "object", properties: { storeId: { type: "string" } }, required: ["storeId"] },
     handler: async (ctx) => {
       const supabase = getServerClient();
-      const { data } = await (supabase.from("branded_apps") as any)
-        .select("id, slug, app_name, is_published, custom_domain, updated_at")
-        .eq("store_id", ctx.storeId)
-        .maybeSingle();
-      return { storeId: ctx.storeId, brandedApp: data || null };
+      const [storeRes, pwaRes] = await Promise.all([
+        supabase
+          .from("stores")
+          .select("id, name, slug, custom_domain, updated_at")
+          .eq("id", ctx.storeId)
+          .maybeSingle(),
+        (supabase.from("store_pwa_configs") as any)
+          .select("id, settings, updated_at")
+          .eq("store_id", ctx.storeId)
+          .maybeSingle(),
+      ]);
+      return { storeId: ctx.storeId, store: storeRes.data || null, pwaConfig: pwaRes.data || null };
     },
   },
 };

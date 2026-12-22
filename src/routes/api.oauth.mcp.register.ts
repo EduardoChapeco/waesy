@@ -1,7 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { buildAgentApiHeaders } from "@/lib/agentic/agentic-readiness-engine";
-import { registerMcpOAuthClient } from "@/services/mcp-oauth-provider.server";
+import { enforceRateLimit } from "@/lib/rate-limiter";
+import {
+  isAllowedMcpRedirectUri,
+  registerMcpOAuthClient,
+} from "@/services/mcp-oauth-provider.server";
 import { getServerIdentity } from "@/lib/server-access";
 
 import type {} from "@tanstack/react-start";
@@ -21,6 +25,22 @@ export const Route = createFileRoute("/api/oauth/mcp/register")({
     handlers: {
       POST: async ({ request }: { request: Request }) => {
         try {
+          const clientIp =
+            request.headers.get("cf-connecting-ip") ||
+            request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+            "unknown";
+          try {
+            enforceRateLimit(`oauth_dcr:${clientIp}`, "webmcp_tool_call_public");
+          } catch {
+            return new Response(
+              JSON.stringify({
+                error: "too_many_requests",
+                error_description: "Limite de registros OAuth excedido. Tente novamente em instantes.",
+              }),
+              { status: 429, headers: buildAgentApiHeaders() },
+            );
+          }
+
           const body = await request.json();
           const parsed = RegisterSchema.safeParse(body);
           if (!parsed.success) {
@@ -28,6 +48,18 @@ export const Route = createFileRoute("/api/oauth/mcp/register")({
               JSON.stringify({
                 error: "invalid_client_metadata",
                 error_description: parsed.error.issues.map((i) => i.message).join("; "),
+              }),
+              { status: 400, headers: buildAgentApiHeaders() },
+            );
+          }
+
+          const invalidUris = parsed.data.redirect_uris.filter((u) => !isAllowedMcpRedirectUri(u));
+          if (invalidUris.length > 0) {
+            return new Response(
+              JSON.stringify({
+                error: "invalid_redirect_uri",
+                error_description:
+                  "Apenas redirect_uris HTTPS (ou HTTP loopback localhost/127.0.0.1) são permitidos.",
               }),
               { status: 400, headers: buildAgentApiHeaders() },
             );
@@ -70,11 +102,11 @@ export const Route = createFileRoute("/api/oauth/mcp/register")({
             }),
             { status: 201, headers: buildAgentApiHeaders() },
           );
-        } catch (err: any) {
+        } catch {
           return new Response(
             JSON.stringify({
               error: "server_error",
-              error_description: err?.message || "Falha no registro de cliente OAuth.",
+              error_description: "Falha no registro de cliente OAuth.",
             }),
             { status: 500, headers: buildAgentApiHeaders() },
           );

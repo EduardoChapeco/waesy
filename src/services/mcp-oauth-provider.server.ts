@@ -38,6 +38,36 @@ export function verifyPkceS256(verifier: string, expectedChallenge: string): boo
   return computePkceS256Challenge(verifier) === expectedChallenge;
 }
 
+export function isAllowedMcpRedirectUri(rawUri: string): boolean {
+  try {
+    const parsed = new URL(rawUri);
+    if (parsed.protocol === "https:") return true;
+    if (
+      parsed.protocol === "http:" &&
+      (parsed.hostname === "localhost" ||
+        parsed.hostname === "127.0.0.1" ||
+        parsed.hostname === "[::1]")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function extractActiveStoreAddons(rawEnabledModules: unknown): CommercialModuleId[] {
+  if (Array.isArray(rawEnabledModules)) {
+    return rawEnabledModules.filter((m): m is CommercialModuleId => typeof m === "string" && m.trim().length > 0);
+  }
+  if (rawEnabledModules && typeof rawEnabledModules === "object") {
+    return Object.entries(rawEnabledModules as Record<string, unknown>)
+      .filter(([, enabled]) => enabled === true)
+      .map(([key]) => key as CommercialModuleId);
+  }
+  return [];
+}
+
 export const TENANT_MCP_SCOPE_CATALOG: Array<{ scope: string; label: string; write?: boolean }> = [
   { scope: "catalog:read", label: "Catálogo e Produtos (Leitura)" },
   { scope: "catalog:write", label: "Catálogo e Estoque (Escrita)", write: true },
@@ -176,14 +206,16 @@ export async function exchangeMcpOAuthCodeForTokens(input: {
     throw new Error("invalid_grant: falha na verificação PKCE S256.");
   }
 
-  // Consome atomicamente
-  const { error: consumeErr } = await (supabase.from("mcp_oauth_codes") as any)
+  // Consome atomicamente (impede corrida/replay de authorization_code)
+  const { data: consumedRow, error: consumeErr } = await (supabase.from("mcp_oauth_codes") as any)
     .update({ consumed_at: new Date().toISOString() })
     .eq("code_hash", codeHash)
-    .is("consumed_at", null);
+    .is("consumed_at", null)
+    .select("code_hash")
+    .maybeSingle();
 
-  if (consumeErr) {
-    throw new Error("invalid_grant: falha ao consumir código.");
+  if (consumeErr || !consumedRow?.code_hash) {
+    throw new Error("invalid_grant: código já utilizado ou inválido.");
   }
 
   const audience = codeRow.audience as McpAudience;
@@ -323,6 +355,14 @@ export async function resolveMcpOAuthAccessToken(
   if (row.audience !== expectedAudience) return null;
   if (new Date(row.expires_at).getTime() <= Date.now()) return null;
 
+  const { data: clientRow } = await (supabase.from("mcp_oauth_clients") as any)
+    .select("is_active, audience")
+    .eq("client_id", row.client_id)
+    .maybeSingle();
+  if (!clientRow || clientRow.is_active === false || clientRow.audience !== expectedAudience) {
+    return null;
+  }
+
   const { data: profile } = await supabase
     .from("profiles")
     .select("id, role, store_id")
@@ -364,7 +404,10 @@ export async function resolveMcpOAuthAccessToken(
     .eq("is_active", true)
     .maybeSingle();
 
-  const isStoreOwner = profile.store_id === row.store_id;
+  const hasElevatedProfileRole = ["owner", "admin", "manager", "store_owner", "merchant"].includes(
+    String(profile.role || "").toLowerCase(),
+  );
+  const isStoreOwner = profile.store_id === row.store_id && hasElevatedProfileRole;
   const resolvedRole = membership?.role || (isStoreOwner ? "owner" : null);
   if (!resolvedRole) return null;
 
@@ -453,9 +496,9 @@ export async function loadEffectiveStoreMcpPolicy(storeId: string): Promise<{
       }
     : DEFAULT_MCP_GLOBAL_CONTROLS;
 
-  const activeAddons: CommercialModuleId[] = Array.isArray((storeRes.data as any)?.enabled_modules)
-    ? ((storeRes.data as any).enabled_modules as CommercialModuleId[]).filter(Boolean)
-    : [];
+  const activeAddons: CommercialModuleId[] = extractActiveStoreAddons(
+    (storeRes.data as any)?.enabled_modules,
+  );
 
   const policy = resolveEffectiveStoreMcpPolicy({
     planTier,
@@ -480,6 +523,23 @@ export async function recordStoreMcpUsage(params: {
   try {
     const supabase = getServerClient();
     const today = new Date().toISOString().slice(0, 10);
+    const incExternal = params.isExternal && !params.wasBlocked ? 1 : 0;
+    const incInternal = !params.isExternal && !params.wasBlocked ? 1 : 0;
+    const incWrite = params.isWrite && !params.wasBlocked ? 1 : 0;
+    const incBlocked = params.wasBlocked ? 1 : 0;
+
+    if (typeof (supabase as any).rpc === "function") {
+      const rpcRes = await (supabase as any).rpc("increment_mcp_usage_daily", {
+        p_store_id: params.storeId,
+        p_usage_date: today,
+        p_external: incExternal,
+        p_internal: incInternal,
+        p_write: incWrite,
+        p_blocked: incBlocked,
+      });
+      if (!rpcRes?.error) return;
+    }
+
     const { data: existing } = await (supabase.from("mcp_usage_daily") as any)
       .select("external_calls, internal_calls, write_calls, blocked_calls")
       .eq("store_id", params.storeId)
@@ -490,10 +550,10 @@ export async function recordStoreMcpUsage(params: {
       {
         store_id: params.storeId,
         usage_date: today,
-        external_calls: Number(existing?.external_calls || 0) + (params.isExternal && !params.wasBlocked ? 1 : 0),
-        internal_calls: Number(existing?.internal_calls || 0) + (!params.isExternal && !params.wasBlocked ? 1 : 0),
-        write_calls: Number(existing?.write_calls || 0) + (params.isWrite && !params.wasBlocked ? 1 : 0),
-        blocked_calls: Number(existing?.blocked_calls || 0) + (params.wasBlocked ? 1 : 0),
+        external_calls: Number(existing?.external_calls || 0) + incExternal,
+        internal_calls: Number(existing?.internal_calls || 0) + incInternal,
+        write_calls: Number(existing?.write_calls || 0) + incWrite,
+        blocked_calls: Number(existing?.blocked_calls || 0) + incBlocked,
         updated_at: new Date().toISOString(),
       },
       { onConflict: "store_id,usage_date" },

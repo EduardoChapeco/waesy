@@ -1,5 +1,65 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-707: Fechamento de Refatorações P0/P1 (Pixels Sem Duplicação/EMQ Real, Publicações Agendáveis, Afiliados Sem DL-31, Automações Contraste & RH Compliance Header Único)
+- **Data (ISO):** 2026-12-22
+- **ID da Decisão:** DEC-707
+- **Contexto:** Continuação do backlog da auditoria das 82 rotas (`auditoria_82_rotas_design_gaps.md`) cobrindo os maiores desvios P0/P1 remanescentes em Marketing, Operações e RH.
+- **Decisão Adotada:**
+  1. `workspace.marketing.pixels.tsx`: removida seção duplicada de Feeds XML/CSV (`-105 linhas`), removido dead code (`tierStatus`/`maxUpsellOpen`) e substituído bloco EMQ estático por diagnóstico real derivado de `metaPixelId`/`googleAdsId`/`meta_capi_configured` com tokens semânticos (`text-success`).
+  2. `workspace.marketing.publicacoes.tsx`: adicionado campo `datetime-local` de agendamento (`scheduledAt`) habilitando a aba `"Agendados"`, removida menção falsa a `"botão de download"`, adicionado `<Skeleton />`, `aria-label` e touch targets `h-11 min-h-11`.
+  3. `workspace.marketing.afiliados.tsx`: removido Containeritis `DL-31` e `shadow-xs` na listagem de saques e KPIs.
+  4. `workspace.automacoes.tsx`: corrigido contraste `bg-success text-foreground` → `bg-success text-success-foreground` e adicionado `motion-reduce:transition-none`.
+  5. `workspace.rh.compliance.tsx`: eliminado cabeçalho duplicado (`PageHeader` + `WorkspaceCanonicalToolbar`) consolidando em uma única `WorkspaceCanonicalToolbar` e migrado `emerald-*` → `success`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.31, B.33, DL-01..DL-32).
+- **Consequências:** Zero violações de Zero-Trust, BFF/SQL, Type-Duplications e Design Lint nos arquivos alterados; testes unitários aprovados.
+
+## DEC-706: Auditoria Mecânica End-to-End (11 Gates CI + SQL/BFF) & Correção de 7 Quebras P0/P1
+- **Data (ISO):** 2026-12-22
+- **ID da Decisão:** DEC-706
+- **Contexto:** Varredura mecânica completa de todo o repositório (772 migrations, 964 tabelas, 492 arquivos BFF, 3.725 arquivos TS/TSX, 217 rotas workspace) + inspeção direta de contratos SQL das novas tools MCP detectou: (1) 2 violações `[P0-MONEY-1000X]` em `src/components/booking/appointment-checkout-modal.tsx:115-116` (`parseFloat(...)*100`); (2) 1 duplicação de tipo `TimeInterval` entre `src/lib/booking/belasis-booking-rules.ts` e `src/lib/business-hours.ts`; (3) 5 tabelas desalinhadas nas novas tools MCP (`store_sponsors` → `sponsors`, `store_affiliates` → `affiliate_commission_ledger`, `lead_submissions` → `lead_form_submissions`, `branded_apps` → `stores` + `store_pwa_configs`, `store_module_subscriptions` → `stores.enabled_modules`).
+- **Decisão Adotada:**
+  1. `src/components/booking/appointment-checkout-modal.tsx`: migrados `discountCents` e `tipCents` para `parseReaisToCents`.
+  2. `src/lib/booking/belasis-booking-rules.ts`: renomeada interface local para `BookingTimeInterval`.
+  3. `src/registries/mcp-tenant-expansion-tools.ts` e `src/services/mcp-oauth-provider.server.ts`: alinhadas todas as queries às tabelas reais (`lead_form_submissions`, `sponsors`, `affiliate_commission_ledger`, `store_pwa_configs`, `stores.enabled_modules`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25, B.31).
+- **Consequências:** 11/11 gates mecânicos com Exit Code 0 (`check-zero-trust-invariants`: 0; `check-type-duplications`: 0; `check-bff-table-contracts`: 0; `check-bff-column-contracts`: 0; `check-circular-deps`: 0; `check-client-server-leak`: 0; `check-branded-app-registry-drift`: 0; `dead-code-detector`: 0; `contrast-audit`: PASS; `audit-navigation-completeness`: 369/369; `check-unmapped-routes`: 0).
+
+## DEC-705: Fechamento dos 6 Elos Restantes Belasis / Beleza (Vitrine Online Rica, Lei do Salão Parceiro, Radar de Retornos, Dossiê, Pacotes e Fechamento em Lote)
+- **Data (ISO):** 2026-12-22
+- **ID da Decisão:** DEC-705
+- **Contexto:** Revisão E2E pós-`DEC-704` identificou 6 elos parciais no ecossistema de beleza/serviços: (1) `listPublicStoreResources` e `BookingDrawerSheet` não exibiam avatar/especialidade nem filtravam `online_booking_enabled` ou políticas/sinal; (2) `getPartnerAgreement`/`savePartnerAgreement` (`services-erp.functions.ts`) eram funções BFF sem UI e sem `resolveTenantStoreId()`; (3) `reconcilePastAppointments` mudava status em lote sem propagar DRE, baixa de insumos e comissão/clawback; (4) `return_reminder_at` não possuía radar operacional na Agenda para reconvocação via WhatsApp; (5) `BookingDossierModal` não exibia fórmula, retorno, itens extras da comanda nem atalho para `AppointmentCheckoutModal` (e continha cor hardcoded `rose-500`); (6) `workspace.pacotes.index.tsx` ainda utilizava `PageHeader` legado.
+- **Decisão Adotada:**
+  1. **Vitrine Pública & Agendamento Online (`booking.functions.ts`, `booking-drawer-sheet.tsx`):** `listPublicStoreResources` retorna `avatar_url`, `specialty`, `bio` filtrando `online_booking_enabled !== false` (com fallback defensivo); `BookingDrawerSheet` renderiza avatar/iniciais + especialidade, corrige classes duplicadas de grid e exibe sinal, política de cancelamento e orientações antes da confirmação.
+  2. **Lei do Salão Parceiro & Fechamento em Lote (`partner-law-agreement-dialog.tsx`, `services-erp.functions.ts`, `workspace.agenda.recursos.tsx`, `workspace.financeiro.comissoes.tsx`, `booking.functions.ts`):** Criado `PartnerLawAgreementDialog` conectado em Profissionais e Comissões; `services-erp.functions.ts` reconciliado com `resolveTenantStoreId()`; `reconcilePastAppointments` propaga idempotentemente insumos, DRE (`financial_transactions`), comissão do profissional real e estorno em `no_show`.
+  3. **Radar de Retornos, Dossiê & Pacotes (`workspace.agenda.index.tsx`, `booking-dossier-modal.tsx`, `workspace.pacotes.index.tsx`):** Adicionada aba `"Retornos"` na Agenda com status de atraso e disparo WhatsApp; `BookingDossierModal` exibe itens extras/desconto/gorjeta/fórmula/retorno, atalho `"Abrir Comanda & Fechar Atendimento"` e tokens semânticos (`destructive`); `workspace.pacotes.index.tsx` migrado de `PageHeader` para `WorkspaceCanonicalToolbar`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261222-BELASIS-BEAUTY-AGENDA-E2E.md`, `AGENTS.md` (B.4–B.11, B.25, B.26, B.31, DL-01..DL-32).
+- **Consequências:** Zero funções órfãs de Salão Parceiro, 100% dos elos entre Vitrine → Agenda → Comanda → Caixa/DRE → Insumos → Comissões → Retornos integrados com provas em Vitest, Design Lint e Build de produção.
+
+## DEC-704: Evolução E2E do Ecossistema de Beleza, Agendamentos, Comandas de Salão, Comissões e Prontuário (Padrão Belasis / Avec)
+- **Data (ISO):** 2026-12-22
+- **ID da Decisão:** DEC-704
+- **Contexto:** Auditoria forense E2E sobre o vertical de Beleza/Serviços/Agendamentos (`SPEC-20261222-BELASIS-BEAUTY-AGENDA-E2E.md` + 11 screenshots reais de `Rafaella Beauty Studio`) identificou: (1) risco de vazamento multi-tenant em `listContracts` usando `getIdentity()` sem `resolveTenantStoreId()`; (2) sobreposição de nomenclatura `"Serviços & Homecare"` vs `"Serviços"` na sidebar de `beauty_salon`; (3) desconexões na conclusão de agendamento (`updateAppointmentStatus` atribuía comissão à recepcionista, zerava comissão em atendimentos pagos via Passe/Pacote, não lançava receita no DRE `financial_transactions` e não repassava custo de insumos à Lei do Salão Parceiro); (4) `/workspace/pdv/comandas` bloqueado em `targetNiche="gastronomy"` sem Comanda de Salão; (5) ausência de bloqueios pontuais, pausa de almoço, encaixe rápido, visão mensal, lista de espera, perfil completo de profissional e UI para `updateAppointmentClinicalNotes` / fotos Antes & Depois / cliente walk-in; e (6) imports/usos legados de `PageHeader` e `StatTile` em `workspace.agenda.servicos.index.tsx`.
+- **Decisão Adotada:**
+  1. **Schema Aditivo & RLS (`supabase/migrations/20270917000000_belasis_beauty_agenda_comandas_complete.sql`):** Enriquecidos `booking_resources` (avatar, especialidade, colaborador `employee_id`, comissão padrão, telefone/email, toggle agenda online), `booking_resource_availabilities` (`break_start`/`break_end`), `booking_appointments` (checkout/comanda/encaixe), `crm_clinical_records` (walk-in nullable `customer_id`, ficha estruturada, termo assinado) e criadas `booking_resource_blocks` e `booking_waitlist` com `FORCE ROW LEVEL SECURITY`.
+  2. **Motor Puro & BFF (`src/lib/booking/belasis-booking-rules.ts`, `src/services/booking.functions.ts`, `src/services/contracts.functions.ts`):** Reconciliado `listContracts` com `resolveTenantStoreId()`; integrado `splitIntervalByBreak` e `booking_resource_blocks` em `getAvailableSlots`; corrigido beneficiário real de comissão (`booking_resources.employee_id`), preservação de comissão em Passes/Pacotes, custo de insumos na Lei do Salão Parceiro, lançamento idempotente em Caixa + DRE (`financial_transactions`) e baixa de homecare; habilitados prontuário walk-in + fotos Antes/Depois sanitizadas, bloqueios e lista de espera com fallbacks defensivos para schema remoto.
+  3. **UI Canônica & Bifurcação Segura (`AppointmentCheckoutModal`, `SalonComandasBoard`, `ResourceBlockModal`, `BookingWaitlistSheet`, `workspace.pdv.comandas.tsx`, `workspace.agenda.index.tsx`, `workspace.agenda.recursos.tsx`, `manual-appointment-modal.tsx`, `workspace.agenda.servicos.index.tsx`, `niche-dictionary.ts`, `niche-semantics.ts`):** Bifurcada `/workspace/pdv/comandas` (Gastronomia → Mesas 100% intacto | Beleza/Serviços → Comandas de Atendimento); adicionados visão Mensal, Bloqueios, Lista de Espera, Encaixe + busca CRM, Comanda de Fechamento, perfil completo de Profissional com intervalo de pausa e Prontuário 2 abas (Anamnese/Antes & Depois/Termo + Fórmula & Retorno); removidos `PageHeader`/`StatTile` legados e desambiguado `"Produtos Homecare"`.
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261222-BELASIS-BEAUTY-AGENDA-E2E.md`, `AGENTS.md` (B.4–B.11, B.25, B.26, B.31, DL-01..DL-32).
+- **Consequências:** 19/19 testes Vitest aprovados (`belasis-beauty-agenda-e2e.test.ts` 10/10 + `minha-viagem-v2-e2e.test.ts` 9/9); migration SQL pronta no repositório (aguardando autorização explícita para aplicação remota).
+
+## DEC-703: Saneamento Full-Width, `WorkspaceCanonicalToolbar`, Correções P0 de Design & Funcionalidade (Auditoria 82 Rotas — Lote Inicial)
+- **Data (ISO):** 2026-12-22
+- **ID da Decisão:** DEC-703
+- **Contexto:** Auditoria paralela das 82 rotas alteradas desde 20/12 (consolidada em `auditoria_82_rotas_design_gaps.md`) revelou estrangulamento horizontal (`max-w-* mx-auto`) em desktop, cabeçalhos fora de `WorkspaceCanonicalToolbar`, CSS inválido em `briefing.tsx`, aba `Alertas Doc` quebrada em `clientes.index.tsx`, busca/CTA ausentes no funil de `crm.tsx`, stale state em `suporte.tsx`, Containeritis DL-31, `DL-05` inline styles e emoji literal em `pedidos.$id.tsx`.
+- **Decisão Adotada:**
+  1. `workspace.metricas.tsx` + `ContextualMetricsDashboard.tsx`: migrado para full-width `w-full` + `WorkspaceCanonicalToolbar`, removidos subtítulos AI-smell, corrigida rota `comercial: "/workspace/comercial"`, sincronizado `days` na URL, adicionado export CSV UTF-8 BOM, substituído `style={{ width, backgroundColor }}` por `<Progress />`, adicionado `minWidth={0}` no `ResponsiveContainer` e `min-h-11` nos alertas.
+  2. `workspace.projetos.$projectId.tsx`: full-width `w-full`, corrigido `module="projetos"` na aba Métricas, `text-emerald-600` → `text-success`, `h-8` → `h-11 sm:h-9`.
+  3. `workspace.clientes.index.tsx`: adicionado estado `docAlertOnly` consertando a aba `"Alertas Doc"` e eliminado Containeritis DL-31 no Kanban.
+  4. `workspace.crm.tsx` + `workspace.suporte.tsx`: habilitados busca e `+ Novo Lead` na aba `funil` do CRM; limpo stale state de `activeTicket`/`threadMessages` ao trocar de chamado.
+  5. `workspace.marketing.briefing.tsx`: corrigido CSS inválido `var(--warning)88`, removidos gradiente inline, jargão `"CCP Ativo"`, `"Canvas dos 7 Pecados"` e bloco `<pre>` técnico.
+  6. `workspace.franquia.index.tsx`, `workspace.pedidos.$id.tsx`, `workspace.orcamentos.$id.editor.tsx`, `admin-master.modulos.tsx`, `admin-master.ads-network.tsx`, `admin-master.seguranca.telemetria.tsx`: removidos `max-w-* mx-auto` e `min-h-[60vh]`, removido emoji literal `⏱`, corrigido `"LIVE ATIVO (15s)"` + token `bg-success`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.31, DL-01..DL-32), `auditoria_82_rotas_design_gaps.md`.
+- **Consequências:** Zero regressões de lint nos arquivos corrigidos; próximas rodadas seguem o backlog das Ondas 2–6 do artefato aprovado.
+
 ## DEC-702: Arquitetura MCP Zero-Trust de 3 Planos (OAuth 2.1 Dual-Audience, Limites por Plano, MCP Exclusivo Admin Master & Expansão de Tools)
 - **Data (ISO):** 2026-12-21
 - **ID da Decisão:** DEC-702

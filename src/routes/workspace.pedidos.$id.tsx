@@ -471,7 +471,7 @@ function AdminOrderDetailPage() {
  {item.product_title}
  {isBackorderItem && (
  <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-1 bg-warning/15 text-warning border border-warning/30 rounded-md">
- ⏱ Encomenda
+ Encomenda
  </span>
  )}
  </p>

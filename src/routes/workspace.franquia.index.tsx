@@ -335,8 +335,8 @@ function WorkspaceFranchiseConsolePage() {
           <div className="h-16 rounded-xl bg-muted animate-pulse motion-reduce:animate-none" />
         </div>
       ) : !network ? (
-        <div className="min-h-[60vh] flex items-center justify-center py-6 px-2 sm:px-4">
-          <div className="w-full max-w-5xl mx-auto p-6 sm:p-10 rounded-3xl bg-card border border-border/60 space-y-8">
+        <div className="min-h-96 flex items-center justify-center py-6 px-0 sm:px-4">
+          <div className="w-full p-6 sm:p-10 rounded-3xl bg-card border border-border/60 space-y-8">
             <div className="flex flex-col items-center text-center max-w-2xl mx-auto space-y-3">
               <div className="size-14 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
                 <Network className="size-7" />

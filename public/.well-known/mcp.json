@@ -2,10 +2,12 @@
   "$schema": "https://modelcontextprotocol.io/schema/mcp-discovery.json",
   "name": "Waesy MCP Server",
   "version": "2.2.0",
-  "protocolVersion": "2024-11-05",
+  "protocolVersion": "2025-03-26",
+  "supportedProtocolVersions": ["2025-03-26", "2024-11-05"],
   "description": "Model Context Protocol (Streamable HTTP) server for Waesy local marketplace, verified CNPJ business directory, regional news, logistics, tourism, and services.",
   "homepage": "https://waesy.com.br",
   "documentation": "https://waesy.com.br/developers",
+  "oauthMetadata": "/api/oauth/mcp/metadata",
   "transport": {
     "type": "streamable-http",
     "url": "https://waesy.com.br/api/mcp/v1/tools/call",

@@ -1,12 +1,13 @@
 import React, { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Calendar, Clock, User, Phone, DollarSign, Store, FileText } from "lucide-react";
+import { Calendar, Clock, User, Phone, DollarSign, Store, FileText, Search, Zap } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
@@ -15,6 +16,7 @@ import {
   getAvailableSlots,
   createManualAppointment,
 } from "@/services/booking.functions";
+import { listCustomers } from "@/services/crm.functions";
 import { listStoreUnitsOverviewFn } from "@/services/multi-store.functions";
 import { normalizeStoreUnitsList } from "@/lib/multi-store-units";
 
@@ -36,14 +38,31 @@ export function ManualAppointmentModal({
   const [selectedServiceId, setSelectedServiceId] = useState<string>("");
   const [selectedResourceId, setSelectedResourceId] = useState<string>("");
   const [selectedLocationId, setSelectedLocationId] = useState<string>("");
+  const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
+  const [crmQuery, setCrmQuery] = useState("");
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [selectedDate, setSelectedDate] = useState(() => {
     return (initialDate || new Date()).toISOString().split("T")[0];
   });
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+  const [isOverbookingFit, setIsOverbookingFit] = useState(false);
+  const [manualTime, setManualTime] = useState("14:00");
   const [paymentStatus, setPaymentStatus] = useState<"pay_at_location" | "paid">("pay_at_location");
   const [notes, setNotes] = useState("");
+  const [formulaNotes, setFormulaNotes] = useState("");
+
+  const { data: crmCustomersRes } = useQuery({
+    queryKey: ["booking-modal-crm-customers", crmQuery],
+    queryFn: () => listCustomers({ data: { search: crmQuery.trim() || undefined, limit: 8 } } as any).catch(() => []),
+    enabled: isOpen && crmQuery.trim().length >= 2,
+    staleTime: 30_000,
+  });
+  const crmMatches = Array.isArray(crmCustomersRes)
+    ? crmCustomersRes
+    : Array.isArray((crmCustomersRes as any)?.data)
+      ? (crmCustomersRes as any).data
+      : [];
 
   // 1. Carregar serviços ativos da loja
   const { data: servicesRes } = useQuery({
@@ -104,24 +123,31 @@ export function ManualAppointmentModal({
   // 4. Mutação de criação
   const createMutation = useMutation({
     mutationFn: () => {
-      const scheduledIso = selectedSlot || `${selectedDate}T14:00:00.000Z`;
+      const scheduledIso = isOverbookingFit
+        ? `${selectedDate}T${manualTime}:00.000Z`
+        : selectedSlot || `${selectedDate}T14:00:00.000Z`;
 
       return createManualAppointment({
         data: {
           service_id: selectedServiceId,
           resource_id: selectedResourceId || undefined,
           location_id: selectedLocationId || null,
+          customer_id: selectedCustomerId || null,
           guest_name: guestName.trim(),
           guest_phone: guestPhone.trim(),
           scheduled_at: scheduledIso,
           payment_status: paymentStatus,
           notes: notes.trim() || undefined,
+          formula_notes: formulaNotes.trim() || undefined,
+          allow_overbooking: isOverbookingFit,
+          is_walk_in: !selectedCustomerId,
         },
       });
     },
     onSuccess: () => {
-      toast.success("Agendamento cadastrado com sucesso!");
+      toast.success(isOverbookingFit ? "Encaixe cadastrado com sucesso!" : "Agendamento cadastrado com sucesso!");
       queryClient.invalidateQueries({ queryKey: ["admin-appointments"] });
+      queryClient.invalidateQueries({ queryKey: ["salon-comandas-appointments"] });
       onSuccess?.();
       handleClose();
     },
@@ -131,10 +157,14 @@ export function ManualAppointmentModal({
   });
 
   const handleClose = () => {
+    setSelectedCustomerId(null);
+    setCrmQuery("");
     setGuestName("");
     setGuestPhone("");
     setSelectedSlot(null);
+    setIsOverbookingFit(false);
     setNotes("");
+    setFormulaNotes("");
     onClose();
   };
 
@@ -151,6 +181,43 @@ export function ManualAppointmentModal({
         </DialogHeader>
 
         <div className="space-y-4 py-2 text-xs">
+          {/* Busca rápida no CRM (evita redigitar cliente recorrente) */}
+          <div className="space-y-1.5">
+            <Label htmlFor="manual-crm-search" className="text-xs font-bold text-foreground">
+              Buscar Cliente Cadastrado (CRM)
+            </Label>
+            <div className="relative">
+              <Search className="absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden="true" />
+              <Input
+                id="manual-crm-search"
+                placeholder="Digite nome ou telefone para preencher automaticamente..."
+                value={crmQuery}
+                onChange={(e) => setCrmQuery(e.target.value)}
+                className="pl-9 h-11 min-h-11 text-xs rounded-lg focus-visible:ring-2"
+              />
+            </div>
+            {crmMatches.length > 0 && (
+              <div className="rounded-lg border border-border/70 bg-muted/30 divide-y divide-border/40 max-h-32 overflow-y-auto">
+                {crmMatches.slice(0, 5).map((c: any) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedCustomerId(c.profile_id || c.user_id || null);
+                      setGuestName(c.full_name || c.name || "");
+                      setGuestPhone(c.phone || c.whatsapp || "");
+                      setCrmQuery("");
+                    }}
+                    className="w-full px-3 py-2 text-left text-xs hover:bg-muted flex items-center justify-between gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <span className="font-semibold text-foreground truncate">{c.full_name || c.name || "Cliente"}</span>
+                    <span className="font-mono text-muted-foreground shrink-0">{c.phone || c.whatsapp || ""}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Dados do Cliente */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-2">
@@ -275,8 +342,38 @@ export function ManualAppointmentModal({
             </div>
 
             <div className="space-y-2">
-              <Label className="text-xs font-bold text-foreground block">Horário Disponível *</Label>
-              {isLoadingSlots ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label className="text-xs font-bold text-foreground block">
+                  {isOverbookingFit ? "Horário do Encaixe *" : "Horário Disponível *"}
+                </Label>
+                <label className="flex items-center gap-2 text-xs font-semibold text-primary cursor-pointer select-none">
+                  <Checkbox
+                    checked={isOverbookingFit}
+                    onCheckedChange={(checked) => setIsOverbookingFit(Boolean(checked))}
+                    aria-label="Ativar modo encaixe rápido"
+                  />
+                  <Zap className="size-3.5" aria-hidden="true" />
+                  <span>Encaixe rápido (horário livre)</span>
+                </label>
+              </div>
+
+              {isOverbookingFit ? (
+                <div className="flex items-center gap-3 rounded-lg bg-muted/40 p-3">
+                  <Label htmlFor="manual-fit-time" className="text-xs font-semibold text-foreground shrink-0">
+                    Hora do Encaixe:
+                  </Label>
+                  <Input
+                    id="manual-fit-time"
+                    type="time"
+                    value={manualTime}
+                    onChange={(e) => setManualTime(e.target.value)}
+                    className="h-11 min-h-11 w-32 text-xs font-mono focus-visible:ring-2"
+                  />
+                  <span className="text-2xs text-muted-foreground">
+                    Permite encaixar fora da grade padrão sem bloquear a recepção.
+                  </span>
+                </div>
+              ) : isLoadingSlots ? (
                 <div className="p-4 text-center text-xs text-muted-foreground">
                   Consultando disponibilidade...
                 </div>
@@ -338,6 +435,18 @@ export function ManualAppointmentModal({
               />
             </div>
           </div>
+          <div className="space-y-2">
+            <Label htmlFor="manual-formula-notes" className="text-xs font-bold text-foreground">
+              Fórmula / Protocolo Inicial (opcional)
+            </Label>
+            <Input
+              id="manual-formula-notes"
+              placeholder="Ex: Coloração 7.1 + OX 20vol (1:1,5) — 35 min"
+              value={formulaNotes}
+              onChange={(e) => setFormulaNotes(e.target.value)}
+              className="h-11 min-h-11 text-xs rounded-lg focus-visible:ring-2"
+            />
+          </div>
         </div>
 
         <DialogFooter className="flex-row gap-2 pt-3 justify-end border-t border-border/40">
@@ -353,11 +462,21 @@ export function ManualAppointmentModal({
           <Button
             type="button"
             size="sm"
-            disabled={!guestName.trim() || !guestPhone.trim() || !selectedSlot || createMutation.isPending}
+            disabled={
+              !guestName.trim() ||
+              !guestPhone.trim() ||
+              (!isOverbookingFit && !selectedSlot) ||
+              (isOverbookingFit && !manualTime) ||
+              createMutation.isPending
+            }
             onClick={() => createMutation.mutate()}
             className="h-11 min-h-11 rounded-lg text-xs font-bold bg-primary text-primary-foreground"
           >
-            {createMutation.isPending ? "Cadastrando..." : "Confirmar Agendamento"}
+            {createMutation.isPending
+              ? "Cadastrando..."
+              : isOverbookingFit
+                ? "Confirmar Encaixe"
+                : "Confirmar Agendamento"}
           </Button>
         </DialogFooter>
       </DialogContent>

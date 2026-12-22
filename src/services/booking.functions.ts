@@ -2389,7 +2389,19 @@ export const addClinicalRecord = createServerFn({ method: "POST" })
         )
         .max(12)
         .optional(),
-      structured_data: z.record(z.string(), z.unknown()).optional(),
+      structured_data: z
+        .record(
+          z.string(),
+          z.union([
+            z.string(),
+            z.number(),
+            z.boolean(),
+            z.null(),
+            z.array(z.string()),
+            z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])),
+          ]),
+        )
+        .optional(),
       consent_signer_name: z.string().trim().max(140).optional(),
     }),
   )

@@ -1,15 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
-import { UserPlus, Settings2, Users, Trash2, Building2, Plus, ShieldCheck, Copy, Clock, AlertCircle, Link2, Check } from "lucide-react";
+import { UserPlus, Settings2, Users, Trash2, Building2, Plus, ShieldCheck, Copy, Clock, AlertCircle, Link2, Check, Scale } from "lucide-react";
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
-import { listResources, listWorkspaceBookingServices, saveResource, deleteResource } from "@/services/booking.functions";
+import { PartnerLawAgreementDialog } from "@/components/booking/partner-law-agreement-dialog";
+import { listResources, listWorkspaceBookingServices, listWorkspaceTeamForBooking, saveResource, deleteResource } from "@/services/booking.functions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { ImageUpload } from "@/components/ui/image-upload";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState, ErrorState } from "@/components/state/states";
@@ -70,6 +73,8 @@ interface AvailabilitySlot {
   day_of_week: number;
   start_time: string;
   end_time: string;
+  break_start?: string | null;
+  break_end?: string | null;
 }
 
 function AdminResourcesPage() {
@@ -126,6 +131,12 @@ function AdminResourcesPage() {
   const { data: servicesRes } = useQuery({
     queryKey: ["workspace-booking-services"],
     queryFn: () => listWorkspaceBookingServices(),
+    staleTime: 60_000,
+  });
+
+  const { data: teamMembers = [] } = useQuery({
+    queryKey: ["workspace-team-for-booking"],
+    queryFn: () => listWorkspaceTeamForBooking().catch(() => []),
     staleTime: 60_000,
   });
 
@@ -187,12 +198,20 @@ function AdminResourcesPage() {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [partnerDialogTarget, setPartnerDialogTarget] = useState<{ employeeId: string; name: string } | null>(null);
   const [modalKind, setModalKind] = useState<"person" | "space">("person");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [resourceType, setResourceType] = useState<"person" | "room" | "equipment">("person");
   const [capacity, setCapacity] = useState(1);
   const [status, setStatus] = useState<"active" | "inactive">("active");
+  const [employeeId, setEmployeeId] = useState<string>("none");
+  const [avatarUrl, setAvatarUrl] = useState<string>("");
+  const [specialty, setSpecialty] = useState<string>("");
+  const [phone, setPhone] = useState<string>("");
+  const [email, setEmail] = useState<string>("");
+  const [defaultCommissionRate, setDefaultCommissionRate] = useState<string>("");
+  const [onlineBookingEnabled, setOnlineBookingEnabled] = useState<boolean>(true);
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [availabilities, setAvailabilities] = useState<AvailabilitySlot[]>(DEFAULT_WEEKDAYS);
 
@@ -215,6 +234,13 @@ function AdminResourcesPage() {
     setResourceType("person");
     setCapacity(1);
     setStatus("active");
+    setEmployeeId("none");
+    setAvatarUrl("");
+    setSpecialty("");
+    setPhone("");
+    setEmail("");
+    setDefaultCommissionRate("");
+    setOnlineBookingEnabled(true);
     setSelectedServiceIds([]);
     setAvailabilities(DEFAULT_WEEKDAYS);
     setIsModalOpen(true);
@@ -227,6 +253,13 @@ function AdminResourcesPage() {
     setResourceType("room");
     setCapacity(1);
     setStatus("active");
+    setEmployeeId("none");
+    setAvatarUrl("");
+    setSpecialty("");
+    setPhone("");
+    setEmail("");
+    setDefaultCommissionRate("");
+    setOnlineBookingEnabled(true);
     setSelectedServiceIds([]);
     setAvailabilities(DEFAULT_WEEKDAYS);
     setIsModalOpen(true);
@@ -240,6 +273,15 @@ function AdminResourcesPage() {
     setResourceType(isPerson ? "person" : res.resource_type === "equipment" ? "equipment" : "room");
     setCapacity(res.capacity || 1);
     setStatus(res.status || "active");
+    setEmployeeId(res.employee_id || "none");
+    setAvatarUrl(res.avatar_url || "");
+    setSpecialty(res.specialty || "");
+    setPhone(res.phone || "");
+    setEmail(res.email || "");
+    setDefaultCommissionRate(
+      res.default_commission_rate != null ? String(res.default_commission_rate) : "",
+    );
+    setOnlineBookingEnabled(res.online_booking_enabled !== false);
     const linkedIds = Array.isArray(res.booking_service_resources)
       ? res.booking_service_resources.map((l: any) => l.service_id).filter(Boolean)
       : [];
@@ -251,6 +293,8 @@ function AdminResourcesPage() {
           day_of_week: a.day_of_week,
           start_time: String(a.start_time || "08:00").slice(0, 5),
           end_time: String(a.end_time || "18:00").slice(0, 5),
+          break_start: a.break_start ? String(a.break_start).slice(0, 5) : null,
+          break_end: a.break_end ? String(a.break_end).slice(0, 5) : null,
         })),
       );
     } else {
@@ -271,6 +315,9 @@ function AdminResourcesPage() {
       if (invalidDayIds.length > 0) {
         throw new Error("Corrija os horários inválidos: o início deve ser anterior ao término.");
       }
+      const parsedComm = defaultCommissionRate.trim()
+        ? Number(defaultCommissionRate.replace(",", "."))
+        : null;
       return saveResource({
         data: {
           id: selectedId || undefined,
@@ -278,6 +325,16 @@ function AdminResourcesPage() {
           resource_type: modalKind === "person" ? "person" : resourceType === "equipment" ? "equipment" : "room",
           capacity: Number(capacity) || 1,
           status,
+          employee_id: modalKind === "person" && employeeId !== "none" ? employeeId : null,
+          avatar_url: modalKind === "person" && avatarUrl.trim() ? avatarUrl.trim() : null,
+          specialty: modalKind === "person" && specialty.trim() ? specialty.trim() : null,
+          phone: modalKind === "person" && phone.trim() ? phone.trim() : null,
+          email: modalKind === "person" && email.trim() ? email.trim() : null,
+          default_commission_rate:
+            modalKind === "person" && parsedComm !== null && Number.isFinite(parsedComm)
+              ? Math.max(0, Math.min(100, parsedComm))
+              : null,
+          online_booking_enabled: onlineBookingEnabled,
           availabilities,
           service_ids: services.length > 0 ? selectedServiceIds : undefined,
         },
@@ -327,9 +384,15 @@ function AdminResourcesPage() {
     }
   };
 
-  const updateDayTimes = (day: number, field: "start_time" | "end_time", value: string) => {
+  const updateDayTimes = (
+    day: number,
+    field: "start_time" | "end_time" | "break_start" | "break_end",
+    value: string,
+  ) => {
     setAvailabilities(
-      availabilities.map((a) => (a.day_of_week === day ? { ...a, [field]: value } : a)),
+      availabilities.map((a) =>
+        a.day_of_week === day ? { ...a, [field]: value || null } : a,
+      ),
     );
   };
 
@@ -339,8 +402,16 @@ function AdminResourcesPage() {
       toast.info("Ative ao menos 2 dias para replicar o horário.");
       return;
     }
-    const { start_time, end_time } = ordered[0];
-    setAvailabilities(availabilities.map((a) => ({ ...a, start_time, end_time })));
+    const { start_time, end_time, break_start, break_end } = ordered[0];
+    setAvailabilities(
+      availabilities.map((a) => ({
+        ...a,
+        start_time,
+        end_time,
+        break_start: break_start || null,
+        break_end: break_end || null,
+      })),
+    );
     toast.success(`Horário ${start_time}–${end_time} replicado para ${availabilities.length} dias.`);
   };
 
@@ -387,17 +458,28 @@ function AdminResourcesPage() {
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="size-11 rounded-lg bg-primary/10 text-primary flex items-center justify-center text-sm font-bold shrink-0">
-                  {String(res.name || "?").charAt(0).toUpperCase()}
-                </div>
+                {res.avatar_url ? (
+                  <img
+                    src={res.avatar_url}
+                    alt={res.name}
+                    className="size-11 rounded-lg object-cover shrink-0 bg-muted"
+                  />
+                ) : (
+                  <div className="size-11 rounded-lg bg-primary/10 text-primary flex items-center justify-center text-sm font-bold shrink-0">
+                    {String(res.name || "?").charAt(0).toUpperCase()}
+                  </div>
+                )}
                 <div className="min-w-0">
                   <h3 className="font-bold text-base leading-tight text-foreground truncate">{res.name}</h3>
-                  <p className="text-xs text-muted-foreground font-medium mt-0.5">
+                  <p className="text-xs text-muted-foreground font-medium mt-0.5 truncate">
                     {kind === "person"
-                      ? nicheCopy.singular
+                      ? res.specialty || nicheCopy.singular
                       : res.resource_type === "room"
                         ? "Sala / Cabine"
                         : "Equipamento / Aparelho"}
+                    {kind === "person" && res.default_commission_rate != null
+                      ? ` · ${res.default_commission_rate}% comissão`
+                      : ""}
                   </p>
                 </div>
               </div>
@@ -444,7 +526,19 @@ function AdminResourcesPage() {
               </div>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/60 mt-auto">
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border/60 mt-auto">
+              {kind === "person" && res.employee_id && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setPartnerDialogTarget({ employeeId: res.employee_id, name: res.name })}
+                  className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-1.5 text-primary hover:bg-primary/10 focus-visible:ring-2"
+                >
+                  <Scale className="size-3.5" aria-hidden="true" />
+                  <span>Salão Parceiro</span>
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -668,6 +762,95 @@ function AdminResourcesPage() {
               </div>
             </div>
 
+            {modalKind === "person" && (
+              <div className="space-y-4 border-t border-border pt-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="resource-specialty" className="text-xs font-semibold">
+                      Especialidade / Cargo
+                    </Label>
+                    <Input
+                      id="resource-specialty"
+                      value={specialty}
+                      onChange={(e) => setSpecialty(e.target.value)}
+                      placeholder="Ex: Colorista, Manicure, Barbeiro Sênior"
+                      className="rounded-lg text-sm h-11 min-h-11 focus-visible:ring-2"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="resource-commission" className="text-xs font-semibold">
+                      Comissão Padrão (%)
+                    </Label>
+                    <Input
+                      id="resource-commission"
+                      type="text"
+                      inputMode="decimal"
+                      value={defaultCommissionRate}
+                      onChange={(e) => setDefaultCommissionRate(e.target.value)}
+                      placeholder="Ex: 50 (vazio usa regra do serviço)"
+                      className="rounded-lg text-sm font-mono h-11 min-h-11 focus-visible:ring-2"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="resource-phone" className="text-xs font-semibold">
+                      WhatsApp / Telefone
+                    </Label>
+                    <Input
+                      id="resource-phone"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="(49) 99999-9999"
+                      className="rounded-lg text-sm font-mono h-11 min-h-11 focus-visible:ring-2"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-xs font-semibold">
+                      Colaborador Vinculado (Comissões & Login)
+                    </Label>
+                    <Select value={employeeId} onValueChange={setEmployeeId}>
+                      <SelectTrigger className="rounded-lg text-xs h-11 min-h-11 focus-visible:ring-2" aria-label="Colaborador vinculado">
+                        <SelectValue placeholder="Sem vínculo de usuário" />
+                      </SelectTrigger>
+                      <SelectContent className="rounded-lg">
+                        <SelectItem value="none">Sem vínculo de usuário</SelectItem>
+                        {(teamMembers as any[]).map((m) => (
+                          <SelectItem key={m.profile_id} value={m.profile_id}>
+                            {m.full_name} ({m.role})
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2.5">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-foreground">Exibir no Agendamento Online</p>
+                    <p className="text-2xs text-muted-foreground">
+                      Permite que clientes escolham este profissional na vitrine pública.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={onlineBookingEnabled}
+                    onCheckedChange={setOnlineBookingEnabled}
+                    aria-label="Exibir no agendamento online"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold">Foto de Perfil (opcional)</Label>
+                  <ImageUpload
+                    value={avatarUrl}
+                    onChange={(url) => setAvatarUrl(url || "")}
+                    folder="booking-resources"
+                  />
+                </div>
+              </div>
+            )}
+
             {/* Grade Semanal Compacta (sem Containeritis, todos os 7 dias visíveis) */}
             <div className="space-y-3 border-t border-border pt-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -734,22 +917,42 @@ function AdminResourcesPage() {
                       </label>
 
                       {isChecked && slot ? (
-                        <div className="flex items-center gap-2">
-                          <Input
-                            type="time"
-                            value={slot.start_time}
-                            onChange={(e) => updateDayTimes(d.id, "start_time", e.target.value)}
-                            aria-label={`Início ${d.label}`}
-                            className="h-11 sm:h-9 w-28 text-xs font-mono rounded-lg focus-visible:ring-2"
-                          />
-                          <span className="text-muted-foreground text-xs">até</span>
-                          <Input
-                            type="time"
-                            value={slot.end_time}
-                            onChange={(e) => updateDayTimes(d.id, "end_time", e.target.value)}
-                            aria-label={`Término ${d.label}`}
-                            className="h-11 sm:h-9 w-28 text-xs font-mono rounded-lg focus-visible:ring-2"
-                          />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              type="time"
+                              value={slot.start_time}
+                              onChange={(e) => updateDayTimes(d.id, "start_time", e.target.value)}
+                              aria-label={`Início ${d.label}`}
+                              className="h-11 sm:h-9 w-24 text-xs font-mono rounded-lg focus-visible:ring-2"
+                            />
+                            <span className="text-muted-foreground text-xs">até</span>
+                            <Input
+                              type="time"
+                              value={slot.end_time}
+                              onChange={(e) => updateDayTimes(d.id, "end_time", e.target.value)}
+                              aria-label={`Término ${d.label}`}
+                              className="h-11 sm:h-9 w-24 text-xs font-mono rounded-lg focus-visible:ring-2"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5 pl-1 border-l border-border/50">
+                            <span className="text-2xs text-muted-foreground">Pausa:</span>
+                            <Input
+                              type="time"
+                              value={slot.break_start || ""}
+                              onChange={(e) => updateDayTimes(d.id, "break_start", e.target.value)}
+                              aria-label={`Início pausa ${d.label}`}
+                              className="h-11 sm:h-9 w-24 text-xs font-mono rounded-lg focus-visible:ring-2"
+                            />
+                            <span className="text-muted-foreground text-xs">–</span>
+                            <Input
+                              type="time"
+                              value={slot.break_end || ""}
+                              onChange={(e) => updateDayTimes(d.id, "break_end", e.target.value)}
+                              aria-label={`Término pausa ${d.label}`}
+                              className="h-11 sm:h-9 w-24 text-xs font-mono rounded-lg focus-visible:ring-2"
+                            />
+                          </div>
                         </div>
                       ) : (
                         <span className="text-xs text-muted-foreground pr-2">Indisponível</span>
@@ -865,6 +1068,13 @@ function AdminResourcesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <PartnerLawAgreementDialog
+        isOpen={Boolean(partnerDialogTarget)}
+        onClose={() => setPartnerDialogTarget(null)}
+        employeeId={partnerDialogTarget?.employeeId || null}
+        professionalName={partnerDialogTarget?.name || ""}
+      />
     </div>
   );
 }

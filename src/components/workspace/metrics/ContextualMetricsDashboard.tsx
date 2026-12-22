@@ -14,9 +14,11 @@ import {
   AlertTriangle,
   ArrowUpRight,
   BarChart3,
+  Download,
   ExternalLink,
   RefreshCw,
 } from "lucide-react";
+import { Progress } from "@/components/ui/progress";
 import {
   getContextualModuleMetricsFn,
   type ContextualMetricKpi,
@@ -72,6 +74,8 @@ function getToneClass(tone?: ContextualMetricKpi["tone"]): string {
 interface ContextualMetricsDashboardProps {
   module: ContextualMetricsModule;
   projectId?: string | null;
+  periodDays?: number;
+  onPeriodChange?: (days: number) => void;
   compact?: boolean;
   showFullPageLink?: boolean;
 }
@@ -79,10 +83,18 @@ interface ContextualMetricsDashboardProps {
 export function ContextualMetricsDashboard({
   module,
   projectId,
+  periodDays: controlledPeriodDays,
+  onPeriodChange,
   compact = false,
   showFullPageLink = true,
 }: ContextualMetricsDashboardProps) {
-  const [periodDays, setPeriodDays] = useState<number>(30);
+  const [internalPeriodDays, setInternalPeriodDays] = useState<number>(controlledPeriodDays ?? 30);
+  const periodDays = controlledPeriodDays ?? internalPeriodDays;
+
+  const setPeriodDays = (next: number) => {
+    setInternalPeriodDays(next);
+    onPeriodChange?.(next);
+  };
 
   const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["contextual-metrics", module, periodDays, projectId || "all"],
@@ -134,13 +146,32 @@ export function ContextualMetricsDashboard({
 
   const hasSeries = data.series.some((s) => s.created > 0 || s.completed > 0);
 
+  const handleExportCsv = () => {
+    const rows: string[][] = [
+      ["Seção", "Indicador", "Valor", "Detalhe"],
+      ...data.kpis.map((k) => ["KPI", k.label, formatKpiValue(k), k.helper || ""]),
+      ...data.breakdowns.map((b) => ["Distribuição", b.label, String(b.count), `${b.percent}%`]),
+    ];
+    const csv =
+      "\uFEFF" +
+      rows
+        .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
+        .join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `metricas-${module}-${periodDays}d.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6">
       {/* Cabeçalho & Período */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-base font-bold text-foreground truncate">{data.title}</h3>
-          <p className="text-xs text-muted-foreground">{data.subtitle}</p>
+          <h2 className="text-base font-semibold text-foreground truncate">{data.title}</h2>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/60">
@@ -149,9 +180,9 @@ export function ContextualMetricsDashboard({
                 key={opt.days}
                 type="button"
                 onClick={() => setPeriodDays(opt.days)}
-                className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   periodDays === opt.days
-                    ? "bg-background text-foreground shadow-xs"
+                    ? "bg-background text-foreground"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -159,6 +190,16 @@ export function ContextualMetricsDashboard({
               </button>
             ))}
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-xl text-xs font-semibold gap-1.5"
+          >
+            <Download className="size-3.5" />
+            <span>CSV</span>
+          </Button>
           <Button
             type="button"
             variant="ghost"
@@ -229,7 +270,7 @@ export function ContextualMetricsDashboard({
             </div>
           </div>
           <div className="h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
               <AreaChart data={data.series} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis
@@ -297,12 +338,7 @@ export function ContextualMetricsDashboard({
                       {item.count} ({item.percent}%)
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-muted overflow-hidden">
-                    <div
-                      className="h-full rounded-full"
-                      style={{ width: `${Math.max(item.percent, 2)}%`, backgroundColor: item.color }}
-                    />
-                  </div>
+                  <Progress value={Math.max(item.percent, 2)} className="h-2" />
                 </div>
               ))}
             </div>
@@ -319,7 +355,7 @@ export function ContextualMetricsDashboard({
                 <Link
                   key={alert.id}
                   to={alert.to as any}
-                  className="py-3 flex items-center justify-between gap-3 hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+                  className="py-3 min-h-11 flex items-center justify-between gap-3 hover:opacity-80 transition-opacity motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-foreground truncate">{alert.title}</p>
@@ -401,9 +437,9 @@ export function ContextualMetricsSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto scrollbar-waesy">
         <SheetHeader className="pb-4 border-b border-border/50">
-          <SheetTitle>Métricas • {CONTEXTUAL_MODULE_LABELS[module]}</SheetTitle>
-          <SheetDescription>
-            Indicadores operacionais, evolução e gargalos em tempo real.
+          <SheetTitle>Métricas · {CONTEXTUAL_MODULE_LABELS[module]}</SheetTitle>
+          <SheetDescription className="sr-only">
+            Métricas do módulo {CONTEXTUAL_MODULE_LABELS[module]}
           </SheetDescription>
         </SheetHeader>
         <div className="pt-5">

@@ -89,6 +89,14 @@ import {
 } from "@/services/magic-onboarding.functions";
 import { AiLiveExtractionDisplay } from "@/components/onboarding/ai-live-extraction-display";
 import { LiveCompanyPreview } from "@/components/onboarding/live-company-preview";
+import {
+  getOnboardingNicheCopy,
+  getOnboardingPresetPalette,
+  resolveDefaultTemplateForCategory,
+  resolveInitialQuickCategory,
+  resolveOnboardingBrandHeader,
+  resolveVerticalPresetForOnboarding,
+} from "@/lib/onboarding/niche-onboarding-defaults";
 import { OnboardingMapPicker } from "@/components/onboarding/onboarding-map-picker";
 import {
   OnboardingLocationsSection,
@@ -276,30 +284,7 @@ export interface FastCompanyOnboardingProps {
 import { resolveCategoryFromCnae } from "@/lib/niches/cnae-niche-mapper";
 export { resolveCategoryFromCnae };
 
-function resolveInitialQuickCategory(vertical?: string, segment?: string): string {
-  const byVertical: Record<string, string> = {
-    turis: "turismo",
-    tableway: "gastronomia",
-    wowbook: "salao",
-    passhub: "events",
-    lexcloud: "advocacia",
-    autocenter: "oficina",
-    varejo: "comercio",
-    talentlink: "servicos",
-    signflow: "servicos",
-    omnipage: "servicos",
-    talk: "servicos",
-    imobiliaria: "servicos",
-  };
-  if (vertical && byVertical[vertical.toLowerCase()]) {
-    return byVertical[vertical.toLowerCase()];
-  }
-  if (segment) {
-    const match = QUICK_CATEGORIES.find((c) => c.niche === segment || c.id === segment);
-    if (match) return match.id;
-  }
-  return "events";
-}
+const QUICK_CATEGORY_IDS = QUICK_CATEGORIES.map((c) => c.id);
 
 export function FastCompanyOnboarding({
   userId,
@@ -338,9 +323,19 @@ export function FastCompanyOnboarding({
   const [cnpj, setCnpj] = useState("");
 
   // 2. Segmento & Nicho
-  const [category, setCategory] = useState(() =>
-    resolveInitialQuickCategory(initialVertical, initialSegment),
+  const initialCategory = resolveInitialQuickCategory(
+    initialVertical,
+    initialSegment,
+    QUICK_CATEGORY_IDS,
   );
+  const initialPresetKey = resolveVerticalPresetForOnboarding({
+    vertical: initialVertical,
+    category: initialCategory,
+    niche: initialSegment,
+  });
+  const initialPalette = getOnboardingPresetPalette(initialPresetKey);
+  const initialNicheCopy = getOnboardingNicheCopy(initialPresetKey, initialCategory);
+  const [category, setCategory] = useState(() => initialCategory);
 
   // 3. Localização Estruturada Completa (100% Conectada)
   const [cep, setCep] = useState("");
@@ -461,55 +456,68 @@ export function FastCompanyOnboarding({
   const [logoUrl, setLogoUrl] = useState("");
   const [bannerUrl, setBannerUrl] = useState("");
   const [tagline, setTagline] = useState("");
-  const [brandVoice, setBrandVoice] = useState("Consultivo, claro e confiável");
+  const [brandVoice, setBrandVoice] = useState(() => initialNicheCopy.brandVoiceDefault);
   const [brandColors, setBrandColors] = useState<{ primary: string; secondary: string; accent: string }>({
-    primary: "",
-    secondary: "",
-    accent: "",
+    primary: initialPalette.primary,
+    secondary: initialPalette.secondary,
+    accent: initialPalette.accent,
   });
   const [brandTypography, setBrandTypography] = useState<{ heading: string; body: string }>({
-    heading: "Inter",
-    body: "Inter",
+    heading: initialPalette.headingFont,
+    body: initialPalette.bodyFont,
   });
+  const userEditedBrandColorsRef = useRef(false);
+  const userEditedBrandVoiceRef = useRef(false);
   const [extractedProducts, setExtractedProducts] = useState<
     Array<{ name: string; description: string; price_cents: number; category?: string; selected: boolean }>
   >([]);
   const [mobileTab, setMobileTab] = useState<"form" | "preview">("form");
 
   // 6. App Oficial Padronizado & Marketplace
-  const resolveDefaultTemplate = (catId: string): BrandedAppTemplateId => {
-    if (catId === "turismo" || catId === "hoteis" || catId === "hospedagem") return "tourism_cvc";
-    if (catId === "gastronomia" || catId === "delivery" || catId === "mercado") return "delivery_ifood";
-    if (catId === "events") return "events_sympla";
-    if (
-      catId === "salao" ||
-      catId === "barbearia" ||
-      catId === "clinica" ||
-      catId === "servicos" ||
-      catId === "oficina" ||
-      catId === "contabilidade" ||
-      catId === "advocacia"
-    ) {
-      return "services_agenda";
-    }
-    if (catId === "comercio") return "ecommerce_retail";
-    return "standard_catalog";
-  };
   const [activateBrandedApp, setActivateBrandedApp] = useState(true);
   const isStandaloneVertical = Boolean(
     initialVertical && initialVertical.toLowerCase() !== "waesy" && initialVertical.toLowerCase() !== "waesy_studio"
   );
   const [waesyMarketplaceEnabled, setWaesyMarketplaceEnabled] = useState(!isStandaloneVertical);
   const [appTemplateId, setAppTemplateId] = useState<BrandedAppTemplateId>(() =>
-    resolveDefaultTemplate(resolveInitialQuickCategory(initialVertical, initialSegment)),
+    resolveDefaultTemplateForCategory(initialCategory),
   );
-  const [enableApiQuoter, setEnableApiQuoter] = useState(true);
-  const [enableCorporateTravel, setEnableCorporateTravel] = useState(true);
+  const [enableApiQuoter, setEnableApiQuoter] = useState(() =>
+    resolveDefaultTemplateForCategory(initialCategory) === "tourism_cvc",
+  );
+  const [enableCorporateTravel, setEnableCorporateTravel] = useState(() =>
+    resolveDefaultTemplateForCategory(initialCategory) === "tourism_cvc",
+  );
   const [corporateAppUrl, setCorporateAppUrl] = useState("");
 
   useEffect(() => {
-    setAppTemplateId(resolveDefaultTemplate(category));
-  }, [category]);
+    const nextTemplate = resolveDefaultTemplateForCategory(category);
+    setAppTemplateId(nextTemplate);
+    const nextPreset = resolveVerticalPresetForOnboarding({
+      vertical: initialVertical,
+      category,
+      templateId: nextTemplate,
+    });
+    const nextPalette = getOnboardingPresetPalette(nextPreset);
+    const nextCopy = getOnboardingNicheCopy(nextPreset, category);
+    if (!userEditedBrandColorsRef.current) {
+      setBrandColors({
+        primary: nextPalette.primary,
+        secondary: nextPalette.secondary,
+        accent: nextPalette.accent,
+      });
+      setBrandTypography({
+        heading: nextPalette.headingFont,
+        body: nextPalette.bodyFont,
+      });
+    }
+    if (!userEditedBrandVoiceRef.current) {
+      setBrandVoice(nextCopy.brandVoiceDefault);
+    }
+    const isTourism = nextTemplate === "tourism_cvc";
+    setEnableApiQuoter(isTourism);
+    setEnableCorporateTravel(isTourism);
+  }, [category, initialVertical]);
 
   // Estados de Controle & IA
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1145,9 +1153,10 @@ export function FastCompanyOnboarding({
           activateBrandedApp,
           appTemplateId,
           appNicheFeatures: {
-            enableApiQuoter,
-            enableCorporateTravel,
-            corporateAppUrl: corporateAppUrl.trim() || undefined,
+            enableApiQuoter: appTemplateId === "tourism_cvc" && enableApiQuoter,
+            enableCorporateTravel: appTemplateId === "tourism_cvc" && enableCorporateTravel,
+            corporateAppUrl:
+              appTemplateId === "tourism_cvc" ? corporateAppUrl.trim() || undefined : undefined,
             enableClientPortal: true,
             enableInstallPrompt: true,
           },
@@ -1263,6 +1272,15 @@ export function FastCompanyOnboarding({
   const selectedCat = QUICK_CATEGORIES.find((c) => c.id === category) || QUICK_CATEGORIES[0];
   const CatIcon = selectedCat.icon;
   const cleanSlug = generateSlug(name || "sua-empresa");
+  const activePresetKey = resolveVerticalPresetForOnboarding({
+    vertical: initialVertical,
+    category,
+    niche: selectedCat.niche,
+    templateId: appTemplateId,
+  });
+  const activePalette = getOnboardingPresetPalette(activePresetKey);
+  const activeNicheCopy = getOnboardingNicheCopy(activePresetKey, selectedCat.niche);
+  const activeBrandHeader = resolveOnboardingBrandHeader(initialVertical);
   const formattedAddressPreview = street
     ? `${street}, ${number || "S/N"}${neighborhood ? ` - ${neighborhood}` : ""}`
     : "";
@@ -2529,7 +2547,7 @@ export function FastCompanyOnboarding({
                 <Input
                   value={tagline}
                   onChange={(e) => setTagline(e.target.value)}
-                  placeholder="Ex: Experiências que conectam você ao mundo"
+                  placeholder={activeNicheCopy.taglinePlaceholder}
                   className="h-11 min-h-11 rounded-xl text-xs"
                 />
               </div>
@@ -2551,10 +2569,11 @@ export function FastCompanyOnboarding({
                     >
                       <input
                         type="color"
-                        value={brandColors[item.key] || TOKEN_HEX.neutral900}
-                        onChange={(e) =>
-                          setBrandColors((prev) => ({ ...prev, [item.key]: e.target.value }))
-                        }
+                        value={brandColors[item.key] || activePalette[item.key]}
+                        onChange={(e) => {
+                          userEditedBrandColorsRef.current = true;
+                          setBrandColors((prev) => ({ ...prev, [item.key]: e.target.value }));
+                        }}
                         aria-label={`Cor ${item.label}`}
                         className="size-6 rounded-md border-0 bg-transparent p-0 cursor-pointer shrink-0"
                       />
@@ -2612,8 +2631,11 @@ export function FastCompanyOnboarding({
                 <label className="text-2xs font-medium text-muted-foreground">Tom de Voz da Marca</label>
                 <Input
                   value={brandVoice}
-                  onChange={(e) => setBrandVoice(e.target.value)}
-                  placeholder="Consultivo, claro e confiável"
+                  onChange={(e) => {
+                    userEditedBrandVoiceRef.current = true;
+                    setBrandVoice(e.target.value);
+                  }}
+                  placeholder={activeNicheCopy.brandVoiceDefault}
                   className="h-11 min-h-11 rounded-xl text-xs"
                 />
               </div>
@@ -2627,7 +2649,7 @@ export function FastCompanyOnboarding({
               <Textarea
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                placeholder="Descreva especialidades, diferenciais ou horário de atendimento..."
+                placeholder={activeNicheCopy.bioPlaceholder}
                 className="min-h-20 rounded-xl text-xs resize-none"
                 maxLength={600}
               />
@@ -2690,7 +2712,7 @@ export function FastCompanyOnboarding({
                               prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
                             )
                           }
-                          placeholder="Nome do produto, roteiro ou serviço"
+                          placeholder={activeNicheCopy.offerPlaceholder}
                           className="h-11 min-h-11 rounded-lg text-xs flex-1"
                         />
                       </div>
@@ -2781,7 +2803,20 @@ export function FastCompanyOnboarding({
                                 : "bg-background border-border hover:bg-muted/40",
                             )}
                           >
-                            <TemplateWireframePreview id={tpl.id} selected={isSelected} />
+                            <TemplateWireframePreview
+                              id={
+                                tpl.id === "services_agenda" && activePresetKey === "wowbook_salons"
+                                  ? "wowbook_salons"
+                                  : tpl.id === "services_agenda" && activePresetKey === "auto_workshop"
+                                    ? "auto_workshop"
+                                    : tpl.id === "standard_catalog" && activePresetKey === "real_estate"
+                                      ? "real_estate"
+                                      : tpl.id
+                              }
+                              selected={isSelected}
+                              accentColor={isSelected ? brandColors.primary || activePalette.primary : undefined}
+                              appName={name || undefined}
+                            />
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-semibold text-foreground truncate">
                                 {tpl.label}
@@ -3073,6 +3108,12 @@ export function FastCompanyOnboarding({
           brandTypography={brandTypography}
           moodboardStyle={moodboardStyle}
           appTemplateId={appTemplateId}
+          verticalPresetId={activePresetKey}
+          niche={selectedCat.niche}
+          brandDomain={activeBrandHeader.canonicalDomain}
+          brandName={activeBrandHeader.brandName}
+          enableApiQuoter={appTemplateId === "tourism_cvc" && enableApiQuoter}
+          enableCorporateTravel={appTemplateId === "tourism_cvc" && enableCorporateTravel}
           extractedProducts={extractedProducts}
           isExtractingAi={isExtractingAi}
           aiResult={aiResult}

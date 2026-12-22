@@ -118,7 +118,7 @@ function WorkspaceAffiliatesPage() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-card border border-border rounded-lg p-5 shadow-xs space-y-2">
+        <div className="bg-card border border-border rounded-lg p-5 space-y-2">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Saques Pendentes</span>
             <Clock className="h-4 w-4 text-warning-strong" />
@@ -131,7 +131,7 @@ function WorkspaceAffiliatesPage() {
           </div>
         </div>
 
-        <div className="bg-card border border-border rounded-lg p-5 shadow-xs space-y-2">
+        <div className="bg-card border border-border rounded-lg p-5 space-y-2">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Comissões Quitadas</span>
             <CheckCircle2 className="h-4 w-4 text-emerald-500" />
@@ -144,7 +144,7 @@ function WorkspaceAffiliatesPage() {
           </div>
         </div>
 
-        <div className="bg-card border border-border rounded-lg p-5 shadow-xs space-y-2">
+        <div className="bg-card border border-border rounded-lg p-5 space-y-2">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Total de Solicitações</span>
             <Coins className="h-4 w-4 text-primary" />
@@ -159,7 +159,7 @@ function WorkspaceAffiliatesPage() {
       </div>
 
       {/* Tabela de Saques e Filtros */}
-      <div className="bg-card border border-border rounded-lg p-6 shadow-xs space-y-4">
+      <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="relative w-full sm:w-72">

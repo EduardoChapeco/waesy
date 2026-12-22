@@ -23,6 +23,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StatusRouteImport } from './routes/status'
 import { Route as WaesynewsRouteImport } from './routes/waesynews'
 import { Route as WorkspaceRouteImport } from './routes/workspace'
+import { Route as DotwellKnownOauthAuthorizationServerRouteImport } from './routes/[.]well-known.oauth-authorization-server'
 import { Route as StoreIndexRouteImport } from './routes/_store.index'
 import { Route as StoreAboutRouteImport } from './routes/_store.about'
 import { Route as StoreAcougueRouteImport } from './routes/_store.acougue'
@@ -134,6 +135,7 @@ import { Route as AssinaturaTokenRouteImport } from './routes/assinatura.$token'
 import { Route as AuthPortalSelectorRouteImport } from './routes/auth.portal-selector'
 import { Route as CStoreSlugRouteImport } from './routes/c.$storeSlug'
 import { Route as GSlugRouteImport } from './routes/g.$slug'
+import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
 import { Route as OnboardingEmpresaRouteImport } from './routes/onboarding.empresa'
 import { Route as ReclamarNovoRouteImport } from './routes/reclamar.novo'
 import { Route as VerificarSerialRouteImport } from './routes/verificar.$serial'
@@ -163,6 +165,7 @@ import { Route as WorkspaceSuporteRouteImport } from './routes/workspace.suporte
 import { Route as WorkspaceTarefasRouteImport } from './routes/workspace.tarefas'
 import { Route as WorkspaceTokensRouteImport } from './routes/workspace.tokens'
 import { Route as WorkspaceViabilidadeRouteImport } from './routes/workspace.viabilidade'
+import { Route as DotwellKnownOauthProtectedResourceIndexRouteImport } from './routes/[.]well-known.oauth-protected-resource.index'
 import { Route as StoreAeroportoIataRouteImport } from './routes/_store.aeroporto.$iata'
 import { Route as StoreAgendarIndexRouteImport } from './routes/_store.agendar.index'
 import { Route as StoreAgendarIdRouteImport } from './routes/_store.agendar.$id'
@@ -469,6 +472,7 @@ import { Route as ApiAuthLinkedinCallbackRouteImport } from './routes/api.auth.l
 import { Route as ApiAuthMarketplaceCallbackRouteImport } from './routes/api.auth.marketplace.callback'
 import { Route as ApiAuthMcpCallbackRouteImport } from './routes/api.auth.mcp.callback'
 import { Route as ApiMcpAdminV1RouteImport } from './routes/api.mcp.admin.v1'
+import { Route as ApiMcpV1ChatgptRouteImport } from './routes/api.mcp.v1.chatgpt'
 import { Route as ApiOauthMcpMetadataRouteImport } from './routes/api.oauth.mcp.metadata'
 import { Route as ApiOauthMcpRegisterRouteImport } from './routes/api.oauth.mcp.register'
 import { Route as ApiOauthMcpTokenRouteImport } from './routes/api.oauth.mcp.token'
@@ -522,6 +526,7 @@ import { Route as ApiMcpV1ToolsCallRouteImport } from './routes/api.mcp.v1.tools
 import { Route as ApiWebhooksWhatsappEvolutionInstanceRouteImport } from './routes/api.webhooks.whatsapp.evolution.$instance'
 import { Route as ApiWebhooksWhatsappWasenderInstanceRouteImport } from './routes/api.webhooks.whatsapp.wasender.$instance'
 import { Route as WorkspaceTurismoGruposIdEmbarqueRouteImport } from './routes/workspace.turismo.grupos.$id.embarque'
+import { Route as DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRouteImport } from './routes/[.]well-known.oauth-protected-resource.api.mcp.v1.chatgpt'
 
 const StoreRoute = StoreRouteImport.update({
   id: '/_store',
@@ -593,6 +598,12 @@ const WorkspaceRoute = WorkspaceRouteImport.update({
   path: '/workspace',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthAuthorizationServerRoute =
+  DotwellKnownOauthAuthorizationServerRouteImport.update({
+    id: '/.well-known/oauth-authorization-server',
+    path: '/.well-known/oauth-authorization-server',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const StoreIndexRoute = StoreIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -1151,6 +1162,11 @@ const GSlugRoute = GSlugRouteImport.update({
   path: '/g/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthConsentRoute = OauthConsentRouteImport.update({
+  id: '/oauth/consent',
+  path: '/oauth/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OnboardingEmpresaRoute = OnboardingEmpresaRouteImport.update({
   id: '/onboarding/empresa',
   path: '/onboarding/empresa',
@@ -1296,6 +1312,12 @@ const WorkspaceViabilidadeRoute = WorkspaceViabilidadeRouteImport.update({
   path: '/viabilidade',
   getParentRoute: () => WorkspaceRoute,
 } as any)
+const DotwellKnownOauthProtectedResourceIndexRoute =
+  DotwellKnownOauthProtectedResourceIndexRouteImport.update({
+    id: '/.well-known/oauth-protected-resource/',
+    path: '/.well-known/oauth-protected-resource/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const StoreAeroportoIataRoute = StoreAeroportoIataRouteImport.update({
   id: '/aeroporto/$iata',
   path: '/aeroporto/$iata',
@@ -2937,6 +2959,11 @@ const ApiMcpAdminV1Route = ApiMcpAdminV1RouteImport.update({
   path: '/api/mcp/admin/v1',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMcpV1ChatgptRoute = ApiMcpV1ChatgptRouteImport.update({
+  id: '/api/mcp/v1/chatgpt',
+  path: '/api/mcp/v1/chatgpt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiOauthMcpMetadataRoute = ApiOauthMcpMetadataRouteImport.update({
   id: '/api/oauth/mcp/metadata',
   path: '/api/oauth/mcp/metadata',
@@ -3247,6 +3274,12 @@ const WorkspaceTurismoGruposIdEmbarqueRoute =
     path: '/embarque',
     getParentRoute: () => WorkspaceTurismoGruposIdRoute,
   } as any)
+const DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute =
+  DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRouteImport.update({
+    id: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt',
+    path: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof StoreIndexRoute
@@ -3263,6 +3296,7 @@ export interface FileRoutesByFullPath {
   '/status': typeof StatusRoute
   '/waesynews': typeof WaesynewsRoute
   '/workspace': typeof WorkspaceRouteWithChildren
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/about': typeof StoreAboutRoute
   '/acougue': typeof StoreAcougueRoute
   '/afiliados': typeof StoreAfiliadosRoute
@@ -3372,6 +3406,7 @@ export interface FileRoutesByFullPath {
   '/auth/portal-selector': typeof AuthPortalSelectorRoute
   '/c/$storeSlug': typeof CStoreSlugRoute
   '/g/$slug': typeof GSlugRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/onboarding/empresa': typeof OnboardingEmpresaRoute
   '/reclamar/novo': typeof ReclamarNovoRoute
   '/verificar/$serial': typeof VerificarSerialRoute
@@ -3640,6 +3675,7 @@ export interface FileRoutesByFullPath {
   '/workspace/turismo/reacomodacao': typeof WorkspaceTurismoReacomodacaoRoute
   '/workspace/turismo/vistos': typeof WorkspaceTurismoVistosRoute
   '/workspace/whatsapp/automacoes': typeof WorkspaceWhatsappAutomacoesRoute
+  '/.well-known/oauth-protected-resource/': typeof DotwellKnownOauthProtectedResourceIndexRoute
   '/agendar/': typeof StoreAgendarIndexRoute
   '/classificados/': typeof StoreClassificadosIndexRoute
   '/comunidades/': typeof StoreComunidadesIndexRoute
@@ -3705,6 +3741,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
   '/api/mcp/admin/v1': typeof ApiMcpAdminV1Route
+  '/api/mcp/v1/chatgpt': typeof ApiMcpV1ChatgptRoute
   '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
   '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
   '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
@@ -3761,6 +3798,7 @@ export interface FileRoutesByFullPath {
   '/api/webhooks/whatsapp/evolution/$instance': typeof ApiWebhooksWhatsappEvolutionInstanceRoute
   '/api/webhooks/whatsapp/wasender/$instance': typeof ApiWebhooksWhatsappWasenderInstanceRoute
   '/workspace/turismo/grupos/$id/embarque': typeof WorkspaceTurismoGruposIdEmbarqueRoute
+  '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 export interface FileRoutesByTo {
   '/home': typeof HomeRoute
@@ -3774,6 +3812,7 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/status': typeof StatusRoute
   '/waesynews': typeof WaesynewsRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/about': typeof StoreAboutRoute
   '/acougue': typeof StoreAcougueRoute
   '/afiliados': typeof StoreAfiliadosRoute
@@ -3878,6 +3917,7 @@ export interface FileRoutesByTo {
   '/auth/portal-selector': typeof AuthPortalSelectorRoute
   '/c/$storeSlug': typeof CStoreSlugRoute
   '/g/$slug': typeof GSlugRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/onboarding/empresa': typeof OnboardingEmpresaRoute
   '/reclamar/novo': typeof ReclamarNovoRoute
   '/verificar/$serial': typeof VerificarSerialRoute
@@ -4145,6 +4185,7 @@ export interface FileRoutesByTo {
   '/workspace/turismo/reacomodacao': typeof WorkspaceTurismoReacomodacaoRoute
   '/workspace/turismo/vistos': typeof WorkspaceTurismoVistosRoute
   '/workspace/whatsapp/automacoes': typeof WorkspaceWhatsappAutomacoesRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceIndexRoute
   '/agendar': typeof StoreAgendarIndexRoute
   '/classificados': typeof StoreClassificadosIndexRoute
   '/comunidades': typeof StoreComunidadesIndexRoute
@@ -4210,6 +4251,7 @@ export interface FileRoutesByTo {
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
   '/api/mcp/admin/v1': typeof ApiMcpAdminV1Route
+  '/api/mcp/v1/chatgpt': typeof ApiMcpV1ChatgptRoute
   '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
   '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
   '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
@@ -4266,6 +4308,7 @@ export interface FileRoutesByTo {
   '/api/webhooks/whatsapp/evolution/$instance': typeof ApiWebhooksWhatsappEvolutionInstanceRoute
   '/api/webhooks/whatsapp/wasender/$instance': typeof ApiWebhooksWhatsappWasenderInstanceRoute
   '/workspace/turismo/grupos/$id/embarque': typeof WorkspaceTurismoGruposIdEmbarqueRoute
+  '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -4283,6 +4326,7 @@ export interface FileRoutesById {
   '/status': typeof StatusRoute
   '/waesynews': typeof WaesynewsRoute
   '/workspace': typeof WorkspaceRouteWithChildren
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/_store/about': typeof StoreAboutRoute
   '/_store/acougue': typeof StoreAcougueRoute
   '/_store/afiliados': typeof StoreAfiliadosRoute
@@ -4392,6 +4436,7 @@ export interface FileRoutesById {
   '/auth/portal-selector': typeof AuthPortalSelectorRoute
   '/c/$storeSlug': typeof CStoreSlugRoute
   '/g/$slug': typeof GSlugRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/onboarding/empresa': typeof OnboardingEmpresaRoute
   '/reclamar/novo': typeof ReclamarNovoRoute
   '/verificar/$serial': typeof VerificarSerialRoute
@@ -4661,6 +4706,7 @@ export interface FileRoutesById {
   '/workspace/turismo/reacomodacao': typeof WorkspaceTurismoReacomodacaoRoute
   '/workspace/turismo/vistos': typeof WorkspaceTurismoVistosRoute
   '/workspace/whatsapp/automacoes': typeof WorkspaceWhatsappAutomacoesRoute
+  '/.well-known/oauth-protected-resource/': typeof DotwellKnownOauthProtectedResourceIndexRoute
   '/_store/agendar/': typeof StoreAgendarIndexRoute
   '/_store/classificados/': typeof StoreClassificadosIndexRoute
   '/_store/comunidades/': typeof StoreComunidadesIndexRoute
@@ -4726,6 +4772,7 @@ export interface FileRoutesById {
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
   '/api/mcp/admin/v1': typeof ApiMcpAdminV1Route
+  '/api/mcp/v1/chatgpt': typeof ApiMcpV1ChatgptRoute
   '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
   '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
   '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
@@ -4782,6 +4829,7 @@ export interface FileRoutesById {
   '/api/webhooks/whatsapp/evolution/$instance': typeof ApiWebhooksWhatsappEvolutionInstanceRoute
   '/api/webhooks/whatsapp/wasender/$instance': typeof ApiWebhooksWhatsappWasenderInstanceRoute
   '/workspace/turismo/grupos/$id/embarque': typeof WorkspaceTurismoGruposIdEmbarqueRoute
+  '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -4800,6 +4848,7 @@ export interface FileRouteTypes {
     | '/status'
     | '/waesynews'
     | '/workspace'
+    | '/.well-known/oauth-authorization-server'
     | '/about'
     | '/acougue'
     | '/afiliados'
@@ -4909,6 +4958,7 @@ export interface FileRouteTypes {
     | '/auth/portal-selector'
     | '/c/$storeSlug'
     | '/g/$slug'
+    | '/oauth/consent'
     | '/onboarding/empresa'
     | '/reclamar/novo'
     | '/verificar/$serial'
@@ -5177,6 +5227,7 @@ export interface FileRouteTypes {
     | '/workspace/turismo/reacomodacao'
     | '/workspace/turismo/vistos'
     | '/workspace/whatsapp/automacoes'
+    | '/.well-known/oauth-protected-resource/'
     | '/agendar/'
     | '/classificados/'
     | '/comunidades/'
@@ -5242,6 +5293,7 @@ export interface FileRouteTypes {
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
     | '/api/mcp/admin/v1'
+    | '/api/mcp/v1/chatgpt'
     | '/api/oauth/mcp/metadata'
     | '/api/oauth/mcp/register'
     | '/api/oauth/mcp/token'
@@ -5298,6 +5350,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/whatsapp/evolution/$instance'
     | '/api/webhooks/whatsapp/wasender/$instance'
     | '/workspace/turismo/grupos/$id/embarque'
+    | '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/home'
@@ -5311,6 +5364,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/status'
     | '/waesynews'
+    | '/.well-known/oauth-authorization-server'
     | '/about'
     | '/acougue'
     | '/afiliados'
@@ -5415,6 +5469,7 @@ export interface FileRouteTypes {
     | '/auth/portal-selector'
     | '/c/$storeSlug'
     | '/g/$slug'
+    | '/oauth/consent'
     | '/onboarding/empresa'
     | '/reclamar/novo'
     | '/verificar/$serial'
@@ -5682,6 +5737,7 @@ export interface FileRouteTypes {
     | '/workspace/turismo/reacomodacao'
     | '/workspace/turismo/vistos'
     | '/workspace/whatsapp/automacoes'
+    | '/.well-known/oauth-protected-resource'
     | '/agendar'
     | '/classificados'
     | '/comunidades'
@@ -5747,6 +5803,7 @@ export interface FileRouteTypes {
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
     | '/api/mcp/admin/v1'
+    | '/api/mcp/v1/chatgpt'
     | '/api/oauth/mcp/metadata'
     | '/api/oauth/mcp/register'
     | '/api/oauth/mcp/token'
@@ -5803,6 +5860,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/whatsapp/evolution/$instance'
     | '/api/webhooks/whatsapp/wasender/$instance'
     | '/workspace/turismo/grupos/$id/embarque'
+    | '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
   id:
     | '__root__'
     | '/_store'
@@ -5819,6 +5877,7 @@ export interface FileRouteTypes {
     | '/status'
     | '/waesynews'
     | '/workspace'
+    | '/.well-known/oauth-authorization-server'
     | '/_store/about'
     | '/_store/acougue'
     | '/_store/afiliados'
@@ -5928,6 +5987,7 @@ export interface FileRouteTypes {
     | '/auth/portal-selector'
     | '/c/$storeSlug'
     | '/g/$slug'
+    | '/oauth/consent'
     | '/onboarding/empresa'
     | '/reclamar/novo'
     | '/verificar/$serial'
@@ -6197,6 +6257,7 @@ export interface FileRouteTypes {
     | '/workspace/turismo/reacomodacao'
     | '/workspace/turismo/vistos'
     | '/workspace/whatsapp/automacoes'
+    | '/.well-known/oauth-protected-resource/'
     | '/_store/agendar/'
     | '/_store/classificados/'
     | '/_store/comunidades/'
@@ -6262,6 +6323,7 @@ export interface FileRouteTypes {
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
     | '/api/mcp/admin/v1'
+    | '/api/mcp/v1/chatgpt'
     | '/api/oauth/mcp/metadata'
     | '/api/oauth/mcp/register'
     | '/api/oauth/mcp/token'
@@ -6318,6 +6380,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/whatsapp/evolution/$instance'
     | '/api/webhooks/whatsapp/wasender/$instance'
     | '/workspace/turismo/grupos/$id/embarque'
+    | '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -6335,6 +6398,7 @@ export interface RootRouteChildren {
   StatusRoute: typeof StatusRoute
   WaesynewsRoute: typeof WaesynewsRoute
   WorkspaceRoute: typeof WorkspaceRouteWithChildren
+  DotwellKnownOauthAuthorizationServerRoute: typeof DotwellKnownOauthAuthorizationServerRoute
   ApiOpenapiDotjsonRoute: typeof ApiOpenapiDotjsonRoute
   ApiSecurityTelemetryRoute: typeof ApiSecurityTelemetryRoute
   ApiWebmcpDotjsonRoute: typeof ApiWebmcpDotjsonRoute
@@ -6344,6 +6408,7 @@ export interface RootRouteChildren {
   AuthPortalSelectorRoute: typeof AuthPortalSelectorRoute
   CStoreSlugRoute: typeof CStoreSlugRoute
   GSlugRoute: typeof GSlugRoute
+  OauthConsentRoute: typeof OauthConsentRoute
   OnboardingEmpresaRoute: typeof OnboardingEmpresaRoute
   ReclamarNovoRoute: typeof ReclamarNovoRoute
   VerificarSerialRoute: typeof VerificarSerialRoute
@@ -6385,6 +6450,7 @@ export interface RootRouteChildren {
   PortalSubpainelTokenRoute: typeof PortalSubpainelTokenRoute
   VerifyDocumentCodeRoute: typeof VerifyDocumentCodeRoute
   ViajanteViagemIdRoute: typeof ViajanteViagemIdRoute
+  DotwellKnownOauthProtectedResourceIndexRoute: typeof DotwellKnownOauthProtectedResourceIndexRoute
   ApiAiJobsProcessRoute: typeof ApiAiJobsProcessRoute
   ApiAuthAdsCallbackRoute: typeof ApiAuthAdsCallbackRoute
   ApiAuthGovbrCallbackRoute: typeof ApiAuthGovbrCallbackRoute
@@ -6392,6 +6458,7 @@ export interface RootRouteChildren {
   ApiAuthMarketplaceCallbackRoute: typeof ApiAuthMarketplaceCallbackRoute
   ApiAuthMcpCallbackRoute: typeof ApiAuthMcpCallbackRoute
   ApiMcpAdminV1Route: typeof ApiMcpAdminV1Route
+  ApiMcpV1ChatgptRoute: typeof ApiMcpV1ChatgptRoute
   ApiOauthMcpMetadataRoute: typeof ApiOauthMcpMetadataRoute
   ApiOauthMcpRegisterRoute: typeof ApiOauthMcpRegisterRoute
   ApiOauthMcpTokenRoute: typeof ApiOauthMcpTokenRoute
@@ -6403,6 +6470,7 @@ export interface RootRouteChildren {
   ApiV1PublicDiscoveryRoute: typeof ApiV1PublicDiscoveryRoute
   WorkspacePedidosIdReciboRoute: typeof WorkspacePedidosIdReciboRoute
   ApiMcpV1ToolsCallRoute: typeof ApiMcpV1ToolsCallRoute
+  DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute: typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -6503,6 +6571,13 @@ declare module '@tanstack/react-router' {
       path: '/workspace'
       fullPath: '/workspace'
       preLoaderRoute: typeof WorkspaceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-authorization-server': {
+      id: '/.well-known/oauth-authorization-server'
+      path: '/.well-known/oauth-authorization-server'
+      fullPath: '/.well-known/oauth-authorization-server'
+      preLoaderRoute: typeof DotwellKnownOauthAuthorizationServerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_store/': {
@@ -7282,6 +7357,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/oauth/consent': {
+      id: '/oauth/consent'
+      path: '/oauth/consent'
+      fullPath: '/oauth/consent'
+      preLoaderRoute: typeof OauthConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/onboarding/empresa': {
       id: '/onboarding/empresa'
       path: '/onboarding/empresa'
@@ -7484,6 +7566,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/workspace/viabilidade'
       preLoaderRoute: typeof WorkspaceViabilidadeRouteImport
       parentRoute: typeof WorkspaceRoute
+    }
+    '/.well-known/oauth-protected-resource/': {
+      id: '/.well-known/oauth-protected-resource/'
+      path: '/.well-known/oauth-protected-resource'
+      fullPath: '/.well-known/oauth-protected-resource/'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_store/aeroporto/$iata': {
       id: '/_store/aeroporto/$iata'
@@ -9627,6 +9716,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMcpAdminV1RouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mcp/v1/chatgpt': {
+      id: '/api/mcp/v1/chatgpt'
+      path: '/api/mcp/v1/chatgpt'
+      fullPath: '/api/mcp/v1/chatgpt'
+      preLoaderRoute: typeof ApiMcpV1ChatgptRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/oauth/mcp/metadata': {
       id: '/api/oauth/mcp/metadata'
       path: '/api/oauth/mcp/metadata'
@@ -9997,6 +10093,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/workspace/turismo/grupos/$id/embarque'
       preLoaderRoute: typeof WorkspaceTurismoGruposIdEmbarqueRouteImport
       parentRoute: typeof WorkspaceTurismoGruposIdRoute
+    }
+    '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': {
+      id: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
+      path: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
+      fullPath: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -11120,6 +11223,8 @@ const rootRouteChildren: RootRouteChildren = {
   StatusRoute: StatusRoute,
   WaesynewsRoute: WaesynewsRoute,
   WorkspaceRoute: WorkspaceRouteWithChildren,
+  DotwellKnownOauthAuthorizationServerRoute:
+    DotwellKnownOauthAuthorizationServerRoute,
   ApiOpenapiDotjsonRoute: ApiOpenapiDotjsonRoute,
   ApiSecurityTelemetryRoute: ApiSecurityTelemetryRoute,
   ApiWebmcpDotjsonRoute: ApiWebmcpDotjsonRoute,
@@ -11129,6 +11234,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthPortalSelectorRoute: AuthPortalSelectorRoute,
   CStoreSlugRoute: CStoreSlugRoute,
   GSlugRoute: GSlugRoute,
+  OauthConsentRoute: OauthConsentRoute,
   OnboardingEmpresaRoute: OnboardingEmpresaRoute,
   ReclamarNovoRoute: ReclamarNovoRoute,
   VerificarSerialRoute: VerificarSerialRoute,
@@ -11170,6 +11276,8 @@ const rootRouteChildren: RootRouteChildren = {
   PortalSubpainelTokenRoute: PortalSubpainelTokenRoute,
   VerifyDocumentCodeRoute: VerifyDocumentCodeRoute,
   ViajanteViagemIdRoute: ViajanteViagemIdRoute,
+  DotwellKnownOauthProtectedResourceIndexRoute:
+    DotwellKnownOauthProtectedResourceIndexRoute,
   ApiAiJobsProcessRoute: ApiAiJobsProcessRoute,
   ApiAuthAdsCallbackRoute: ApiAuthAdsCallbackRoute,
   ApiAuthGovbrCallbackRoute: ApiAuthGovbrCallbackRoute,
@@ -11177,6 +11285,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthMarketplaceCallbackRoute: ApiAuthMarketplaceCallbackRoute,
   ApiAuthMcpCallbackRoute: ApiAuthMcpCallbackRoute,
   ApiMcpAdminV1Route: ApiMcpAdminV1Route,
+  ApiMcpV1ChatgptRoute: ApiMcpV1ChatgptRoute,
   ApiOauthMcpMetadataRoute: ApiOauthMcpMetadataRoute,
   ApiOauthMcpRegisterRoute: ApiOauthMcpRegisterRoute,
   ApiOauthMcpTokenRoute: ApiOauthMcpTokenRoute,
@@ -11189,17 +11298,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1PublicDiscoveryRoute: ApiV1PublicDiscoveryRoute,
   WorkspacePedidosIdReciboRoute: WorkspacePedidosIdReciboRoute,
   ApiMcpV1ToolsCallRoute: ApiMcpV1ToolsCallRoute,
+  DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute:
+    DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
-  }
-}

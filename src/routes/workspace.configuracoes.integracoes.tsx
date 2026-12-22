@@ -44,6 +44,7 @@ import {
 import { TravelGdsConnectorsPanel } from "@/components/settings/travel-gds-connectors-panel";
 import { MarketingByokVaultPanel } from "@/components/marketing/MarketingByokVaultPanel";
 import { WorkspaceMcpOAuthPanel } from "@/components/settings/WorkspaceMcpOAuthPanel";
+import { ChatGptMcpPanel } from "@/components/settings/chatgpt-mcp-panel";
 import { CommercialPoliciesPanel } from "@/components/commercial/commercial-governance-drawer";
 
 export const Route = createFileRoute("/workspace/configuracoes/integracoes")({
@@ -580,7 +581,7 @@ const EMAIL_SECTORS_CATALOG = [
 
 function CorporateEmailHostingPanel() {
   const workspaceLoaderData = useLoaderData({ strict: false }) as
-    | { session?: { store?: any; onboardingData?: { store?: any } }; onboardingData?: { store?: any } }
+    | { session?: { id?: string; store?: any; onboardingData?: { store?: any } }; onboardingData?: { store?: any } }
     | undefined;
   const activeStore =
     workspaceLoaderData?.session?.store ??
@@ -1455,7 +1456,7 @@ function UnifiedIntegrationsHubPage() {
   }
 
   const workspaceLoaderData = useLoaderData({ strict: false }) as
-    | { session?: { store?: any; onboardingData?: { store?: any } }; onboardingData?: { store?: any } }
+    | { session?: { id?: string; store?: any; onboardingData?: { store?: any } }; onboardingData?: { store?: any } }
     | undefined;
   const activeStore =
     workspaceLoaderData?.session?.store ??
@@ -2512,6 +2513,13 @@ function UnifiedIntegrationsHubPage() {
 
         {/* 8. ABA MCP & OAUTH (ISOLADO POR LOJA) */}
         <TabsContent value="mcp_oauth" className="space-y-4 outline-none">
+          {activeStore?.id && workspaceLoaderData?.session?.id && (
+            <ChatGptMcpPanel
+              key={activeStore.id + workspaceLoaderData.session.id}
+              storeId={activeStore.id}
+              userId={workspaceLoaderData.session.id}
+            />
+          )}
           <WorkspaceMcpOAuthPanel />
         </TabsContent>
       </Tabs>

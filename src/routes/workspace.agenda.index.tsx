@@ -1,23 +1,28 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Calendar as CalendarIcon, Clock, CheckCircle2, FileText, Play, Ticket, ChevronLeft, ChevronRight, DollarSign, Users, MessageCircle, Smartphone, Plus, AlertTriangle, List, Kanban, Search, X, Eye, UserCheck } from "lucide-react";
+import { Calendar as CalendarIcon, Clock, CheckCircle2, FileText, Play, Ticket, ChevronLeft, ChevronRight, DollarSign, Users, MessageCircle, Smartphone, Plus, AlertTriangle, List, Kanban, Search, X, Eye, UserCheck, Ban, CalendarClock, CalendarDays, Camera, FlaskConical, Receipt, ShieldCheck } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DigitalCompanionCard } from "@/components/documents/digital-companion-card";
-import { format, addDays, subDays, isSameDay, startOfWeek } from "date-fns";
+import { format, addDays, subDays, isSameDay, startOfWeek, startOfMonth, endOfMonth, eachDayOfInterval, addMonths, subMonths } from "date-fns";
 import { ptBR } from "date-fns/locale/pt-BR";
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
 
-import { listAppointments, listResources, updateAppointmentStatus, listClinicalRecords, addClinicalRecord, reconcilePastAppointments } from "@/services/booking.functions";
+import { listAppointments, listResources, updateAppointmentStatus, listClinicalRecords, addClinicalRecord, updateAppointmentClinicalNotes, reconcilePastAppointments } from "@/services/booking.functions";
 import { checkInAppointment, markAppointmentNoShow } from "@/services/service-packages.functions";
 import { BookingDossierModal } from "@/components/booking/booking-dossier-modal";
 import { ManualAppointmentModal } from "@/components/booking/manual-appointment-modal";
+import { AppointmentCheckoutModal } from "@/components/booking/appointment-checkout-modal";
+import { ResourceBlockModal, BookingWaitlistSheet } from "@/components/booking/resource-block-and-waitlist-modals";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ImageUpload } from "@/components/ui/image-upload";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import { ErrorState } from "@/components/state/states";
@@ -58,74 +63,266 @@ function ClinicalRecordDrawer({
  newRecordLabel?: string;
 }) {
  const queryClient = useQueryClient();
+ const [activeTab, setActiveTab] = useState<"records" | "formula">("records");
+ const [recordType, setRecordType] = useState<"anamnesis" | "evolution" | "allergy_warning" | "general_note">("anamnesis");
  const [content, setContent] = useState("");
+ const [beforePhotoUrl, setBeforePhotoUrl] = useState("");
+ const [afterPhotoUrl, setAfterPhotoUrl] = useState("");
+ const [consentSigner, setConsentSigner] = useState("");
+
+ const [formulaNotes, setFormulaNotes] = useState("");
+ const [returnDate, setReturnDate] = useState("");
 
  const { data: recordsRes, isLoading } = useQuery({
- queryKey: ["clinical-records", appointmentId],
- queryFn: () => listClinicalRecords({ data: { appointment_id: appointmentId! } }),
- enabled: !!appointmentId,
+  queryKey: ["clinical-records", appointmentId],
+  queryFn: () => listClinicalRecords({ data: { appointment_id: appointmentId! } }),
+  enabled: !!appointmentId,
  });
 
+ useEffect(() => {
+  const meta = (recordsRes as any)?.clinicalMeta;
+  if (meta) {
+    setFormulaNotes(meta.formula_notes || "");
+    setReturnDate(meta.return_reminder_at ? String(meta.return_reminder_at).slice(0, 10) : "");
+  }
+ }, [recordsRes]);
+
  const addMutation = useMutation({
- mutationFn: async (text: string) => {
- return await addClinicalRecord({
- data: { appointment_id: appointmentId!, record_type: "anamnesis", content: text },
+  mutationFn: async () => {
+    const attachments: Array<{ url: string; label: "before" | "after" | "exam" | "other"; caption?: string }> = [];
+    if (beforePhotoUrl.trim()) {
+      attachments.push({ url: beforePhotoUrl.trim(), label: "before", caption: "Antes" });
+    }
+    if (afterPhotoUrl.trim()) {
+      attachments.push({ url: afterPhotoUrl.trim(), label: "after", caption: "Depois" });
+    }
+    return await addClinicalRecord({
+      data: {
+        appointment_id: appointmentId!,
+        record_type: recordType,
+        content: content.trim(),
+        attachments: attachments.length > 0 ? attachments : undefined,
+        consent_signer_name: consentSigner.trim() || undefined,
+      },
+    });
+  },
+  onSuccess: () => {
+    toast.success("Registro clínico / anamnese salvo!");
+    setContent("");
+    setBeforePhotoUrl("");
+    setAfterPhotoUrl("");
+    setConsentSigner("");
+    queryClient.invalidateQueries({ queryKey: ["clinical-records", appointmentId] });
+  },
+  onError: (e: any) => toast.error(e.message || "Erro ao salvar evolução"),
  });
- },
- onSuccess: () => {
- toast.success("Evolução salva!");
- setContent("");
- queryClient.invalidateQueries({ queryKey: ["clinical-records", appointmentId] });
- },
- onError: (e: any) => toast.error(e.message || "Erro ao salvar evolução"),
+
+ const saveFormulaMutation = useMutation({
+  mutationFn: () =>
+    updateAppointmentClinicalNotes({
+      data: {
+        appointment_id: appointmentId!,
+        formula_notes: formulaNotes.trim() || null,
+        return_reminder_at: returnDate ? `${returnDate}T12:00:00.000Z` : null,
+      },
+    }),
+  onSuccess: () => {
+    toast.success("Fórmula química e lembrete de retorno salvos!");
+    queryClient.invalidateQueries({ queryKey: ["clinical-records", appointmentId] });
+    queryClient.invalidateQueries({ queryKey: ["admin-appointments"] });
+  },
+  onError: (e: any) => toast.error(e.message || "Erro ao salvar ficha técnica"),
  });
 
  const records = recordsRes?.data || [];
+ const RECORD_TYPE_LABELS: Record<string, string> = {
+  anamnesis: "Anamnese",
+  evolution: "Evolução",
+  allergy_warning: "Alerta de Alergia",
+  general_note: "Observação",
+ };
 
  return (
- <Sheet open={isOpen} onOpenChange={(val) => !val && onClose()}>
- <SheetContent size="wide" className="w-full sm:max-w-3xl md:max-w-4xl lg:max-w-5xl xl:max-w-6xl flex flex-col h-full overscroll-contain bg-card">
- <SheetHeader className="pb-3 ">
- <SheetTitle className="text-base font-bold text-foreground">{recordTitle}</SheetTitle>
- <SheetDescription className="text-xs text-muted-foreground">Histórico de atendimento de {guestName}</SheetDescription>
- </SheetHeader>
- <div className="flex-1 overflow-y-auto no-scrollbar py-4 space-y-3">
- {isLoading ? (
- <p className="text-xs text-muted-foreground">Carregando histórico...</p>
- ) : records.length === 0 ? (
- <div className="p-6 text-center border-0 rounded-lg bg-muted/20">
- <p className="text-xs text-muted-foreground">Nenhum registro anterior encontrado.</p>
- </div>
- ) : (
- records.map((r: any) => (
- <div key={r.id} className="bg-muted/40 p-4 rounded-lg text-xs space-y-2">
- <div className="flex justify-between items-center text-xs text-muted-foreground font-mono">
- <span>{format(new Date(r.created_at), "dd/MM/yyyy HH:mm")}</span>
- <span>{r.author?.full_name || r.author?.email || "Profissional"}</span>
- </div>
- <p className="whitespace-pre-wrap text-foreground">{r.content}</p>
- </div>
- ))
- )}
- </div>
- <div className="pt-3 mt-auto space-y-2">
- <label className="text-xs font-bold text-foreground block">{newRecordLabel}</label>
- <Textarea
- value={content}
- onChange={(e) => setContent(e.target.value)}
- placeholder="Descreva o procedimento realizado, produtos utilizados, observações..."
- className="h-20 text-xs rounded-lg"
- />
- <Button
- className="w-full h-11 min-h-11 rounded-lg text-xs font-bold focus-visible:ring-2"
- disabled={!content.trim() || addMutation.isPending}
- onClick={() => addMutation.mutate(content)}
- >
- Salvar Evolução
- </Button>
- </div>
- </SheetContent>
- </Sheet>
+  <Sheet open={isOpen} onOpenChange={(val) => !val && onClose()}>
+    <SheetContent size="wide" className="w-full sm:max-w-2xl md:max-w-3xl flex flex-col h-full overscroll-contain bg-card">
+      <SheetHeader className="pb-3 border-b border-border/50">
+        <SheetTitle className="text-base font-bold text-foreground">{recordTitle}</SheetTitle>
+        <SheetDescription className="text-xs text-muted-foreground">
+          Ficha técnica, anamnese, fotos Antes/Depois e fórmula de {guestName}
+        </SheetDescription>
+      </SheetHeader>
+
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="flex-1 flex flex-col min-h-0 pt-3">
+        <TabsList className="grid grid-cols-2 w-full">
+          <TabsTrigger value="records" className="h-10 text-xs font-semibold gap-1.5">
+            <Camera className="size-3.5" aria-hidden="true" />
+            <span>Anamnese & Fotos ({records.length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="formula" className="h-10 text-xs font-semibold gap-1.5">
+            <FlaskConical className="size-3.5" aria-hidden="true" />
+            <span>Fórmula & Retorno</span>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="records" className="flex-1 flex flex-col min-h-0 mt-3 space-y-3">
+          <div className="flex-1 overflow-y-auto no-scrollbar space-y-3 pr-1">
+            {isLoading ? (
+              <p className="text-xs text-muted-foreground">Carregando histórico...</p>
+            ) : records.length === 0 ? (
+              <div className="p-6 text-center rounded-lg bg-muted/20">
+                <p className="text-xs text-muted-foreground">Nenhum registro anterior encontrado.</p>
+              </div>
+            ) : (
+              records.map((r: any) => (
+                <div key={r.id} className="bg-muted/40 p-4 rounded-xl text-xs space-y-2">
+                  <div className="flex flex-wrap justify-between items-center gap-2 text-xs text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      <Badge variant={r.record_type === "allergy_warning" ? "destructive" : "secondary"} className="text-2xs">
+                        {RECORD_TYPE_LABELS[r.record_type] || r.record_type}
+                      </Badge>
+                      <span className="font-mono">{format(new Date(r.created_at), "dd/MM/yyyy HH:mm")}</span>
+                    </div>
+                    <span>{r.author?.full_name || r.author?.email || "Profissional"}</span>
+                  </div>
+                  <p className="whitespace-pre-wrap text-foreground leading-relaxed">{r.content}</p>
+                  {Array.isArray(r.attachments) && r.attachments.length > 0 && (
+                    <div className="grid grid-cols-2 gap-2 pt-2">
+                      {r.attachments.map((att: any, idx: number) => (
+                        <div key={`${r.id}_att_${idx}`} className="rounded-lg overflow-hidden bg-background">
+                          <div className="aspect-[4/3] w-full overflow-hidden bg-muted">
+                            <img
+                              src={att.url}
+                              alt={att.caption || att.label || "Foto clínica"}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div className="px-2 py-1 text-2xs font-semibold text-muted-foreground">
+                            {att.label === "before" ? "Antes" : att.label === "after" ? "Depois" : att.caption || "Anexo"}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {r.consent_signer_name && (
+                    <div className="flex items-center gap-1.5 text-2xs text-success pt-1">
+                      <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span>Termo de consentimento assinado por {r.consent_signer_name}</span>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="pt-3 border-t border-border/50 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs font-bold text-foreground">{newRecordLabel}</Label>
+                <Select value={recordType} onValueChange={(v) => setRecordType(v as any)}>
+                  <SelectTrigger className="h-11 min-h-11 text-xs focus-visible:ring-2" aria-label="Tipo de registro">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="anamnesis">Ficha de Anamnese</SelectItem>
+                    <SelectItem value="evolution">Evolução / Procedimento</SelectItem>
+                    <SelectItem value="allergy_warning">Alerta de Alergia / Restrição</SelectItem>
+                    <SelectItem value="general_note">Anotação Geral</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="clinical-consent-signer" className="text-xs font-semibold text-foreground">
+                  Termo de Consentimento (Assinatura)
+                </Label>
+                <Input
+                  id="clinical-consent-signer"
+                  value={consentSigner}
+                  onChange={(e) => setConsentSigner(e.target.value)}
+                  placeholder="Nome completo do cliente (opcional)"
+                  className="h-11 min-h-11 text-xs focus-visible:ring-2"
+                />
+              </div>
+            </div>
+
+            <Textarea
+              value={content}
+              onChange={(e) => setContent(e.target.value)}
+              placeholder="Descreva alergias, avaliação, procedimento realizado, produtos aplicados..."
+              className="h-20 text-xs rounded-lg focus-visible:ring-2"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-2xs font-semibold text-muted-foreground">Foto Antes (opcional)</Label>
+                <ImageUpload
+                  value={beforePhotoUrl}
+                  onChange={(url) => setBeforePhotoUrl(url || "")}
+                  folder="clinical-before-after"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-2xs font-semibold text-muted-foreground">Foto Depois (opcional)</Label>
+                <ImageUpload
+                  value={afterPhotoUrl}
+                  onChange={(url) => setAfterPhotoUrl(url || "")}
+                  folder="clinical-before-after"
+                />
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              className="w-full h-11 min-h-11 rounded-lg text-xs font-bold focus-visible:ring-2"
+              disabled={!content.trim() || addMutation.isPending}
+              onClick={() => addMutation.mutate()}
+            >
+              {addMutation.isPending ? "Salvando..." : "Salvar Evolução / Anamnese"}
+            </Button>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="formula" className="flex-1 overflow-y-auto mt-3 space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="clinical-formula-notes" className="text-xs font-bold text-foreground">
+              Fórmula Química / Colorimetria / Protocolo Técnico
+            </Label>
+            <Textarea
+              id="clinical-formula-notes"
+              value={formulaNotes}
+              onChange={(e) => setFormulaNotes(e.target.value)}
+              placeholder="Ex: Raiz 7.1 (30g) + 7.0 (15g) + OX 20vol (65ml) — 35min. Matização 9.89 + OX 6vol — 10min."
+              className="min-h-32 text-xs rounded-lg focus-visible:ring-2"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="clinical-return-date" className="text-xs font-bold text-foreground">
+              Lembrete de Retorno Recomendado
+            </Label>
+            <Input
+              id="clinical-return-date"
+              type="date"
+              value={returnDate}
+              onChange={(e) => setReturnDate(e.target.value)}
+              className="h-11 min-h-11 w-full sm:w-56 text-xs font-mono focus-visible:ring-2"
+            />
+            <p className="text-2xs text-muted-foreground">
+              Registra a data ideal de retorno (ex: retoque em 30 dias, manutenção em 15 dias).
+            </p>
+          </div>
+
+          <Button
+            type="button"
+            disabled={saveFormulaMutation.isPending}
+            onClick={() => saveFormulaMutation.mutate()}
+            className="w-full h-11 min-h-11 rounded-lg text-xs font-bold focus-visible:ring-2"
+          >
+            {saveFormulaMutation.isPending ? "Salvando..." : "Salvar Fórmula & Data de Retorno"}
+          </Button>
+        </TabsContent>
+      </Tabs>
+    </SheetContent>
+  </Sheet>
  );
 }
 
@@ -140,8 +337,11 @@ function AdminAppointmentsPage() {
  const newRecordFieldLabel = isHealthNiche ? "Nova Evolução / Anamnese" : isBeautyNiche ? "Novo Registro / Fórmula" : "Nova Anotação de Atendimento";
  const passActionLabel = nicheId === "tourism" ? "Voucher" : "Comprovante";
  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
- const [viewMode, setViewMode] = useState<"daily" | "table" | "kanban" | "heatmap">("daily");
+ const [viewMode, setViewMode] = useState<"daily" | "month" | "table" | "kanban" | "heatmap" | "returns">("daily");
  const [selectedAppt, setSelectedAppt] = useState<{ id: string; name: string } | null>(null);
+ const [checkoutAppt, setCheckoutAppt] = useState<any | null>(null);
+ const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
+ const [isWaitlistOpen, setIsWaitlistOpen] = useState(false);
  const [companionCardOpen, setCompanionCardOpen] = useState(false);
  const [companionData, setCompanionData] = useState<any>(null);
  const [isManualModalOpen, setIsManualModalOpen] = useState(false);
@@ -445,14 +645,30 @@ function AdminAppointmentsPage() {
   title="Agenda"
   viewModes={[
    { id: "daily", label: "Grade Diária", icon: CalendarIcon },
+   { id: "month", label: "Mensal", icon: CalendarDays },
    { id: "table", label: "Tabela Geral", icon: List },
    { id: "kanban", label: "Fila de Atendimento", icon: Kanban },
+   { id: "returns", label: "Retornos", icon: CalendarClock },
    { id: "heatmap", label: "Ocupação", icon: Clock },
   ]}
   activeViewMode={viewMode}
   onViewModeChange={(m) => setViewMode(m as any)}
  primaryAction={
   <div className="flex flex-wrap items-center gap-2">
+   <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
+    <Link to="/workspace/pdv/comandas">
+     <Receipt className="size-3.5 text-primary" />
+     <span>Comandas</span>
+    </Link>
+   </Button>
+   <Button type="button" size="sm" variant="outline" onClick={() => setIsBlockModalOpen(true)} className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
+    <Ban className="size-3.5 text-primary" />
+    <span>Bloquear</span>
+   </Button>
+   <Button type="button" size="sm" variant="outline" onClick={() => setIsWaitlistOpen(true)} className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
+    <CalendarClock className="size-3.5 text-primary" />
+    <span>Espera</span>
+   </Button>
    <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
     <Link to="/workspace/pacotes">
      <Ticket className="size-3.5 text-primary" />
@@ -585,7 +801,187 @@ function AdminAppointmentsPage() {
    </div>
  )}
 
-      {viewMode === "heatmap" ? (
+      {viewMode === "returns" ? (
+        <div className="space-y-4">
+          {(() => {
+            const returnAppts = appointments
+              .filter((a: any) => Boolean(a.return_reminder_at))
+              .sort(
+                (a: any, b: any) =>
+                  new Date(a.return_reminder_at).getTime() - new Date(b.return_reminder_at).getTime(),
+              );
+            if (returnAppts.length === 0) {
+              return (
+                <div className="rounded-2xl border border-border/70 bg-card p-10 text-center space-y-2">
+                  <CalendarClock className="size-8 text-muted-foreground mx-auto" aria-hidden="true" />
+                  <h3 className="text-sm font-bold text-foreground">Nenhum lembrete de retorno programado</h3>
+                  <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                    Abra a Ficha Técnica de qualquer atendimento e informe a data recomendada de retorno (ex: retoque em 30 dias) para acompanhar e chamar clientes via WhatsApp.
+                  </p>
+                </div>
+              );
+            }
+            const nowMs = Date.now();
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {returnAppts.map((appt: any) => {
+                  const retDate = new Date(appt.return_reminder_at);
+                  const diffDays = Math.ceil((retDate.getTime() - nowMs) / 86400000);
+                  const isOverdue = diffDays < 0;
+                  const isToday = diffDays === 0;
+                  const svcTitle = resolveApptTitle(appt);
+                  const phoneDigits = String(appt.guest_phone || "").replace(/\D/g, "");
+                  const waUrl = phoneDigits
+                    ? `https://api.whatsapp.com/send?phone=${phoneDigits}&text=${encodeURIComponent(
+                        `Olá, *${appt.guest_name || "Cliente"}*! Está chegando o período ideal para o retorno/manutenção de *${svcTitle}*. Podemos reservar um horário para você esta semana?`,
+                      )}`
+                    : null;
+                  return (
+                    <div
+                      key={appt.id}
+                      className="rounded-xl border border-border/70 bg-card p-4 flex flex-col justify-between gap-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-bold text-foreground truncate">
+                              {appt.guest_name || "Cliente"}
+                            </span>
+                            <Badge
+                              variant={isOverdue ? "destructive" : isToday ? "default" : "secondary"}
+                              className="text-2xs"
+                            >
+                              {isOverdue
+                                ? `Atrasado (${Math.abs(diffDays)}d)`
+                                : isToday
+                                  ? "Retorno Hoje"
+                                  : `Em ${diffDays} dia(s)`}
+                            </Badge>
+                          </div>
+                          <p className="text-xs font-medium text-foreground">{svcTitle}</p>
+                          <p className="text-2xs text-muted-foreground font-mono">
+                            Retorno recomendado: {format(retDate, "dd/MM/yyyy")} · Profissional:{" "}
+                            {appt.booking_resources?.name || "Equipe"}
+                          </p>
+                          {appt.formula_notes && (
+                            <p className="text-2xs text-muted-foreground line-clamp-2 pt-1">
+                              Fórmula: {appt.formula_notes}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border/40">
+                        {waUrl && (
+                          <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                            className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-1.5"
+                          >
+                            <a href={waUrl} target="_blank" rel="noopener noreferrer">
+                              <MessageCircle className="size-3.5 text-success" aria-hidden="true" />
+                              <span>Chamar no WhatsApp</span>
+                            </a>
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => setIsManualModalOpen(true)}
+                          className="h-11 min-h-11 sm:h-9 px-3 text-xs font-bold gap-1.5 focus-visible:ring-2"
+                        >
+                          <Plus className="size-3.5" aria-hidden="true" />
+                          <span>Agendar Retorno</span>
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+        </div>
+      ) : viewMode === "month" ? (
+        <div className="rounded-2xl border border-border/70 bg-card p-4 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="Mês anterior"
+              onClick={() => setSelectedDate((d) => subMonths(d, 1))}
+              className="size-11 min-h-11 min-w-11 focus-visible:ring-2"
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <h2 className="text-sm font-bold text-foreground capitalize">
+              {format(selectedDate, "MMMM 'de' yyyy", { locale: ptBR })}
+            </h2>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label="Próximo mês"
+              onClick={() => setSelectedDate((d) => addMonths(d, 1))}
+              className="size-11 min-h-11 min-w-11 focus-visible:ring-2"
+            >
+              <ChevronRight className="size-4" />
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5 text-center text-2xs font-bold uppercase text-muted-foreground">
+            {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((wd) => (
+              <div key={wd} className="py-1">{wd}</div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5">
+            {Array.from({ length: startOfMonth(selectedDate).getDay() }).map((_, i) => (
+              <div key={`pad_${i}`} className="min-h-20 rounded-lg bg-muted/20" />
+            ))}
+            {eachDayOfInterval({
+              start: startOfMonth(selectedDate),
+              end: endOfMonth(selectedDate),
+            }).map((day) => {
+              const dayAppts = appointments.filter(
+                (a: any) => a.scheduled_at && isSameDay(new Date(a.scheduled_at), day) && a.status !== "cancelled",
+              );
+              const isToday = isSameDay(day, new Date());
+              const isSelected = isSameDay(day, selectedDate);
+              return (
+                <button
+                  key={day.toISOString()}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(day);
+                    setViewMode("daily");
+                  }}
+                  className={cn(
+                    "min-h-20 rounded-xl border p-2 text-left flex flex-col justify-between transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isSelected
+                      ? "border-primary bg-primary/10"
+                      : isToday
+                        ? "border-primary/40 bg-card"
+                        : "border-border/50 bg-background hover:bg-muted/40",
+                  )}
+                >
+                  <span className={cn("text-xs font-mono font-bold", isToday ? "text-primary" : "text-foreground")}>
+                    {format(day, "dd")}
+                  </span>
+                  {dayAppts.length > 0 ? (
+                    <Badge variant="secondary" className="text-2xs w-fit font-mono">
+                      {dayAppts.length} atend.
+                    </Badge>
+                  ) : (
+                    <span className="text-2xs text-muted-foreground/60">Livre</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : viewMode === "heatmap" ? (
         <div className="space-y-4">
           <AgendaHeatmap
             appointments={appointments}
@@ -869,12 +1265,12 @@ function AdminAppointmentsPage() {
             },
           ]}
           onDropItem={(apptId, targetStatus) => {
-            const appt = appointments.find((a: any) => a.id === apptId);
+            const appt = (appointments as any[]).find((a: any) => a?.id === apptId);
             if (!appt || appt.status === targetStatus) return;
             statusMutation.mutate({
               id: appt.id,
               status: targetStatus,
-              ...(targetStatus === "completed" || targetStatus === "no_show" ? { passId: (appt as any).pass_id } : {}),
+              ...(targetStatus === "completed" || targetStatus === "no_show" ? { passId: appt.pass_id } : {}),
             });
           }}
         />
@@ -1201,12 +1597,10 @@ function AdminAppointmentsPage() {
      "min-h-11 rounded-lg text-xs font-bold focus-visible:ring-2",
      appt.status === "in_service" && "col-span-2",
    )}
-   onClick={() =>
-     statusMutation.mutate({ id: appt.id, status: "completed", passId: appt.pass_id })
-   }
+   onClick={() => setCheckoutAppt(appt)}
  >
-   <CheckCircle2 className="size-3.5 mr-1" />
-   Concluir
+   <Receipt className="size-3.5 mr-1" />
+   Fechar Comanda
  </Button>
  </div>
  <div className="flex items-center justify-between gap-1">
@@ -1249,6 +1643,7 @@ function AdminAppointmentsPage() {
         appointment={selectedDossierAppt}
         isStaff={true}
         onOpenClinicalRecords={(id, name) => setSelectedAppt({ id, name })}
+        onOpenCheckout={(appt) => setCheckoutAppt(appt)}
         onUpdated={invalidateAgendaCaches}
       />
 
@@ -1258,6 +1653,28 @@ function AdminAppointmentsPage() {
         onClose={() => setIsManualModalOpen(false)}
         initialDate={selectedDate}
         onSuccess={invalidateAgendaCaches}
+      />
+
+      {/* ── Fechamento / Comanda do Atendimento (Belasis E2E) ── */}
+      <AppointmentCheckoutModal
+        isOpen={Boolean(checkoutAppt)}
+        onClose={() => setCheckoutAppt(null)}
+        appointment={checkoutAppt}
+        onSuccess={invalidateAgendaCaches}
+      />
+
+      {/* ── Bloqueio de Horários & Lista de Espera (Belasis E2E) ── */}
+      <ResourceBlockModal
+        isOpen={isBlockModalOpen}
+        onClose={() => setIsBlockModalOpen(false)}
+        resources={resources}
+        initialDate={selectedDate}
+      />
+
+      <BookingWaitlistSheet
+        isOpen={isWaitlistOpen}
+        onClose={() => setIsWaitlistOpen(false)}
+        resources={resources}
       />
 
       <ClinicalRecordDrawer

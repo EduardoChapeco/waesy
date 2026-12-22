@@ -122,7 +122,10 @@ export const ADMIN_MCP_TOOL_REGISTRY: AdminMcpToolDefinition[] = [
         allowExternalOauth: { type: "boolean" },
         allowWriteTools: { type: "boolean" },
         dailyCallsLimit: { type: "number" },
+        rpmLimit: { type: "number" },
+        maxOauthClients: { type: "number" },
         extraAllowedModules: { type: "array", items: { type: "string" } },
+        blockedModules: { type: "array", items: { type: "string" } },
         blockedTools: { type: "array", items: { type: "string" } },
         notes: { type: "string" },
       },
@@ -134,7 +137,10 @@ export const ADMIN_MCP_TOOL_REGISTRY: AdminMcpToolDefinition[] = [
       allowExternalOauth: z.boolean().nullable().optional(),
       allowWriteTools: z.boolean().nullable().optional(),
       dailyCallsLimit: z.number().int().min(0).max(5_000_000).nullable().optional(),
+      rpmLimit: z.number().int().min(1).max(10_000).nullable().optional(),
+      maxOauthClients: z.number().int().min(0).max(500).nullable().optional(),
       extraAllowedModules: z.array(z.string().trim().min(1)).default([]),
+      blockedModules: z.array(z.string().trim().min(1)).default([]),
       blockedTools: z.array(z.string().trim().min(1)).default([]),
       notes: z.string().max(500).nullable().optional(),
     }),
@@ -147,7 +153,10 @@ export const ADMIN_MCP_TOOL_REGISTRY: AdminMcpToolDefinition[] = [
           allow_external_oauth: args.allowExternalOauth ?? null,
           allow_write_tools: args.allowWriteTools ?? null,
           daily_calls_limit: args.dailyCallsLimit ?? null,
+          rpm_limit: args.rpmLimit ?? null,
+          max_oauth_clients: args.maxOauthClients ?? null,
           extra_allowed_modules: args.extraAllowedModules,
+          blocked_modules: args.blockedModules,
           blocked_tools: args.blockedTools,
           notes: args.notes ?? null,
           updated_by: ctx.actorId,
@@ -172,6 +181,7 @@ export const ADMIN_MCP_TOOL_REGISTRY: AdminMcpToolDefinition[] = [
         writeToolsEnabled: { type: "boolean" },
         adminMcpEnabled: { type: "boolean" },
         globallyBlockedTools: { type: "array", items: { type: "string" } },
+        confirmDestructiveAction: { type: "boolean" },
       },
       required: ["externalOauthEnabled", "writeToolsEnabled"],
     },
@@ -180,8 +190,22 @@ export const ADMIN_MCP_TOOL_REGISTRY: AdminMcpToolDefinition[] = [
       writeToolsEnabled: z.boolean(),
       adminMcpEnabled: z.boolean().default(true),
       globallyBlockedTools: z.array(z.string().trim().min(1)).default([]),
+      confirmDestructiveAction: z.boolean().default(false),
     }),
     handler: async (args, ctx) => {
+      if (!args.confirmDestructiveAction) {
+        return {
+          status: "awaiting_confirmation",
+          requiresHumanApproval: true,
+          message: "Confirme explicitamente com confirmDestructiveAction=true para alterar kill-switches globais.",
+          preview: {
+            externalOauthEnabled: args.externalOauthEnabled,
+            writeToolsEnabled: args.writeToolsEnabled,
+            adminMcpEnabled: args.adminMcpEnabled,
+            globallyBlockedTools: args.globallyBlockedTools,
+          },
+        };
+      }
       const supabase = getServerClient();
       const { error } = await (supabase.from("mcp_global_controls") as any).upsert(
         {
@@ -242,6 +266,7 @@ export const ADMIN_MCP_TOOL_REGISTRY: AdminMcpToolDefinition[] = [
       properties: {
         tokenId: { type: "string" },
         storeId: { type: "string" },
+        confirmDestructiveAction: { type: "boolean" },
       },
       required: [],
     },
@@ -249,9 +274,18 @@ export const ADMIN_MCP_TOOL_REGISTRY: AdminMcpToolDefinition[] = [
       .object({
         tokenId: z.string().uuid().optional(),
         storeId: z.string().uuid().optional(),
+        confirmDestructiveAction: z.boolean().default(false),
       })
       .refine((v) => Boolean(v.tokenId || v.storeId), "Informe tokenId ou storeId."),
     handler: async (args) => {
+      if (!args.confirmDestructiveAction) {
+        return {
+          status: "awaiting_confirmation",
+          requiresHumanApproval: true,
+          message: "Confirme explicitamente com confirmDestructiveAction=true para revogar sessões OAuth.",
+          preview: { tokenId: args.tokenId || null, storeId: args.storeId || null },
+        };
+      }
       const supabase = getServerClient();
       const now = new Date().toISOString();
       if (args.tokenId) {
@@ -293,7 +327,10 @@ export const ADMIN_MCP_TOOL_REGISTRY: AdminMcpToolDefinition[] = [
         .order("created_at", { ascending: false })
         .limit(args.limit);
       if (args.planTier) q = q.eq("plan_tier", args.planTier);
-      if (args.search) q = q.ilike("name", `%${args.search}%`);
+      if (args.search) {
+        const escaped = String(args.search).replace(/[\\%_]/g, "\\$&");
+        q = q.ilike("name", `%${escaped}%`);
+      }
       const { data } = await q;
       return { stores: data || [] };
     },
@@ -338,14 +375,24 @@ export const ADMIN_MCP_TOOL_REGISTRY: AdminMcpToolDefinition[] = [
       properties: {
         storeId: { type: "string" },
         planTier: { type: "string", enum: ["free", "basic", "ultra_basic", "starter", "professional", "enterprise", "master_full"] },
+        confirmDestructiveAction: { type: "boolean" },
       },
       required: ["storeId", "planTier"],
     },
     inputZodSchema: z.object({
       storeId: z.string().uuid(),
       planTier: z.enum(["free", "basic", "ultra_basic", "starter", "professional", "enterprise", "master_full"]),
+      confirmDestructiveAction: z.boolean().default(false),
     }),
     handler: async (args) => {
+      if (!args.confirmDestructiveAction) {
+        return {
+          status: "awaiting_confirmation",
+          requiresHumanApproval: true,
+          message: "Confirme explicitamente com confirmDestructiveAction=true para alterar plan_tier da loja.",
+          preview: { storeId: args.storeId, planTier: args.planTier },
+        };
+      }
       const supabase = getServerClient();
       const { error } = await supabase
         .from("stores")

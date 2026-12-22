@@ -1507,6 +1507,7 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
           storeName: resolvedName,
           storeSlug: orgSlug,
           nicheOrCategory: resolvedNiche || data.category,
+          verticalOrigin: data.brand_origin || undefined,
           logoUrl: data.logoUrl || null,
           bannerUrl: data.bannerUrl || null,
           templateId: data.appTemplateId,

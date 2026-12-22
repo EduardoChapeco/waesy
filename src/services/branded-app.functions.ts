@@ -20,9 +20,21 @@ import {
 import { resolveBrandedAppNicheTaxonomy } from "@/lib/branded-app-niche-taxonomy";
 import {
   buildDefaultSectionsForTemplate,
+  buildDefaultSectionsForVerticalPreset,
   buildDefaultTabsForTemplate,
+  buildDefaultTabsForVerticalPreset,
+  type BrandedAppPresetKey,
 } from "@/lib/branded-app-defaults";
-export { buildDefaultSectionsForTemplate, buildDefaultTabsForTemplate };
+import {
+  getOnboardingPresetPalette,
+  resolveVerticalPresetForOnboarding,
+} from "@/lib/onboarding/niche-onboarding-defaults";
+export {
+  buildDefaultSectionsForTemplate,
+  buildDefaultSectionsForVerticalPreset,
+  buildDefaultTabsForTemplate,
+  buildDefaultTabsForVerticalPreset,
+};
 import {
   BRANDED_APP_LAYOUT_MODE_LIST,
   BRANDED_APP_SECTION_TYPE_LIST,
@@ -280,32 +292,55 @@ export async function provisionDefaultBrandedAppForStore(params: {
   storeName: string;
   storeSlug: string;
   nicheOrCategory?: string | null;
+  verticalOrigin?: string | null;
   logoUrl?: string | null;
   bannerUrl?: string | null;
   templateId?: BrandedAppTemplateId;
+  presetId?: BrandedAppPresetKey;
   isAppEnabled?: boolean;
   tagline?: string | null;
   nicheFeatures?: BrandedAppNicheFeatures;
 }) {
   const db = getServerClient();
   const templateId = params.templateId || resolveBrandedAppTemplateForNiche(params.nicheOrCategory);
+  const resolvedPreset: BrandedAppPresetKey =
+    params.presetId ||
+    resolveVerticalPresetForOnboarding({
+      vertical: params.verticalOrigin,
+      category: params.nicheOrCategory,
+      niche: params.nicheOrCategory,
+      templateId,
+    });
+  const presetPalette = getOnboardingPresetPalette(resolvedPreset);
+  const isDedicatedVerticalPreset =
+    resolvedPreset === "wowbook_salons" ||
+    resolvedPreset === "auto_workshop" ||
+    resolvedPreset === "real_estate";
+  const isTourismTemplate = templateId === "tourism_cvc";
   const nicheFeatures: BrandedAppNicheFeatures = {
-    enablePackages: true,
-    enableFlights: true,
-    enableHotels: true,
-    enableBus: true,
-    enableCars: true,
-    enableApiQuoter: templateId === "tourism_cvc",
-    enableCorporateTravel: templateId === "tourism_cvc",
+    enablePackages: isTourismTemplate,
+    enableFlights: isTourismTemplate,
+    enableHotels: isTourismTemplate,
+    enableBus: isTourismTemplate,
+    enableCars: isTourismTemplate,
+    enableApiQuoter: isTourismTemplate,
+    enableCorporateTravel: isTourismTemplate,
     enableDelivery: templateId === "delivery_ifood",
     enablePickup: true,
     enableTicketing: templateId === "events_sympla",
     enableClientPortal: true,
     enableInstallPrompt: true,
     ...(params.nicheFeatures || {}),
+    // Blindagem: nunca habilitar recursos exclusivos de turismo em apps de outros nichos
+    ...(isTourismTemplate
+      ? {}
+      : {
+          enableApiQuoter: false,
+          enableCorporateTravel: false,
+        }),
   };
 
-  const defaultTabs = buildDefaultTabsForTemplate(templateId, nicheFeatures);
+  const defaultTabs = buildDefaultTabsForVerticalPreset(resolvedPreset, nicheFeatures);
   const shortName = params.storeName.trim().slice(0, 24) || "App";
 
   const [{ data: existingPwa }, { data: dnaRow }, { data: kitRow }] = await Promise.all([
@@ -319,11 +354,12 @@ export async function provisionDefaultBrandedAppForStore(params: {
   const resolvedCoverUrl = params.bannerUrl || brandSummary?.coverUrl || null;
   const hydratedBrandSettings = {
     provisionedBy: "auto_onboarding",
-    secondary_color: brandSummary?.secondaryColor || null,
-    accent_color: brandSummary?.accentColor || null,
+    vertical_preset_id: resolvedPreset,
+    secondary_color: brandSummary?.secondaryColor || presetPalette.secondary,
+    accent_color: brandSummary?.accentColor || presetPalette.accent,
     typography: {
-      heading: brandSummary?.headingFont || "Inter",
-      body: brandSummary?.bodyFont || "Inter",
+      heading: brandSummary?.headingFont || presetPalette.headingFont,
+      body: brandSummary?.bodyFont || presetPalette.bodyFont,
     },
     tagline: params.tagline?.trim() || null,
   };
@@ -333,8 +369,8 @@ export async function provisionDefaultBrandedAppForStore(params: {
       store_id: params.storeId,
       app_name: params.storeName.trim().slice(0, 90) || "Meu App Oficial",
       short_name: shortName,
-      theme_color: brandSummary?.primaryColor || TOKEN_HEX.neutral900,
-      background_color: brandSummary?.backgroundColor || TOKEN_HEX.white,
+      theme_color: brandSummary?.primaryColor || presetPalette.primary,
+      background_color: brandSummary?.backgroundColor || presetPalette.background || TOKEN_HEX.white,
       icon_192_url: resolvedLogoUrl,
       icon_512_url: resolvedLogoUrl,
       maskable_icon_512_url: resolvedLogoUrl,
@@ -387,15 +423,19 @@ export async function provisionDefaultBrandedAppForStore(params: {
       news_portal: "tpl_editorial_magazine_pro",
       ecommerce_retail: "tpl_waesy_super_vitrine",
     };
-    const matchedNativeTemplate = BRANDED_APP_NATIVE_TEMPLATES.find(
-      (t) => t.id === nativeTemplateIdMap[templateId],
-    );
-    const rawSections = matchedNativeTemplate
-      ? materializeTemplateSectionsForApp(matchedNativeTemplate, {
-          storeId: params.storeId,
-          tabId: "home",
-        })
-      : buildDefaultSectionsForTemplate(params.storeId, templateId, nicheFeatures);
+    const matchedNativeTemplate = isDedicatedVerticalPreset
+      ? undefined
+      : BRANDED_APP_NATIVE_TEMPLATES.find(
+          (t) => t.id === nativeTemplateIdMap[templateId],
+        );
+    const rawSections = isDedicatedVerticalPreset
+      ? buildDefaultSectionsForVerticalPreset(params.storeId, resolvedPreset, nicheFeatures)
+      : matchedNativeTemplate
+        ? materializeTemplateSectionsForApp(matchedNativeTemplate, {
+            storeId: params.storeId,
+            tabId: "home",
+          })
+        : buildDefaultSectionsForTemplate(params.storeId, templateId, nicheFeatures);
     const defaultSections = rawSections.map((sec, idx) => {
       if (idx === 0) {
         return {
@@ -404,7 +444,9 @@ export async function provisionDefaultBrandedAppForStore(params: {
           config: {
             ...(sec.config || {}),
             ...(resolvedCoverUrl ? { imageUrl: resolvedCoverUrl, bannerUrl: resolvedCoverUrl } : {}),
-            ...(brandSummary?.primaryColor ? { primaryColor: brandSummary.primaryColor } : {}),
+            ...(brandSummary?.primaryColor
+              ? { primaryColor: brandSummary.primaryColor }
+              : { primaryColor: presetPalette.primary }),
           },
         };
       }

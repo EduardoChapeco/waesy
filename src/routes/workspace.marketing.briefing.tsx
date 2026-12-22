@@ -350,14 +350,14 @@ export function BrandBriefingPage() {
   const removeKeyword = (i: number) =>
     updateForm({ keywords: form.keywords.filter((_, idx) => idx !== i) });
 
-  // ── Score visual (transplantado do satélite) ─────────────────────────────
+  // ── Score visual ─────────────────────────────────────────────────────────
   const score = calculateCompleteness(form);
-  const scoreColor =
+  const scoreToneClass =
     score >= 80
-      ? "var(--color-emerald-500)"
+      ? "bg-success"
       : score >= 50
-      ? "var(--warning)"
-      : "var(--color-red-500)";
+      ? "bg-warning"
+      : "bg-destructive";
 
   // Dimensões do radar (transplantadas do satélite)
   const dimensions = [
@@ -421,13 +421,10 @@ export function BrandBriefingPage() {
 
           {/* Barra de completude */}
           <div className="mt-3">
-            <div className="h-1.5 bg-muted/50 rounded-full overflow-hidden">
+            <div className="h-2 bg-muted/50 rounded-full overflow-hidden">
               <div
-                className="h-full rounded-full transition-colors duration-200 duration-200"
-                style={{
-                  width: `${score}%`,
-                  background: `linear-gradient(to right, ${scoreColor}88, ${scoreColor})`,
-                }}
+                className={`h-full rounded-full transition-all duration-200 motion-reduce:transition-none ${scoreToneClass}`}
+                style={{ width: `${score}%` }}
               />
             </div>
           </div>
@@ -652,45 +649,43 @@ export function BrandBriefingPage() {
                   <span className="text-xs text-muted-foreground">{label}</span>
                   <span
                     className={`text-xs font-semibold ${
-                      ok ? "text-emerald-500" : "text-muted-foreground/40"
+                      ok ? "text-success" : "text-muted-foreground/40"
                     }`}
                   >
-                    {ok ? "OK" : "○ Faltando"}
+                    {ok ? "OK" : "Pendente"}
                   </span>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* CCP Ativo (transplantado do satélite) */}
+          {/* Integração ativa com o ecossistema */}
           {score >= 60 && (
             <div className="bg-primary/5 border border-primary/20 rounded-lg p-4">
               <p className="text-xs font-semibold text-primary mb-1 flex items-center gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                CCP Ativo
+                Brand DNA Ativo
               </p>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Este briefing alimenta automaticamente a geração de Posts, Vídeos, Brand Kit
-                e Bio Links da sua marca.
+                O perfil alimenta a geração de textos no Calendário Editorial, Estúdio e Anúncios.
               </p>
             </div>
           )}
 
-          {/* Módulos que consomem o briefing */}
+          {/* Módulos conectados */}
           <div className="bg-card border border-border/50 rounded-lg p-4">
             <div className="flex items-center gap-2 mb-3">
               <Users className="w-3.5 h-3.5 text-muted-foreground" />
               <p className="text-xs font-semibold text-muted-foreground">
-                Módulos alimentados
+                Módulos conectados
               </p>
             </div>
             <div className="flex gap-2 flex-wrap">
               {[
-                "Identidade Visual",
-                "Canvas dos 7 Pecados",
-                "Radar de Concorrentes",
+                "Calendário Editorial",
+                "Estúdio Criativo",
                 "Anúncios",
-                "Video Studio",
+                "Copilot",
               ].map((m) => (
                 <span
                   key={m}
@@ -700,20 +695,6 @@ export function BrandBriefingPage() {
                 </span>
               ))}
             </div>
-          </div>
-
-          {/* Resumo estruturado do briefing */}
-          <div className="bg-card border border-border/50 rounded-lg p-4">
-            <p className="text-xs font-mono text-muted-foreground uppercase tracking-widest mb-2">
-              Resumo da Configuração
-            </p>
-            <pre className="text-xs text-muted-foreground leading-relaxed overflow-auto">
-              {`company.name: "${form.company_name || "—"}"
-company.segment: "${form.segment || "—"}"
-audience.personality: "${form.brand_personality || "—"}"
-content.pillars: [${form.content_pillars.length} itens]
-content.keywords: [${form.keywords.length} itens]`}
-            </pre>
           </div>
         </div>
       </div>

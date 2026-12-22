@@ -16,6 +16,7 @@ import {
   type McpCallerKind,
 } from "@/lib/mcp/mcp-policy-engine";
 import {
+  TENANT_MCP_SCOPE_CATALOG,
   loadEffectiveStoreMcpPolicy,
   recordStoreMcpUsage,
   resolveMcpOAuthAccessToken,
@@ -651,8 +652,11 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
       const callerId = String(data.authToken || "anonymous_public").trim();
       enforceRateLimit(callerId, toolEntry.rateLimitBucket || "webmcp_tool_call_public");
     } else {
-      const callerId = String(data.storeId || data.arguments?.storeId || "staff_anonymous").trim();
-      enforceRateLimit(callerId, toolEntry.rateLimitBucket || "webmcp_tool_call_staff");
+      const storeScope = String(data.storeId || data.arguments?.storeId || "staff_anonymous").trim();
+      const actorScope = data.authToken
+        ? data.authToken.slice(0, 12)
+        : String(data.serverUserId || "session");
+      enforceRateLimit(`${storeScope}:${actorScope}`, toolEntry.rateLimitBucket || "webmcp_tool_call_staff");
     }
   } catch (rateErr: any) {
     const durationMs = Date.now() - startTime;
@@ -1197,6 +1201,19 @@ export const createStoreMcpApiKeyFn = createServerFn({ method: "POST" })
       throw new Error(`O plano atual (${policy.planTier}) não permite gerar chaves MCP externas.`);
     }
 
+    const allowedScopeSet = new Set(TENANT_MCP_SCOPE_CATALOG.map((s) => s.scope));
+    const invalidScopes = data.scopes.filter((s) => !allowedScopeSet.has(s));
+    if (invalidScopes.length > 0) {
+      throw new Error(`Escopos inválidos para chave MCP de loja: ${invalidScopes.join(", ")}.`);
+    }
+    const writeScopeSet = new Set(TENANT_MCP_SCOPE_CATALOG.filter((s) => s.write).map((s) => s.scope));
+    const requestedWriteScopes = data.scopes.filter((s) => writeScopeSet.has(s));
+    if (requestedWriteScopes.length > 0 && !policy.allowWriteTools) {
+      throw new Error(
+        `O plano atual (${policy.planTier}) não permite escopos de escrita em chaves MCP (${requestedWriteScopes.join(", ")}).`,
+      );
+    }
+
     const { createHash, randomBytes } = await import("node:crypto");
     const rawKey = `wmcp_${randomBytes(24).toString("hex")}`;
     const keyPrefix = rawKey.slice(0, 12);
@@ -1275,7 +1292,26 @@ export async function getFilteredMcpResourcesForCaller(authToken?: string): Prom
   if (!identity?.id || !identity.store_id) {
     return MCP_RESOURCES_MANIFEST.filter((r) => r.uri.startsWith("public://"));
   }
-  return MCP_RESOURCES_MANIFEST.map((r) =>
+  const isScopedCredential =
+    identity.authVia === "oauth_tenant" || identity.authVia === "mcp_api_key";
+  return MCP_RESOURCES_MANIFEST.filter((r) => {
+    if (r.uri.startsWith("public://")) return true;
+    if (!isScopedCredential) return true;
+    const reqScope = r.uri.includes("/catalog")
+      ? "catalog:read"
+      : r.uri.includes("/financial")
+        ? "financial:read"
+        : r.uri.includes("/tourism")
+          ? "tourism:read"
+          : r.uri.includes("/editorial")
+            ? "editorial:read"
+            : r.uri.includes("/leads")
+              ? "crm:read"
+              : r.uri.includes("/sponsors")
+                ? "sponsors:read"
+                : "workspace:read";
+    return verifyMcpScopeMatch(identity.mcpScopes, reqScope);
+  }).map((r) =>
     r.uri.includes("{storeId}")
       ? { ...r, uri: r.uri.replace("{storeId}", String(identity.store_id)) }
       : r,

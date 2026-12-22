@@ -1,25 +1,42 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import {
+  Building2,
+  Calendar,
   ExternalLink,
   Globe,
+  Home,
   Instagram,
+  LayoutGrid,
   Link2,
   Loader2,
   MapPin,
   Monitor,
   Phone,
+  Search,
   ShieldCheck,
   Smartphone,
   Store,
+  User,
+  Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { SegmentedControl } from "@/design-system/components";
 import { cn } from "@/lib/utils";
-import type { BrandedAppTemplateId } from "@/types/branded-app";
+import type { AppNavTabConfig, BrandedAppTemplateId } from "@/types/branded-app";
 import type { MagicOnboardingResult } from "@/services/magic-onboarding.functions";
 import { buildDefaultStoreBiolinks } from "@/lib/onboarding/company-autofill";
 import { BRANDED_APP_NATIVE_TEMPLATES } from "@/lib/branded-app-templates-library";
-import { buildDefaultTabsForTemplate } from "@/lib/branded-app-defaults";
+import {
+  buildDefaultSectionsForVerticalPreset,
+  buildDefaultTabsForVerticalPreset,
+  mapVerticalPresetToBaseTemplate,
+  type BrandedAppPresetKey,
+} from "@/lib/branded-app-defaults";
+import {
+  getOnboardingNicheCopy,
+  getOnboardingPresetPalette,
+  resolveVerticalPresetForOnboarding,
+} from "@/lib/onboarding/niche-onboarding-defaults";
 
 const MOBILE_STAGE_WIDTH = 390;
 const DESKTOP_STAGE_WIDTH = 1280;
@@ -50,6 +67,12 @@ export interface LiveCompanyPreviewProps {
   };
   moodboardStyle?: string;
   appTemplateId: BrandedAppTemplateId;
+  verticalPresetId?: BrandedAppPresetKey;
+  niche?: string;
+  brandDomain?: string;
+  brandName?: string;
+  enableApiQuoter?: boolean;
+  enableCorporateTravel?: boolean;
   extractedProducts: Array<{
     name: string;
     description: string;
@@ -80,6 +103,12 @@ export function LiveCompanyPreview({
   brandTypography,
   moodboardStyle,
   appTemplateId,
+  verticalPresetId,
+  niche,
+  brandDomain,
+  brandName,
+  enableApiQuoter = false,
+  enableCorporateTravel = false,
   extractedProducts,
   isExtractingAi = false,
   aiResult,
@@ -148,6 +177,27 @@ export function LiveCompanyPreview({
   };
 
   const activeProducts = extractedProducts.filter((p) => p.selected && p.name.trim());
+  const activePresetKey: BrandedAppPresetKey =
+    verticalPresetId ||
+    resolveVerticalPresetForOnboarding({
+      category: categoryLabel,
+      niche,
+      templateId: appTemplateId,
+    });
+  const baseTemplateId = mapVerticalPresetToBaseTemplate(activePresetKey);
+  const presetPalette = getOnboardingPresetPalette(activePresetKey);
+  const nicheCopy = getOnboardingNicheCopy(activePresetKey, niche || categoryLabel);
+  const effectivePrimary = brandColors.primary || presetPalette.primary;
+  const effectiveSecondary = brandColors.secondary || presetPalette.secondary;
+  const previewHost = (brandDomain || "waesy.com.br").replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  const isTourismPreset = baseTemplateId === "tourism_cvc";
+  const previewNicheFeatures = {
+    enableApiQuoter: isTourismPreset && enableApiQuoter,
+    enableOtaSearch: isTourismPreset && enableApiQuoter,
+    enableCorporateTravel: isTourismPreset && enableCorporateTravel,
+    enableClientPortal: true,
+    enableInstallPrompt: true,
+  };
   const biolinkItems = buildDefaultStoreBiolinks({
     slug,
     phone,
@@ -156,6 +206,27 @@ export function LiveCompanyPreview({
     city,
     state,
   });
+
+  const renderPreviewTabIcon = (kind: AppNavTabConfig["kind"]) => {
+    switch (kind) {
+      case "home":
+        return <Home className="size-3.5 shrink-0" />;
+      case "quoter":
+        return <Search className="size-3.5 shrink-0" />;
+      case "client_portal":
+      case "profile":
+        return <User className="size-3.5 shrink-0" />;
+      case "about":
+        return <Building2 className="size-3.5 shrink-0" />;
+      case "catalog":
+      default:
+        return baseTemplateId === "services_agenda" ? (
+          <Calendar className="size-3.5 shrink-0" />
+        ) : (
+          <LayoutGrid className="size-3.5 shrink-0" />
+        );
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -212,7 +283,7 @@ export function LiveCompanyPreview({
                 <div className="flex items-center gap-2 min-w-0">
                   <ShieldCheck className="size-3.5 text-success-strong shrink-0" />
                   <span className="text-xs font-mono text-muted-foreground truncate">
-                    waesy.com.br/app/{slug}
+                    {previewHost}/app/{slug}
                   </span>
                 </div>
                 <Badge variant="secondary" className="text-xs shrink-0">
@@ -236,9 +307,9 @@ export function LiveCompanyPreview({
                     ) : (
                       <span
                         className="size-full flex items-center justify-center text-sm font-bold text-primary-foreground"
-                        style={brandColors.primary ? { backgroundColor: brandColors.primary } : undefined}
+                        style={{ backgroundColor: effectivePrimary }}
                       >
-                        {name ? name.charAt(0).toUpperCase() : "W"}
+                        {name ? name.charAt(0).toUpperCase() : (brandName ? brandName.charAt(0).toUpperCase() : "W")}
                       </span>
                     )}
                   </div>
@@ -266,8 +337,12 @@ export function LiveCompanyPreview({
                 </div>
               )}
 
-              {/* Corpo do Template Nativo Real */}
+              {/* Corpo do Preset Vertical Real (Alinhado com /app/:slug & App Studio) */}
               {(() => {
+                const isDedicatedVerticalPreset =
+                  activePresetKey === "wowbook_salons" ||
+                  activePresetKey === "auto_workshop" ||
+                  activePresetKey === "real_estate";
                 const nativeTemplateIdMap: Partial<Record<BrandedAppTemplateId, string>> = {
                   tourism_cvc: "tpl_tourism_ota_pro",
                   delivery_ifood: "tpl_delivery_ifood_pro",
@@ -276,56 +351,88 @@ export function LiveCompanyPreview({
                   news_portal: "tpl_editorial_magazine_pro",
                   ecommerce_retail: "tpl_waesy_super_vitrine",
                 };
-                const matchedTpl = BRANDED_APP_NATIVE_TEMPLATES.find(
-                  (t) => t.id === nativeTemplateIdMap[appTemplateId],
+                const matchedTpl = isDedicatedVerticalPreset
+                  ? undefined
+                  : BRANDED_APP_NATIVE_TEMPLATES.find(
+                      (t) => t.id === nativeTemplateIdMap[baseTemplateId],
+                    );
+                const presetSections = buildDefaultSectionsForVerticalPreset(
+                  "preview",
+                  activePresetKey,
+                  previewNicheFeatures,
                 );
+                const displaySections = isDedicatedVerticalPreset
+                  ? presetSections.filter((s) => s.section_type !== "banner_carousel" && s.section_type !== "infinite_feed")
+                  : (matchedTpl?.sections?.slice(1, 4) || presetSections.slice(1, 4));
                 const heroSec = matchedTpl?.sections?.[0];
-                const nextSections = matchedTpl?.sections?.slice(1, 3) || [];
-                const defaultTabs = buildDefaultTabsForTemplate(appTemplateId).slice(0, 4);
+                const defaultTabs = buildDefaultTabsForVerticalPreset(
+                  activePresetKey,
+                  previewNicheFeatures,
+                )
+                  .filter((t) => t.enabled && t.show_in_bottom_nav)
+                  .slice(0, 4);
+                const presetBadgeLabel =
+                  activePresetKey === "wowbook_salons"
+                    ? "WowBook"
+                    : activePresetKey === "auto_workshop"
+                      ? "Oficina & Auto"
+                      : activePresetKey === "real_estate"
+                        ? "Imobiliária"
+                        : matchedTpl?.badge || categoryLabel;
+                const heroBadgeText = isDedicatedVerticalPreset
+                  ? nicheCopy.heroBadge
+                  : heroSec?.config?.badge || nicheCopy.heroBadge;
+                const heroTitleText =
+                  tagline ||
+                  (isDedicatedVerticalPreset ? nicheCopy.heroTitle : heroSec?.title || nicheCopy.heroTitle);
+                const heroSubtitleText =
+                  bio ||
+                  (isDedicatedVerticalPreset
+                    ? nicheCopy.heroSubtitle
+                    : heroSec?.config?.subtitle || nicheCopy.heroSubtitle);
+                const heroCtaText = isDedicatedVerticalPreset
+                  ? nicheCopy.heroCtaLabel
+                  : heroSec?.config?.ctaLabel || nicheCopy.heroCtaLabel;
 
                 return (
                   <>
                     <div className="p-4 space-y-4">
-                      {/* Hero Card idêntico ao App Próprio */}
-                      <div className="rounded-xl border border-border/60 bg-card p-4 space-y-3">
+                      {/* Hero Principal sincronizado com a vertical */}
+                      <div className="rounded-xl bg-muted/30 p-4 space-y-3">
                         <Badge
                           variant="secondary"
                           className="text-2xs"
-                          style={
-                            brandColors.primary
-                              ? { backgroundColor: `${brandColors.primary}15`, color: brandColors.primary }
-                              : undefined
-                          }
+                          style={{
+                            backgroundColor: effectiveSecondary,
+                            color: effectivePrimary,
+                          }}
                         >
-                          {heroSec?.config?.badge || categoryLabel}
+                          {heroBadgeText}
                         </Badge>
                         <div className="space-y-1">
                           <h4 style={headingStyle} className="text-sm font-semibold text-foreground">
-                            {tagline || heroSec?.title || name || "Experiência Oficial"}
+                            {heroTitleText}
                           </h4>
                           <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
-                            {bio || heroSec?.config?.subtitle || "Confira destaques, ofertas e atendimento direto pelo aplicativo oficial."}
+                            {heroSubtitleText}
                           </p>
                         </div>
                         <div
-                          className={cn(
-                            "h-10 px-4 rounded-xl inline-flex items-center justify-center text-xs font-semibold text-primary-foreground",
-                            !brandColors.primary && "bg-primary",
-                          )}
-                          style={brandColors.primary ? { backgroundColor: brandColors.primary } : undefined}
+                          className="h-10 px-4 rounded-xl inline-flex items-center justify-center text-xs font-semibold text-primary-foreground"
+                          style={{ backgroundColor: effectivePrimary }}
                         >
-                          {heroSec?.config?.ctaLabel || "Explorar Catálogo →"}
+                          {heroCtaText}
                         </div>
                       </div>
 
-                      {/* Seções do Template + Ofertas */}
+                      {/* Seções Reais do Preset + Ofertas */}
                       <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-foreground">
-                            {nextSections[0]?.title || "Destaques do App"}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-foreground truncate">
+                            {displaySections[0]?.title || "Destaques do App"}
                           </span>
-                          <span className="text-xs text-muted-foreground">
-                            {activeProducts.length > 0 ? `${activeProducts.length} itens` : matchedTpl?.badge || "Catálogo"}
+                          <span className="text-xs text-muted-foreground shrink-0">
+                            {activeProducts.length > 0 ? `${activeProducts.length} itens` : presetBadgeLabel}
                           </span>
                         </div>
                         {activeProducts.length > 0 ? (
@@ -341,7 +448,10 @@ export function LiveCompanyPreview({
                                     {prod.description || categoryLabel}
                                   </p>
                                 </div>
-                                <span className="text-xs font-mono font-semibold text-primary shrink-0">
+                                <span
+                                  className="text-xs font-mono font-semibold shrink-0"
+                                  style={{ color: effectivePrimary }}
+                                >
                                   {prod.price_cents > 0
                                     ? (prod.price_cents / 100).toLocaleString("pt-BR", {
                                         style: "currency",
@@ -353,10 +463,34 @@ export function LiveCompanyPreview({
                             ))}
                           </div>
                         ) : (
-                          <div className="grid grid-cols-2 gap-2">
-                            {nextSections.map((sec, idx) => (
-                              <div key={`sec-prev-${idx}`} className="p-3 rounded-xl border border-border/50 bg-muted/20">
-                                <span className="text-2xs font-medium text-foreground block truncate">{sec.title}</span>
+                          <div className="space-y-2">
+                            {displaySections.slice(0, 3).map((sec, idx) => (
+                              <div
+                                key={`sec-prev-${idx}`}
+                                className="px-3 py-2.5 rounded-xl bg-muted/25 flex items-center justify-between gap-2"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  {sec.section_type === "specialist_team_grid" ? (
+                                    <Users className="size-3.5 text-muted-foreground shrink-0" />
+                                  ) : sec.section_type === "featured_services" ||
+                                    sec.section_type === "booking_calendar" ? (
+                                    <Calendar className="size-3.5 text-muted-foreground shrink-0" />
+                                  ) : (
+                                    <LayoutGrid className="size-3.5 text-muted-foreground shrink-0" />
+                                  )}
+                                  <span className="text-xs font-medium text-foreground truncate">
+                                    {sec.title}
+                                  </span>
+                                </div>
+                                <span className="text-2xs text-muted-foreground shrink-0">
+                                  {sec.section_type === "reviews_showcase"
+                                    ? "Sem avaliações"
+                                    : sec.section_type === "featured_services"
+                                      ? "Catálogo"
+                                      : sec.section_type === "specialist_team_grid"
+                                        ? "Equipe"
+                                        : "Seção"}
+                                </span>
                               </div>
                             ))}
                           </div>
@@ -365,22 +499,20 @@ export function LiveCompanyPreview({
                     </div>
 
                     {/* Barra Inferior Real de Abas do App Próprio */}
-                    <div className="px-4 py-3 bg-background border-t border-border/60 flex items-center justify-between text-2xs font-semibold text-muted-foreground">
+                    <div className="px-3 py-2.5 bg-background border-t border-border/60 grid grid-cols-4 gap-1 text-2xs font-semibold text-muted-foreground">
                       {defaultTabs.map((tab, idx) => (
                         <span
                           key={tab.id}
-                          className={cn("truncate", idx === 0 && "text-primary")}
-                          style={idx === 0 && brandColors.primary ? { color: brandColors.primary } : undefined}
+                          className={cn(
+                            "flex flex-col items-center justify-center gap-1 py-1 rounded-lg truncate",
+                            idx === 0 && "font-bold",
+                          )}
+                          style={idx === 0 ? { color: effectivePrimary } : undefined}
                         >
-                          {tab.label}
+                          {renderPreviewTabIcon(tab.kind)}
+                          <span className="truncate max-w-full">{tab.label}</span>
                         </span>
                       ))}
-                      <span
-                        className="px-3 py-1 rounded-lg bg-primary text-primary-foreground shrink-0"
-                        style={brandColors.primary ? { backgroundColor: brandColors.primary } : undefined}
-                      >
-                        WhatsApp
-                      </span>
                     </div>
                   </>
                 );
@@ -413,7 +545,7 @@ export function LiveCompanyPreview({
             >
               <div className="px-4 py-3 bg-muted/50 border-b border-border/60 flex items-center justify-between gap-2">
                 <span className="text-xs font-mono text-muted-foreground truncate">
-                  waesy.com.br/@{slug}
+                  {previewHost}/@{slug}
                 </span>
                 <Badge variant="outline" className="text-xs shrink-0">
                   Bio Link

@@ -55,6 +55,11 @@ import {
   validateBirthDate,
 } from "@/lib/document-validator";
 import { resolveSubsystemBySlug, resolveSubsystemFromHost } from "@/lib/vertical-subsystems";
+import {
+  getOnboardingNicheCopy,
+  resolveOnboardingBrandHeader,
+  resolveVerticalPresetForNicheString,
+} from "@/lib/onboarding/niche-onboarding-defaults";
 
 type OnboardingEmpresaSearch = {
   vertical?: string;
@@ -124,11 +129,15 @@ const NICHE_OPTIONS = listSellableNicheSystems().map((spec) => ({
 
 function mapInitialVerticalToNicheOption(rawVerticalOrSegment?: string | null): string {
   const clean = String(rawVerticalOrSegment || "").trim().toLowerCase();
-  if (!clean) return "tourism";
-  if (clean === "pro" || clean === "waesy_bundle_pro" || clean === "waesy_studio") return "services";
+  if (!clean) return "services";
+  if (clean === "pro" || clean === "waesy_bundle_pro" || clean === "waesy_studio") return "retail";
   if (clean === "talk" || clean === "atendimento" || clean === "chat") return "services";
   if (clean === "copilot" || clean === "waesy_copilot" || clean === "ia") return "services";
-  return tryResolveUnifiedNicheId(clean) || "tourism";
+  const resolvedSub = resolveSubsystemBySlug(clean);
+  if (resolvedSub?.primaryNicheId) {
+    return tryResolveUnifiedNicheId(resolvedSub.primaryNicheId) || resolvedSub.primaryNicheId;
+  }
+  return tryResolveUnifiedNicheId(clean) || "services";
 }
 
 function EnterpriseOnboardingPage() {
@@ -151,20 +160,27 @@ function EnterpriseOnboardingPage() {
       search?.vertical || stored?.vertical || (hostSub && hostSub.id !== "waesy" ? hostSub.id : undefined);
     const resolvedSub = resolveSubsystemBySlug(verticalSlug);
     const segmentKey =
-      search?.vertical ||
-      search?.segment ||
+      resolvedSub?.primaryNicheId ||
       search?.niche ||
-      stored?.vertical ||
+      search?.segment ||
       stored?.niche ||
-      resolvedSub?.id ||
-      resolvedSub?.primaryNicheId;
+      search?.vertical ||
+      stored?.vertical ||
+      resolvedSub?.id;
+    const brandHeader = resolveOnboardingBrandHeader(resolvedSub?.id || verticalSlug);
     return {
       nicheOption: mapInitialVerticalToNicheOption(segmentKey),
       vertical: resolvedSub?.id || verticalSlug,
       brandOrigin: resolvedSub?.brandVerticalId || resolvedSub?.id,
       verticalSku: search?.sku || stored?.sku || resolvedSub?.defaultVerticalSku,
+      brandHeader,
     };
   })();
+
+  const fallbackCopy = getOnboardingNicheCopy(
+    resolveVerticalPresetForNicheString(initialVerticalContext.nicheOption || initialVerticalContext.vertical),
+    initialVerticalContext.nicheOption,
+  );
 
   const [step, setStep] = useState<1 | 2>(() => (session?.id ? 2 : 1));
   const [useStudioMode, setUseStudioMode] = useState(true);
@@ -426,7 +442,14 @@ function EnterpriseOnboardingPage() {
       <header className="border-b border-border/80 bg-card/60 backdrop-blur-md sticky top-0 z-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
-            <PlatformBrandMark size="md" />
+            <PlatformBrandMark
+              size="md"
+              brand={
+                initialVerticalContext.brandHeader.isVerticalBrand
+                  ? { platform_name: initialVerticalContext.brandHeader.brandName }
+                  : undefined
+              }
+            />
           </Link>
 
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -686,7 +709,7 @@ function EnterpriseOnboardingPage() {
                     id="tradeName"
                     value={tradeName}
                     onChange={(e) => setTradeName(e.target.value)}
-                    placeholder="Ex: Destinos & Cia Turismo"
+                    placeholder={fallbackCopy.fallbackTradeName}
                     required
                     className="h-11 min-h-11 text-base md:text-sm rounded-xl bg-background border-border/80"
                   />
@@ -700,7 +723,7 @@ function EnterpriseOnboardingPage() {
                     id="corporateName"
                     value={corporateName}
                     onChange={(e) => setCorporateName(e.target.value)}
-                    placeholder="Ex: Destinos & Cia Viagens e Turismo Ltda"
+                    placeholder={fallbackCopy.fallbackCorporateName}
                     className="h-11 min-h-11 text-base md:text-sm rounded-xl bg-background border-border/80"
                   />
                 </div>

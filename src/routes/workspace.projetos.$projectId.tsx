@@ -278,7 +278,7 @@ function WorkspaceProjectDetailHubPage() {
 
   if (loadingProj) {
     return (
-      <div className="px-0 sm:px-4 py-6 max-w-7xl mx-auto space-y-4">
+      <div className="w-full px-0 sm:px-4 py-6 space-y-4">
         <Skeleton className="h-12 w-72 rounded-xl" />
         <Skeleton className="h-32 rounded-2xl" />
         <Skeleton className="h-64 rounded-2xl" />
@@ -299,7 +299,7 @@ function WorkspaceProjectDetailHubPage() {
   }
 
   return (
-    <div className="px-0 sm:px-4 py-4 sm:py-6 space-y-6 max-w-7xl mx-auto pb-32 pb-safe">
+    <div className="w-full px-0 sm:px-4 py-4 sm:py-6 space-y-6 pb-32 pb-safe">
       {/* Cabeçalho */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1 min-w-0">
@@ -731,9 +731,9 @@ function WorkspaceProjectDetailHubPage() {
                   <p className="text-sm text-foreground whitespace-pre-line break-words">{msg.body}</p>
                   <div className="flex justify-end">
                     {msg.linked_task_id ? (
-                      <Button asChild variant="ghost" size="sm" className="h-8 text-xs gap-1">
+                      <Button asChild variant="ghost" size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs gap-1">
                         <Link to="/workspace/tarefas" search={{ taskId: msg.linked_task_id, projectId } as any}>
-                          <CheckCircle2 className="size-3.5 text-emerald-600" />
+                          <CheckCircle2 className="size-3.5 text-success" />
                           Ver Tarefa
                         </Link>
                       </Button>
@@ -744,7 +744,7 @@ function WorkspaceProjectDetailHubPage() {
                         size="sm"
                         disabled={convertMsgMutation.isPending}
                         onClick={() => convertMsgMutation.mutate(msg.id)}
-                        className="h-8 text-xs gap-1"
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs gap-1"
                       >
                         <ClipboardList className="size-3.5" />
                         Gerar Tarefa
@@ -783,7 +783,7 @@ function WorkspaceProjectDetailHubPage() {
 
       {tab === "metrics" && (
         <ContextualMetricsDashboard
-          module="tarefas"
+          module="projetos"
           projectId={projectId}
           showFullPageLink
         />

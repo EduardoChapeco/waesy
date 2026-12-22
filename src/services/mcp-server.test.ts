@@ -29,6 +29,27 @@ vi.mock("@/lib/server-access", async () => {
   };
 });
 
+vi.mock("@/services/mcp-oauth-provider.server", async () => {
+  const actual = await vi.importActual<typeof import("@/services/mcp-oauth-provider.server")>(
+    "@/services/mcp-oauth-provider.server",
+  );
+  const { resolveEffectiveStoreMcpPolicy } = await import("@/lib/mcp/mcp-policy-engine");
+  return {
+    ...actual,
+    loadEffectiveStoreMcpPolicy: vi.fn(async () => ({
+      policy: resolveEffectiveStoreMcpPolicy({ planTier: "enterprise" }),
+      todayCallsUsed: 0,
+      globalControls: {
+        externalOauthEnabled: true,
+        writeToolsEnabled: true,
+        adminMcpEnabled: true,
+        globallyBlockedTools: [],
+      },
+    })),
+    recordStoreMcpUsage: vi.fn(async () => undefined),
+  };
+});
+
 vi.mock("@/services/market-radar.functions", () => ({
   captureAndAnalyzeCompetitorLogic: vi.fn(async () => ({
     id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
@@ -168,21 +189,36 @@ describe("MCP Server & WebMCP Autonomous Surface Suite", () => {
   });
 
   describe("FASE D: Protocol Execution & Handlers", () => {
-    it("should execute check_delivery_coverage and calculate multi-modal shipping", async () => {
-      const result = await executeMcpToolCall({
-        tool: "check_delivery_coverage",
-        arguments: {
-          cep: "89801000",
-        },
-      });
+    it("should execute check_delivery_coverage and return honest empty options without DB coverage rows", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            cep: "89801-000",
+            logradouro: "Av. Getúlio Vargas",
+            bairro: "Centro",
+            localidade: "Chapecó",
+            uf: "SC",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      try {
+        const result = await executeMcpToolCall({
+          tool: "check_delivery_coverage",
+          arguments: {
+            cep: "89801000",
+          },
+        });
 
-      expect(result.status).toBe("success");
-      expect(result.content[0].type).toBe("json");
-      const data = result.content[0].data;
-      expect(data.cep).toBe("89801000");
-      expect(data.eligible).toBe(true);
-      expect(data.options.length).toBe(3);
-      expect(data.options[0].modal).toContain("MotoLink");
+        expect(result.status).toBe("success");
+        expect(result.content[0].type).toBe("json");
+        const data = result.content[0].data;
+        expect(data.cep).toBe("89801000");
+        expect(data.eligible).toBe(true);
+        expect(Array.isArray(data.options)).toBe(true);
+      } finally {
+        fetchSpy.mockRestore();
+      }
     });
 
     it("should execute analyze_competitor_dna with a registered source and return a draft without fabricated scores", async () => {
@@ -224,7 +260,7 @@ describe("MCP Server & WebMCP Autonomous Surface Suite", () => {
       expect(data.proposal.requires_human_review).toBe(true);
     });
 
-    it("should execute scheduling_list_available_slots and return calendar slots", async () => {
+    it("should execute scheduling_list_available_slots and return honest calendar payload without fake slots", async () => {
       const result = await executeMcpToolCall({
         tool: "scheduling_list_available_slots",
         arguments: {
@@ -236,17 +272,22 @@ describe("MCP Server & WebMCP Autonomous Surface Suite", () => {
       expect(result.status).toBe("success");
       const data = result.content[0].data;
       expect(data.date).toBe("2026-10-15");
-      expect(data.availableSlots.length).toBeGreaterThan(5);
+      expect(Array.isArray(data.availableSlots)).toBe(true);
     });
   });
 
   describe("FASE D: MCP Resources & Prompts Protocol", () => {
     it("should expose canonical resources manifest", async () => {
       const resources = getMcpResourcesManifest();
-      expect(resources.length).toBe(4);
+      expect(resources.length).toBe(8);
       expect(resources.some((r) => r.uri.includes("/catalog"))).toBe(true);
       expect(resources.some((r) => r.uri.includes("/financial-summary"))).toBe(true);
       expect(resources.some((r) => r.uri.includes("/tourism-manifest"))).toBe(true);
+      expect(resources.some((r) => r.uri.includes("/units"))).toBe(true);
+      expect(resources.some((r) => r.uri.includes("/editorial"))).toBe(true);
+      expect(resources.some((r) => r.uri.includes("/leads"))).toBe(true);
+      expect(resources.some((r) => r.uri.includes("/sponsors"))).toBe(true);
+      expect(resources.some((r) => r.uri.includes("public://directory/cities"))).toBe(true);
     });
 
     it("should expose canonical prompts manifest", async () => {

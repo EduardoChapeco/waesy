@@ -531,7 +531,7 @@ function QuoteFullPageStudioEditor() {
         </>
       }
     >
-      <div className="max-w-4xl mx-auto space-y-6">
+      <div className="w-full space-y-6">
         {/* Grade Editável de Itens */}
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

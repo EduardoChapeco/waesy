@@ -82,6 +82,7 @@ function CarteiraClientesPage() {
  const [statusFilter, setStatusFilter] = useState(() => String(routeSearch?.status || "all"));
  const [kindFilter, setKindFilter] = useState("all");
  const [channelFilter, setChannelFilter] = useState("all");
+ const [docAlertOnly, setDocAlertOnly] = useState(false);
 
  useEffect(() => {
    if (routeSearch?.novo) setIsWizardOpen(true);
@@ -125,9 +126,14 @@ function CarteiraClientesPage() {
  return false;
  }
 
+ // Alertas de documento vencido ou próximo do vencimento
+ if (docAlertOnly && !((c.docAlerts?.expired || 0) > 0 || (c.docAlerts?.soon || 0) > 0)) {
+ return false;
+ }
+
  return true;
  });
- }, [customers, searchTerm, statusFilter, kindFilter, channelFilter]);
+ }, [customers, searchTerm, statusFilter, kindFilter, channelFilter, docAlertOnly]);
 
  // Contagens para métricas
  const totalCount = customers.length;
@@ -254,7 +260,9 @@ function CarteiraClientesPage() {
           { id: "alert", label: "Alertas Doc", icon: AlertTriangle, count: docsExpiringCount },
         ]}
         activeTab={
-          kindFilter === "company"
+          docAlertOnly
+            ? "alert"
+            : kindFilter === "company"
             ? "company"
             : kindFilter === "individual"
             ? "individual"
@@ -264,18 +272,23 @@ function CarteiraClientesPage() {
         }
         onTabChange={(tabId) => {
           if (tabId === "all") {
+            setDocAlertOnly(false);
             setStatusFilter("all");
             setKindFilter("all");
           } else if (tabId === "active") {
+            setDocAlertOnly(false);
             setStatusFilter("active");
             setKindFilter("all");
           } else if (tabId === "individual") {
+            setDocAlertOnly(false);
             setStatusFilter("all");
             setKindFilter("individual");
           } else if (tabId === "company") {
+            setDocAlertOnly(false);
             setStatusFilter("all");
             setKindFilter("company");
           } else if (tabId === "alert") {
+            setDocAlertOnly(true);
             setStatusFilter("all");
             setKindFilter("all");
           }
@@ -760,7 +773,7 @@ function CarteiraClientesPage() {
               {funnelStages.map((stage) => {
                 const stageItems = items.filter(stage.filter);
                 return (
-                  <div key={stage.id} className="p-3 rounded-lg bg-card border border-border/80 flex flex-col gap-3 min-w-64">
+                  <div key={stage.id} className="p-3 rounded-lg bg-muted/30 flex flex-col gap-3 min-w-64">
                     <div className="flex items-center justify-between pb-1 border-b border-border/40">
                       <span className="text-xs font-bold text-foreground">{stage.title}</span>
                       <Badge variant="outline" className="text-xs font-mono">{stageItems.length}</Badge>
@@ -772,7 +785,7 @@ function CarteiraClientesPage() {
                         stageItems.map((c: any) => (
                           <div
                             key={c.id}
-                            className="p-3 rounded-lg bg-background border border-border/60 space-y-2 hover:border-primary/40 transition-colors"
+                            className="p-3 rounded-lg bg-card border border-border/70 space-y-2 hover:border-primary/40 transition-colors motion-reduce:transition-none"
                           >
                             <div className="flex items-start justify-between gap-1">
                               <span className="text-xs font-bold text-foreground truncate block">{c.fullName}</span>

@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import { ServiceSearchDialog } from "@/components/admin/services/service-search-dialog";
 import type { OnDemandMarketplaceService } from "@/lib/data/services-catalog";
-import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,7 +25,6 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
-import { StatTile } from "@/design-system/components";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import {
   listWorkspaceBookingServices,
@@ -656,10 +654,22 @@ function ServicesIndexPage() {
 
       {activeView === "dashboard" ? (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <StatTile label="Total de Serviços" value={counts.total} />
-          <StatTile label="Ativos na Vitrine" value={counts.active} />
-          <StatTile label="Ticket Médio" value={formatMoney(counts.avgPrice)} />
-          <StatTile label="Duração Média" value={`${counts.avgDuration} min`} />
+          <div className="rounded-xl border border-border/60 bg-card p-4 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground block">Total de Serviços</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-foreground">{counts.total}</span>
+          </div>
+          <div className="rounded-xl border border-border/60 bg-card p-4 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground block">Ativos na Vitrine</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-foreground">{counts.active}</span>
+          </div>
+          <div className="rounded-xl border border-border/60 bg-card p-4 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground block">Ticket Médio</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-foreground">{formatMoney(counts.avgPrice)}</span>
+          </div>
+          <div className="rounded-xl border border-border/60 bg-card p-4 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground block">Duração Média</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-foreground">{`${counts.avgDuration} min`}</span>
+          </div>
         </div>
       ) : null}
 
