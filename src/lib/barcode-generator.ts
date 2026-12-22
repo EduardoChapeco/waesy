@@ -145,8 +145,14 @@ export function generateBarcodeSVG(
     }
   }
 
+  const safeText = cleanText
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
   const textElement = showText
-    ? `<text x="${totalWidth / 2}" y="${height + 12}" text-anchor="middle" font-family="monospace" font-size="11" font-weight="600" fill="${textColor}">${cleanText}</text>`
+    ? `<text x="${totalWidth / 2}" y="${height + 12}" text-anchor="middle" font-family="monospace" font-size="11" font-weight="600" fill="${textColor}">${safeText}</text>`
     : "";
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalWidth} ${svgHeight}" width="100%" height="100%">${rects}${textElement}</svg>`;

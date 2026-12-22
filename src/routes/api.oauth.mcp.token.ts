@@ -6,6 +6,7 @@ import {
   sha256Hex,
 } from "@/services/mcp-oauth-provider.server";
 import { getServerClient } from "@/lib/supabase";
+import { enforceRateLimit, extractClientIp } from "@/lib/rate-limiter";
 
 import type {} from "@tanstack/react-start";
 
@@ -36,6 +37,7 @@ export const Route = createFileRoute("/api/oauth/mcp/token")({
     handlers: {
       POST: async ({ request }: { request: Request }) => {
         try {
+          enforceRateLimit(`oauth_mcp_token:${extractClientIp(request)}`, "general");
           const body = await parseTokenBody(request);
           const grantType = String(body.grant_type || "").trim();
 

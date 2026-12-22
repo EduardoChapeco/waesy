@@ -144,9 +144,17 @@ describe("E2E — Taxonomia Unificada SSOT, Sistemas Verticais & Entitlements", 
     ).toThrow(/past_due/);
   });
 
-  it("5. Preserva isenção canônica de plataforma (excelencia-tour* e is_platform_root)", () => {
-    const rootStore = {
+  it("5. Preserva isenção canônica exclusivamente por flag de banco (is_platform_root), nunca por slug/nome", () => {
+    const spoofedSlugStore = {
       slug: "excelencia-tour-smo",
+      subscription_status: "past_due",
+      vertical_sku: "waesy_barbershop",
+    };
+    expect(isStorePlanExempt(spoofedSlugStore)).toBe(false);
+
+    const rootStore = {
+      slug: "qualquer-outra",
+      is_platform_root: true,
       subscription_status: "past_due",
       vertical_sku: "waesy_barbershop",
     };

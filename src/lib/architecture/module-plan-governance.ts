@@ -632,18 +632,7 @@ export function isStorePlanExempt(store: StoreGovernanceSubject | null | undefin
   }
   if (store.settings?.is_platform_demo || store.settings?.all_modules_enabled) return true;
 
-  const slug = String(store.slug || "").toLowerCase().trim();
-  const normalizedName = String(store.name || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
-
-  return (
-    slug === "excelencia-tour-smo" ||
-    slug === "excelencia-tour" ||
-    slug === "waesy" ||
-    normalizedName.includes("excelencia tour")
-  );
+  return false;
 }
 
 /**

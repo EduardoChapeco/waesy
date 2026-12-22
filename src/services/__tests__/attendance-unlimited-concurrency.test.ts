@@ -36,6 +36,9 @@ function createAdminTeamMockDb(options?: { simulateLegacyConstraint?: boolean })
       {
         id: STORE_ID,
         name: "Excelência Tour",
+        plan_tier: "enterprise",
+        subscription_tier: "enterprise",
+        is_platform_root: true,
         primary_niche_id: "tourism",
         vertical_sku: "turismo_pro",
         settings: {},

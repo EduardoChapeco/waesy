@@ -1999,7 +1999,7 @@ export const getPublicMemberProfile = createServerFn({ method: "GET" })
     occupation: rawProfile?.occupation || null,
     city: rawProfile?.city || null,
     state: rawProfile?.state || null,
-    phone: rawProfile?.phone || null,
+    phone: currentUserId && currentUserId === targetUserId ? (rawProfile?.phone || null) : null,
     instagram: rawProfile?.instagram || null,
     website: rawProfile?.website || null,
     role: rawProfile?.role || "customer",
@@ -2033,7 +2033,7 @@ export const getPublicMemberProfile = createServerFn({ method: "GET" })
     try {
       const { data: cp } = await db
         .from("creator_profiles")
-        .select("*")
+        .select("id, user_id, handle, display_name, bio, avatar_url, cover_url, is_verified, website_url, social_links, updated_at")
         .eq("user_id", targetUserId)
         .order("updated_at", { ascending: false })
         .limit(1)

@@ -508,7 +508,6 @@ async function resolveFirecrawlSearchKeys(): Promise<string[]> {
     const candidates = [
       process.env.FIRECRAWL_API_KEY,
       process.env.FIRECRAWL_API_KEY_1,
-      process.env.VITE_FIRECRAWL_API_KEY,
     ];
     for (const c of candidates) {
       const clean = c?.trim();

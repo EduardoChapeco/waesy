@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate, useRouter, redirect } from "@tanstack/react-router";
+import { normalizeInternalReturnPath } from "@/lib/return-path";
 import { ChevronRight, Eye, EyeOff, ShieldCheck, Layers, ArrowRight, ArrowLeft } from 'lucide-react';
 import { GoogleLogo } from "@phosphor-icons/react";
 import { useForm } from "react-hook-form";
@@ -43,7 +44,7 @@ function RegisterPage() {
  const navigate = useNavigate();
  const router = useRouter();
  const search = Route.useSearch();
- const returnUrl = search.returnUrl ?? "/";
+ const returnUrl = normalizeInternalReturnPath(search.returnUrl, "/");
  const errorParam = search.error;
  const [step, setStep] = useState<1 | 2 | 3>(1);
  const [showPassword, setShowPassword] = useState(false);

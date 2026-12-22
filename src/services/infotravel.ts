@@ -1024,7 +1024,9 @@ export async function authenticateInfotravelV1Token(params: {
   const safeBaseUrl = assertSafeOperatorBaseUrl(params.baseUrl);
   const clientCode = (params.client || "CLIENT").trim() || "CLIENT";
   const agencyCode = (params.agency || "2").trim() || "2";
-  const cacheKey = `${safeBaseUrl}::${clientCode}::${agencyCode}::${params.username}`;
+  const { createHash } = await import("node:crypto");
+  const credHash = createHash("sha256").update(`${params.username}:${params.password}`).digest("hex").slice(0, 16);
+  const cacheKey = `${safeBaseUrl}::${clientCode}::${agencyCode}::${credHash}`;
   const now = Date.now();
 
   if (!params.forceRefresh) {

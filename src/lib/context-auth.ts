@@ -116,6 +116,13 @@ const CONTEXT_SESSION_STORAGE_KEYS = [
   "waesy.chat.toolsBarOpen",
   "waesy.proposals.viewMode",
   "waesy_ad_session_v1",
+  "waesy_wallet_passes_offline_cache",
+  "waesy_customer_name",
+  "waesy_customer_phone",
+  "waesy_customer_address",
+  "waesy_recent_searches",
+  "waesy_onboarding_interests_done",
+  "waesy_user_niches",
 ];
 
 const SIGN_OUT_KEY_PREFIXES = [
@@ -123,6 +130,7 @@ const SIGN_OUT_KEY_PREFIXES = [
   "store_unlocked_",
   "waesy_draft_classified_",
   "brand-kit-",
+  "waesy-seo-draft-",
 ];
 
 /**

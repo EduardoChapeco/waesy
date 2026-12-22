@@ -51,7 +51,7 @@ function sanitizeExternalHttpUrl(raw: string | null | undefined): string | null 
   return null;
 }
 
-const ADMIN_GLOBAL_ROLES = new Set(["master", "admin", "platform_admin", "superadmin"]);
+const ADMIN_GLOBAL_ROLES = new Set(["master", "platform_admin", "superadmin"]);
 
 function isGlobalAdminIdentity(identity: { role?: string | null } | null): boolean {
   return Boolean(identity?.role && ADMIN_GLOBAL_ROLES.has(identity.role));

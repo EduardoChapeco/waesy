@@ -65,7 +65,9 @@ export async function assertWorkspaceModulePermission(
   moduleKey: string,
   actionKey: string,
 ): Promise<void> {
-  if (!identity?.id || !identity.store_id) return;
+  if (!identity?.id || !identity.store_id) {
+    throw new Error("Permissão negada: contexto de loja autenticado obrigatório.");
+  }
   const { isPlatformAdminIdentity } = await import("@/lib/identity-core");
   if (isPlatformAdminIdentity(identity)) return;
   const role = String(identity.role || "").toLowerCase();
@@ -74,13 +76,16 @@ export async function assertWorkspaceModulePermission(
   }
   const { getServerClient } = await import("@/lib/supabase");
   const db = getServerClient();
-  const { data: row } = await db
+  const { data: row, error: permError } = await db
     .from("workspace_role_permissions")
     .select("module_permissions")
     .eq("store_id", identity.store_id)
     .eq("role_key", role)
-    .maybeSingle()
-    .then((r) => r, () => ({ data: null }));
+    .maybeSingle();
+
+  if (permError) {
+    throw new Error(`Permissão negada: falha ao validar permissões do perfil "${role}".`);
+  }
 
   const perms = (row as any)?.module_permissions as Record<string, Record<string, boolean>> | undefined;
   if (perms && perms[moduleKey] && perms[moduleKey][actionKey] === false) {

@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
 import { decryptSecret, verifyOAuthState } from "@/lib/crypto-vault.server";
 import { sanitizeReturnToPath } from "@/lib/auth-return-path";
+import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import {
   persistGoogleAdsOAuthConnection,
   persistMetaAdsOAuthConnection,
@@ -39,7 +40,21 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
               platform = decoded.platform;
             }
             returnTo = sanitizeReturnToPath(decoded.returnTo);
-            stateVerified = true;
+            // Verify initiating browser session matches state userId / store access
+            const caller = await getServerIdentity().catch(() => null);
+            if (
+              caller?.id &&
+              (!decoded.userId || decoded.userId === caller.id)
+            ) {
+              try {
+                assertStoreAccess(caller, ["owner", "admin", "manager"], storeId);
+                stateVerified = true;
+              } catch {
+                stateVerified = false;
+              }
+            } else {
+              stateVerified = false;
+            }
           }
         }
 

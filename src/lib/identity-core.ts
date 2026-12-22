@@ -264,9 +264,9 @@ export function getAllowedLocationIds(
 ): string[] | null {
   if (isPlatformAdminIdentity(identity)) return null;
   const effectiveStoreId = targetStoreId || identity.store_id || identity.memberships?.[0]?.store_id;
-  if (!effectiveStoreId) return null;
+  if (!effectiveStoreId) return [];
   const membership = (identity.memberships || []).find((m) => m.store_id === effectiveStoreId);
-  if (!membership) return null;
+  if (!membership) return [];
   const role = String(membership.role || identity.role || "").toLowerCase();
   if (["owner", "store_owner", "proprietario", "admin"].includes(role)) return null;
   const allowed = membership.allowed_location_ids;

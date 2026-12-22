@@ -110,7 +110,7 @@ export function StoreShareQrModal({
   }, [store?.id, store?.is_app_enabled, semantics?.qrCardCallout]);
 
   const origin =
-    typeof window !== "undefined" ? window.location.origin : "https://turis.waesy.com.br";
+    typeof window !== "undefined" ? window.location.origin : "https://waesy.com.br";
 
   const appUrl = useMemo(() => {
     if (!store) return "";

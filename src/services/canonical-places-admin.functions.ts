@@ -21,7 +21,7 @@ import {
   type HydratedCanonicalPlaceDTO,
 } from "@/lib/ai/genui-travel-schema";
 
-const MASTER_ROLES = new Set(["master", "admin", "platform_admin", "superadmin"]);
+const MASTER_ROLES = new Set(["master", "platform_admin", "superadmin"]);
 
 async function requireGlobalMasterAdmin() {
   const identity = await getServerIdentity().catch(() => null);

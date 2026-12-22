@@ -28,7 +28,10 @@ describe("Microphase A — Governança de Planos, Cotas e Faturamento Admin Mast
     expect(checkStoreStaffSeatLimit(starterStore, 2).allowed).toBe(true);
     expect(checkStoreStaffSeatLimit(starterStore, 3, { isExistingStoreMember: true }).allowed).toBe(true);
 
-    const exemptStore = { plan_tier: "free", slug: "excelencia-tour-smo", settings: {} };
+    const spoofedSlugStore = { plan_tier: "free", slug: "excelencia-tour-smo", settings: {} };
+    expect(isStorePlanExempt(spoofedSlugStore)).toBe(false);
+
+    const exemptStore = { plan_tier: "free", slug: "platform-root", is_platform_root: true, settings: {} };
     expect(isStorePlanExempt(exemptStore)).toBe(true);
     expect(() => assertStoreStaffSeatAvailable(exemptStore, 250)).not.toThrow();
   });

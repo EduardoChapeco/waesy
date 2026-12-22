@@ -17,6 +17,7 @@ import {
 import { MasterCatalogSearchDialog } from "@/components/admin/catalog/master-catalog-search-dialog";
 import { ServiceSearchDialog } from "@/components/admin/services/service-search-dialog";
 import { WaesyStudioShell } from "@/components/studio/WaesyStudioShell";
+import { sanitizeRichDocumentHtml } from "@/lib/sanitize";
 import {
   WaesyDocumentEditor,
   type DocumentPageSetup,
@@ -724,7 +725,7 @@ function QuoteFullPageStudioEditor() {
 
           <section
             className="prose prose-sm max-w-none border-t border-slate-200 pt-4 text-xs text-slate-700"
-            dangerouslySetInnerHTML={{ __html: documentHtml }}
+            dangerouslySetInnerHTML={{ __html: sanitizeRichDocumentHtml(documentHtml) }}
           />
         </div>
       </div>
