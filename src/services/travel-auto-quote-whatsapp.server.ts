@@ -67,6 +67,7 @@ export async function maybeTriggerAutoQuoteWhatsAppOnLeadCreated(
     estimatedValueCents?: number | null;
     sourceListingId?: string | null;
     sourceListingTitle?: string | null;
+    requestRevision?: string | number | null;
     customFields?: Record<string, any>;
   },
 ): Promise<{ dispatched: boolean; reason?: string; proposalUrl?: string | null }> {
@@ -133,11 +134,17 @@ export async function maybeTriggerAutoQuoteWhatsAppOnLeadCreated(
         providerCodes: settings.gdsProviders,
       });
       const offers = Array.isArray(gdsRes?.offers) ? gdsRes.offers : [];
-      if (offers.length > 0) {
-        gdsOffersCount = offers.length;
-        const topOffer = offers[0] as any;
-        const offerCents = Number(topOffer.sellingTotalCents ?? topOffer.pricing?.selling_total_cents ?? topOffer.price_cents ?? 0);
-        if (offerCents > 0) bestPriceCents = offerCents;
+      const pricedOffers = offers
+        .map((o: any) => ({
+          offer: o,
+          cents: Number(o?.sellingTotalCents ?? o?.pricing?.selling_total_cents ?? o?.price_cents ?? 0),
+        }))
+        .filter((entry) => Number.isFinite(entry.cents) && entry.cents > 0)
+        .sort((a, b) => a.cents - b.cents);
+      if (pricedOffers.length > 0) {
+        gdsOffersCount = pricedOffers.length;
+        const topOffer = pricedOffers[0].offer as any;
+        bestPriceCents = pricedOffers[0].cents;
         quotedSummaryLine = String(topOffer.title || topOffer.hotel?.name || "").trim();
       }
     } catch {
@@ -173,7 +180,7 @@ export async function maybeTriggerAutoQuoteWhatsAppOnLeadCreated(
           public_token: token,
           client_name: input.recipientName || "Cliente",
           client_whatsapp: phoneE164 || `+${phoneDigits}`,
-          status: "sent",
+          status: "draft",
           metadata: {
             auto_generated: true,
             gds_offers_count: gdsOffersCount,
@@ -229,12 +236,13 @@ export async function maybeTriggerAutoQuoteWhatsAppOnLeadCreated(
       }))
     : [];
 
+  const revisionKey = String(input.requestRevision ?? "r1").trim().replace(/[^a-zA-Z0-9_-]/g, "") || "r1";
   const { error: outboxErr } = await db.from("whatsapp_outbox").upsert(
     {
       store_id: input.storeId,
       channel_instance_id: instance.id,
       provider: instance.provider,
-      idempotency_key: `auto_quote:${input.storeId}:${input.leadId}`,
+      idempotency_key: `auto_quote:${input.storeId}:${input.leadId}:${revisionKey}`,
       recipient_phone: phoneE164 || `+${phoneDigits}`,
       message_type: useCarousel ? "carousel" : "text",
       payload: useCarousel

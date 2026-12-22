@@ -38,7 +38,7 @@ import {
   getBlockDeviceVisibilityClass,
   getDocumentThemeCanvasStyle,
 } from "@/lib/builder/block-data-resolver";
-import { IFoodHeader } from "@/components/commerce/ifood/IFoodHeader";
+import { IFoodHeader } from "@/components/commerce/delivery/DeliveryHeader";
 import { CANONICAL_PLATFORM_MENUS } from "@/services/cms.functions";
 import * as cmsCollectionsFunctions from "@/services/cms-collections.functions";
 
@@ -376,7 +376,7 @@ describe("Omni Editor & CMS Wix Studio Parity Verification Suite", () => {
     });
 
     it("removes hardcoded mock rows/counts from WixCmsCollectionManagerModal and BuilderCmsPanel", () => {
-      const modalSrc = readRepoFile("src/components/admin/builder/BuilderWixStudioPanels.tsx");
+      const modalSrc = readRepoFile("src/components/admin/builder/BuilderWaesyStudioPanels.tsx");
       const panelSrc = readRepoFile("src/components/admin/builder/builder-cms-panel.tsx");
 
       expect(modalSrc).not.toContain("SUV Automático");

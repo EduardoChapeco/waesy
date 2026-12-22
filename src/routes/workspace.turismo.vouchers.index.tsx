@@ -1,7 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { FileText, Plus, Plane, Building2, Car, Ticket, Shield, MapPin, CheckCircle2, Smartphone, Layers, Globe } from "lucide-react";
+import { FileText, Plus, Plane, Building2, Car, Ticket, Shield, MapPin, CheckCircle2, Smartphone, Layers, Globe, Lock, Unlock } from "lucide-react";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +12,7 @@ import { WorkspaceDashboardSheet, type MetricCardItem } from "@/components/works
 import { OperatorVoucherImportSheet } from "@/components/tourism/vouchers/operator-voucher-import-sheet";
 import { toast } from "sonner";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
-import { listTravelVouchers, createTravelVoucher, createDraftVoucherForStudio, duplicateTravelVoucher, deleteTravelVoucher } from "@/services/travel-vouchers.functions";
+import { listTravelVouchers, createTravelVoucher, createDraftVoucherForStudio, duplicateTravelVoucher, deleteTravelVoucher, toggleVoucherClientReleaseFn } from "@/services/travel-vouchers.functions";
 import { VOUCHER_TYPE_LABELS, type VoucherType } from "@/types/travel-vouchers";
 import { MultimodalOcrUploader } from "@/components/documents/multimodal-ocr-uploader";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
@@ -127,6 +127,30 @@ export default function WorkspaceVouchersPage() {
       refetch();
     } catch (err: any) {
       toast.error("Erro ao remover voucher: " + err?.message);
+    }
+  };
+
+  const handleToggleClientRelease = async (v: any) => {
+    const currentlyReleased = Boolean(v.is_released_to_client);
+    const nextReleased = !currentlyReleased;
+    try {
+      await toggleVoucherClientReleaseFn({
+        data: {
+          voucherId: v.id,
+          sourceTable: v.source_table === "tourism_vouchers" ? "tourism_vouchers" : "travel_vouchers",
+          tripId: v.trip_id || null,
+          released: nextReleased,
+          storeId: storeId || undefined,
+        },
+      });
+      toast.success(
+        nextReleased
+          ? "Voucher liberado no App do Cliente."
+          : "Voucher ocultado do App do Cliente.",
+      );
+      refetch();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao alterar liberação do voucher.");
     }
   };
 
@@ -392,7 +416,7 @@ export default function WorkspaceVouchersPage() {
                 </p>
 
                 {v.voucher_type === "flight" && v.flight_data && (
-                  <div className="p-3 rounded-lg bg-sky-500/5 border border-sky-500/20 text-xs space-y-1">
+                  <div className="p-3 rounded-lg bg-sky-500/10 text-xs space-y-1">
                     <p className="font-bold text-sky-700 dark:text-sky-400 flex items-center gap-2">
                       <Plane className="size-3.5 shrink-0" />
                       <span>{v.flight_data.airline || "Cia Aérea"} ({v.flight_data.origin || "ORIG"} → {v.flight_data.destination || "DEST"})</span>
@@ -405,7 +429,7 @@ export default function WorkspaceVouchersPage() {
                 )}
 
                 {v.voucher_type === "hotel" && v.hotel_data && (
-                  <div className="p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20 text-xs space-y-1">
+                  <div className="p-3 rounded-lg bg-emerald-500/10 text-xs space-y-1">
                     <p className="font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-2">
                       <Building2 className="size-3.5 shrink-0" />
                       <span>{v.hotel_data.hotelName || "Hotel / Resort"}</span>
@@ -417,7 +441,7 @@ export default function WorkspaceVouchersPage() {
                 )}
 
                 {v.voucher_type === "transfer" && v.transfer_data && (
-                  <div className="p-3 rounded-lg bg-purple-500/5 border border-purple-500/20 text-xs space-y-1">
+                  <div className="p-3 rounded-lg bg-purple-500/10 text-xs space-y-1">
                     <p className="font-bold text-purple-700 dark:text-purple-400 flex items-center gap-2">
                       <Car className="size-3.5 shrink-0" />
                       <span>{v.transfer_data.pickupLocation || "Origem"} → {v.transfer_data.dropoffLocation || "Destino"}</span>
@@ -429,8 +453,8 @@ export default function WorkspaceVouchersPage() {
                 )}
               </div>
 
-              <div className="border-t border-border/50 pt-3 flex items-center gap-2 justify-between text-xs">
-                <div className="flex items-center gap-2 flex-1">
+              <div className="border-t border-border/50 pt-3 flex items-center gap-2 justify-between text-xs flex-wrap">
+                <div className="flex items-center gap-2 flex-1 flex-wrap">
                   <Button
                     type="button"
                     onClick={() => navigate({ to: "/workspace/turismo/vouchers/$id", params: { id: v.id } })}
@@ -439,6 +463,30 @@ export default function WorkspaceVouchersPage() {
                   >
                     <Layers className="size-4" />
                     <span>Abrir Studio</span>
+                  </Button>
+
+                  <Button
+                    type="button"
+                    variant={v.is_released_to_client ? "secondary" : "outline"}
+                    onClick={() => void handleToggleClientRelease(v)}
+                    className="h-11 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+                    title={
+                      v.is_released_to_client
+                        ? "Clique para ocultar este voucher do App do Cliente"
+                        : "Clique para liberar este voucher no App do Cliente"
+                    }
+                  >
+                    {v.is_released_to_client ? (
+                      <>
+                        <Unlock className="size-4 text-emerald-600" />
+                        <span>Liberado</span>
+                      </>
+                    ) : (
+                      <>
+                        <Lock className="size-4 text-muted-foreground" />
+                        <span>Liberar</span>
+                      </>
+                    )}
                   </Button>
 
                   {v.public_token && (

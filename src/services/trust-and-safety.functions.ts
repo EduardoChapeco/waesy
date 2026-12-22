@@ -116,20 +116,31 @@ export const cancelOrderByStoreSafely = createServerFn({ method: "POST" })
 
     if (orderErr || !order) throw new Error("Pedido não encontrado ou sem autorização.");
 
-    // 2. Atualizar status do pedido para cancelado com as flags seguras
+    // 2. Executar RPC atômica cancel_order (estorno de estoque, reservas e comissões)
+    const cancelReasonText = `Cancelado pela loja (${input.reason}): ${input.internalNotes || "Proteção Trust & Safety"}`;
+    const { error: cancelRpcErr } = await supabase.rpc("cancel_order", {
+      p_order_id: input.orderId,
+      p_reason: cancelReasonText,
+    });
+
+    if (cancelRpcErr) {
+      throw new Error("Erro ao cancelar pedido atomicamente: " + cancelRpcErr.message);
+    }
+
+    // 2.1 Gravar metadados auditáveis de cancelamento seguro (sem bypass do fluxo atômico)
     const { error: updateErr } = await supabase
       .from("orders")
       .update({
-        status: "cancelled",
         cancelled_by_role: "store",
         store_cancellation_reason: input.reason,
         is_safe_cancellation: true,
-        cancel_reason: `Cancelado pela loja (${input.reason}): ${input.internalNotes || "Proteção Trust & Safety"}`,
+        cancellation_reason: cancelReasonText,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", input.orderId);
+      .eq("id", input.orderId)
+      .eq("store_id", identity.store_id);
 
-    if (updateErr) throw new Error("Erro ao cancelar pedido: " + updateErr.message);
+    if (updateErr) throw new Error("Erro ao registrar metadados de cancelamento seguro: " + updateErr.message);
 
     // 3. Se for motivo de abuso ou fraude, aplica strike ao cliente na tabela user_reputation
     if (order.customer_id && (input.reason === "suspected_fraud" || input.reason === "abusive_customer" || input.reason === "ai_manipulation_attempt")) {

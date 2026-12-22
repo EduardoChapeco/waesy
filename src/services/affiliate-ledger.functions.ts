@@ -13,6 +13,7 @@ import { loadStoreCommercialPolicyServer } from "@/services/commercial-policies.
 import { reconcileAffiliatePartnerTotalsServer } from "@/services/commission-orchestrator.server";
 import {
   calculateCommissionSplit,
+  calculateMonthlyInvoiceTotals,
   computeCommissionMaturityDate,
   applyClawbackOnOrderCancellation,
   generatePhiaCuratedAffiliateLink,
@@ -21,6 +22,41 @@ import {
 type ServerSupabase = ReturnType<typeof getServerClient>;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Recomputa de forma determinística os totais de uma fatura mensal diretamente
+ * a partir do livro-razão `affiliate_commission_ledger` (elimina race conditions e double-counts).
+ */
+export async function recomputeMerchantAffiliateInvoiceServer(
+  supabase: ServerSupabase,
+  invoiceId: string,
+): Promise<void> {
+  if (!invoiceId) return;
+  const { data: rows, error } = await supabase
+    .from("affiliate_commission_ledger")
+    .select("total_commission_cents, order_gross_cents, status")
+    .eq("invoice_id", invoiceId);
+
+  if (error || !Array.isArray(rows)) return;
+
+  const totals = calculateMonthlyInvoiceTotals(
+    rows.map((r: any) => ({
+      totalCommissionCents: Math.max(0, Number(r.total_commission_cents || 0)),
+      orderGrossCents: Math.max(0, Number(r.order_gross_cents || 0)),
+      status: r.status,
+    })),
+  );
+
+  await supabase
+    .from("merchant_affiliate_invoices")
+    .update({
+      total_tracked_sales_cents: totals.totalTrackedSalesCents,
+      total_valid_commission_cents: totals.totalValidCommissionCents,
+      total_cancelled_commission_cents: totals.totalCancelledCommissionCents,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", invoiceId);
+}
 
 /**
  * Helper autoritativo server-side para rastrear comissão de afiliado no checkout.
@@ -138,51 +174,14 @@ export async function trackOrderCommissionServer(
     return { success: true, commissionCents: 0, reason: "Taxa de comissão igual a 0%." };
   }
 
-  // 7. Localiza ou cria a fatura mensal aberta da loja (YYYY-MM)
-  const now = new Date();
-  const referenceMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-
-  let { data: invoice } = await supabase
-    .from("merchant_affiliate_invoices")
-    .select("id, total_tracked_sales_cents, total_valid_commission_cents")
-    .eq("store_id", authoritativeStoreId)
-    .eq("reference_month", referenceMonth)
-    .maybeSingle();
-
-  if (!invoice) {
-    const { data: createdInvoice } = await supabase
-      .from("merchant_affiliate_invoices")
-      .insert({
-        store_id: authoritativeStoreId,
-        reference_month: referenceMonth,
-        total_tracked_sales_cents: authoritativeGrossCents,
-        total_valid_commission_cents: split.totalCommissionCents,
-        status: "open_accumulating",
-      })
-      .select()
-      .single();
-    invoice = createdInvoice;
-  } else {
-    await supabase
-      .from("merchant_affiliate_invoices")
-      .update({
-        total_tracked_sales_cents:
-          (Number(invoice.total_tracked_sales_cents) || 0) + authoritativeGrossCents,
-        total_valid_commission_cents:
-          (Number(invoice.total_valid_commission_cents) || 0) + split.totalCommissionCents,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", invoice.id);
-  }
-
-  // 8. Insere linha no Livro-Razão de Comissões (affiliate_commission_ledger)
+  // 7. Insere PRIMEIRO no Livro-Razão com trava de unicidade (impede inflar fatura em replay concorrente)
   const { data: ledgerEntry, error } = await supabase
     .from("affiliate_commission_ledger")
     .insert({
       order_id: order.id,
       store_id: authoritativeStoreId,
       affiliate_user_id: partner.user_id,
-      invoice_id: invoice?.id || null,
+      invoice_id: null,
       source_type: "internal_store",
       referral_handle: partner.handle || cleanRef.toLowerCase(),
       order_gross_cents: authoritativeGrossCents,
@@ -202,6 +201,53 @@ export async function trackOrderCommissionServer(
     }
     console.error("[affiliate-ledger] Erro ao gravar ledger de comissão:", error);
     return { success: false, error: error.message };
+  }
+
+  // 8. Localiza ou cria a fatura mensal aberta da loja (YYYY-MM), vincula ao ledger e recomputa do SSOT
+  const now = new Date();
+  const referenceMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+
+  let { data: invoice } = await supabase
+    .from("merchant_affiliate_invoices")
+    .select("id")
+    .eq("store_id", authoritativeStoreId)
+    .eq("reference_month", referenceMonth)
+    .maybeSingle();
+
+  if (!invoice) {
+    const { data: createdInvoice, error: invCreateErr } = await supabase
+      .from("merchant_affiliate_invoices")
+      .insert({
+        store_id: authoritativeStoreId,
+        reference_month: referenceMonth,
+        total_tracked_sales_cents: authoritativeGrossCents,
+        total_valid_commission_cents: split.totalCommissionCents,
+        total_cancelled_commission_cents: 0,
+        status: "open_accumulating",
+      })
+      .select("id")
+      .single();
+
+    if (invCreateErr && String(invCreateErr.code) === "23505") {
+      const { data: refetchedInvoice } = await supabase
+        .from("merchant_affiliate_invoices")
+        .select("id")
+        .eq("store_id", authoritativeStoreId)
+        .eq("reference_month", referenceMonth)
+        .maybeSingle();
+      invoice = refetchedInvoice;
+    } else {
+      invoice = createdInvoice;
+    }
+  }
+
+  if (invoice?.id) {
+    await supabase
+      .from("affiliate_commission_ledger")
+      .update({ invoice_id: invoice.id, updated_at: new Date().toISOString() })
+      .eq("id", ledgerEntry.id);
+
+    await recomputeMerchantAffiliateInvoiceServer(supabase, invoice.id);
   }
 
   await reconcileAffiliatePartnerTotalsServer(supabase, partner.user_id).catch(() => null);
@@ -290,7 +336,7 @@ export const syncCommissionOnOrderStatusChange = createServerFn({ method: "POST"
         });
 
         if (clawback.isEligibleForClawback) {
-          await supabase
+          const { data: cancelledRow } = await supabase
             .from("affiliate_commission_ledger")
             .update({
               status: "cancelled_refunded",
@@ -298,30 +344,14 @@ export const syncCommissionOnOrderStatusChange = createServerFn({ method: "POST"
               cancelled_at: new Date().toISOString(),
               updated_at: new Date().toISOString(),
             })
-            .eq("id", comm.id);
+            .eq("id", comm.id)
+            .eq("status", comm.status)
+            .select("id")
+            .maybeSingle();
 
-          // Abate da fatura da loja
-          if (comm.invoice_id) {
-            const { data: invoice } = await supabase
-              .from("merchant_affiliate_invoices")
-              .select("total_cancelled_commission_cents, total_valid_commission_cents")
-              .eq("id", comm.invoice_id)
-              .maybeSingle();
-
-            if (invoice) {
-              await supabase
-                .from("merchant_affiliate_invoices")
-                .update({
-                  total_cancelled_commission_cents:
-                    (Number(invoice.total_cancelled_commission_cents) || 0) + comm.total_commission_cents,
-                  total_valid_commission_cents: Math.max(
-                    0,
-                    (Number(invoice.total_valid_commission_cents) || 0) - comm.total_commission_cents
-                  ),
-                  updated_at: new Date().toISOString(),
-                })
-                .eq("id", comm.invoice_id);
-            }
+          // Recomputa a fatura da loja diretamente do ledger (evita lost update)
+          if (cancelledRow?.id && comm.invoice_id) {
+            await recomputeMerchantAffiliateInvoiceServer(supabase, comm.invoice_id);
           }
         }
       }
@@ -347,6 +377,74 @@ export const syncCommissionOnOrderStatusChange = createServerFn({ method: "POST"
 
     return { syncedCount: commissions.length };
   });
+
+// ---------------------------------------------------------------------------
+// 2B. MATURAÇÃO DE ESCROW (awaiting_escrow -> available)
+// ---------------------------------------------------------------------------
+
+/**
+ * Promove para `available` todas as comissões em `awaiting_escrow` cujo `matures_at <= now()`.
+ * Quando `storeId` é omitido (execução via cron diário global), processa todas as lojas.
+ */
+export async function matureEligibleAffiliateCommissionsServer(
+  supabase: ServerSupabase,
+  storeId?: string | null,
+): Promise<{
+  maturedCount: number;
+  totalMaturedCents: number;
+  affectedUsersCount: number;
+}> {
+  const nowIso = new Date().toISOString();
+  let query = supabase
+    .from("affiliate_commission_ledger")
+    .update({
+      status: "available",
+      updated_at: nowIso,
+    })
+    .eq("status", "awaiting_escrow")
+    .lte("matures_at", nowIso);
+
+  if (storeId) {
+    query = query.eq("store_id", storeId);
+  }
+
+  const { data: maturedRows, error } = await query.select(
+    "id, affiliate_user_id, affiliate_share_cents",
+  );
+
+  if (error) {
+    throw new Error(`Falha ao maturar comissões em garantia: ${error.message}`);
+  }
+
+  const affectedUsers = Array.from(
+    new Set((maturedRows || []).map((r: any) => String(r.affiliate_user_id || "")).filter(Boolean)),
+  );
+  for (const uid of affectedUsers) {
+    await reconcileAffiliatePartnerTotalsServer(supabase, uid).catch(() => null);
+  }
+
+  const totalMaturedCents = (maturedRows || []).reduce(
+    (acc: number, r: any) => acc + Math.max(0, Number(r.affiliate_share_cents || 0)),
+    0,
+  );
+
+  return {
+    maturedCount: maturedRows?.length || 0,
+    totalMaturedCents,
+    affectedUsersCount: affectedUsers.length,
+  };
+}
+
+export const matureEligibleAffiliateCommissions = createServerFn({ method: "POST" }).handler(async () => {
+  const identity = await getServerIdentity();
+  assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+  const supabase = getServerClient();
+  const res = await matureEligibleAffiliateCommissionsServer(supabase, identity.store_id);
+  return {
+    maturedCount: res.maturedCount,
+    totalMaturedCents: res.totalMaturedCents,
+  };
+});
 
 // ---------------------------------------------------------------------------
 // 3. EXTRATO DE COMISSÕES PARA O AFILIADO (MÉLIUZ STYLE)
@@ -613,11 +711,23 @@ export const listStoreAffiliatePartnerships = createServerFn({ method: "GET" }).
   const identity = await getServerIdentity();
   assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
 
-  const { data: rows, error } = await supabase
+  const primaryRes = await supabase
     .from("affiliate_store_partnerships")
-    .select("id, store_id, affiliate_user_id, custom_commission_pct, status, notes, approved_at, created_at")
+    .select("id, store_id, affiliate_user_id, custom_commission_pct, status, visibility_status, notes, approved_at, created_at")
     .eq("store_id", identity.store_id)
     .order("created_at", { ascending: false });
+
+  let rows: any[] | null = primaryRes.data as any[] | null;
+  let error = primaryRes.error;
+  if (error && /visibility_status/i.test(error.message)) {
+    const fallbackRes = await supabase
+      .from("affiliate_store_partnerships")
+      .select("id, store_id, affiliate_user_id, custom_commission_pct, status, notes, approved_at, created_at")
+      .eq("store_id", identity.store_id)
+      .order("created_at", { ascending: false });
+    rows = fallbackRes.data as any[] | null;
+    error = fallbackRes.error;
+  }
 
   if (error || !rows) return [];
 
@@ -647,8 +757,10 @@ export const reviewStoreAffiliatePartnership = createServerFn({ method: "POST" }
   .validator(
     z.object({
       partnershipId: z.string().uuid(),
-      status: z.enum(["approved", "rejected", "pending"]),
+      status: z.enum(["approved", "rejected", "pending", "revoked"]),
+      visibilityStatus: z.enum(["visible", "hidden", "blocked"]).optional(),
       customCommissionPct: z.number().min(0).max(100).nullable().optional(),
+      notes: z.string().max(300).optional(),
     }),
   )
   .handler(async ({ data: input }) => {
@@ -661,11 +773,17 @@ export const reviewStoreAffiliatePartnership = createServerFn({ method: "POST" }
       approved_at: input.status === "approved" ? new Date().toISOString() : null,
       updated_at: new Date().toISOString(),
     };
+    if (input.visibilityStatus !== undefined) {
+      patch.visibility_status = input.visibilityStatus;
+    }
     if (input.customCommissionPct !== undefined) {
       patch.custom_commission_pct = input.customCommissionPct;
     }
+    if (input.notes !== undefined) {
+      patch.notes = input.notes;
+    }
 
-    const { data: updated, error } = await supabase
+    let { data: updated, error } = await supabase
       .from("affiliate_store_partnerships")
       .update(patch)
       .eq("id", input.partnershipId)
@@ -673,8 +791,351 @@ export const reviewStoreAffiliatePartnership = createServerFn({ method: "POST" }
       .select("*")
       .single();
 
+    if (error && /visibility_status/i.test(error.message)) {
+      delete patch.visibility_status;
+      const retry = await supabase
+        .from("affiliate_store_partnerships")
+        .update(patch)
+        .eq("id", input.partnershipId)
+        .eq("store_id", identity.store_id)
+        .select("*")
+        .single();
+      updated = retry.data;
+      error = retry.error;
+    }
+
     if (error || !updated) {
       throw new Error("Falha ao atualizar parceria de afiliado.");
     }
     return { success: true, partnership: updated };
+  });
+
+/**
+ * Permite ao admin/gerente/empresário ativar, ocultar ou bloquear o perfil de afiliado vinculado à loja
+ * e ajustar a taxa de comissão individual server-side.
+ */
+export const updateStoreAffiliatePartnerControl = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      partnerId: z.string().uuid(),
+      status: z.enum(["active", "suspended", "inactive"]).optional(),
+      commissionRatePercent: z.number().min(0).max(100).optional(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+
+    const patch: Record<string, any> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (input.status !== undefined) {
+      patch.status = input.status;
+    }
+    if (input.commissionRatePercent !== undefined) {
+      patch.commission_rate_percent = input.commissionRatePercent;
+    }
+
+    const { data: updated, error } = await supabase
+      .from("affiliate_partners")
+      .update(patch)
+      .eq("id", input.partnerId)
+      .eq("store_id", identity.store_id)
+      .select("id, handle, display_name, status, commission_rate_percent")
+      .single();
+
+    if (error || !updated) {
+      throw new Error("Parceiro não encontrado nesta loja ou falha ao atualizar controle.");
+    }
+
+    return { success: true, partner: updated };
+  });
+
+/**
+ * Cadastro/ativação manual de afiliado ou parceiro pelo admin/gerente da empresa.
+ * Vincula usuário existente (por @handle ou e-mail) à loja com taxa de comissão individual e status aprovado.
+ */
+export const createStoreAffiliatePartnershipByHandle = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      handle: z
+        .string()
+        .min(2, "Informe o @handle do afiliado/criador")
+        .max(40),
+      customCommissionPct: z.number().min(0).max(100).nullable().optional(),
+      notes: z.string().max(300).optional(),
+      autoApprove: z.boolean().default(true),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+
+    const cleanHandle = input.handle.toLowerCase().trim().replace(/^@/, "");
+    const { data: partner } = await supabase
+      .from("affiliate_partners")
+      .select("id, user_id, handle, display_name")
+      .eq("handle", cleanHandle)
+      .maybeSingle();
+
+    let targetUserId = partner?.user_id || null;
+    if (!targetUserId) {
+      const { data: creator } = await supabase
+        .from("creator_profiles")
+        .select("user_id")
+        .eq("handle", cleanHandle)
+        .maybeSingle();
+      targetUserId = creator?.user_id || null;
+    }
+
+    if (!targetUserId) {
+      throw new Error(`Nenhum perfil de afiliado/criador encontrado com @${cleanHandle}.`);
+    }
+
+    const status = input.autoApprove ? "approved" : "pending";
+    const { data: saved, error } = await supabase
+      .from("affiliate_store_partnerships")
+      .upsert(
+        {
+          store_id: identity.store_id,
+          affiliate_user_id: targetUserId,
+          status,
+          custom_commission_pct: input.customCommissionPct ?? null,
+          notes: input.notes?.trim() || null,
+          approved_at: status === "approved" ? new Date().toISOString() : null,
+        },
+        { onConflict: "store_id, affiliate_user_id" },
+      )
+      .select("*")
+      .single();
+
+    if (error || !saved) {
+      throw new Error("Falha ao vincular afiliado à empresa.");
+    }
+
+    return { success: true, partnership: saved, handle: cleanHandle };
+  });
+
+/**
+ * Registra cobrança real de verba de marketing / ad-spend / taxa de parceria.
+ * Se a tabela `affiliate_marketing_charges` estiver disponível, persiste como cobrança
+ * rastreável (pending -> paid/cancelled); quando `markAsPaidNow=true`, lança também no financeiro.
+ */
+export const recordAffiliateMarketingCharge = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      amountCents: z.number().int().positive("Valor deve ser maior que zero"),
+      description: z.string().min(3, "Descrição obrigatória").max(200),
+      partnerHandle: z.string().max(40).optional(),
+      dueDate: z.string().max(20).optional(),
+      chargeType: z.enum(["receita_verba_marketing", "despesa_verba_marketing"]).default("receita_verba_marketing"),
+      markAsPaidNow: z.boolean().default(true),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+
+    const cleanHandle = input.partnerHandle ? input.partnerHandle.toLowerCase().trim().replace(/^@/, "") : null;
+    const isRevenue = input.chargeType === "receita_verba_marketing";
+    const signedAmountCents = isRevenue ? input.amountCents : -input.amountCents;
+    const labelPrefix = cleanHandle
+      ? `[Verba Marketing @${cleanHandle}] `
+      : "[Verba Marketing Afiliados] ";
+
+    let affiliateUserId: string | null = null;
+    if (cleanHandle) {
+      const { data: partnerRow } = await supabase
+        .from("affiliate_partners")
+        .select("user_id")
+        .eq("handle", cleanHandle)
+        .maybeSingle();
+      affiliateUserId = partnerRow?.user_id || null;
+    }
+
+    let createdTx: any = null;
+    if (input.markAsPaidNow) {
+      const { data: tx, error } = await supabase
+        .from("financial_transactions")
+        .insert({
+          store_id: identity.store_id,
+          type: isRevenue ? "income_other" : "expense_other",
+          amount_cents: signedAmountCents,
+          category: "verba_marketing_afiliados",
+          description: `${labelPrefix}${input.description.trim()}`,
+          reference_date: new Date().toISOString().slice(0, 10),
+          created_by: identity.id,
+        })
+        .select("id, amount_cents, category, description, reference_date")
+        .single();
+
+      if (error || !tx) {
+        throw new Error(`Falha ao lançar verba de marketing: ${error?.message || "Erro desconhecido"}`);
+      }
+      createdTx = tx;
+    }
+
+    let createdCharge: any = null;
+    const chargeInsert = await supabase
+      .from("affiliate_marketing_charges")
+      .insert({
+        store_id: identity.store_id,
+        affiliate_user_id: affiliateUserId,
+        affiliate_handle: cleanHandle,
+        description: input.description.trim(),
+        amount_cents: input.amountCents,
+        due_date: input.dueDate || null,
+        status: input.markAsPaidNow ? "paid" : "pending",
+        paid_at: input.markAsPaidNow ? new Date().toISOString() : null,
+        financial_transaction_id: createdTx?.id || null,
+        created_by: identity.id,
+      })
+      .select("id, affiliate_handle, description, amount_cents, due_date, status, paid_at, created_at")
+      .single();
+
+    if (!chargeInsert.error) {
+      createdCharge = chargeInsert.data;
+    } else if (!/affiliate_marketing_charges|does not exist|schema cache/i.test(chargeInsert.error.message)) {
+      throw new Error(`Falha ao registrar cobrança de verba de marketing: ${chargeInsert.error.message}`);
+    }
+
+    return { success: true, transaction: createdTx, charge: createdCharge };
+  });
+
+export const listAffiliateMarketingCharges = createServerFn({ method: "GET" }).handler(async () => {
+  const supabase = getServerClient();
+  const identity = await getServerIdentity();
+  assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+
+  const { data, error } = await supabase
+    .from("affiliate_marketing_charges")
+    .select("id, affiliate_handle, description, amount_cents, due_date, status, paid_at, created_at")
+    .eq("store_id", identity.store_id)
+    .order("created_at", { ascending: false })
+    .limit(50);
+
+  if (error || !data) return [];
+  return data;
+});
+
+export const updateAffiliateMarketingChargeStatus = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      chargeId: z.string().uuid(),
+      status: z.enum(["paid", "cancelled"]),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+
+    const nowIso = new Date().toISOString();
+    const { data: updated, error } = await supabase
+      .from("affiliate_marketing_charges")
+      .update({
+        status: input.status,
+        paid_at: input.status === "paid" ? nowIso : null,
+        updated_at: nowIso,
+      })
+      .eq("id", input.chargeId)
+      .eq("store_id", identity.store_id)
+      .in("status", ["pending", "overdue"])
+      .select("id, affiliate_handle, description, amount_cents, status")
+      .maybeSingle();
+
+    if (error || !updated) {
+      throw new Error("Cobrança não encontrada ou já processada.");
+    }
+
+    if (input.status === "paid") {
+      const labelPrefix = updated.affiliate_handle
+        ? `[Verba Marketing @${updated.affiliate_handle}] `
+        : "[Verba Marketing Afiliados] ";
+      const { data: tx, error: txErr } = await supabase
+        .from("financial_transactions")
+        .insert({
+          store_id: identity.store_id,
+          type: "income_other",
+          amount_cents: Math.abs(Number(updated.amount_cents || 0)),
+          category: "verba_marketing_afiliados",
+          description: `${labelPrefix}${updated.description}`,
+          reference_date: nowIso.slice(0, 10),
+          created_by: identity.id,
+        })
+        .select("id")
+        .single();
+
+      if (txErr) {
+        await supabase
+          .from("affiliate_marketing_charges")
+          .update({ status: "pending", paid_at: null, updated_at: new Date().toISOString() })
+          .eq("id", updated.id)
+          .eq("store_id", identity.store_id);
+        throw new Error(`Falha ao lançar recebimento no financeiro: ${txErr.message}`);
+      }
+
+      if (tx?.id) {
+        await supabase
+          .from("affiliate_marketing_charges")
+          .update({ financial_transaction_id: tx.id })
+          .eq("id", updated.id)
+          .eq("store_id", identity.store_id);
+      }
+    }
+
+    return { success: true, charge: updated };
+  });
+
+export const recomputeMerchantAffiliateInvoice = createServerFn({ method: "POST" })
+  .validator(z.object({ invoiceId: z.string().uuid() }))
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+
+    const { data: inv, error } = await supabase
+      .from("merchant_affiliate_invoices")
+      .select("id")
+      .eq("id", input.invoiceId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+
+    if (error || !inv) {
+      throw new Error("Fatura não encontrada nesta loja.");
+    }
+
+    await recomputeMerchantAffiliateInvoiceServer(supabase, inv.id);
+    return { success: true, invoiceId: inv.id };
+  });
+
+export const markMerchantAffiliateInvoicePaid = createServerFn({ method: "POST" })
+  .validator(z.object({ invoiceId: z.string().uuid() }))
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+
+    const nowIso = new Date().toISOString();
+    const { data: updated, error } = await supabase
+      .from("merchant_affiliate_invoices")
+      .update({
+        status: "reconciled_paid",
+        paid_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq("id", input.invoiceId)
+      .eq("store_id", identity.store_id)
+      .in("status", ["open_accumulating", "closed_pending_payment", "overdue"])
+      .select("id, status, paid_at")
+      .maybeSingle();
+
+    if (error || !updated) {
+      throw new Error("Fatura não encontrada ou já liquidada.");
+    }
+
+    return { success: true, invoice: updated };
   });

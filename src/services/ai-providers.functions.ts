@@ -230,7 +230,8 @@ export const testAiProviderConnection = createServerFn({ method: "POST" })
         }
       } else if (row.provider === "gemini") {
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`,
+          `https://generativelanguage.googleapis.com/v1beta/models`,
+          { headers: { "x-goog-api-key": apiKey } },
         );
         if (res.ok) {
           isSuccess = true;
@@ -239,8 +240,46 @@ export const testAiProviderConnection = createServerFn({ method: "POST" })
           errorMessage = errData?.error?.message || `HTTP ${res.status}`;
         }
       } else {
-        // Custom
-        isSuccess = true;
+        // Provedor custom: exige base_url HTTPS pública válida e probe HTTP real
+        const rawBase = String((row as any).base_url || "").trim().replace(/\/+$/, "");
+        if (!rawBase) {
+          errorMessage = "Base URL obrigatória para testar provedor customizado.";
+        } else {
+          let parsedUrl: URL | null = null;
+          try {
+            parsedUrl = new URL(rawBase);
+          } catch {
+            parsedUrl = null;
+          }
+          const host = parsedUrl?.hostname?.toLowerCase() || "";
+          const isPrivateHost =
+            !parsedUrl ||
+            parsedUrl.protocol !== "https:" ||
+            host === "localhost" ||
+            host.endsWith(".local") ||
+            host.endsWith(".internal") ||
+            /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+
+          if (isPrivateHost || !parsedUrl) {
+            errorMessage = "Base URL customizada inválida ou bloqueada (exige HTTPS público).";
+          } else {
+            const probeUrl = rawBase.endsWith("/models") ? rawBase : `${rawBase}/models`;
+            const res = await fetch(probeUrl, {
+              method: "GET",
+              headers: {
+                Authorization: `Bearer ${apiKey}`,
+                Accept: "application/json",
+              },
+              signal: AbortSignal.timeout(8000),
+            });
+            if (res.ok) {
+              isSuccess = true;
+            } else {
+              const errData = await res.json().catch(() => ({}));
+              errorMessage = errData?.error?.message || `HTTP ${res.status} ao validar endpoint customizado`;
+            }
+          }
+        }
       }
     } catch (e: any) {
       errorMessage = e?.message || "Erro ao contactar API";

@@ -236,7 +236,7 @@ export function TravelProposalCheckoutModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={closeDialog}>
-      <DialogContent className="max-w-2xl max-h-screen overflow-y-auto p-4 sm:p-6 rounded-lg bg-card border border-border/80">
+      <DialogContent size="lg" className="max-h-screen overflow-y-auto p-4 sm:p-6 rounded-lg bg-card border border-border/80">
         <DialogHeader className="pb-3 border-b border-border/40">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">

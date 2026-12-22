@@ -5,12 +5,23 @@ import { getStoreSettings } from "@/services/store.functions";
 
 export const Route = createFileRoute("/workspace/atendimento/email")({
   head: () => ({ meta: [{ title: "E-mail Corporativo | Atendimento Waesy" }] }),
-  validateSearch: (search: Record<string, unknown>): { threadId?: string; tab?: CorporateEmailTab } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): {
+    threadId?: string;
+    tab?: CorporateEmailTab;
+    compose?: boolean;
+    subject?: string;
+    body?: string;
+  } => ({
     threadId: typeof search.threadId === "string" ? search.threadId : undefined,
     tab:
       search.tab === "inbox" || search.tab === "automations" || search.tab === "templates" || search.tab === "settings"
         ? search.tab
         : undefined,
+    compose: search.compose === true || search.compose === "1" || search.compose === "true" ? true : undefined,
+    subject: typeof search.subject === "string" ? search.subject.slice(0, 200) : undefined,
+    body: typeof search.body === "string" ? search.body.slice(0, 8000) : undefined,
   }),
   loader: async () => {
     try {
@@ -44,6 +55,9 @@ function WorkspaceAtendimentoEmailPage() {
         storeId={store?.id}
         initialTab={search.tab || "inbox"}
         initialThreadId={search.threadId}
+        initialCompose={search.compose}
+        initialComposeSubject={search.subject}
+        initialComposeBody={search.body}
       />
     </div>
   );

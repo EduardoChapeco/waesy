@@ -65,6 +65,7 @@ import {
   InlineKpiDashboardBlock,
   ComparisonMatrixBlock,
   MediaGalleryBlock,
+  TravelGenuiArtifactRenderer,
 } from "./visual-blocks";
 
 // ============================================================
@@ -107,6 +108,7 @@ export type AIChatBlockType =
   | "inline_chart"
   | "comparison_matrix"
   | "media_gallery"
+  | "travel_genui_artifact"
   | "widget";
 
 export interface AIChatBlock {
@@ -293,7 +295,7 @@ function OrderTrackerBlock({ data }: { data: Record<string, any> }) {
             <div className="rounded-md border border-border/70 bg-muted/30 p-3 space-y-2 animate-in fade-in duration-150">
               <div className="flex items-center justify-between text-xs">
                 <span className="inline-flex items-center gap-2 font-semibold text-foreground">
-                  <span className="size-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
+                  <span className="size-2 rounded-full bg-success animate-pulse motion-reduce:animate-none" />
                   <span>Rastreamento GPS Ao Vivo</span>
                 </span>
                 {eta && (
@@ -811,7 +813,7 @@ function InlineFormBlock({
           <span>{privacyBadge.label}</span>
         </Badge>
         {submitted && (
-          <Badge variant="secondary" className="text-xs font-semibold text-emerald-600">
+          <Badge variant="secondary" className="text-xs font-semibold text-success">
             Enviado
           </Badge>
         )}
@@ -1204,7 +1206,7 @@ function PlacesCarouselBlock({
                       className={cn(
                         "text-2xs font-semibold px-2 py-1 border",
                         isOpen
-                          ? "border-emerald-500/40 text-emerald-600 bg-emerald-500/10 dark:text-emerald-400"
+                          ? "border-success/40 text-success bg-success/10"
                           : "border-border/60 text-muted-foreground bg-muted/40"
                       )}
                     >
@@ -1260,7 +1262,7 @@ function PlacesCarouselBlock({
                     title="Conversar no WhatsApp"
                     aria-label="Abrir conversa no WhatsApp"
                   >
-                    <MessageCircle className="size-4 text-emerald-500" />
+                    <MessageCircle className="size-4 text-success" />
                   </Button>
                 )}
               </div>
@@ -1314,7 +1316,7 @@ function MobilityQuoteBlock({
 
         <div className="space-y-1 text-xs">
           <div className="flex items-center gap-2 text-foreground font-medium">
-            <div className="size-2 rounded-full bg-emerald-500 shrink-0" />
+            <div className="size-2 rounded-full bg-success shrink-0" />
             <span className="truncate">{origin}</span>
           </div>
           <div className="flex items-center gap-2 text-foreground font-medium">
@@ -1959,12 +1961,24 @@ export function StructuredMessageView({
               </div>
             );
 
-          case "task_card":
+          case "task_card": {
+            const taskProps = block.data as TaskCardProps;
             return (
               <div key={index} className="max-w-xs w-full">
-                <TaskCard {...(block.data as TaskCardProps)} />
+                <TaskCard
+                  {...taskProps}
+                  variant={taskProps.variant || "chat"}
+                  onClick={() => {
+                    if (taskProps.id && typeof window !== "undefined") {
+                      window.open(`/workspace/tarefas?taskId=${encodeURIComponent(taskProps.id)}`, "_blank", "noopener,noreferrer");
+                    } else if (taskProps.onClick) {
+                      taskProps.onClick();
+                    }
+                  }}
+                />
               </div>
             );
+          }
 
           case "order_tracker":
             return <OrderTrackerBlock key={index} data={block.data} />;
@@ -2215,6 +2229,15 @@ export function StructuredMessageView({
 
           case "media_gallery":
             return <MediaGalleryBlock key={index} data={block.data as any} />;
+
+          case "travel_genui_artifact":
+            if (!Array.isArray((block.data as any)?.blocks)) return null;
+            return (
+              <TravelGenuiArtifactRenderer
+                key={index}
+                artifact={block.data as any}
+              />
+            );
 
           case "widget": {
             const widgetName = String(block.data?.widget || block.data?.widgetType || "");

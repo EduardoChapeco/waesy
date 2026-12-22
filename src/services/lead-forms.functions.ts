@@ -66,6 +66,7 @@ export interface LeadFormDTO {
   scroll_trigger_pct?: number | null;
   time_delay_seconds?: number | null;
   quick_signup_enabled: boolean;
+  routing_target?: "crm_lead" | "task_inbox" | "both";
   status: "active" | "paused" | "archived";
   views_count: number;
   submissions_count: number;
@@ -138,6 +139,7 @@ export const getPublicLeadFormBySlug = createServerFn({ method: "GET" })
         niche_id,
         theme_color,
         cover_image_url,
+        background_image_url,
         headline,
         subheadline,
         submit_button_text,
@@ -214,7 +216,13 @@ export function extractClassifiedLeadContext(classified: Record<string, any> | n
     travelEnd,
     originCity,
     estimatedValueCents: Number.isFinite(priceCents) && priceCents > 0 ? Math.round(priceCents) : null,
-    nicheId: classified.niche_id ? String(classified.niche_id) : undefined,
+    nicheId: classified.niche_category
+      ? String(classified.niche_category)
+      : classified.category
+        ? String(classified.category)
+        : classified.niche_id
+          ? String(classified.niche_id)
+          : undefined,
     packageImages: images,
     packageUrl: classified.id ? `/classificados/${classified.id}` : null,
   };
@@ -228,6 +236,8 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
       formSlug: z.string().min(1),
       leadId: z.string().uuid().optional().nullable(),
       classifiedId: z.string().uuid().optional().nullable(),
+      entityFormBindingId: z.string().uuid().optional().nullable(),
+      idempotencyKey: z.string().trim().min(8).max(160).optional().nullable(),
       contactName: z.string().min(2, "Nome deve ter ao menos 2 caracteres"),
       contactEmail: z.string().email("E-mail inválido").optional().nullable().or(z.literal("")),
       contactPhone: z.string().min(8, "Telefone inválido"),
@@ -305,13 +315,55 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     // 1. Localiza o formulário e a loja
     const { data: formRow, error: formError } = await supabase
       .from("lead_forms")
-      .select("id, store_id, title, slug, after_submit_action, whatsapp_target_phone, whatsapp_message_template, success_message, redirect_url, quick_signup_enabled, submissions_count")
+      .select("id, store_id, title, slug, routing_target, after_submit_action, whatsapp_target_phone, whatsapp_message_template, success_message, redirect_url, quick_signup_enabled, submissions_count")
       .eq("slug", data.formSlug)
       .eq("status", "active")
       .single();
 
     if (formError || !formRow) {
       throw new Error("Formulário não encontrado ou inativo");
+    }
+
+    // 1.1 Verificação de idempotência para evitar submissões duplicadas
+    if (data.idempotencyKey) {
+      const { data: existingSub } = await supabase
+        .from("lead_form_submissions")
+        .select("id")
+        .eq("form_id", formRow.id)
+        .eq("idempotency_key", data.idempotencyKey)
+        .maybeSingle();
+      if (existingSub?.id) {
+        return {
+          success: true,
+          idempotentReplay: true,
+          submissionId: existingSub.id,
+          leadId: data.leadId || null,
+          leadCode: data.leadCode || null,
+          afterSubmitAction: formRow.after_submit_action,
+          successMessage: formRow.success_message || "Recebemos seus dados com sucesso!",
+          redirectUrl: formRow.redirect_url || null,
+          whatsappUrl: null as string | null,
+          contactName: data.contactName.trim(),
+          answers: data.answers || {},
+          isNewRegisteredUser: false,
+        };
+      }
+    }
+
+    // 1.2 Valida vínculo opcional entity_form_binding_id pertencente à mesma loja/formulário
+    let validatedBindingId: string | null = null;
+    if (data.entityFormBindingId) {
+      const { data: bindingRow } = await supabase
+        .from("entity_form_bindings")
+        .select("id, store_id, form_id")
+        .eq("id", data.entityFormBindingId)
+        .eq("store_id", formRow.store_id)
+        .eq("form_id", formRow.id)
+        .eq("is_active", true)
+        .maybeSingle();
+      if (bindingRow?.id) {
+        validatedBindingId = bindingRow.id;
+      }
     }
 
     // 2. Resolução de Identidade / Registro Rápido
@@ -373,14 +425,16 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     const phoneInfo = buildPhoneLookupCandidates(data.contactPhone);
     const formLeadCode = data.leadCode || `WAEF-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
 
+    const routingTarget = ((formRow as any).routing_target || "crm_lead") as "crm_lead" | "task_inbox" | "both";
     let ingestedLeadId: string | null = data.leadId || null;
     let ingestedCustomerId: string | null = null;
+    if (routingTarget !== "task_inbox") {
     try {
       let listingCtx: ReturnType<typeof extractClassifiedLeadContext> = null;
       if (data.classifiedId) {
         const { data: classifiedRow } = await supabase
           .from("classifieds")
-          .select("id, title, city, price_cents, niche_id, images, attributes")
+          .select("id, title, city, price_cents, category, niche_category, images, attributes")
           .eq("id", data.classifiedId)
           .maybeSingle();
         listingCtx = extractClassifiedLeadContext(classifiedRow as any);
@@ -438,6 +492,7 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     } catch (patchErr) {
       console.warn("[lead-forms] notice ingesting omnichannel lead:", patchErr);
     }
+    }
 
     // 3. Salva a submissão com Telemetria Completa de Borda Cloudflare
     const { data: submissionRow, error: submissionError } = await supabase
@@ -446,6 +501,8 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
         form_id: formRow.id,
         store_id: formRow.store_id,
         classified_id: data.classifiedId || null,
+        entity_form_binding_id: validatedBindingId,
+        idempotency_key: data.idempotencyKey || null,
         profile_id: profileId,
         contact_name: data.contactName.trim(),
         contact_email: cleanEmail,
@@ -491,6 +548,44 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     if (submissionError || !submissionRow) {
       console.error("[lead-forms] Erro ao gravar submissão:", submissionError);
       throw new Error("Erro ao registrar resposta do formulário");
+    }
+
+    // 3.1 Roteamento nativo para o Inbox de Tarefas quando configurado (task_inbox ou both)
+    if (!isSpam && formRow.store_id && (routingTarget === "task_inbox" || routingTarget === "both")) {
+      try {
+        const answerSummary = Object.entries(data.answers || {})
+          .filter(([, val]) => val !== undefined && val !== null && val !== "")
+          .map(([key, val]) => `- ${key}: ${typeof val === "object" ? JSON.stringify(val) : String(val)}`)
+          .join("\n");
+        const taskCode = `TSK-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+        await supabase.from("workspace_tasks").insert({
+          store_id: formRow.store_id,
+          task_code: taskCode,
+          title: `${formRow.title}: ${data.contactName.trim()}`.slice(0, 200),
+          description: [
+            `Contato: ${data.contactName.trim()}`,
+            `Telefone: ${data.contactPhone.trim()}`,
+            cleanEmail ? `E-mail: ${cleanEmail}` : null,
+            answerSummary ? `\nRespostas:\n${answerSummary}` : null,
+          ]
+            .filter(Boolean)
+            .join("\n")
+            .slice(0, 4000),
+          priority: "medium",
+          status: "todo",
+          kanban_column_id: "todo",
+          inbox_status: "inbox",
+          source_channel: "form",
+          source_form_submission_id: submissionRow.id,
+          crm_lead_id: ingestedLeadId,
+          customer_id: ingestedCustomerId,
+          context_type: "form",
+          context_id: submissionRow.id,
+          context_label: `${formRow.title} · #${formLeadCode}`,
+        });
+      } catch (taskInboxErr) {
+        console.warn("[lead-forms] Aviso ao rotear submissão para Inbox de Tarefas:", taskInboxErr);
+      }
     }
 
     const eventId = `lead_form_${submissionRow.id}`;
@@ -651,10 +746,15 @@ export const listStoreLeadForms = createServerFn({ method: "GET" })
         title,
         slug,
         description,
+        headline,
+        subheadline,
         niche_id,
         theme_color,
+        cover_image_url,
+        background_image_url,
         submit_button_text,
         after_submit_action,
+        routing_target,
         whatsapp_target_phone,
         status,
         views_count,
@@ -737,7 +837,16 @@ export const upsertLeadForm = createServerFn({ method: "POST" })
       trigger_mode: z.enum(["button_click", "scroll_50", "exit_intent", "bottom_bar"]).default("button_click"),
       scroll_trigger_pct: z.number().int().default(50),
       quick_signup_enabled: z.boolean().default(true),
+      routing_target: z.enum(["crm_lead", "task_inbox", "both"]).default("crm_lead"),
       status: z.enum(["active", "paused", "archived"]).default("active"),
+      display_mode: z.enum(["single_page", "step_wizard", "conversational"]).optional(),
+      sections_config: z.array(z.any()).optional(),
+      routing_config: z.record(z.any()).optional(),
+      submission_intent_mode: z.enum(["more_volume", "higher_intent"]).optional(),
+      consent_config: z.record(z.any()).optional(),
+      meta_sync_config: z.record(z.any()).optional(),
+      is_template: z.boolean().optional(),
+      template_category: z.string().optional().nullable(),
       fields: z.array(
         z.object({
           id: z.string().uuid().optional(),
@@ -750,6 +859,11 @@ export const upsertLeadForm = createServerFn({ method: "POST" })
           sort_order: z.number().int().default(0),
           step_index: z.number().int().default(1),
           skip_to_step: z.number().int().optional().nullable(),
+          section_id: z.string().optional().nullable(),
+          media_url: z.string().optional().nullable(),
+          media_type: z.enum(["image", "video"]).optional().nullable(),
+          visibility_rules: z.array(z.any()).optional(),
+          compound_config: z.record(z.any()).optional(),
           options: z.any().optional(),
           validation_rules: z.any().optional(),
         }),
@@ -776,36 +890,68 @@ export const upsertLeadForm = createServerFn({ method: "POST" })
 
     let formId = data.id;
 
+    const baseFormPayload = {
+      title: data.title.trim(),
+      slug: targetSlug,
+      description: data.description || null,
+      niche_id: data.niche_id,
+      theme_color: data.theme_color,
+      cover_image_url: data.cover_image_url || null,
+      background_image_url: data.background_image_url || null,
+      headline: data.headline || null,
+      subheadline: data.subheadline || null,
+      submit_button_text: data.submit_button_text,
+      after_submit_action: data.after_submit_action,
+      whatsapp_target_phone: data.whatsapp_target_phone || null,
+      whatsapp_message_template: data.whatsapp_message_template || null,
+      success_message: data.success_message || null,
+      redirect_url: data.redirect_url || null,
+      trigger_mode: data.trigger_mode,
+      scroll_trigger_pct: data.scroll_trigger_pct,
+      quick_signup_enabled: data.quick_signup_enabled,
+      routing_target: data.routing_target,
+      status: data.status,
+    };
+
+    const v2FormExtras: Record<string, unknown> = {};
+    if (data.display_mode !== undefined) v2FormExtras.display_mode = data.display_mode;
+    if (data.sections_config !== undefined) v2FormExtras.sections_config = data.sections_config;
+    if (data.routing_config !== undefined) v2FormExtras.routing_config = data.routing_config;
+    if (data.submission_intent_mode !== undefined) v2FormExtras.submission_intent_mode = data.submission_intent_mode;
+    if (data.consent_config !== undefined) v2FormExtras.consent_config = data.consent_config;
+    if (data.meta_sync_config !== undefined) v2FormExtras.meta_sync_config = data.meta_sync_config;
+    if (data.is_template !== undefined) v2FormExtras.is_template = data.is_template;
+    if (data.template_category !== undefined) v2FormExtras.template_category = data.template_category || null;
+
     if (formId) {
       // Atualização (valida ownership via RETURNING antes de tocar lead_form_fields)
-      const { data: updatedRow, error: updateError } = await supabase
+      let { data: updatedRow, error: updateError } = await supabase
         .from("lead_forms")
         .update({
-          title: data.title.trim(),
-          slug: targetSlug,
-          description: data.description || null,
-          niche_id: data.niche_id,
-          theme_color: data.theme_color,
-          cover_image_url: data.cover_image_url || null,
-          background_image_url: data.background_image_url || null,
-          headline: data.headline || null,
-          subheadline: data.subheadline || null,
-          submit_button_text: data.submit_button_text,
-          after_submit_action: data.after_submit_action,
-          whatsapp_target_phone: data.whatsapp_target_phone || null,
-          whatsapp_message_template: data.whatsapp_message_template || null,
-          success_message: data.success_message || null,
-          redirect_url: data.redirect_url || null,
-          trigger_mode: data.trigger_mode,
-          scroll_trigger_pct: data.scroll_trigger_pct,
-          quick_signup_enabled: data.quick_signup_enabled,
-          status: data.status,
+          ...baseFormPayload,
+          ...v2FormExtras,
           updated_at: new Date().toISOString(),
         })
         .eq("id", formId)
         .eq("store_id", storeId)
         .select("id")
         .maybeSingle();
+
+      // Compatibilidade segura caso a migration v2 ainda não tenha sido aplicada no banco
+      if (updateError?.code === "42703" && Object.keys(v2FormExtras).length > 0) {
+        const retry = await supabase
+          .from("lead_forms")
+          .update({
+            ...baseFormPayload,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", formId)
+          .eq("store_id", storeId)
+          .select("id")
+          .maybeSingle();
+        updatedRow = retry.data;
+        updateError = retry.error;
+      }
 
       if (updateError) {
         console.error("[lead-forms] Erro ao atualizar lead_form:", updateError);
@@ -816,32 +962,28 @@ export const upsertLeadForm = createServerFn({ method: "POST" })
       }
     } else {
       // Criação
-      const { data: insertRow, error: insertError } = await supabase
+      let { data: insertRow, error: insertError } = await supabase
         .from("lead_forms")
         .insert({
           store_id: storeId,
-          title: data.title.trim(),
-          slug: targetSlug,
-          description: data.description || null,
-          niche_id: data.niche_id,
-          theme_color: data.theme_color,
-          cover_image_url: data.cover_image_url || null,
-          background_image_url: data.background_image_url || null,
-          headline: data.headline || null,
-          subheadline: data.subheadline || null,
-          submit_button_text: data.submit_button_text,
-          after_submit_action: data.after_submit_action,
-          whatsapp_target_phone: data.whatsapp_target_phone || null,
-          whatsapp_message_template: data.whatsapp_message_template || null,
-          success_message: data.success_message || null,
-          redirect_url: data.redirect_url || null,
-          trigger_mode: data.trigger_mode,
-          scroll_trigger_pct: data.scroll_trigger_pct,
-          quick_signup_enabled: data.quick_signup_enabled,
-          status: data.status,
+          ...baseFormPayload,
+          ...v2FormExtras,
         })
         .select("id")
         .single();
+
+      if (insertError?.code === "42703" && Object.keys(v2FormExtras).length > 0) {
+        const retry = await supabase
+          .from("lead_forms")
+          .insert({
+            store_id: storeId,
+            ...baseFormPayload,
+          })
+          .select("id")
+          .single();
+        insertRow = retry.data;
+        insertError = retry.error;
+      }
 
       if (insertError || !insertRow) {
         console.error("[lead-forms] Erro ao criar lead_form:", insertError);
@@ -867,7 +1009,7 @@ export const upsertLeadForm = createServerFn({ method: "POST" })
       // 2. Insere/atualiza cada campo
       for (let i = 0; i < data.fields.length; i++) {
         const field = data.fields[i];
-        const payload = {
+        const baseFieldPayload = {
           form_id: formId,
           field_key: field.field_key.trim(),
           field_type: field.field_type,
@@ -881,18 +1023,40 @@ export const upsertLeadForm = createServerFn({ method: "POST" })
           options: field.options || [],
           validation_rules: field.validation_rules || {},
         };
+        const v2FieldExtras: Record<string, unknown> = {};
+        if (field.section_id !== undefined) v2FieldExtras.section_id = field.section_id || null;
+        if (field.media_url !== undefined) v2FieldExtras.media_url = field.media_url || null;
+        if (field.media_type !== undefined) v2FieldExtras.media_type = field.media_type || null;
+        if (field.visibility_rules !== undefined) v2FieldExtras.visibility_rules = field.visibility_rules || [];
+        if (field.compound_config !== undefined) v2FieldExtras.compound_config = field.compound_config || {};
 
         if (field.id) {
-          const { error: fieldUpdateErr } = await supabase
+          let { error: fieldUpdateErr } = await supabase
             .from("lead_form_fields")
-            .update(payload)
+            .update({ ...baseFieldPayload, ...v2FieldExtras })
             .eq("id", field.id)
             .eq("form_id", formId);
+          if (fieldUpdateErr?.code === "42703" && Object.keys(v2FieldExtras).length > 0) {
+            const retry = await supabase
+              .from("lead_form_fields")
+              .update(baseFieldPayload)
+              .eq("id", field.id)
+              .eq("form_id", formId);
+            fieldUpdateErr = retry.error;
+          }
           if (fieldUpdateErr) {
             throw new Error(`Erro ao atualizar campo "${field.label}": ${fieldUpdateErr.message}`);
           }
         } else {
-          const { error: fieldInsertErr } = await supabase.from("lead_form_fields").insert(payload);
+          let { error: fieldInsertErr } = await supabase
+            .from("lead_form_fields")
+            .insert({ ...baseFieldPayload, ...v2FieldExtras });
+          if (fieldInsertErr?.code === "42703" && Object.keys(v2FieldExtras).length > 0) {
+            const retry = await supabase
+              .from("lead_form_fields")
+              .insert(baseFieldPayload);
+            fieldInsertErr = retry.error;
+          }
           if (fieldInsertErr) {
             throw new Error(`Erro ao inserir campo "${field.label}": ${fieldInsertErr.message}`);
           }
@@ -1095,6 +1259,7 @@ export const getLeadFormsKpis = createServerFn({ method: "GET" })
     if (!storeId) {
       return {
         totalForms: 0,
+        activeForms: 0,
         totalViews: 0,
         totalSubmissions: 0,
         conversionRate: 0,
@@ -1109,15 +1274,17 @@ export const getLeadFormsKpis = createServerFn({ method: "GET" })
     assertStoreAccess(identity, STAFF_ROLES, storeId);
     const supabase = getServerClient();
 
-    // 1. Métricas de formulários (views e submissions)
+    // 1. Métricas de formulários (views, submissions e ativos)
     const { data: forms } = await supabase
       .from("lead_forms")
-      .select("views_count, submissions_count")
+      .select("status, views_count, submissions_count")
       .eq("store_id", storeId);
 
     let totalViews = 0;
     let totalSubmissions = 0;
+    let activeForms = 0;
     (forms || []).forEach(f => {
+      if (f.status === "active") activeForms++;
       totalViews += f.views_count || 0;
       totalSubmissions += f.submissions_count || 0;
     });
@@ -1146,6 +1313,7 @@ export const getLeadFormsKpis = createServerFn({ method: "GET" })
 
     return {
       totalForms: forms?.length || 0,
+      activeForms,
       totalViews,
       totalSubmissions,
       conversionRate,
@@ -1486,6 +1654,7 @@ export const getStoreOnboardingForms = createServerFn({ method: "GET" })
     const identity = await getServerIdentity();
     const storeId = data?.storeId || identity.store_id;
     if (!storeId) return { defaultForm: null, availableForms: [] };
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
 
     const supabase = getServerClient();
     const { data: rows } = await supabase

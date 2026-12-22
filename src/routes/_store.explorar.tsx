@@ -2,7 +2,7 @@ import React, { useState, useMemo } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Tag, Newspaper, Briefcase, CalendarDots, MapPin, Clock, WhatsappLogo, Buildings, Star, CheckCircle, Storefront, ArrowRight, Ticket, UserCircle, Target, Rss, ChatCircleDots } from "@phosphor-icons/react";
 import { BannerHeroCarousel } from "@/components/commerce/banner-hero-carousel";
-import { IFoodSquareCategoryButton } from "@/components/home/IFoodSquareCategoryButton";
+import { SquareCategoryButton } from "@/components/home/SquareCategoryButton";
 import { HorizontalRail } from "@/components/commerce/horizontal-rail";
 import { PlacesHighlightBadge } from "@/components/shell/places-highlight-badge";
 import { NewsCard } from "@/components/news/news-card";
@@ -648,7 +648,7 @@ function CommunityHomePage() {
         {/* design-lint-ignore DL-29 reason:"Grade iFood canonica 5 colunas movel" expiry:"2027-12-31" */}
         <div className="grid grid-cols-5 md:grid-cols-5 lg:grid-cols-10 gap-y-3 gap-x-2 sm:gap-3">
           {resolvedExploreShortcuts.map((cat) => (
-            <IFoodSquareCategoryButton
+            <SquareCategoryButton
               key={cat.id}
               id={cat.id}
               title={cat.title}

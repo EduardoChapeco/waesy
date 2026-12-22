@@ -553,6 +553,8 @@ function mapStorePoliciesToProposalPolicyConfig(rawPolicies: unknown): ProposalW
     transfer_tour_policies: str(p.transfer_tour_policies),
     agency_penalty_pct:
       typeof p.agency_penalty_pct === "number" ? p.agency_penalty_pct : null,
+    default_collapsed:
+      typeof p.default_collapsed === "boolean" ? p.default_collapsed : null,
   };
   const hasAny = Object.values(mapped).some((v) => v !== null && v !== undefined);
   return hasAny ? mapped : null;
@@ -2209,7 +2211,9 @@ export const createTravelProposal = createServerFn({ method: "POST" })
       await requireStoreVerticalAccess("tourism", effectiveStoreId);
 
       const publicToken = `prop_${globalThis.crypto.randomUUID().replace(/-/g, "")}`;
-      const quoteNumber = `PROP-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const quoteRand = new Uint32Array(1);
+      globalThis.crypto.getRandomValues(quoteRand);
+      const quoteNumber = `PROP-${new Date().getFullYear()}-${1000 + (quoteRand[0] % 9000)}`;
 
       const validUntilDate = new Date();
       validUntilDate.setDate(validUntilDate.getDate() + (input.validUntilDays || 7));
@@ -2304,25 +2308,24 @@ export const createTravelProposal = createServerFn({ method: "POST" })
         discount_cents: discountCents,
         total_price_cents: calculatedTotal,
         total_cents: calculatedTotal,
-        installments_options:
-          rawPricing.installments_options && rawPricing.installments_options.length > 0
-            ? rawPricing.installments_options
-            : calculatedTotal > 0
-              ? [
-                  {
-                    installments_count: 1,
-                    installment_value_cents: calculatedTotal,
-                    method: "pix",
-                    has_interest: false,
-                  },
-                  {
-                    installments_count: 10,
-                    installment_value_cents: Math.round(calculatedTotal / 10),
-                    method: "credit_card",
-                    has_interest: false,
-                  },
-                ]
-              : [],
+        installments_options: Array.isArray(rawPricing.installments_options)
+          ? rawPricing.installments_options
+          : calculatedTotal > 0
+            ? [
+                {
+                  installments_count: 1,
+                  installment_value_cents: calculatedTotal,
+                  method: "pix",
+                  has_interest: false,
+                },
+                {
+                  installments_count: 10,
+                  installment_value_cents: Math.round(calculatedTotal / 10),
+                  method: "credit_card",
+                  has_interest: false,
+                },
+              ]
+            : [],
         payment_terms: rawPricing.payment_terms || undefined,
         custom_fields: hasCustomFields ? normalizedCustomFields : undefined,
         source_listing_id: sourceListingId,

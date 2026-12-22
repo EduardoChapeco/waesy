@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 import {
   AlertCircle,
@@ -106,6 +107,7 @@ export const Route = createFileRoute("/workspace/turismo/vouchers/$id")({
 });
 
 function VoucherStudioPage() {
+  const queryClient = useQueryClient();
   const loaderData = (Route.useLoaderData?.() as any) || {};
   const initialVoucher: VoucherStudioDTO | null = loaderData?.voucher || null;
   const [availableTrips, setAvailableTrips] = useState<any[]>(loaderData?.availableTrips || []);
@@ -128,7 +130,10 @@ function VoucherStudioPage() {
   useEffect(() => {
     setVoucher(initialVoucher);
     setSaveStatus("saved");
-  }, [initialVoucher?.id]);
+    if (initialVoucher?.id) {
+      void queryClient.invalidateQueries({ queryKey: ["travel-vouchers"] });
+    }
+  }, [initialVoucher?.id, queryClient]);
 
   const flushPendingSave = useCallback(async (showToast = false): Promise<boolean> => {
     if (autoSaveTimerRef.current) {
@@ -164,6 +169,7 @@ function VoucherStudioPage() {
         setVoucher((prev) => (prev ? { ...prev, public_token: res.public_token } : prev));
       }
       setSaveStatus("saved");
+      void queryClient.invalidateQueries({ queryKey: ["travel-vouchers"] });
       if (showToast) toast.success("Voucher salvo com sucesso!");
       return true;
     } catch (err: any) {
@@ -171,7 +177,7 @@ function VoucherStudioPage() {
       toast.error(err?.message || "Erro ao salvar voucher.");
       return false;
     }
-  }, []);
+  }, [queryClient]);
 
   const handleSave = useCallback(() => flushPendingSave(true), [flushPendingSave]);
 

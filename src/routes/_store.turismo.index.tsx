@@ -31,7 +31,7 @@ import { ContextualStoriesRail } from "@/components/stories/contextual-stories-r
 import { TravelQuoteModal } from "@/components/tourism/travel-quote-modal";
 import { UniversalNicheCard } from "@/components/commerce/universal-niche-card";
 import { TourismHeroBanner } from "@/components/tourism/tourism-hero-banner";
-import { CvcNavigationDock, type CvcMenuItem } from "@/components/tourism/cvc-navigation-dock";
+import { TourismNavigationDock, type CvcMenuItem } from "@/components/tourism/tourism-navigation-dock";
 import { TourismDynamicSearchPanel } from "@/components/tourism/tourism-dynamic-search-panel";
 import { CorporateVollConciergeView } from "@/components/tourism/corporate-voll-concierge-view";
 import { WeekendIdeasRail } from "@/components/tourism/weekend-ideas-rail";
@@ -293,7 +293,7 @@ function TourismMasterPage() {
 
       {/* ── 2. Menu Canônico CVC / Decolar (Squircles com Ícones em Duas Cores) ── */}
       <section aria-label="Menu de Navegação CVC" className="w-full">
-        <CvcNavigationDock
+        <TourismNavigationDock
           items={cvcMenuItems}
           activeId={selectedCategory}
           onSelect={(id) => setSelectedCategory(id)}

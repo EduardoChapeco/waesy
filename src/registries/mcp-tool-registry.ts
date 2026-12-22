@@ -26,6 +26,7 @@ import {
 } from "@/lib/ai/workspace-vfs";
 import { executeSafeComputeSandbox } from "@/lib/ai/safe-compute-sandbox";
 import { UNIVERSAL_WORKSPACE_MCP_TOOLS } from "./mcp-workspace-analytics-tools";
+import { MCP_TENANT_EXPANSION_TOOLS } from "./mcp-tenant-expansion-tools";
 import { MCP_REGISTRY_DB_HANDLERS } from "@/services/mcp-tools-db.server";
 export type {
   McpToolAccessTier,
@@ -56,6 +57,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     inputZodSchema: z.object({
       query: z.string().min(1, "Termo de busca obrigatório"),
       storeId: z.string().uuid().optional(),
+      locationId: z.string().uuid().optional(),
       maxPrice: z.number().positive().optional(),
       limit: z.number().int().min(1).max(50).default(10),
     }),
@@ -64,6 +66,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       properties: {
         query: { type: "string", description: "Termo de busca ou código EAN" },
         storeId: { type: "string", description: "UUID opcional da loja" },
+        locationId: { type: "string", description: "UUID opcional da unidade/filial (aplica overrides e disponibilidade)" },
         maxPrice: { type: "number", description: "Preço máximo em reais (BRL)" },
         limit: { type: "number", description: "Limite de resultados (máx 50)" },
       },
@@ -247,30 +250,108 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
         throw new Error(`CEP inválido: ${args.cep}. Formato esperado: 8 dígitos numéricos.`);
       }
 
-      const isExpressEligible = ["0", "1", "2", "8", "9"].includes(cleanCep[0]);
+      // 1. Consulta real de CEP via ViaCEP (sem inventar localidade ou preços fixos)
+      let cepInfo: {
+        city?: string;
+        state?: string;
+        neighborhood?: string;
+        street?: string;
+        found: boolean;
+      } = { found: false };
+      try {
+        const viaRes = await fetch(`https://viacep.com.br/ws/${cleanCep}/json/`, {
+          signal: AbortSignal.timeout(4500),
+          headers: { Accept: "application/json" },
+        });
+        if (viaRes.ok) {
+          const viaJson: any = await viaRes.json();
+          if (viaJson && !viaJson.erro) {
+            cepInfo = {
+              found: true,
+              city: viaJson.localidade || undefined,
+              state: viaJson.uf || undefined,
+              neighborhood: viaJson.bairro || undefined,
+              street: viaJson.logradouro || undefined,
+            };
+          }
+        }
+      } catch {
+        // ViaCEP indisponível — segue para consulta em banco sem fabricar dados
+      }
+
+      if (!cepInfo.found) {
+        return {
+          cep: cleanCep,
+          eligible: false,
+          source: "viacep",
+          message: "CEP não localizado na base oficial dos Correios/ViaCEP. Verifique os 8 dígitos informados.",
+          options: [],
+        };
+      }
+
+      // 2. Consulta real de cobertura da loja emissora (quando storeId fornecido)
+      const targetStoreId = args.storeId || ctx.storeId;
+      let storeInfo: any = null;
+      if (targetStoreId) {
+        const { data: st } = await ctx.supabase
+          .from("stores")
+          .select("id, name, city, state, delivery_enabled, delivery_fee_cents, min_order_cents, settings")
+          .eq("id", targetStoreId)
+          .maybeSingle();
+        storeInfo = st || null;
+      }
+
+      const norm = (v?: string | null) =>
+        String(v || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .trim();
+
+      const sameCity =
+        Boolean(storeInfo?.city && cepInfo.city) &&
+        norm(storeInfo.city) === norm(cepInfo.city) &&
+        (!storeInfo?.state || !cepInfo.state || norm(storeInfo.state) === norm(cepInfo.state));
+
+      const options: Array<Record<string, unknown>> = [];
+      if (storeInfo) {
+        if (sameCity && storeInfo.delivery_enabled !== false) {
+          const feeCents = Number(storeInfo.delivery_fee_cents ?? 0);
+          options.push({
+            modal: "Entrega Local / MotoLink",
+            available: true,
+            sameCity: true,
+            configuredFeeBrl: feeCents > 0 ? Number((feeCents / 100).toFixed(2)) : null,
+            pricingNote:
+              feeCents > 0
+                ? `Taxa configurada pela loja (${storeInfo.name}).`
+                : "Tarifa calculada por distância (piso Waesy Go R$ 2,00/km moto).",
+          });
+        } else {
+          options.push({
+            modal: "Envio Intermunicipal / Transportadora",
+            available: true,
+            sameCity: false,
+            configuredFeeBrl: null,
+            pricingNote: "Prazo e frete dependem do peso/dimensões do carrinho e tabela da transportadora.",
+          });
+        }
+      }
+
       return {
         cep: cleanCep,
         eligible: true,
-        options: [
-          {
-            modal: "MotoLink Express (Local)",
-            available: isExpressEligible,
-            estimatedHours: isExpressEligible ? 2 : null,
-            baseCostBrl: isExpressEligible ? 12.9 : null,
-          },
-          {
-            modal: "PAC / Transportadora Padrão",
-            available: true,
-            estimatedBusinessDays: 4,
-            baseCostBrl: 22.5,
-          },
-          {
-            modal: "Sedex Express",
-            available: true,
-            estimatedBusinessDays: 1,
-            baseCostBrl: 38.9,
-          },
-        ],
+        source: "viacep_and_store_db",
+        destination: {
+          city: cepInfo.city || null,
+          state: cepInfo.state || null,
+          neighborhood: cepInfo.neighborhood || null,
+          street: cepInfo.street || null,
+        },
+        store: storeInfo
+          ? { id: storeInfo.id, name: storeInfo.name, city: storeInfo.city, state: storeInfo.state }
+          : null,
+        options,
       };
     },
   },
@@ -2540,6 +2621,432 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     },
   },
 
+  // ─── MÓDULO NATIVO: E-MAIL CORPORATIVO WAESY (8 TOOLS ZERO-TRUST + HITL) ──
+  email_list_threads: {
+    name: "email_list_threads",
+    module: "corporate_email",
+    description: "Lista threads da caixa de E-mail Corporativo da loja (inbox, urgentes, não lidos, PNR ou busca textual).",
+    tier: "store_staff",
+    requiredScope: "store:email:read",
+    permission: { action: "read", resource: "chat" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+      folder: z.enum(["inbox", "sent", "drafts", "archive", "spam", "trash", "all"]).default("inbox"),
+      category: z.enum(["all", "urgent", "support", "commercial", "financial", "ads", "spam", "general"]).default("all"),
+      onlyUnread: z.boolean().optional(),
+      onlyUrgent: z.boolean().optional(),
+      search: z.string().max(120).optional(),
+      limit: z.number().int().min(1).max(50).default(15),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        folder: { type: "string", enum: ["inbox", "sent", "drafts", "archive", "spam", "trash", "all"] },
+        category: { type: "string", enum: ["all", "urgent", "support", "commercial", "financial", "ads", "spam", "general"] },
+        onlyUnread: { type: "boolean" },
+        onlyUrgent: { type: "boolean" },
+        search: { type: "string" },
+        limit: { type: "number" },
+      },
+    },
+    handler: async (ctx, args) => {
+      const { handleEmailListThreads } = await import("@/services/mcp-tools-email.server");
+      return handleEmailListThreads(ctx, args);
+    },
+  },
+
+  email_read_thread: {
+    name: "email_read_thread",
+    module: "corporate_email",
+    description: "Lê uma thread de e-mail corporativo com firewall anti-prompt-injection e metadados vinculados.",
+    tier: "store_staff",
+    requiredScope: "store:email:read",
+    permission: { action: "read", resource: "chat" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+      threadId: z.string().uuid(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: { threadId: { type: "string" } },
+      required: ["threadId"],
+    },
+    handler: async (ctx, args) => {
+      const { handleEmailReadThread } = await import("@/services/mcp-tools-email.server");
+      return handleEmailReadThread(ctx, args);
+    },
+  },
+
+  email_triage_inbox_ai: {
+    name: "email_triage_inbox_ai",
+    module: "corporate_email",
+    description: "Executa triagem IA real em lote nos e-mails da caixa de entrada sem resumo, classificando categoria, urgência e PNR.",
+    tier: "store_staff",
+    requiredScope: "store:email:write",
+    permission: { action: "update", resource: "chat" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+      limit: z.number().int().min(1).max(15).default(5),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "number" } },
+    },
+    handler: async (ctx, args) => {
+      const { handleEmailTriageInboxAi } = await import("@/services/mcp-tools-email.server");
+      return handleEmailTriageInboxAi(ctx, args);
+    },
+  },
+
+  email_draft_reply_ai: {
+    name: "email_draft_reply_ai",
+    module: "corporate_email",
+    description: "Gera e salva rascunho de resposta IA contextualizado para uma thread de e-mail corporativo (não envia automaticamente).",
+    tier: "store_staff",
+    requiredScope: "store:email:write",
+    permission: { action: "create", resource: "chat" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+      threadId: z.string().uuid(),
+      instruction: z.string().max(1000).optional(),
+      tone: z.string().max(40).optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        threadId: { type: "string" },
+        instruction: { type: "string" },
+        tone: { type: "string" },
+      },
+      required: ["threadId"],
+    },
+    handler: async (ctx, args) => {
+      const { handleEmailDraftReplyAi } = await import("@/services/mcp-tools-email.server");
+      return handleEmailDraftReplyAi(ctx, args);
+    },
+  },
+
+  email_send_corporate: {
+    name: "email_send_corporate",
+    module: "corporate_email",
+    description: "Prepara ou dispara e-mail corporativo real via Resend/Waesy Mail. Exige aprovação humana explícita (HITL) antes do disparo externo.",
+    tier: "store_staff",
+    requiredScope: "store:email:send",
+    permission: { action: "create", resource: "chat" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+      toEmails: z.array(z.string().email()).min(1).max(10),
+      subject: z.string().min(1).max(240),
+      bodyText: z.string().min(1).max(20000),
+      replyToThreadId: z.string().uuid().optional(),
+      approvedExecution: z.boolean().optional().default(false),
+      approvalId: z.string().uuid().optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        toEmails: { type: "array", items: { type: "string" } },
+        subject: { type: "string" },
+        bodyText: { type: "string" },
+        replyToThreadId: { type: "string" },
+        approvedExecution: { type: "boolean" },
+      },
+      required: ["toEmails", "subject", "bodyText"],
+    },
+    handler: async (ctx, args) => {
+      const { handleEmailSendCorporate } = await import("@/services/mcp-tools-email.server");
+      return handleEmailSendCorporate(ctx, args);
+    },
+  },
+
+  email_create_lead_or_ticket: {
+    name: "email_create_lead_or_ticket",
+    module: "corporate_email",
+    description: "Converte uma thread de e-mail corporativo em Lead no CRM ou Ticket de Suporte vinculado.",
+    tier: "store_staff",
+    requiredScope: "store:email:write",
+    permission: { action: "create", resource: "chat" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+      threadId: z.string().uuid(),
+      target: z.enum(["lead", "ticket"]),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        threadId: { type: "string" },
+        target: { type: "string", enum: ["lead", "ticket"] },
+      },
+      required: ["threadId", "target"],
+    },
+    handler: async (ctx, args) => {
+      const { handleEmailCreateLeadOrTicket } = await import("@/services/mcp-tools-email.server");
+      return handleEmailCreateLeadOrTicket(ctx, args);
+    },
+  },
+
+  email_forward_to_whatsapp: {
+    name: "email_forward_to_whatsapp",
+    module: "corporate_email",
+    description: "Encaminha resumo sanitizado de e-mail corporativo como nota interna em uma conversa WhatsApp/Atendimento (com confirmação HITL).",
+    tier: "store_staff",
+    requiredScope: "store:email:write",
+    permission: { action: "create", resource: "chat" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+      threadId: z.string().uuid(),
+      chatThreadId: z.string().uuid().optional(),
+      approvedExecution: z.boolean().optional().default(false),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        threadId: { type: "string" },
+        chatThreadId: { type: "string" },
+        approvedExecution: { type: "boolean" },
+      },
+      required: ["threadId"],
+    },
+    handler: async (ctx, args) => {
+      const { handleEmailForwardToWhatsApp } = await import("@/services/mcp-tools-email.server");
+      return handleEmailForwardToWhatsApp(ctx, args);
+    },
+  },
+
+  email_get_mailbox_health: {
+    name: "email_get_mailbox_health",
+    module: "corporate_email",
+    description: "Verifica saúde da caixa de e-mail corporativo da loja (aliases ativos, status Resend, não lidos, urgentes e outbox).",
+    tier: "store_staff",
+    requiredScope: "store:email:read",
+    permission: { action: "read", resource: "chat" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {},
+    },
+    handler: async (ctx, args) => {
+      const { handleEmailGetMailboxHealth } = await import("@/services/mcp-tools-email.server");
+      return handleEmailGetMailboxHealth(ctx, args);
+    },
+  },
+
+  // ─── MÓDULO NATIVO: OMNI-BUILDER AST CIRÚRGICO (4 TOOLS ZERO-TRUST) ──────
+  omnibuilder_list_documents: {
+    name: "omnibuilder_list_documents",
+    module: "builder",
+    description: "Lista páginas e landing pages reais do Omni-Builder pertencentes à loja autorizada.",
+    tier: "store_staff",
+    requiredScope: "store:builder:read",
+    permission: { action: "read", resource: "settings" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+      limit: z.number().int().min(1).max(50).default(20),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: { limit: { type: "number" } },
+    },
+    handler: async (ctx, args) => {
+      const { handleOmniBuilderListDocuments } = await import("@/services/mcp-tools-builder.server");
+      return handleOmniBuilderListDocuments(ctx, args);
+    },
+  },
+
+  omnibuilder_inspect_document: {
+    name: "omnibuilder_inspect_document",
+    module: "builder",
+    description: "Inspeciona a árvore de blocos (AST), IDs e estado de publicação de um documento do Omni-Builder.",
+    tier: "store_staff",
+    requiredScope: "store:builder:read",
+    permission: { action: "read", resource: "settings" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+      documentId: z.string().uuid(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" } },
+      required: ["documentId"],
+    },
+    handler: async (ctx, args) => {
+      const { handleOmniBuilderInspectDocument } = await import("@/services/mcp-tools-builder.server");
+      return handleOmniBuilderInspectDocument(ctx, args);
+    },
+  },
+
+  omnibuilder_generate_page_draft: {
+    name: "omnibuilder_generate_page_draft",
+    module: "builder",
+    description: "Gera um rascunho completo de página no Omni-Builder usando o AI Squad LLM real enriquecido com dados da loja (requer revisão humana antes de publicar).",
+    tier: "store_staff",
+    requiredScope: "store:builder:write",
+    permission: { action: "create", resource: "settings" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+      title: z.string().min(2).max(160),
+      prompt: z.string().min(5).max(2000),
+      slug: z.string().min(2).max(80).optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string" },
+        prompt: { type: "string" },
+        slug: { type: "string" },
+      },
+      required: ["title", "prompt"],
+    },
+    handler: async (ctx, args) => {
+      const { handleOmniBuilderGeneratePageDraft } = await import("@/services/mcp-tools-builder.server");
+      return handleOmniBuilderGeneratePageDraft(ctx, args);
+    },
+  },
+
+  omnibuilder_patch_block: {
+    name: "omnibuilder_patch_block",
+    module: "builder",
+    description: "Aplica um patch cirúrgico em um bloco específico do Omni-Builder sem reescrever o restante da página.",
+    tier: "store_staff",
+    requiredScope: "store:builder:write",
+    permission: { action: "update", resource: "settings" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid().optional(),
+      documentId: z.string().uuid(),
+      blockId: z.string().min(1).max(120),
+      patch: z.object({
+        title: z.string().max(160).optional(),
+        subtitle: z.string().max(320).optional(),
+        description: z.string().max(600).optional(),
+        cta_text: z.string().max(60).optional(),
+        cta_link: z.string().max(300).optional(),
+        is_visible: z.boolean().optional(),
+      }),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        documentId: { type: "string" },
+        blockId: { type: "string" },
+        patch: { type: "object" },
+      },
+      required: ["documentId", "blockId", "patch"],
+    },
+    handler: async (ctx, args) => {
+      const { handleOmniBuilderPatchBlock } = await import("@/services/mcp-tools-builder.server");
+      return handleOmniBuilderPatchBlock(ctx, args);
+    },
+  },
+
+  // ─── CONECTORES EXTERNOS OAUTH 2.1: GOOGLE WORKSPACE & MICROSOFT 365 ─────
+  connector_google_calendar_ops: {
+    name: "connector_google_calendar_ops",
+    module: "integrations",
+    description: "Lista ou cria eventos no Google Calendar do usuário autenticado via OAuth 2.1 real no cofre ai_connectors.",
+    tier: "store_staff",
+    requiredScope: "connectors:google:write",
+    permission: { action: "read", resource: "settings" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      action: z.enum(["list_events", "create_event"]),
+      maxResults: z.number().int().min(1).max(25).optional(),
+      timeMin: z.string().optional(),
+      summary: z.string().max(180).optional(),
+      description: z.string().max(1000).optional(),
+      startIso: z.string().optional(),
+      endIso: z.string().optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list_events", "create_event"] },
+        summary: { type: "string" },
+        startIso: { type: "string" },
+        endIso: { type: "string" },
+      },
+      required: ["action"],
+    },
+    handler: async (ctx, args) => {
+      const { handleGoogleCalendarOps } = await import("@/services/mcp-tools-connectors.server");
+      return handleGoogleCalendarOps(ctx, args);
+    },
+  },
+
+  connector_google_drive_search: {
+    name: "connector_google_drive_search",
+    module: "integrations",
+    description: "Pesquisa arquivos no Google Drive do usuário autenticado via OAuth 2.1 real.",
+    tier: "store_staff",
+    requiredScope: "connectors:google:read",
+    permission: { action: "read", resource: "settings" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      query: z.string().min(1).max(120),
+      limit: z.number().int().min(1).max(25).default(10),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string" }, limit: { type: "number" } },
+      required: ["query"],
+    },
+    handler: async (ctx, args) => {
+      const { handleGoogleDriveSearch } = await import("@/services/mcp-tools-connectors.server");
+      return handleGoogleDriveSearch(ctx, args);
+    },
+  },
+
+  connector_microsoft_drive_search: {
+    name: "connector_microsoft_drive_search",
+    module: "integrations",
+    description: "Pesquisa arquivos no Microsoft OneDrive via Microsoft Graph com OAuth 2.1 real.",
+    tier: "store_staff",
+    requiredScope: "connectors:microsoft:read",
+    permission: { action: "read", resource: "settings" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      query: z.string().min(1).max(120),
+      limit: z.number().int().min(1).max(25).default(10),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string" }, limit: { type: "number" } },
+      required: ["query"],
+    },
+    handler: async (ctx, args) => {
+      const { handleMicrosoftDriveSearch } = await import("@/services/mcp-tools-connectors.server");
+      return handleMicrosoftDriveSearch(ctx, args);
+    },
+  },
+
   tourism_duplicate_itinerary: {
     name: "tourism_duplicate_itinerary",
     module: "tourism",
@@ -2602,7 +3109,82 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     handler: MCP_REGISTRY_DB_HANDLERS.workspace_configure_ai_agent,
   },
 
+  list_store_units_and_availability: {
+    name: "list_store_units_and_availability",
+    module: "workspace",
+    description: "Lista todas as unidades/filiais ativas da loja com endereço, status operacional, horários, pedido mínimo e configuração de auto-aceite.",
+    tier: "public",
+    requiredScope: "public:read",
+    permission: { action: "read", resource: "settings" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_public",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja matriz" },
+      },
+      required: ["storeId"],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.list_store_units_and_availability,
+  },
+
+  orders_extend_prep_sla: {
+    name: "orders_extend_prep_sla",
+    module: "orders",
+    description: "Estende o SLA de tempo de preparo de um pedido ativo em minutos extras, registrando trilha em order_events.",
+    tier: "store_staff",
+    requiredScope: "store:orders:write",
+    permission: { action: "update", resource: "orders" },
+    idempotent: false,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      orderId: z.string().uuid(),
+      extraMinutes: z.number().int().min(5).max(120),
+      reason: z.string().max(240).optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja" },
+        orderId: { type: "string", description: "UUID do pedido" },
+        extraMinutes: { type: "number", description: "Minutos adicionais de preparo (5 a 120)" },
+        reason: { type: "string", description: "Justificativa opcional" },
+      },
+      required: ["storeId", "orderId", "extraMinutes"],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.orders_extend_prep_sla,
+  },
+
+  franchise_get_network_health: {
+    name: "franchise_get_network_health",
+    module: "workspace",
+    description: "Retorna KPIs agregados Zero-Trust da rede franqueadora (unidades online, faturamento, royalties, SLA e ruptura sem expor PII).",
+    tier: "store_staff",
+    requiredScope: "store:workspace:read",
+    permission: { action: "read", resource: "analytics" },
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_staff",
+    inputZodSchema: z.object({
+      storeId: z.string().uuid(),
+      periodDays: z.number().int().min(1).max(365).optional().default(30),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        storeId: { type: "string", description: "UUID da loja franqueadora" },
+        periodDays: { type: "number", description: "Janela em dias (padrão 30)" },
+      },
+      required: ["storeId"],
+    },
+    handler: MCP_REGISTRY_DB_HANDLERS.franchise_get_network_health,
+  },
+
   ...UNIVERSAL_WORKSPACE_MCP_TOOLS,
+  ...MCP_TENANT_EXPANSION_TOOLS,
 };
 
 /**

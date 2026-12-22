@@ -60,7 +60,7 @@ export function SubscriptionModuleNav({ openInvoicesCount = 0 }: { openInvoicesC
             {item.to === "/workspace/financeiro/faturas" && openInvoicesCount > 0 && (
               <span
                 className={cn(
-                  "px-2 py-1 rounded-full text-3xs font-mono font-bold",
+                  "px-2 py-1 rounded-full text-xs font-mono font-bold",
                   isActive
                     ? "bg-primary-foreground/20 text-primary-foreground"
                     : "bg-destructive/15 text-destructive",

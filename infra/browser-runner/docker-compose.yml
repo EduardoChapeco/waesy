@@ -1,0 +1,29 @@
+services:
+  browser-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: waesy-browser-runner
+    restart: unless-stopped
+    shm_size: "1gb"
+    init: true
+    # Bind strictly to loopback; terminate TLS via Caddy / reverse proxy.
+    ports:
+      - "127.0.0.1:3002:3002"
+    environment:
+      NODE_ENV: production
+      HOST: "0.0.0.0"
+      PORT: "3002"
+      MAX_CONCURRENCY: "2"
+      MAX_QUEUE: "6"
+      # Set via .env on the VM (never commit real secrets)
+      WAESY_BROWSER_RUNNER_TOKEN: "${WAESY_BROWSER_RUNNER_TOKEN:?set WAESY_BROWSER_RUNNER_TOKEN in VM environment}"
+    deploy:
+      resources:
+        limits:
+          memory: 8G
+          cpus: "1.8"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

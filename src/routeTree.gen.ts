@@ -23,6 +23,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StatusRouteImport } from './routes/status'
 import { Route as WaesynewsRouteImport } from './routes/waesynews'
 import { Route as WorkspaceRouteImport } from './routes/workspace'
+import { Route as DotwellKnownOauthAuthorizationServerRouteImport } from './routes/[.]well-known.oauth-authorization-server'
 import { Route as StoreIndexRouteImport } from './routes/_store.index'
 import { Route as StoreAboutRouteImport } from './routes/_store.about'
 import { Route as StoreAcougueRouteImport } from './routes/_store.acougue'
@@ -134,6 +135,7 @@ import { Route as AssinaturaTokenRouteImport } from './routes/assinatura.$token'
 import { Route as AuthPortalSelectorRouteImport } from './routes/auth.portal-selector'
 import { Route as CStoreSlugRouteImport } from './routes/c.$storeSlug'
 import { Route as GSlugRouteImport } from './routes/g.$slug'
+import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
 import { Route as OnboardingEmpresaRouteImport } from './routes/onboarding.empresa'
 import { Route as ReclamarNovoRouteImport } from './routes/reclamar.novo'
 import { Route as VerificarSerialRouteImport } from './routes/verificar.$serial'
@@ -150,6 +152,7 @@ import { Route as WorkspaceDesignSystemRouteImport } from './routes/workspace.de
 import { Route as WorkspaceExtensoesRouteImport } from './routes/workspace.extensoes'
 import { Route as WorkspaceLicitacoesRouteImport } from './routes/workspace.licitacoes'
 import { Route as WorkspaceMatchTimeRouteImport } from './routes/workspace.match-time'
+import { Route as WorkspaceMetricasRouteImport } from './routes/workspace.metricas'
 import { Route as WorkspaceMiningRouteImport } from './routes/workspace.mining'
 import { Route as WorkspaceNotificacoesRouteImport } from './routes/workspace.notificacoes'
 import { Route as WorkspaceQualidadeRouteImport } from './routes/workspace.qualidade'
@@ -162,6 +165,7 @@ import { Route as WorkspaceSuporteRouteImport } from './routes/workspace.suporte
 import { Route as WorkspaceTarefasRouteImport } from './routes/workspace.tarefas'
 import { Route as WorkspaceTokensRouteImport } from './routes/workspace.tokens'
 import { Route as WorkspaceViabilidadeRouteImport } from './routes/workspace.viabilidade'
+import { Route as DotwellKnownOauthProtectedResourceIndexRouteImport } from './routes/[.]well-known.oauth-protected-resource.index'
 import { Route as StoreAeroportoIataRouteImport } from './routes/_store.aeroporto.$iata'
 import { Route as StoreAgendarIndexRouteImport } from './routes/_store.agendar.index'
 import { Route as StoreAgendarIdRouteImport } from './routes/_store.agendar.$id'
@@ -261,6 +265,7 @@ import { Route as ApiAiStreamRouteImport } from './routes/api.ai.stream'
 import { Route as ApiAiTranscribeRouteImport } from './routes/api.ai.transcribe'
 import { Route as ApiAuthCallbackRouteImport } from './routes/api.auth.callback'
 import { Route as ApiAuthConfirmRouteImport } from './routes/api.auth.confirm'
+import { Route as ApiCronAffiliateMaturityRouteImport } from './routes/api.cron.affiliate-maturity'
 import { Route as ApiCronAiJobsRouteImport } from './routes/api.cron.ai-jobs'
 import { Route as ApiCronAiScheduledTasksRouteImport } from './routes/api.cron.ai-scheduled-tasks'
 import { Route as ApiCronAiTasksRouteImport } from './routes/api.cron.ai-tasks'
@@ -288,6 +293,7 @@ import { Route as ClaimReputacaoEntityIdRouteImport } from './routes/claim.reput
 import { Route as MConsentLeadIdRouteImport } from './routes/m.consent.$leadId'
 import { Route as MExcursaoTokenRouteImport } from './routes/m.excursao.$token'
 import { Route as MLeadLeadIdRouteImport } from './routes/m.lead.$leadId'
+import { Route as OauthMcpAuthorizeRouteImport } from './routes/oauth.mcp.authorize'
 import { Route as PortalSubpainelTokenRouteImport } from './routes/portal.subpainel.$token'
 import { Route as VerifyDocumentCodeRouteImport } from './routes/verify.document.$code'
 import { Route as ViajanteViagemIdRouteImport } from './routes/viajante.viagem.$id'
@@ -358,6 +364,7 @@ import { Route as WorkspaceFinanceiroPagamentosRouteImport } from './routes/work
 import { Route as WorkspaceFinanceiroRecebiveisRouteImport } from './routes/workspace.financeiro.recebiveis'
 import { Route as WorkspaceFinanceiroRelatoriosCanalRouteImport } from './routes/workspace.financeiro.relatorios-canal'
 import { Route as WorkspaceFiscalNfeRouteImport } from './routes/workspace.fiscal.nfe'
+import { Route as WorkspaceFranquiaIndexRouteImport } from './routes/workspace.franquia.index'
 import { Route as WorkspaceImoveisManutencoesRouteImport } from './routes/workspace.imoveis.manutencoes'
 import { Route as WorkspaceIntegracoesMarketplacesRouteImport } from './routes/workspace.integracoes.marketplaces'
 import { Route as WorkspaceInteligenciaRadarRouteImport } from './routes/workspace.inteligencia.radar'
@@ -365,6 +372,7 @@ import { Route as WorkspaceLogisticaFaturasRouteImport } from './routes/workspac
 import { Route as WorkspaceLogisticaPudoRouteImport } from './routes/workspace.logistica.pudo'
 import { Route as WorkspaceLogisticaTabelasRouteImport } from './routes/workspace.logistica.tabelas'
 import { Route as WorkspaceLojasIndexRouteImport } from './routes/workspace.lojas.index'
+import { Route as WorkspaceLojasLocationIdRouteImport } from './routes/workspace.lojas.$locationId'
 import { Route as WorkspaceMarketingAfiliadosRouteImport } from './routes/workspace.marketing.afiliados'
 import { Route as WorkspaceMarketingAnunciosRouteImport } from './routes/workspace.marketing.anuncios'
 import { Route as WorkspaceMarketingBannersRouteImport } from './routes/workspace.marketing.banners'
@@ -414,6 +422,8 @@ import { Route as WorkspacePedidosFrotaRouteImport } from './routes/workspace.pe
 import { Route as WorkspacePedidosGestorRouteImport } from './routes/workspace.pedidos.gestor'
 import { Route as WorkspacePedidosTempoPreparoRouteImport } from './routes/workspace.pedidos.tempo-preparo'
 import { Route as WorkspacePedidosTrocasRouteImport } from './routes/workspace.pedidos.trocas'
+import { Route as WorkspaceProjetosIndexRouteImport } from './routes/workspace.projetos.index'
+import { Route as WorkspaceProjetosProjectIdRouteImport } from './routes/workspace.projetos.$projectId'
 import { Route as WorkspaceRelatoriosGastronomiaRouteImport } from './routes/workspace.relatorios.gastronomia'
 import { Route as WorkspaceRelatoriosMetasRouteImport } from './routes/workspace.relatorios.metas'
 import { Route as WorkspaceRhIndexRouteImport } from './routes/workspace.rh.index'
@@ -453,6 +463,7 @@ import { Route as StorePropostaTokenCardRouteImport } from './routes/_store.prop
 import { Route as StoreTurismoAluguelCarrosIdRouteImport } from './routes/_store.turismo.aluguel-carros.$id'
 import { Route as StoreTurismoDestinosSlugRouteImport } from './routes/_store.turismo.destinos.$slug'
 import { Route as StoreTurismoHoteisSlugRouteImport } from './routes/_store.turismo.hoteis.$slug'
+import { Route as StoreTurismoLugaresSlugRouteImport } from './routes/_store.turismo.lugares.$slug'
 import { Route as AdminMasterSegurancaCertificadosIdRouteImport } from './routes/admin-master.seguranca.certificados.$id'
 import { Route as ApiAiJobsProcessRouteImport } from './routes/api.ai.jobs.process'
 import { Route as ApiAuthAdsCallbackRouteImport } from './routes/api.auth.ads.callback'
@@ -460,6 +471,11 @@ import { Route as ApiAuthGovbrCallbackRouteImport } from './routes/api.auth.govb
 import { Route as ApiAuthLinkedinCallbackRouteImport } from './routes/api.auth.linkedin.callback'
 import { Route as ApiAuthMarketplaceCallbackRouteImport } from './routes/api.auth.marketplace.callback'
 import { Route as ApiAuthMcpCallbackRouteImport } from './routes/api.auth.mcp.callback'
+import { Route as ApiMcpAdminV1RouteImport } from './routes/api.mcp.admin.v1'
+import { Route as ApiMcpV1ChatgptRouteImport } from './routes/api.mcp.v1.chatgpt'
+import { Route as ApiOauthMcpMetadataRouteImport } from './routes/api.oauth.mcp.metadata'
+import { Route as ApiOauthMcpRegisterRouteImport } from './routes/api.oauth.mcp.register'
+import { Route as ApiOauthMcpTokenRouteImport } from './routes/api.oauth.mcp.token'
 import { Route as ApiV1ExtensionsDownloadRouteImport } from './routes/api.v1.extensions.download'
 import { Route as ApiV1IngestInfotravelQuotesRouteImport } from './routes/api.v1.ingest.infotravel-quotes'
 import { Route as ApiV1IngestInfotravelReservationsRouteImport } from './routes/api.v1.ingest.infotravel-reservations'
@@ -510,6 +526,7 @@ import { Route as ApiMcpV1ToolsCallRouteImport } from './routes/api.mcp.v1.tools
 import { Route as ApiWebhooksWhatsappEvolutionInstanceRouteImport } from './routes/api.webhooks.whatsapp.evolution.$instance'
 import { Route as ApiWebhooksWhatsappWasenderInstanceRouteImport } from './routes/api.webhooks.whatsapp.wasender.$instance'
 import { Route as WorkspaceTurismoGruposIdEmbarqueRouteImport } from './routes/workspace.turismo.grupos.$id.embarque'
+import { Route as DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRouteImport } from './routes/[.]well-known.oauth-protected-resource.api.mcp.v1.chatgpt'
 
 const StoreRoute = StoreRouteImport.update({
   id: '/_store',
@@ -581,6 +598,12 @@ const WorkspaceRoute = WorkspaceRouteImport.update({
   path: '/workspace',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownOauthAuthorizationServerRoute =
+  DotwellKnownOauthAuthorizationServerRouteImport.update({
+    id: '/.well-known/oauth-authorization-server',
+    path: '/.well-known/oauth-authorization-server',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const StoreIndexRoute = StoreIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -1139,6 +1162,11 @@ const GSlugRoute = GSlugRouteImport.update({
   path: '/g/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthConsentRoute = OauthConsentRouteImport.update({
+  id: '/oauth/consent',
+  path: '/oauth/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OnboardingEmpresaRoute = OnboardingEmpresaRouteImport.update({
   id: '/onboarding/empresa',
   path: '/onboarding/empresa',
@@ -1219,6 +1247,11 @@ const WorkspaceMatchTimeRoute = WorkspaceMatchTimeRouteImport.update({
   path: '/match-time',
   getParentRoute: () => WorkspaceRoute,
 } as any)
+const WorkspaceMetricasRoute = WorkspaceMetricasRouteImport.update({
+  id: '/metricas',
+  path: '/metricas',
+  getParentRoute: () => WorkspaceRoute,
+} as any)
 const WorkspaceMiningRoute = WorkspaceMiningRouteImport.update({
   id: '/mining',
   path: '/mining',
@@ -1279,6 +1312,12 @@ const WorkspaceViabilidadeRoute = WorkspaceViabilidadeRouteImport.update({
   path: '/viabilidade',
   getParentRoute: () => WorkspaceRoute,
 } as any)
+const DotwellKnownOauthProtectedResourceIndexRoute =
+  DotwellKnownOauthProtectedResourceIndexRouteImport.update({
+    id: '/.well-known/oauth-protected-resource/',
+    path: '/.well-known/oauth-protected-resource/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const StoreAeroportoIataRoute = StoreAeroportoIataRouteImport.update({
   id: '/aeroporto/$iata',
   path: '/aeroporto/$iata',
@@ -1782,6 +1821,12 @@ const ApiAuthConfirmRoute = ApiAuthConfirmRouteImport.update({
   path: '/api/auth/confirm',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCronAffiliateMaturityRoute =
+  ApiCronAffiliateMaturityRouteImport.update({
+    id: '/api/cron/affiliate-maturity',
+    path: '/api/cron/affiliate-maturity',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiCronAiJobsRoute = ApiCronAiJobsRouteImport.update({
   id: '/api/cron/ai-jobs',
   path: '/api/cron/ai-jobs',
@@ -1917,6 +1962,11 @@ const MExcursaoTokenRoute = MExcursaoTokenRouteImport.update({
 const MLeadLeadIdRoute = MLeadLeadIdRouteImport.update({
   id: '/m/lead/$leadId',
   path: '/m/lead/$leadId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthMcpAuthorizeRoute = OauthMcpAuthorizeRouteImport.update({
+  id: '/oauth/mcp/authorize',
+  path: '/oauth/mcp/authorize',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PortalSubpainelTokenRoute = PortalSubpainelTokenRouteImport.update({
@@ -2307,6 +2357,11 @@ const WorkspaceFiscalNfeRoute = WorkspaceFiscalNfeRouteImport.update({
   path: '/fiscal/nfe',
   getParentRoute: () => WorkspaceRoute,
 } as any)
+const WorkspaceFranquiaIndexRoute = WorkspaceFranquiaIndexRouteImport.update({
+  id: '/franquia/',
+  path: '/franquia/',
+  getParentRoute: () => WorkspaceRoute,
+} as any)
 const WorkspaceImoveisManutencoesRoute =
   WorkspaceImoveisManutencoesRouteImport.update({
     id: '/imoveis/manutencoes',
@@ -2347,6 +2402,12 @@ const WorkspaceLojasIndexRoute = WorkspaceLojasIndexRouteImport.update({
   path: '/lojas/',
   getParentRoute: () => WorkspaceRoute,
 } as any)
+const WorkspaceLojasLocationIdRoute =
+  WorkspaceLojasLocationIdRouteImport.update({
+    id: '/lojas/$locationId',
+    path: '/lojas/$locationId',
+    getParentRoute: () => WorkspaceRoute,
+  } as any)
 const WorkspaceMarketingAfiliadosRoute =
   WorkspaceMarketingAfiliadosRouteImport.update({
     id: '/marketing/afiliados',
@@ -2623,6 +2684,17 @@ const WorkspacePedidosTrocasRoute = WorkspacePedidosTrocasRouteImport.update({
   path: '/pedidos/trocas',
   getParentRoute: () => WorkspaceRoute,
 } as any)
+const WorkspaceProjetosIndexRoute = WorkspaceProjetosIndexRouteImport.update({
+  id: '/projetos/',
+  path: '/projetos/',
+  getParentRoute: () => WorkspaceRoute,
+} as any)
+const WorkspaceProjetosProjectIdRoute =
+  WorkspaceProjetosProjectIdRouteImport.update({
+    id: '/projetos/$projectId',
+    path: '/projetos/$projectId',
+    getParentRoute: () => WorkspaceRoute,
+  } as any)
 const WorkspaceRelatoriosGastronomiaRoute =
   WorkspaceRelatoriosGastronomiaRouteImport.update({
     id: '/gastronomia',
@@ -2840,6 +2912,11 @@ const StoreTurismoHoteisSlugRoute = StoreTurismoHoteisSlugRouteImport.update({
   path: '/hoteis/$slug',
   getParentRoute: () => StoreTurismoRoute,
 } as any)
+const StoreTurismoLugaresSlugRoute = StoreTurismoLugaresSlugRouteImport.update({
+  id: '/lugares/$slug',
+  path: '/lugares/$slug',
+  getParentRoute: () => StoreTurismoRoute,
+} as any)
 const AdminMasterSegurancaCertificadosIdRoute =
   AdminMasterSegurancaCertificadosIdRouteImport.update({
     id: '/$id',
@@ -2875,6 +2952,31 @@ const ApiAuthMarketplaceCallbackRoute =
 const ApiAuthMcpCallbackRoute = ApiAuthMcpCallbackRouteImport.update({
   id: '/api/auth/mcp/callback',
   path: '/api/auth/mcp/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMcpAdminV1Route = ApiMcpAdminV1RouteImport.update({
+  id: '/api/mcp/admin/v1',
+  path: '/api/mcp/admin/v1',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMcpV1ChatgptRoute = ApiMcpV1ChatgptRouteImport.update({
+  id: '/api/mcp/v1/chatgpt',
+  path: '/api/mcp/v1/chatgpt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOauthMcpMetadataRoute = ApiOauthMcpMetadataRouteImport.update({
+  id: '/api/oauth/mcp/metadata',
+  path: '/api/oauth/mcp/metadata',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOauthMcpRegisterRoute = ApiOauthMcpRegisterRouteImport.update({
+  id: '/api/oauth/mcp/register',
+  path: '/api/oauth/mcp/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOauthMcpTokenRoute = ApiOauthMcpTokenRouteImport.update({
+  id: '/api/oauth/mcp/token',
+  path: '/api/oauth/mcp/token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiV1ExtensionsDownloadRoute = ApiV1ExtensionsDownloadRouteImport.update({
@@ -3172,6 +3274,12 @@ const WorkspaceTurismoGruposIdEmbarqueRoute =
     path: '/embarque',
     getParentRoute: () => WorkspaceTurismoGruposIdRoute,
   } as any)
+const DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute =
+  DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRouteImport.update({
+    id: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt',
+    path: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof StoreIndexRoute
@@ -3188,6 +3296,7 @@ export interface FileRoutesByFullPath {
   '/status': typeof StatusRoute
   '/waesynews': typeof WaesynewsRoute
   '/workspace': typeof WorkspaceRouteWithChildren
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/about': typeof StoreAboutRoute
   '/acougue': typeof StoreAcougueRoute
   '/afiliados': typeof StoreAfiliadosRoute
@@ -3297,6 +3406,7 @@ export interface FileRoutesByFullPath {
   '/auth/portal-selector': typeof AuthPortalSelectorRoute
   '/c/$storeSlug': typeof CStoreSlugRoute
   '/g/$slug': typeof GSlugRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/onboarding/empresa': typeof OnboardingEmpresaRoute
   '/reclamar/novo': typeof ReclamarNovoRoute
   '/verificar/$serial': typeof VerificarSerialRoute
@@ -3312,6 +3422,7 @@ export interface FileRoutesByFullPath {
   '/workspace/extensoes': typeof WorkspaceExtensoesRoute
   '/workspace/licitacoes': typeof WorkspaceLicitacoesRoute
   '/workspace/match-time': typeof WorkspaceMatchTimeRoute
+  '/workspace/metricas': typeof WorkspaceMetricasRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
   '/workspace/notificacoes': typeof WorkspaceNotificacoesRoute
   '/workspace/qualidade': typeof WorkspaceQualidadeRoute
@@ -3411,6 +3522,7 @@ export interface FileRoutesByFullPath {
   '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/confirm': typeof ApiAuthConfirmRoute
+  '/api/cron/affiliate-maturity': typeof ApiCronAffiliateMaturityRoute
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
@@ -3438,6 +3550,7 @@ export interface FileRoutesByFullPath {
   '/m/consent/$leadId': typeof MConsentLeadIdRoute
   '/m/excursao/$token': typeof MExcursaoTokenRoute
   '/m/lead/$leadId': typeof MLeadLeadIdRoute
+  '/oauth/mcp/authorize': typeof OauthMcpAuthorizeRoute
   '/portal/subpainel/$token': typeof PortalSubpainelTokenRoute
   '/verify/document/$code': typeof VerifyDocumentCodeRoute
   '/viajante/viagem/$id': typeof ViajanteViagemIdRoute
@@ -3497,6 +3610,7 @@ export interface FileRoutesByFullPath {
   '/workspace/logistica/faturas': typeof WorkspaceLogisticaFaturasRoute
   '/workspace/logistica/pudo': typeof WorkspaceLogisticaPudoRoute
   '/workspace/logistica/tabelas': typeof WorkspaceLogisticaTabelasRoute
+  '/workspace/lojas/$locationId': typeof WorkspaceLojasLocationIdRoute
   '/workspace/marketing/afiliados': typeof WorkspaceMarketingAfiliadosRoute
   '/workspace/marketing/anuncios': typeof WorkspaceMarketingAnunciosRouteWithChildren
   '/workspace/marketing/banners': typeof WorkspaceMarketingBannersRoute
@@ -3538,6 +3652,7 @@ export interface FileRoutesByFullPath {
   '/workspace/pedidos/gestor': typeof WorkspacePedidosGestorRoute
   '/workspace/pedidos/tempo-preparo': typeof WorkspacePedidosTempoPreparoRoute
   '/workspace/pedidos/trocas': typeof WorkspacePedidosTrocasRoute
+  '/workspace/projetos/$projectId': typeof WorkspaceProjetosProjectIdRoute
   '/workspace/relatorios/gastronomia': typeof WorkspaceRelatoriosGastronomiaRoute
   '/workspace/relatorios/metas': typeof WorkspaceRelatoriosMetasRoute
   '/workspace/rh/compliance': typeof WorkspaceRhComplianceRoute
@@ -3560,6 +3675,7 @@ export interface FileRoutesByFullPath {
   '/workspace/turismo/reacomodacao': typeof WorkspaceTurismoReacomodacaoRoute
   '/workspace/turismo/vistos': typeof WorkspaceTurismoVistosRoute
   '/workspace/whatsapp/automacoes': typeof WorkspaceWhatsappAutomacoesRoute
+  '/.well-known/oauth-protected-resource/': typeof DotwellKnownOauthProtectedResourceIndexRoute
   '/agendar/': typeof StoreAgendarIndexRoute
   '/classificados/': typeof StoreClassificadosIndexRoute
   '/comunidades/': typeof StoreComunidadesIndexRoute
@@ -3591,6 +3707,7 @@ export interface FileRoutesByFullPath {
   '/workspace/estudio/': typeof WorkspaceEstudioIndexRoute
   '/workspace/eventos/': typeof WorkspaceEventosIndexRoute
   '/workspace/financeiro/': typeof WorkspaceFinanceiroIndexRoute
+  '/workspace/franquia/': typeof WorkspaceFranquiaIndexRoute
   '/workspace/lojas/': typeof WorkspaceLojasIndexRoute
   '/workspace/moderacao/': typeof WorkspaceModeracaoIndexRoute
   '/workspace/noticias/': typeof WorkspaceNoticiasIndexRoute
@@ -3600,6 +3717,7 @@ export interface FileRoutesByFullPath {
   '/workspace/pacotes/': typeof WorkspacePacotesIndexRoute
   '/workspace/pdv/': typeof WorkspacePdvIndexRoute
   '/workspace/pedidos/': typeof WorkspacePedidosIndexRoute
+  '/workspace/projetos/': typeof WorkspaceProjetosIndexRoute
   '/workspace/rh/': typeof WorkspaceRhIndexRoute
   '/workspace/squads/': typeof WorkspaceSquadsIndexRoute
   '/workspace/turismo/': typeof WorkspaceTurismoIndexRoute
@@ -3614,6 +3732,7 @@ export interface FileRoutesByFullPath {
   '/turismo/aluguel-carros/$id': typeof StoreTurismoAluguelCarrosIdRoute
   '/turismo/destinos/$slug': typeof StoreTurismoDestinosSlugRoute
   '/turismo/hoteis/$slug': typeof StoreTurismoHoteisSlugRoute
+  '/turismo/lugares/$slug': typeof StoreTurismoLugaresSlugRoute
   '/admin-master/seguranca/certificados/$id': typeof AdminMasterSegurancaCertificadosIdRoute
   '/api/ai/jobs/process': typeof ApiAiJobsProcessRoute
   '/api/auth/ads/callback': typeof ApiAuthAdsCallbackRoute
@@ -3621,6 +3740,11 @@ export interface FileRoutesByFullPath {
   '/api/auth/linkedin/callback': typeof ApiAuthLinkedinCallbackRoute
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
+  '/api/mcp/admin/v1': typeof ApiMcpAdminV1Route
+  '/api/mcp/v1/chatgpt': typeof ApiMcpV1ChatgptRoute
+  '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
+  '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
+  '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -3674,6 +3798,7 @@ export interface FileRoutesByFullPath {
   '/api/webhooks/whatsapp/evolution/$instance': typeof ApiWebhooksWhatsappEvolutionInstanceRoute
   '/api/webhooks/whatsapp/wasender/$instance': typeof ApiWebhooksWhatsappWasenderInstanceRoute
   '/workspace/turismo/grupos/$id/embarque': typeof WorkspaceTurismoGruposIdEmbarqueRoute
+  '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 export interface FileRoutesByTo {
   '/home': typeof HomeRoute
@@ -3687,6 +3812,7 @@ export interface FileRoutesByTo {
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/status': typeof StatusRoute
   '/waesynews': typeof WaesynewsRoute
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/about': typeof StoreAboutRoute
   '/acougue': typeof StoreAcougueRoute
   '/afiliados': typeof StoreAfiliadosRoute
@@ -3791,6 +3917,7 @@ export interface FileRoutesByTo {
   '/auth/portal-selector': typeof AuthPortalSelectorRoute
   '/c/$storeSlug': typeof CStoreSlugRoute
   '/g/$slug': typeof GSlugRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/onboarding/empresa': typeof OnboardingEmpresaRoute
   '/reclamar/novo': typeof ReclamarNovoRoute
   '/verificar/$serial': typeof VerificarSerialRoute
@@ -3806,6 +3933,7 @@ export interface FileRoutesByTo {
   '/workspace/extensoes': typeof WorkspaceExtensoesRoute
   '/workspace/licitacoes': typeof WorkspaceLicitacoesRoute
   '/workspace/match-time': typeof WorkspaceMatchTimeRoute
+  '/workspace/metricas': typeof WorkspaceMetricasRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
   '/workspace/notificacoes': typeof WorkspaceNotificacoesRoute
   '/workspace/qualidade': typeof WorkspaceQualidadeRoute
@@ -3905,6 +4033,7 @@ export interface FileRoutesByTo {
   '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/confirm': typeof ApiAuthConfirmRoute
+  '/api/cron/affiliate-maturity': typeof ApiCronAffiliateMaturityRoute
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
@@ -3932,6 +4061,7 @@ export interface FileRoutesByTo {
   '/m/consent/$leadId': typeof MConsentLeadIdRoute
   '/m/excursao/$token': typeof MExcursaoTokenRoute
   '/m/lead/$leadId': typeof MLeadLeadIdRoute
+  '/oauth/mcp/authorize': typeof OauthMcpAuthorizeRoute
   '/portal/subpainel/$token': typeof PortalSubpainelTokenRoute
   '/verify/document/$code': typeof VerifyDocumentCodeRoute
   '/viajante/viagem/$id': typeof ViajanteViagemIdRoute
@@ -3990,6 +4120,7 @@ export interface FileRoutesByTo {
   '/workspace/logistica/faturas': typeof WorkspaceLogisticaFaturasRoute
   '/workspace/logistica/pudo': typeof WorkspaceLogisticaPudoRoute
   '/workspace/logistica/tabelas': typeof WorkspaceLogisticaTabelasRoute
+  '/workspace/lojas/$locationId': typeof WorkspaceLojasLocationIdRoute
   '/workspace/marketing/afiliados': typeof WorkspaceMarketingAfiliadosRoute
   '/workspace/marketing/anuncios': typeof WorkspaceMarketingAnunciosRouteWithChildren
   '/workspace/marketing/banners': typeof WorkspaceMarketingBannersRoute
@@ -4031,6 +4162,7 @@ export interface FileRoutesByTo {
   '/workspace/pedidos/gestor': typeof WorkspacePedidosGestorRoute
   '/workspace/pedidos/tempo-preparo': typeof WorkspacePedidosTempoPreparoRoute
   '/workspace/pedidos/trocas': typeof WorkspacePedidosTrocasRoute
+  '/workspace/projetos/$projectId': typeof WorkspaceProjetosProjectIdRoute
   '/workspace/relatorios/gastronomia': typeof WorkspaceRelatoriosGastronomiaRoute
   '/workspace/relatorios/metas': typeof WorkspaceRelatoriosMetasRoute
   '/workspace/rh/compliance': typeof WorkspaceRhComplianceRoute
@@ -4053,6 +4185,7 @@ export interface FileRoutesByTo {
   '/workspace/turismo/reacomodacao': typeof WorkspaceTurismoReacomodacaoRoute
   '/workspace/turismo/vistos': typeof WorkspaceTurismoVistosRoute
   '/workspace/whatsapp/automacoes': typeof WorkspaceWhatsappAutomacoesRoute
+  '/.well-known/oauth-protected-resource': typeof DotwellKnownOauthProtectedResourceIndexRoute
   '/agendar': typeof StoreAgendarIndexRoute
   '/classificados': typeof StoreClassificadosIndexRoute
   '/comunidades': typeof StoreComunidadesIndexRoute
@@ -4084,6 +4217,7 @@ export interface FileRoutesByTo {
   '/workspace/estudio': typeof WorkspaceEstudioIndexRoute
   '/workspace/eventos': typeof WorkspaceEventosIndexRoute
   '/workspace/financeiro': typeof WorkspaceFinanceiroIndexRoute
+  '/workspace/franquia': typeof WorkspaceFranquiaIndexRoute
   '/workspace/lojas': typeof WorkspaceLojasIndexRoute
   '/workspace/moderacao': typeof WorkspaceModeracaoIndexRoute
   '/workspace/noticias': typeof WorkspaceNoticiasIndexRoute
@@ -4093,6 +4227,7 @@ export interface FileRoutesByTo {
   '/workspace/pacotes': typeof WorkspacePacotesIndexRoute
   '/workspace/pdv': typeof WorkspacePdvIndexRoute
   '/workspace/pedidos': typeof WorkspacePedidosIndexRoute
+  '/workspace/projetos': typeof WorkspaceProjetosIndexRoute
   '/workspace/rh': typeof WorkspaceRhIndexRoute
   '/workspace/squads': typeof WorkspaceSquadsIndexRoute
   '/workspace/turismo': typeof WorkspaceTurismoIndexRoute
@@ -4107,6 +4242,7 @@ export interface FileRoutesByTo {
   '/turismo/aluguel-carros/$id': typeof StoreTurismoAluguelCarrosIdRoute
   '/turismo/destinos/$slug': typeof StoreTurismoDestinosSlugRoute
   '/turismo/hoteis/$slug': typeof StoreTurismoHoteisSlugRoute
+  '/turismo/lugares/$slug': typeof StoreTurismoLugaresSlugRoute
   '/admin-master/seguranca/certificados/$id': typeof AdminMasterSegurancaCertificadosIdRoute
   '/api/ai/jobs/process': typeof ApiAiJobsProcessRoute
   '/api/auth/ads/callback': typeof ApiAuthAdsCallbackRoute
@@ -4114,6 +4250,11 @@ export interface FileRoutesByTo {
   '/api/auth/linkedin/callback': typeof ApiAuthLinkedinCallbackRoute
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
+  '/api/mcp/admin/v1': typeof ApiMcpAdminV1Route
+  '/api/mcp/v1/chatgpt': typeof ApiMcpV1ChatgptRoute
+  '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
+  '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
+  '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -4167,6 +4308,7 @@ export interface FileRoutesByTo {
   '/api/webhooks/whatsapp/evolution/$instance': typeof ApiWebhooksWhatsappEvolutionInstanceRoute
   '/api/webhooks/whatsapp/wasender/$instance': typeof ApiWebhooksWhatsappWasenderInstanceRoute
   '/workspace/turismo/grupos/$id/embarque': typeof WorkspaceTurismoGruposIdEmbarqueRoute
+  '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -4184,6 +4326,7 @@ export interface FileRoutesById {
   '/status': typeof StatusRoute
   '/waesynews': typeof WaesynewsRoute
   '/workspace': typeof WorkspaceRouteWithChildren
+  '/.well-known/oauth-authorization-server': typeof DotwellKnownOauthAuthorizationServerRoute
   '/_store/about': typeof StoreAboutRoute
   '/_store/acougue': typeof StoreAcougueRoute
   '/_store/afiliados': typeof StoreAfiliadosRoute
@@ -4293,6 +4436,7 @@ export interface FileRoutesById {
   '/auth/portal-selector': typeof AuthPortalSelectorRoute
   '/c/$storeSlug': typeof CStoreSlugRoute
   '/g/$slug': typeof GSlugRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/onboarding/empresa': typeof OnboardingEmpresaRoute
   '/reclamar/novo': typeof ReclamarNovoRoute
   '/verificar/$serial': typeof VerificarSerialRoute
@@ -4308,6 +4452,7 @@ export interface FileRoutesById {
   '/workspace/extensoes': typeof WorkspaceExtensoesRoute
   '/workspace/licitacoes': typeof WorkspaceLicitacoesRoute
   '/workspace/match-time': typeof WorkspaceMatchTimeRoute
+  '/workspace/metricas': typeof WorkspaceMetricasRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
   '/workspace/notificacoes': typeof WorkspaceNotificacoesRoute
   '/workspace/qualidade': typeof WorkspaceQualidadeRoute
@@ -4408,6 +4553,7 @@ export interface FileRoutesById {
   '/api/ai/transcribe': typeof ApiAiTranscribeRoute
   '/api/auth/callback': typeof ApiAuthCallbackRoute
   '/api/auth/confirm': typeof ApiAuthConfirmRoute
+  '/api/cron/affiliate-maturity': typeof ApiCronAffiliateMaturityRoute
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
@@ -4435,6 +4581,7 @@ export interface FileRoutesById {
   '/m/consent/$leadId': typeof MConsentLeadIdRoute
   '/m/excursao/$token': typeof MExcursaoTokenRoute
   '/m/lead/$leadId': typeof MLeadLeadIdRoute
+  '/oauth/mcp/authorize': typeof OauthMcpAuthorizeRoute
   '/portal/subpainel/$token': typeof PortalSubpainelTokenRoute
   '/verify/document/$code': typeof VerifyDocumentCodeRoute
   '/viajante/viagem/$id': typeof ViajanteViagemIdRoute
@@ -4494,6 +4641,7 @@ export interface FileRoutesById {
   '/workspace/logistica/faturas': typeof WorkspaceLogisticaFaturasRoute
   '/workspace/logistica/pudo': typeof WorkspaceLogisticaPudoRoute
   '/workspace/logistica/tabelas': typeof WorkspaceLogisticaTabelasRoute
+  '/workspace/lojas/$locationId': typeof WorkspaceLojasLocationIdRoute
   '/workspace/marketing/afiliados': typeof WorkspaceMarketingAfiliadosRoute
   '/workspace/marketing/anuncios': typeof WorkspaceMarketingAnunciosRouteWithChildren
   '/workspace/marketing/banners': typeof WorkspaceMarketingBannersRoute
@@ -4535,6 +4683,7 @@ export interface FileRoutesById {
   '/workspace/pedidos/gestor': typeof WorkspacePedidosGestorRoute
   '/workspace/pedidos/tempo-preparo': typeof WorkspacePedidosTempoPreparoRoute
   '/workspace/pedidos/trocas': typeof WorkspacePedidosTrocasRoute
+  '/workspace/projetos/$projectId': typeof WorkspaceProjetosProjectIdRoute
   '/workspace/relatorios/gastronomia': typeof WorkspaceRelatoriosGastronomiaRoute
   '/workspace/relatorios/metas': typeof WorkspaceRelatoriosMetasRoute
   '/workspace/rh/compliance': typeof WorkspaceRhComplianceRoute
@@ -4557,6 +4706,7 @@ export interface FileRoutesById {
   '/workspace/turismo/reacomodacao': typeof WorkspaceTurismoReacomodacaoRoute
   '/workspace/turismo/vistos': typeof WorkspaceTurismoVistosRoute
   '/workspace/whatsapp/automacoes': typeof WorkspaceWhatsappAutomacoesRoute
+  '/.well-known/oauth-protected-resource/': typeof DotwellKnownOauthProtectedResourceIndexRoute
   '/_store/agendar/': typeof StoreAgendarIndexRoute
   '/_store/classificados/': typeof StoreClassificadosIndexRoute
   '/_store/comunidades/': typeof StoreComunidadesIndexRoute
@@ -4588,6 +4738,7 @@ export interface FileRoutesById {
   '/workspace/estudio/': typeof WorkspaceEstudioIndexRoute
   '/workspace/eventos/': typeof WorkspaceEventosIndexRoute
   '/workspace/financeiro/': typeof WorkspaceFinanceiroIndexRoute
+  '/workspace/franquia/': typeof WorkspaceFranquiaIndexRoute
   '/workspace/lojas/': typeof WorkspaceLojasIndexRoute
   '/workspace/moderacao/': typeof WorkspaceModeracaoIndexRoute
   '/workspace/noticias/': typeof WorkspaceNoticiasIndexRoute
@@ -4597,6 +4748,7 @@ export interface FileRoutesById {
   '/workspace/pacotes/': typeof WorkspacePacotesIndexRoute
   '/workspace/pdv/': typeof WorkspacePdvIndexRoute
   '/workspace/pedidos/': typeof WorkspacePedidosIndexRoute
+  '/workspace/projetos/': typeof WorkspaceProjetosIndexRoute
   '/workspace/rh/': typeof WorkspaceRhIndexRoute
   '/workspace/squads/': typeof WorkspaceSquadsIndexRoute
   '/workspace/turismo/': typeof WorkspaceTurismoIndexRoute
@@ -4611,6 +4763,7 @@ export interface FileRoutesById {
   '/_store/turismo/aluguel-carros/$id': typeof StoreTurismoAluguelCarrosIdRoute
   '/_store/turismo/destinos/$slug': typeof StoreTurismoDestinosSlugRoute
   '/_store/turismo/hoteis/$slug': typeof StoreTurismoHoteisSlugRoute
+  '/_store/turismo/lugares/$slug': typeof StoreTurismoLugaresSlugRoute
   '/admin-master/seguranca/certificados/$id': typeof AdminMasterSegurancaCertificadosIdRoute
   '/api/ai/jobs/process': typeof ApiAiJobsProcessRoute
   '/api/auth/ads/callback': typeof ApiAuthAdsCallbackRoute
@@ -4618,6 +4771,11 @@ export interface FileRoutesById {
   '/api/auth/linkedin/callback': typeof ApiAuthLinkedinCallbackRoute
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
+  '/api/mcp/admin/v1': typeof ApiMcpAdminV1Route
+  '/api/mcp/v1/chatgpt': typeof ApiMcpV1ChatgptRoute
+  '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
+  '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
+  '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -4671,6 +4829,7 @@ export interface FileRoutesById {
   '/api/webhooks/whatsapp/evolution/$instance': typeof ApiWebhooksWhatsappEvolutionInstanceRoute
   '/api/webhooks/whatsapp/wasender/$instance': typeof ApiWebhooksWhatsappWasenderInstanceRoute
   '/workspace/turismo/grupos/$id/embarque': typeof WorkspaceTurismoGruposIdEmbarqueRoute
+  '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -4689,6 +4848,7 @@ export interface FileRouteTypes {
     | '/status'
     | '/waesynews'
     | '/workspace'
+    | '/.well-known/oauth-authorization-server'
     | '/about'
     | '/acougue'
     | '/afiliados'
@@ -4798,6 +4958,7 @@ export interface FileRouteTypes {
     | '/auth/portal-selector'
     | '/c/$storeSlug'
     | '/g/$slug'
+    | '/oauth/consent'
     | '/onboarding/empresa'
     | '/reclamar/novo'
     | '/verificar/$serial'
@@ -4813,6 +4974,7 @@ export interface FileRouteTypes {
     | '/workspace/extensoes'
     | '/workspace/licitacoes'
     | '/workspace/match-time'
+    | '/workspace/metricas'
     | '/workspace/mining'
     | '/workspace/notificacoes'
     | '/workspace/qualidade'
@@ -4912,6 +5074,7 @@ export interface FileRouteTypes {
     | '/api/ai/transcribe'
     | '/api/auth/callback'
     | '/api/auth/confirm'
+    | '/api/cron/affiliate-maturity'
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
@@ -4939,6 +5102,7 @@ export interface FileRouteTypes {
     | '/m/consent/$leadId'
     | '/m/excursao/$token'
     | '/m/lead/$leadId'
+    | '/oauth/mcp/authorize'
     | '/portal/subpainel/$token'
     | '/verify/document/$code'
     | '/viajante/viagem/$id'
@@ -4998,6 +5162,7 @@ export interface FileRouteTypes {
     | '/workspace/logistica/faturas'
     | '/workspace/logistica/pudo'
     | '/workspace/logistica/tabelas'
+    | '/workspace/lojas/$locationId'
     | '/workspace/marketing/afiliados'
     | '/workspace/marketing/anuncios'
     | '/workspace/marketing/banners'
@@ -5039,6 +5204,7 @@ export interface FileRouteTypes {
     | '/workspace/pedidos/gestor'
     | '/workspace/pedidos/tempo-preparo'
     | '/workspace/pedidos/trocas'
+    | '/workspace/projetos/$projectId'
     | '/workspace/relatorios/gastronomia'
     | '/workspace/relatorios/metas'
     | '/workspace/rh/compliance'
@@ -5061,6 +5227,7 @@ export interface FileRouteTypes {
     | '/workspace/turismo/reacomodacao'
     | '/workspace/turismo/vistos'
     | '/workspace/whatsapp/automacoes'
+    | '/.well-known/oauth-protected-resource/'
     | '/agendar/'
     | '/classificados/'
     | '/comunidades/'
@@ -5092,6 +5259,7 @@ export interface FileRouteTypes {
     | '/workspace/estudio/'
     | '/workspace/eventos/'
     | '/workspace/financeiro/'
+    | '/workspace/franquia/'
     | '/workspace/lojas/'
     | '/workspace/moderacao/'
     | '/workspace/noticias/'
@@ -5101,6 +5269,7 @@ export interface FileRouteTypes {
     | '/workspace/pacotes/'
     | '/workspace/pdv/'
     | '/workspace/pedidos/'
+    | '/workspace/projetos/'
     | '/workspace/rh/'
     | '/workspace/squads/'
     | '/workspace/turismo/'
@@ -5115,6 +5284,7 @@ export interface FileRouteTypes {
     | '/turismo/aluguel-carros/$id'
     | '/turismo/destinos/$slug'
     | '/turismo/hoteis/$slug'
+    | '/turismo/lugares/$slug'
     | '/admin-master/seguranca/certificados/$id'
     | '/api/ai/jobs/process'
     | '/api/auth/ads/callback'
@@ -5122,6 +5292,11 @@ export interface FileRouteTypes {
     | '/api/auth/linkedin/callback'
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
+    | '/api/mcp/admin/v1'
+    | '/api/mcp/v1/chatgpt'
+    | '/api/oauth/mcp/metadata'
+    | '/api/oauth/mcp/register'
+    | '/api/oauth/mcp/token'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -5175,6 +5350,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/whatsapp/evolution/$instance'
     | '/api/webhooks/whatsapp/wasender/$instance'
     | '/workspace/turismo/grupos/$id/embarque'
+    | '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/home'
@@ -5188,6 +5364,7 @@ export interface FileRouteTypes {
     | '/sitemap.xml'
     | '/status'
     | '/waesynews'
+    | '/.well-known/oauth-authorization-server'
     | '/about'
     | '/acougue'
     | '/afiliados'
@@ -5292,6 +5469,7 @@ export interface FileRouteTypes {
     | '/auth/portal-selector'
     | '/c/$storeSlug'
     | '/g/$slug'
+    | '/oauth/consent'
     | '/onboarding/empresa'
     | '/reclamar/novo'
     | '/verificar/$serial'
@@ -5307,6 +5485,7 @@ export interface FileRouteTypes {
     | '/workspace/extensoes'
     | '/workspace/licitacoes'
     | '/workspace/match-time'
+    | '/workspace/metricas'
     | '/workspace/mining'
     | '/workspace/notificacoes'
     | '/workspace/qualidade'
@@ -5406,6 +5585,7 @@ export interface FileRouteTypes {
     | '/api/ai/transcribe'
     | '/api/auth/callback'
     | '/api/auth/confirm'
+    | '/api/cron/affiliate-maturity'
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
@@ -5433,6 +5613,7 @@ export interface FileRouteTypes {
     | '/m/consent/$leadId'
     | '/m/excursao/$token'
     | '/m/lead/$leadId'
+    | '/oauth/mcp/authorize'
     | '/portal/subpainel/$token'
     | '/verify/document/$code'
     | '/viajante/viagem/$id'
@@ -5491,6 +5672,7 @@ export interface FileRouteTypes {
     | '/workspace/logistica/faturas'
     | '/workspace/logistica/pudo'
     | '/workspace/logistica/tabelas'
+    | '/workspace/lojas/$locationId'
     | '/workspace/marketing/afiliados'
     | '/workspace/marketing/anuncios'
     | '/workspace/marketing/banners'
@@ -5532,6 +5714,7 @@ export interface FileRouteTypes {
     | '/workspace/pedidos/gestor'
     | '/workspace/pedidos/tempo-preparo'
     | '/workspace/pedidos/trocas'
+    | '/workspace/projetos/$projectId'
     | '/workspace/relatorios/gastronomia'
     | '/workspace/relatorios/metas'
     | '/workspace/rh/compliance'
@@ -5554,6 +5737,7 @@ export interface FileRouteTypes {
     | '/workspace/turismo/reacomodacao'
     | '/workspace/turismo/vistos'
     | '/workspace/whatsapp/automacoes'
+    | '/.well-known/oauth-protected-resource'
     | '/agendar'
     | '/classificados'
     | '/comunidades'
@@ -5585,6 +5769,7 @@ export interface FileRouteTypes {
     | '/workspace/estudio'
     | '/workspace/eventos'
     | '/workspace/financeiro'
+    | '/workspace/franquia'
     | '/workspace/lojas'
     | '/workspace/moderacao'
     | '/workspace/noticias'
@@ -5594,6 +5779,7 @@ export interface FileRouteTypes {
     | '/workspace/pacotes'
     | '/workspace/pdv'
     | '/workspace/pedidos'
+    | '/workspace/projetos'
     | '/workspace/rh'
     | '/workspace/squads'
     | '/workspace/turismo'
@@ -5608,6 +5794,7 @@ export interface FileRouteTypes {
     | '/turismo/aluguel-carros/$id'
     | '/turismo/destinos/$slug'
     | '/turismo/hoteis/$slug'
+    | '/turismo/lugares/$slug'
     | '/admin-master/seguranca/certificados/$id'
     | '/api/ai/jobs/process'
     | '/api/auth/ads/callback'
@@ -5615,6 +5802,11 @@ export interface FileRouteTypes {
     | '/api/auth/linkedin/callback'
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
+    | '/api/mcp/admin/v1'
+    | '/api/mcp/v1/chatgpt'
+    | '/api/oauth/mcp/metadata'
+    | '/api/oauth/mcp/register'
+    | '/api/oauth/mcp/token'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -5668,6 +5860,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/whatsapp/evolution/$instance'
     | '/api/webhooks/whatsapp/wasender/$instance'
     | '/workspace/turismo/grupos/$id/embarque'
+    | '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
   id:
     | '__root__'
     | '/_store'
@@ -5684,6 +5877,7 @@ export interface FileRouteTypes {
     | '/status'
     | '/waesynews'
     | '/workspace'
+    | '/.well-known/oauth-authorization-server'
     | '/_store/about'
     | '/_store/acougue'
     | '/_store/afiliados'
@@ -5793,6 +5987,7 @@ export interface FileRouteTypes {
     | '/auth/portal-selector'
     | '/c/$storeSlug'
     | '/g/$slug'
+    | '/oauth/consent'
     | '/onboarding/empresa'
     | '/reclamar/novo'
     | '/verificar/$serial'
@@ -5808,6 +6003,7 @@ export interface FileRouteTypes {
     | '/workspace/extensoes'
     | '/workspace/licitacoes'
     | '/workspace/match-time'
+    | '/workspace/metricas'
     | '/workspace/mining'
     | '/workspace/notificacoes'
     | '/workspace/qualidade'
@@ -5908,6 +6104,7 @@ export interface FileRouteTypes {
     | '/api/ai/transcribe'
     | '/api/auth/callback'
     | '/api/auth/confirm'
+    | '/api/cron/affiliate-maturity'
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
@@ -5935,6 +6132,7 @@ export interface FileRouteTypes {
     | '/m/consent/$leadId'
     | '/m/excursao/$token'
     | '/m/lead/$leadId'
+    | '/oauth/mcp/authorize'
     | '/portal/subpainel/$token'
     | '/verify/document/$code'
     | '/viajante/viagem/$id'
@@ -5994,6 +6192,7 @@ export interface FileRouteTypes {
     | '/workspace/logistica/faturas'
     | '/workspace/logistica/pudo'
     | '/workspace/logistica/tabelas'
+    | '/workspace/lojas/$locationId'
     | '/workspace/marketing/afiliados'
     | '/workspace/marketing/anuncios'
     | '/workspace/marketing/banners'
@@ -6035,6 +6234,7 @@ export interface FileRouteTypes {
     | '/workspace/pedidos/gestor'
     | '/workspace/pedidos/tempo-preparo'
     | '/workspace/pedidos/trocas'
+    | '/workspace/projetos/$projectId'
     | '/workspace/relatorios/gastronomia'
     | '/workspace/relatorios/metas'
     | '/workspace/rh/compliance'
@@ -6057,6 +6257,7 @@ export interface FileRouteTypes {
     | '/workspace/turismo/reacomodacao'
     | '/workspace/turismo/vistos'
     | '/workspace/whatsapp/automacoes'
+    | '/.well-known/oauth-protected-resource/'
     | '/_store/agendar/'
     | '/_store/classificados/'
     | '/_store/comunidades/'
@@ -6088,6 +6289,7 @@ export interface FileRouteTypes {
     | '/workspace/estudio/'
     | '/workspace/eventos/'
     | '/workspace/financeiro/'
+    | '/workspace/franquia/'
     | '/workspace/lojas/'
     | '/workspace/moderacao/'
     | '/workspace/noticias/'
@@ -6097,6 +6299,7 @@ export interface FileRouteTypes {
     | '/workspace/pacotes/'
     | '/workspace/pdv/'
     | '/workspace/pedidos/'
+    | '/workspace/projetos/'
     | '/workspace/rh/'
     | '/workspace/squads/'
     | '/workspace/turismo/'
@@ -6111,6 +6314,7 @@ export interface FileRouteTypes {
     | '/_store/turismo/aluguel-carros/$id'
     | '/_store/turismo/destinos/$slug'
     | '/_store/turismo/hoteis/$slug'
+    | '/_store/turismo/lugares/$slug'
     | '/admin-master/seguranca/certificados/$id'
     | '/api/ai/jobs/process'
     | '/api/auth/ads/callback'
@@ -6118,6 +6322,11 @@ export interface FileRouteTypes {
     | '/api/auth/linkedin/callback'
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
+    | '/api/mcp/admin/v1'
+    | '/api/mcp/v1/chatgpt'
+    | '/api/oauth/mcp/metadata'
+    | '/api/oauth/mcp/register'
+    | '/api/oauth/mcp/token'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -6171,6 +6380,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/whatsapp/evolution/$instance'
     | '/api/webhooks/whatsapp/wasender/$instance'
     | '/workspace/turismo/grupos/$id/embarque'
+    | '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -6188,6 +6398,7 @@ export interface RootRouteChildren {
   StatusRoute: typeof StatusRoute
   WaesynewsRoute: typeof WaesynewsRoute
   WorkspaceRoute: typeof WorkspaceRouteWithChildren
+  DotwellKnownOauthAuthorizationServerRoute: typeof DotwellKnownOauthAuthorizationServerRoute
   ApiOpenapiDotjsonRoute: typeof ApiOpenapiDotjsonRoute
   ApiSecurityTelemetryRoute: typeof ApiSecurityTelemetryRoute
   ApiWebmcpDotjsonRoute: typeof ApiWebmcpDotjsonRoute
@@ -6197,6 +6408,7 @@ export interface RootRouteChildren {
   AuthPortalSelectorRoute: typeof AuthPortalSelectorRoute
   CStoreSlugRoute: typeof CStoreSlugRoute
   GSlugRoute: typeof GSlugRoute
+  OauthConsentRoute: typeof OauthConsentRoute
   OnboardingEmpresaRoute: typeof OnboardingEmpresaRoute
   ReclamarNovoRoute: typeof ReclamarNovoRoute
   VerificarSerialRoute: typeof VerificarSerialRoute
@@ -6206,6 +6418,7 @@ export interface RootRouteChildren {
   ApiAiTranscribeRoute: typeof ApiAiTranscribeRoute
   ApiAuthCallbackRoute: typeof ApiAuthCallbackRoute
   ApiAuthConfirmRoute: typeof ApiAuthConfirmRoute
+  ApiCronAffiliateMaturityRoute: typeof ApiCronAffiliateMaturityRoute
   ApiCronAiJobsRoute: typeof ApiCronAiJobsRoute
   ApiCronAiScheduledTasksRoute: typeof ApiCronAiScheduledTasksRoute
   ApiCronAiTasksRoute: typeof ApiCronAiTasksRoute
@@ -6233,15 +6446,22 @@ export interface RootRouteChildren {
   MConsentLeadIdRoute: typeof MConsentLeadIdRoute
   MExcursaoTokenRoute: typeof MExcursaoTokenRoute
   MLeadLeadIdRoute: typeof MLeadLeadIdRoute
+  OauthMcpAuthorizeRoute: typeof OauthMcpAuthorizeRoute
   PortalSubpainelTokenRoute: typeof PortalSubpainelTokenRoute
   VerifyDocumentCodeRoute: typeof VerifyDocumentCodeRoute
   ViajanteViagemIdRoute: typeof ViajanteViagemIdRoute
+  DotwellKnownOauthProtectedResourceIndexRoute: typeof DotwellKnownOauthProtectedResourceIndexRoute
   ApiAiJobsProcessRoute: typeof ApiAiJobsProcessRoute
   ApiAuthAdsCallbackRoute: typeof ApiAuthAdsCallbackRoute
   ApiAuthGovbrCallbackRoute: typeof ApiAuthGovbrCallbackRoute
   ApiAuthLinkedinCallbackRoute: typeof ApiAuthLinkedinCallbackRoute
   ApiAuthMarketplaceCallbackRoute: typeof ApiAuthMarketplaceCallbackRoute
   ApiAuthMcpCallbackRoute: typeof ApiAuthMcpCallbackRoute
+  ApiMcpAdminV1Route: typeof ApiMcpAdminV1Route
+  ApiMcpV1ChatgptRoute: typeof ApiMcpV1ChatgptRoute
+  ApiOauthMcpMetadataRoute: typeof ApiOauthMcpMetadataRoute
+  ApiOauthMcpRegisterRoute: typeof ApiOauthMcpRegisterRoute
+  ApiOauthMcpTokenRoute: typeof ApiOauthMcpTokenRoute
   ApiV1ExtensionsDownloadRoute: typeof ApiV1ExtensionsDownloadRoute
   ApiV1IngestInfotravelQuotesRoute: typeof ApiV1IngestInfotravelQuotesRoute
   ApiV1IngestInfotravelReservationsRoute: typeof ApiV1IngestInfotravelReservationsRoute
@@ -6250,6 +6470,7 @@ export interface RootRouteChildren {
   ApiV1PublicDiscoveryRoute: typeof ApiV1PublicDiscoveryRoute
   WorkspacePedidosIdReciboRoute: typeof WorkspacePedidosIdReciboRoute
   ApiMcpV1ToolsCallRoute: typeof ApiMcpV1ToolsCallRoute
+  DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute: typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -6350,6 +6571,13 @@ declare module '@tanstack/react-router' {
       path: '/workspace'
       fullPath: '/workspace'
       preLoaderRoute: typeof WorkspaceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/oauth-authorization-server': {
+      id: '/.well-known/oauth-authorization-server'
+      path: '/.well-known/oauth-authorization-server'
+      fullPath: '/.well-known/oauth-authorization-server'
+      preLoaderRoute: typeof DotwellKnownOauthAuthorizationServerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_store/': {
@@ -7129,6 +7357,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/oauth/consent': {
+      id: '/oauth/consent'
+      path: '/oauth/consent'
+      fullPath: '/oauth/consent'
+      preLoaderRoute: typeof OauthConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/onboarding/empresa': {
       id: '/onboarding/empresa'
       path: '/onboarding/empresa'
@@ -7241,6 +7476,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceMatchTimeRouteImport
       parentRoute: typeof WorkspaceRoute
     }
+    '/workspace/metricas': {
+      id: '/workspace/metricas'
+      path: '/metricas'
+      fullPath: '/workspace/metricas'
+      preLoaderRoute: typeof WorkspaceMetricasRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
     '/workspace/mining': {
       id: '/workspace/mining'
       path: '/mining'
@@ -7324,6 +7566,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/workspace/viabilidade'
       preLoaderRoute: typeof WorkspaceViabilidadeRouteImport
       parentRoute: typeof WorkspaceRoute
+    }
+    '/.well-known/oauth-protected-resource/': {
+      id: '/.well-known/oauth-protected-resource/'
+      path: '/.well-known/oauth-protected-resource'
+      fullPath: '/.well-known/oauth-protected-resource/'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_store/aeroporto/$iata': {
       id: '/_store/aeroporto/$iata'
@@ -8018,6 +8267,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthConfirmRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cron/affiliate-maturity': {
+      id: '/api/cron/affiliate-maturity'
+      path: '/api/cron/affiliate-maturity'
+      fullPath: '/api/cron/affiliate-maturity'
+      preLoaderRoute: typeof ApiCronAffiliateMaturityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/cron/ai-jobs': {
       id: '/api/cron/ai-jobs'
       path: '/api/cron/ai-jobs'
@@ -8205,6 +8461,13 @@ declare module '@tanstack/react-router' {
       path: '/m/lead/$leadId'
       fullPath: '/m/lead/$leadId'
       preLoaderRoute: typeof MLeadLeadIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/mcp/authorize': {
+      id: '/oauth/mcp/authorize'
+      path: '/oauth/mcp/authorize'
+      fullPath: '/oauth/mcp/authorize'
+      preLoaderRoute: typeof OauthMcpAuthorizeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/portal/subpainel/$token': {
@@ -8697,6 +8960,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceFiscalNfeRouteImport
       parentRoute: typeof WorkspaceRoute
     }
+    '/workspace/franquia/': {
+      id: '/workspace/franquia/'
+      path: '/franquia'
+      fullPath: '/workspace/franquia/'
+      preLoaderRoute: typeof WorkspaceFranquiaIndexRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
     '/workspace/imoveis/manutencoes': {
       id: '/workspace/imoveis/manutencoes'
       path: '/imoveis/manutencoes'
@@ -8744,6 +9014,13 @@ declare module '@tanstack/react-router' {
       path: '/lojas'
       fullPath: '/workspace/lojas/'
       preLoaderRoute: typeof WorkspaceLojasIndexRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
+    '/workspace/lojas/$locationId': {
+      id: '/workspace/lojas/$locationId'
+      path: '/lojas/$locationId'
+      fullPath: '/workspace/lojas/$locationId'
+      preLoaderRoute: typeof WorkspaceLojasLocationIdRouteImport
       parentRoute: typeof WorkspaceRoute
     }
     '/workspace/marketing/afiliados': {
@@ -9089,6 +9366,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspacePedidosTrocasRouteImport
       parentRoute: typeof WorkspaceRoute
     }
+    '/workspace/projetos/': {
+      id: '/workspace/projetos/'
+      path: '/projetos'
+      fullPath: '/workspace/projetos/'
+      preLoaderRoute: typeof WorkspaceProjetosIndexRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
+    '/workspace/projetos/$projectId': {
+      id: '/workspace/projetos/$projectId'
+      path: '/projetos/$projectId'
+      fullPath: '/workspace/projetos/$projectId'
+      preLoaderRoute: typeof WorkspaceProjetosProjectIdRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
     '/workspace/relatorios/gastronomia': {
       id: '/workspace/relatorios/gastronomia'
       path: '/gastronomia'
@@ -9362,6 +9653,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StoreTurismoHoteisSlugRouteImport
       parentRoute: typeof StoreTurismoRoute
     }
+    '/_store/turismo/lugares/$slug': {
+      id: '/_store/turismo/lugares/$slug'
+      path: '/lugares/$slug'
+      fullPath: '/turismo/lugares/$slug'
+      preLoaderRoute: typeof StoreTurismoLugaresSlugRouteImport
+      parentRoute: typeof StoreTurismoRoute
+    }
     '/admin-master/seguranca/certificados/$id': {
       id: '/admin-master/seguranca/certificados/$id'
       path: '/$id'
@@ -9409,6 +9707,41 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/mcp/callback'
       fullPath: '/api/auth/mcp/callback'
       preLoaderRoute: typeof ApiAuthMcpCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp/admin/v1': {
+      id: '/api/mcp/admin/v1'
+      path: '/api/mcp/admin/v1'
+      fullPath: '/api/mcp/admin/v1'
+      preLoaderRoute: typeof ApiMcpAdminV1RouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp/v1/chatgpt': {
+      id: '/api/mcp/v1/chatgpt'
+      path: '/api/mcp/v1/chatgpt'
+      fullPath: '/api/mcp/v1/chatgpt'
+      preLoaderRoute: typeof ApiMcpV1ChatgptRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/oauth/mcp/metadata': {
+      id: '/api/oauth/mcp/metadata'
+      path: '/api/oauth/mcp/metadata'
+      fullPath: '/api/oauth/mcp/metadata'
+      preLoaderRoute: typeof ApiOauthMcpMetadataRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/oauth/mcp/register': {
+      id: '/api/oauth/mcp/register'
+      path: '/api/oauth/mcp/register'
+      fullPath: '/api/oauth/mcp/register'
+      preLoaderRoute: typeof ApiOauthMcpRegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/oauth/mcp/token': {
+      id: '/api/oauth/mcp/token'
+      path: '/api/oauth/mcp/token'
+      fullPath: '/api/oauth/mcp/token'
+      preLoaderRoute: typeof ApiOauthMcpTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/v1/extensions/download': {
@@ -9761,6 +10094,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WorkspaceTurismoGruposIdEmbarqueRouteImport
       parentRoute: typeof WorkspaceTurismoGruposIdRoute
     }
+    '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': {
+      id: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
+      path: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
+      fullPath: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -9932,6 +10272,7 @@ interface StoreTurismoRouteChildren {
   StoreTurismoAluguelCarrosIdRoute: typeof StoreTurismoAluguelCarrosIdRoute
   StoreTurismoDestinosSlugRoute: typeof StoreTurismoDestinosSlugRoute
   StoreTurismoHoteisSlugRoute: typeof StoreTurismoHoteisSlugRoute
+  StoreTurismoLugaresSlugRoute: typeof StoreTurismoLugaresSlugRoute
 }
 
 const StoreTurismoRouteChildren: StoreTurismoRouteChildren = {
@@ -9940,6 +10281,7 @@ const StoreTurismoRouteChildren: StoreTurismoRouteChildren = {
   StoreTurismoAluguelCarrosIdRoute: StoreTurismoAluguelCarrosIdRoute,
   StoreTurismoDestinosSlugRoute: StoreTurismoDestinosSlugRoute,
   StoreTurismoHoteisSlugRoute: StoreTurismoHoteisSlugRoute,
+  StoreTurismoLugaresSlugRoute: StoreTurismoLugaresSlugRoute,
 }
 
 const StoreTurismoRouteWithChildren = StoreTurismoRoute._addFileChildren(
@@ -10437,6 +10779,7 @@ interface WorkspaceRouteChildren {
   WorkspaceExtensoesRoute: typeof WorkspaceExtensoesRoute
   WorkspaceLicitacoesRoute: typeof WorkspaceLicitacoesRoute
   WorkspaceMatchTimeRoute: typeof WorkspaceMatchTimeRoute
+  WorkspaceMetricasRoute: typeof WorkspaceMetricasRoute
   WorkspaceMiningRoute: typeof WorkspaceMiningRoute
   WorkspaceNotificacoesRoute: typeof WorkspaceNotificacoesRoute
   WorkspaceQualidadeRoute: typeof WorkspaceQualidadeRoute
@@ -10506,6 +10849,7 @@ interface WorkspaceRouteChildren {
   WorkspaceLogisticaFaturasRoute: typeof WorkspaceLogisticaFaturasRoute
   WorkspaceLogisticaPudoRoute: typeof WorkspaceLogisticaPudoRoute
   WorkspaceLogisticaTabelasRoute: typeof WorkspaceLogisticaTabelasRoute
+  WorkspaceLojasLocationIdRoute: typeof WorkspaceLojasLocationIdRoute
   WorkspaceMarketingAfiliadosRoute: typeof WorkspaceMarketingAfiliadosRoute
   WorkspaceMarketingAnunciosRoute: typeof WorkspaceMarketingAnunciosRouteWithChildren
   WorkspaceMarketingBannersRoute: typeof WorkspaceMarketingBannersRoute
@@ -10547,6 +10891,7 @@ interface WorkspaceRouteChildren {
   WorkspacePedidosGestorRoute: typeof WorkspacePedidosGestorRoute
   WorkspacePedidosTempoPreparoRoute: typeof WorkspacePedidosTempoPreparoRoute
   WorkspacePedidosTrocasRoute: typeof WorkspacePedidosTrocasRoute
+  WorkspaceProjetosProjectIdRoute: typeof WorkspaceProjetosProjectIdRoute
   WorkspaceRhComplianceRoute: typeof WorkspaceRhComplianceRoute
   WorkspaceRhFolhaRoute: typeof WorkspaceRhFolhaRoute
   WorkspaceRhPontoRoute: typeof WorkspaceRhPontoRoute
@@ -10584,6 +10929,7 @@ interface WorkspaceRouteChildren {
   WorkspaceEstudioIndexRoute: typeof WorkspaceEstudioIndexRoute
   WorkspaceEventosIndexRoute: typeof WorkspaceEventosIndexRoute
   WorkspaceFinanceiroIndexRoute: typeof WorkspaceFinanceiroIndexRoute
+  WorkspaceFranquiaIndexRoute: typeof WorkspaceFranquiaIndexRoute
   WorkspaceLojasIndexRoute: typeof WorkspaceLojasIndexRoute
   WorkspaceModeracaoIndexRoute: typeof WorkspaceModeracaoIndexRoute
   WorkspaceNoticiasIndexRoute: typeof WorkspaceNoticiasIndexRoute
@@ -10593,6 +10939,7 @@ interface WorkspaceRouteChildren {
   WorkspacePacotesIndexRoute: typeof WorkspacePacotesIndexRoute
   WorkspacePdvIndexRoute: typeof WorkspacePdvIndexRoute
   WorkspacePedidosIndexRoute: typeof WorkspacePedidosIndexRoute
+  WorkspaceProjetosIndexRoute: typeof WorkspaceProjetosIndexRoute
   WorkspaceRhIndexRoute: typeof WorkspaceRhIndexRoute
   WorkspaceTurismoIndexRoute: typeof WorkspaceTurismoIndexRoute
   WorkspaceBuilderDocumentIdEditorRoute: typeof WorkspaceBuilderDocumentIdEditorRoute
@@ -10638,6 +10985,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceExtensoesRoute: WorkspaceExtensoesRoute,
   WorkspaceLicitacoesRoute: WorkspaceLicitacoesRoute,
   WorkspaceMatchTimeRoute: WorkspaceMatchTimeRoute,
+  WorkspaceMetricasRoute: WorkspaceMetricasRoute,
   WorkspaceMiningRoute: WorkspaceMiningRoute,
   WorkspaceNotificacoesRoute: WorkspaceNotificacoesRoute,
   WorkspaceQualidadeRoute: WorkspaceQualidadeRoute,
@@ -10713,6 +11061,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceLogisticaFaturasRoute: WorkspaceLogisticaFaturasRoute,
   WorkspaceLogisticaPudoRoute: WorkspaceLogisticaPudoRoute,
   WorkspaceLogisticaTabelasRoute: WorkspaceLogisticaTabelasRoute,
+  WorkspaceLojasLocationIdRoute: WorkspaceLojasLocationIdRoute,
   WorkspaceMarketingAfiliadosRoute: WorkspaceMarketingAfiliadosRoute,
   WorkspaceMarketingAnunciosRoute: WorkspaceMarketingAnunciosRouteWithChildren,
   WorkspaceMarketingBannersRoute: WorkspaceMarketingBannersRoute,
@@ -10754,6 +11103,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspacePedidosGestorRoute: WorkspacePedidosGestorRoute,
   WorkspacePedidosTempoPreparoRoute: WorkspacePedidosTempoPreparoRoute,
   WorkspacePedidosTrocasRoute: WorkspacePedidosTrocasRoute,
+  WorkspaceProjetosProjectIdRoute: WorkspaceProjetosProjectIdRoute,
   WorkspaceRhComplianceRoute: WorkspaceRhComplianceRoute,
   WorkspaceRhFolhaRoute: WorkspaceRhFolhaRoute,
   WorkspaceRhPontoRoute: WorkspaceRhPontoRoute,
@@ -10791,6 +11141,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceEstudioIndexRoute: WorkspaceEstudioIndexRoute,
   WorkspaceEventosIndexRoute: WorkspaceEventosIndexRoute,
   WorkspaceFinanceiroIndexRoute: WorkspaceFinanceiroIndexRoute,
+  WorkspaceFranquiaIndexRoute: WorkspaceFranquiaIndexRoute,
   WorkspaceLojasIndexRoute: WorkspaceLojasIndexRoute,
   WorkspaceModeracaoIndexRoute: WorkspaceModeracaoIndexRoute,
   WorkspaceNoticiasIndexRoute: WorkspaceNoticiasIndexRoute,
@@ -10800,6 +11151,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspacePacotesIndexRoute: WorkspacePacotesIndexRoute,
   WorkspacePdvIndexRoute: WorkspacePdvIndexRoute,
   WorkspacePedidosIndexRoute: WorkspacePedidosIndexRoute,
+  WorkspaceProjetosIndexRoute: WorkspaceProjetosIndexRoute,
   WorkspaceRhIndexRoute: WorkspaceRhIndexRoute,
   WorkspaceTurismoIndexRoute: WorkspaceTurismoIndexRoute,
   WorkspaceBuilderDocumentIdEditorRoute: WorkspaceBuilderDocumentIdEditorRoute,
@@ -10871,6 +11223,8 @@ const rootRouteChildren: RootRouteChildren = {
   StatusRoute: StatusRoute,
   WaesynewsRoute: WaesynewsRoute,
   WorkspaceRoute: WorkspaceRouteWithChildren,
+  DotwellKnownOauthAuthorizationServerRoute:
+    DotwellKnownOauthAuthorizationServerRoute,
   ApiOpenapiDotjsonRoute: ApiOpenapiDotjsonRoute,
   ApiSecurityTelemetryRoute: ApiSecurityTelemetryRoute,
   ApiWebmcpDotjsonRoute: ApiWebmcpDotjsonRoute,
@@ -10880,6 +11234,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthPortalSelectorRoute: AuthPortalSelectorRoute,
   CStoreSlugRoute: CStoreSlugRoute,
   GSlugRoute: GSlugRoute,
+  OauthConsentRoute: OauthConsentRoute,
   OnboardingEmpresaRoute: OnboardingEmpresaRoute,
   ReclamarNovoRoute: ReclamarNovoRoute,
   VerificarSerialRoute: VerificarSerialRoute,
@@ -10889,6 +11244,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAiTranscribeRoute: ApiAiTranscribeRoute,
   ApiAuthCallbackRoute: ApiAuthCallbackRoute,
   ApiAuthConfirmRoute: ApiAuthConfirmRoute,
+  ApiCronAffiliateMaturityRoute: ApiCronAffiliateMaturityRoute,
   ApiCronAiJobsRoute: ApiCronAiJobsRoute,
   ApiCronAiScheduledTasksRoute: ApiCronAiScheduledTasksRoute,
   ApiCronAiTasksRoute: ApiCronAiTasksRoute,
@@ -10916,15 +11272,23 @@ const rootRouteChildren: RootRouteChildren = {
   MConsentLeadIdRoute: MConsentLeadIdRoute,
   MExcursaoTokenRoute: MExcursaoTokenRoute,
   MLeadLeadIdRoute: MLeadLeadIdRoute,
+  OauthMcpAuthorizeRoute: OauthMcpAuthorizeRoute,
   PortalSubpainelTokenRoute: PortalSubpainelTokenRoute,
   VerifyDocumentCodeRoute: VerifyDocumentCodeRoute,
   ViajanteViagemIdRoute: ViajanteViagemIdRoute,
+  DotwellKnownOauthProtectedResourceIndexRoute:
+    DotwellKnownOauthProtectedResourceIndexRoute,
   ApiAiJobsProcessRoute: ApiAiJobsProcessRoute,
   ApiAuthAdsCallbackRoute: ApiAuthAdsCallbackRoute,
   ApiAuthGovbrCallbackRoute: ApiAuthGovbrCallbackRoute,
   ApiAuthLinkedinCallbackRoute: ApiAuthLinkedinCallbackRoute,
   ApiAuthMarketplaceCallbackRoute: ApiAuthMarketplaceCallbackRoute,
   ApiAuthMcpCallbackRoute: ApiAuthMcpCallbackRoute,
+  ApiMcpAdminV1Route: ApiMcpAdminV1Route,
+  ApiMcpV1ChatgptRoute: ApiMcpV1ChatgptRoute,
+  ApiOauthMcpMetadataRoute: ApiOauthMcpMetadataRoute,
+  ApiOauthMcpRegisterRoute: ApiOauthMcpRegisterRoute,
+  ApiOauthMcpTokenRoute: ApiOauthMcpTokenRoute,
   ApiV1ExtensionsDownloadRoute: ApiV1ExtensionsDownloadRoute,
   ApiV1IngestInfotravelQuotesRoute: ApiV1IngestInfotravelQuotesRoute,
   ApiV1IngestInfotravelReservationsRoute:
@@ -10934,6 +11298,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1PublicDiscoveryRoute: ApiV1PublicDiscoveryRoute,
   WorkspacePedidosIdReciboRoute: WorkspacePedidosIdReciboRoute,
   ApiMcpV1ToolsCallRoute: ApiMcpV1ToolsCallRoute,
+  DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute:
+    DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

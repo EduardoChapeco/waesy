@@ -93,6 +93,7 @@ vi.mock("@/lib/supabase", () => ({
       from: () => ({
         upload: () => Promise.resolve({ error: null }),
         getPublicUrl: (p: string) => ({ data: { publicUrl: `https://cdn.waesy.test/${p}` } }),
+        createSignedUrl: (p: string) => Promise.resolve({ data: { signedUrl: `https://cdn.waesy.test/signed/${p}` }, error: null }),
       }),
     },
   }),
@@ -563,7 +564,7 @@ describe("Waesy Copilot Nível Manus — VFS, Compute, Steel CDP, Subagentes Par
   });
 
   it("6. Contratos UI & Bundle Budget Guard: componentes novos <= 250 linhas, kebab-case, sem Sparkles e no SSR shim", () => {
-    const planBarPath = path.resolve(process.cwd(), "src/components/chat/manus-execution-plan-bar.tsx");
+    const planBarPath = path.resolve(process.cwd(), "src/components/chat/copilot-execution-plan-bar.tsx");
     const sandboxPath = path.resolve(process.cwd(), "src/components/chat/artifacts/artifact-code-sandbox.tsx");
     const vitePath = path.resolve(process.cwd(), "vite.config.ts");
 

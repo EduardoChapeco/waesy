@@ -65,7 +65,35 @@ export function ProductPreviewPane({
   store,
 }: ProductPreviewPaneProps) {
   const [viewport, setViewport] = React.useState<ProductPreviewPaneViewport>("compact");
+  const [modalViewport, setModalViewport] = React.useState<ProductPreviewPaneViewport>("expanded");
   const [isFullscreenPreview, setIsFullscreenPreview] = React.useState(false);
+  const previewContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = React.useState<number>(390);
+
+  React.useEffect(() => {
+    const el = previewContainerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver((entries) => {
+      const next = entries[0]?.contentRect?.width;
+      if (typeof next === "number" && next > 0) {
+        setContainerWidth(Math.round(next));
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Impede que o preview lateral estreito (< 720px) ative layout desktop lg:grid-cols-12 quebrado
+  const inlineEffectiveViewport: ProductPreviewPaneViewport =
+    viewport === "expanded" && containerWidth < 900
+      ? containerWidth >= 680
+        ? "medium"
+        : "compact"
+      : viewport === "medium" && containerWidth < 620
+      ? "compact"
+      : viewport;
+  const isInlineClamped = inlineEffectiveViewport !== viewport;
+
   const effectiveImages = React.useMemo(() => Array.isArray(images) ? images.filter(Boolean) : [], [images]);
   const isUsingVariantImage = false;
 
@@ -172,7 +200,10 @@ export function ProductPreviewPane({
           {isTravelPackageMode && (
             <button
               type="button"
-              onClick={() => setIsFullscreenPreview(true)}
+              onClick={() => {
+                setModalViewport(viewport === "compact" ? "expanded" : viewport);
+                setIsFullscreenPreview(true);
+              }}
               className="flex items-center gap-1 px-3 min-h-11 sm:min-h-8 rounded-md transition-colors cursor-pointer text-xs text-primary hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               title="Abrir prévia em tela cheia"
             >
@@ -184,7 +215,30 @@ export function ProductPreviewPane({
       </div>
 
       {/* Área da Prévia Adaptativa (R38 / R39) */}
-      <div className={cn("transition-colors duration-200 bg-background/50", viewportContainerClasses[viewport])}>
+      <div
+        ref={previewContainerRef}
+        className={cn(
+          "transition-colors duration-200 bg-background/50 min-w-0 overflow-hidden",
+          viewportContainerClasses[inlineEffectiveViewport],
+        )}
+      >
+        {isTravelPackageMode && isInlineClamped && (
+          <div className="px-3 py-2 bg-muted/60 border-b border-border flex items-center justify-between gap-2 text-xs">
+            <span className="text-muted-foreground truncate">
+              Coluna lateral estreita: prévia ajustada ao espaço disponível.
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setModalViewport(viewport);
+                setIsFullscreenPreview(true);
+              }}
+              className="text-primary font-semibold hover:underline shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm px-1"
+            >
+              Ampliar ({viewport === "expanded" ? "1280px" : "768px"})
+            </button>
+          </div>
+        )}
         {isTravelPackageMode ? (
           <div className="overflow-y-auto no-scrollbar max-h-screen">
             <TravelPackageDetailView
@@ -197,7 +251,7 @@ export function ProductPreviewPane({
               storeName={store?.name}
               storePhone={store?.phone || store?.settings?.whatsapp}
               isInteractivePreview={true}
-              previewViewport={viewport}
+              previewViewport={inlineEffectiveViewport}
             />
           </div>
         ) : (
@@ -341,26 +395,83 @@ export function ProductPreviewPane({
 
       {isTravelPackageMode && (
         <Dialog open={isFullscreenPreview} onOpenChange={setIsFullscreenPreview}>
-          <DialogContent className="max-w-6xl w-full max-h-dvh overflow-y-auto pt-safe-modal p-0">
-            <DialogHeader className="px-4 py-3 border-b border-border bg-muted/40">
-              <DialogTitle className="text-sm font-bold flex items-center gap-2">
-                <Eye className="size-4 text-primary" />
-                <span>Prévia Ampliada do Pacote — {formValues.title || travelData.destination?.name || "Pacote"}</span>
+          <DialogContent size="screen" className="flex flex-col p-0 bg-background overflow-hidden">
+            <DialogHeader className="px-4 py-3 pr-16 border-b border-border bg-muted/40 flex-row items-center justify-between gap-3 space-y-0 mb-0 shrink-0">
+              <DialogTitle className="text-sm font-bold flex items-center gap-2 min-w-0">
+                <Eye className="size-4 text-primary shrink-0" />
+                <span className="truncate">
+                  Prévia Ampliada — {formValues.title || travelData.destination?.name || "Pacote"}
+                </span>
               </DialogTitle>
+              <div className="flex items-center bg-muted p-1 rounded-lg text-xs font-semibold shrink-0 gap-1">
+                <button
+                  type="button"
+                  onClick={() => setModalViewport("compact")}
+                  className={cn(
+                    "flex items-center gap-1 px-3 h-11 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    modalViewport === "compact"
+                      ? "bg-card text-foreground font-bold"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                  title="Visualização Celular (390px)"
+                >
+                  <Smartphone className="size-4" />
+                  <span className="hidden sm:inline">390px</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalViewport("medium")}
+                  className={cn(
+                    "flex items-center gap-1 px-3 h-11 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    modalViewport === "medium"
+                      ? "bg-card text-foreground font-bold"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                  title="Visualização Tablet (768px)"
+                >
+                  <Tablet className="size-4" />
+                  <span className="hidden sm:inline">768px</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalViewport("expanded")}
+                  className={cn(
+                    "flex items-center gap-1 px-3 h-11 rounded-md transition-colors cursor-pointer text-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    modalViewport === "expanded"
+                      ? "bg-card text-foreground font-bold"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                  title="Visualização Desktop (1280px)"
+                >
+                  <Monitor className="size-4" />
+                  <span className="hidden sm:inline">1280px</span>
+                </button>
+              </div>
             </DialogHeader>
-            <div className="p-2 sm:p-4 bg-background">
-              <TravelPackageDetailView
-                packageData={travelData}
-                productTitle={formValues.title || travelData.destination?.name || "Pacote de Viagem"}
-                priceCents={effectivePriceCents}
-                compareAtCents={formValues.compare_at_cents}
-                coverImageUrl={effectiveImages[0]}
-                mediaUrls={effectiveImages}
-                storeName={store?.name}
-                storePhone={store?.phone || store?.settings?.whatsapp}
-                isInteractivePreview={true}
-                previewViewport="expanded"
-              />
+            <div className="flex-1 min-h-0 overflow-y-auto bg-muted/20 p-2 sm:p-4">
+              <div
+                className={cn(
+                  "mx-auto w-full bg-background rounded-xl border border-border overflow-hidden",
+                  modalViewport === "compact"
+                    ? "max-w-sm"
+                    : modalViewport === "medium"
+                    ? "max-w-3xl"
+                    : "max-w-7xl",
+                )}
+              >
+                <TravelPackageDetailView
+                  packageData={travelData}
+                  productTitle={formValues.title || travelData.destination?.name || "Pacote de Viagem"}
+                  priceCents={effectivePriceCents}
+                  compareAtCents={formValues.compare_at_cents}
+                  coverImageUrl={effectiveImages[0]}
+                  mediaUrls={effectiveImages}
+                  storeName={store?.name}
+                  storePhone={store?.phone || store?.settings?.whatsapp}
+                  isInteractivePreview={true}
+                  previewViewport={modalViewport}
+                />
+              </div>
             </div>
           </DialogContent>
         </Dialog>

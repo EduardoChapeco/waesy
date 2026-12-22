@@ -9,6 +9,7 @@ import { Scale, Search, Plus, Radio, SlidersHorizontal, Building2, Calendar, Dol
 import { listMarketplaceDemands, sendJusProposal, listMyLawsuits, listLawsuitMonitors, deleteLawsuitMonitor, searchProcessByCNJ, getLawsuitAnalytics, toggleLawsuitMonitoring, toggleLawsuitFavorite, listLawsuitDeadlines, deleteLawsuitDeadline, getLawsuitDeadlinesDigest } from "@/services/jus.functions";
 import { toast } from "sonner";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import { ErrorState } from "@/components/state/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -292,7 +293,7 @@ function WorkspaceAdvocaciaPage() {
  return {
  label: "Protocolado",
  variant: "completed",
- className: "bg-emerald-500/10 text-emerald-600 border-emerald-500/30 font-semibold",
+ className: "bg-success/10 text-success border-success/30 font-semibold",
  };
  }
  const now = new Date().getTime();
@@ -312,7 +313,7 @@ function WorkspaceAdvocaciaPage() {
  label: `Fatal • ${diffHours}h restantes`,
  variant: "fatal",
  className:
- "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/40 font-semibold",
+ "bg-destructive/15 text-destructive border-destructive/40 font-semibold",
  };
  }
  if (diffHours <= 48) {
@@ -401,7 +402,7 @@ function WorkspaceAdvocaciaPage() {
        </Button>
        <Badge
          variant="outline"
-         className="border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400 gap-2 rounded-lg hidden sm:flex"
+         className="border-success/20 bg-success/10 px-3 py-2 text-xs font-bold text-success gap-2 rounded-lg hidden sm:flex"
        >
          <ShieldCheck className="size-4" />
          <span>OAB Verificada</span>
@@ -496,12 +497,12 @@ function WorkspaceAdvocaciaPage() {
    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
      <div className="p-4 rounded-2xl bg-card space-y-1">
        <div className="flex items-center justify-between">
-         <span className="text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 font-mono">
+         <span className="text-xs font-bold uppercase tracking-wider text-destructive font-mono">
            Fatais (&lt; 48h)
          </span>
-         <AlertTriangle className="size-4 text-rose-500" />
+         <AlertTriangle className="size-4 text-destructive" />
        </div>
-       <p className="text-xl sm:text-2xl font-black text-rose-600 dark:text-rose-400 font-mono">
+       <p className="text-xl sm:text-2xl font-black text-destructive font-mono">
          {deadlinesDigest?.urgentCount || 0}
        </p>
      </div>
@@ -537,7 +538,7 @@ function WorkspaceAdvocaciaPage() {
        <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground font-mono">
          Demandas Abertas
        </span>
-       <p className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
+       <p className="text-xl sm:text-2xl font-black text-success font-mono">
          {demands.length}
        </p>
      </div>
@@ -561,7 +562,7 @@ function WorkspaceAdvocaciaPage() {
  variant={deadlineFilter === "urgent" ? "default" : "outline"}
  size="sm"
  onClick={() => setDeadlineFilter("urgent")}
- className="h-9 px-3 rounded-lg text-xs font-bold text-rose-600 dark:text-rose-400 gap-2 shrink-0 snap-start whitespace-nowrap min-h-11 sm:min-h-0"
+ className="h-9 px-3 rounded-lg text-xs font-bold text-destructive gap-2 shrink-0 snap-start whitespace-nowrap min-h-11 sm:min-h-0"
  >
  <AlertTriangle className="size-3.5" />
  <span>Fatais (&lt; 48h)</span>
@@ -627,58 +628,54 @@ function WorkspaceAdvocaciaPage() {
 
  {/* Quadro Kanban ou Lista / Tabela de Prazos */}
  {deadlineViewMode === "kanban" ? (
- <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip waesy-kanban-viewport pb-2 items-stretch">
- {[
+ <FullViewportKanban
+ columns={[
  {
  id: "pending",
  title: "Prazos em Aberto",
- dotClass: "bg-warning",
+ color: "var(--warning)",
  items: (deadlines || []).filter((d: any) => d.status !== "completed" && d.deadline_type !== "audiencia" && d.priority !== "fatal" && d.priority !== "urgent"),
  },
  {
  id: "urgent",
  title: "Fatais & Urgentes",
- dotClass: "bg-destructive",
+ color: "var(--destructive)",
  items: (deadlines || []).filter((d: any) => d.status !== "completed" && (d.priority === "fatal" || d.priority === "urgent")),
  },
  {
  id: "audiencia",
  title: "Audiências & Sessões",
- dotClass: "bg-primary",
+ color: "var(--primary)",
  items: (deadlines || []).filter((d: any) => d.status !== "completed" && d.deadline_type === "audiencia"),
  },
  {
  id: "completed",
  title: "Protocolados",
- dotClass: "bg-emerald-500",
+ color: "var(--success)",
  items: (deadlines || []).filter((d: any) => d.status === "completed"),
  },
- ].map((col) => (
- <div
- key={col.id}
- className="flex-none w-80 h-full min-h-0 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden"
- >
- <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
- <div className="flex items-center gap-2">
- <span className={cn("size-2 rounded-full shrink-0", col.dotClass)} />
- <h4 className="text-xs font-semibold text-foreground">{col.title}</h4>
- </div>
- <span className="text-2xs font-mono tabular-nums font-semibold px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 bg-background/80 text-muted-foreground">
- {col.items.length}
- </span>
- </div>
- <div className="flex-1 min-h-0 p-3 space-y-3 overflow-y-auto overscroll-contain scrollbar-waesy">
- {col.items.length === 0 ? (
+ ].map((col) => ({
+ id: col.id,
+ title: col.title,
+ color: col.color,
+ items: col.items,
+ emptyState: (
  <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
  Sem prazos
  </div>
- ) : (
- col.items.map((dl: any) => {
+ ),
+ renderItem: (dl: any) => {
  const statusInfo = getPreclusionStatus(dl.due_date, dl.status);
  return (
  <div
  key={dl.id}
- className="rounded-2xl bg-card p-4 space-y-3 transition-colors overflow-hidden min-w-0"
+ draggable={dl.status !== "completed"}
+ onDragStart={(e) => {
+ e.dataTransfer.setData("text/waesy-kanban-id", dl.id);
+ e.dataTransfer.setData("text/plain", dl.id);
+ e.dataTransfer.effectAllowed = "move";
+ }}
+ className="rounded-2xl bg-card p-4 space-y-3 transition-colors overflow-hidden min-w-0 cursor-grab active:cursor-grabbing"
  >
  <div className="flex items-start justify-between gap-2">
  <div className="min-w-0 flex-1 space-y-1">
@@ -720,12 +717,17 @@ function WorkspaceAdvocaciaPage() {
  </div>
  </div>
  );
- })
- )}
- </div>
- </div>
- ))}
- </div>
+ },
+ }))}
+ onDropItem={(deadlineId, targetColId) => {
+ if (targetColId === "completed") {
+ const found = (deadlines || []).find((d: any) => d.id === deadlineId);
+ if (found && found.status !== "completed") {
+ setCompletingDeadline(found);
+ }
+ }
+ }}
+ />
  ) : filteredDeadlines.length === 0 ? (
  <div className="p-12 text-center rounded-2xl bg-card space-y-3">
  <div className="size-12 mx-auto rounded-xl bg-muted flex items-center justify-center text-primary">
@@ -833,7 +835,7 @@ function WorkspaceAdvocaciaPage() {
  ) : (
  <Badge
  variant="outline"
- className="bg-emerald-500/10 text-emerald-600 border-emerald-500/30 text-xs font-mono"
+ className="bg-success/10 text-success border-success/30 text-xs font-mono"
  >
  {dl.protocol_receipt ? `Protocolo: ${dl.protocol_receipt}` : "Concluído"}
  </Badge>
@@ -1042,7 +1044,7 @@ function WorkspaceAdvocaciaPage() {
  <div className="space-y-3">
  <div className="flex items-start justify-between gap-2">
  <h4 className="text-sm font-bold text-foreground leading-snug">{mon.title}</h4>
- <Badge variant="outline" className="text-xs font-mono text-emerald-600 border-emerald-500/30">
+ <Badge variant="outline" className="text-xs font-mono text-success border-success/30">
  Ativo
  </Badge>
  </div>

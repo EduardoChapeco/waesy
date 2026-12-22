@@ -15,10 +15,12 @@ import { performStockAudit } from "@/services/stock.functions";
 
 export function StockAuditDialog({
   variant,
+  locationId,
   className,
   children,
 }: {
   variant: any;
+  locationId?: string;
   className?: string;
   children?: React.ReactNode;
 }) {
@@ -51,6 +53,7 @@ export function StockAuditDialog({
  countedQty: qty,
  reason,
  notes,
+ ...(locationId && locationId !== "all" ? { locationId } : {}),
  },
  });
 

@@ -37,7 +37,7 @@ export const orchestrateCampaignIntent = createServerFn({ method: "POST" })
     // 1. Busca dados cadastrais e de reputação da loja
     const { data: store, error: storeErr } = await supabase
       .from("stores")
-      .select("id, name, slug, city, state, description, logo_url, banner_url, settings")
+      .select("id, name, slug, custom_domain, city, state, description, logo_url, banner_url, settings")
       .eq("id", identity.store_id)
       .single();
 
@@ -123,7 +123,7 @@ export const orchestrateCampaignIntent = createServerFn({ method: "POST" })
     }
 
     const destinationUrl = storeSlug
-      ? `https://usewaesy.pages.dev/c/${storeSlug}${targetProductSlug ? `/p/${targetProductSlug}` : ""}`
+      ? `https://${(typeof (store as any).custom_domain === "string" && (store as any).custom_domain.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "")) || (String((typeof process !== "undefined" && process.env?.VITE_APP_URL) || "https://waesy.com.br").trim().replace(/^https?:\/\//, "").replace(/\/+$/, ""))}/c/${storeSlug}${targetProductSlug ? `/p/${targetProductSlug}` : ""}`
       : null;
 
     // 5. Bloco Dinâmico Canônico MCP
@@ -169,7 +169,7 @@ export const orchestrateCampaignIntent = createServerFn({ method: "POST" })
           callToActionLabel: parsedCopy.data.callToActionLabel,
           destinationUrl,
           recommendedImageUrl: finalCreativeImage,
-          displayUrlText: storeSlug ? `usewaesy.com/c/${storeSlug}` : undefined,
+          displayUrlText: storeSlug ? `${(typeof (store as any).custom_domain === "string" && (store as any).custom_domain.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "")) || "waesy.com.br"}/c/${storeSlug}` : undefined,
           sponsorHandle: storeName,
         },
         actionButtons: {
@@ -248,7 +248,7 @@ export const approveCampaignDraft = createServerFn({ method: "POST" })
       .from("ad_campaigns")
       .insert({
         store_id: identity.store_id,
-        title: input.campaignTitle,
+        title: input.campaignTitle, body: input.creative.headline, image_url: input.creative.recommendedImageUrl, target_url: input.creative.destinationUrl,
         type: "dynamic_boost",
         budget_cents: totalBudgetCents,
         status: "paused",

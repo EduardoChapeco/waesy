@@ -338,8 +338,8 @@ export async function buildMultiNicheCopilotContextAndReply(params: {
   const cleanLatestCustomerText = String(latestMessageText || "").trim();
   const queryText = cleanLatestCustomerText || latestTranscript || lastCustomerMsg?.message || customInstruction || "informações";
 
-  // Carrega catálogo real do tenant (sempre dados reais do banco)
-  const [listingsRes, tourismPkgs, linkedLeadRes] = await Promise.all([
+  // Carrega catálogo real do tenant e unidades ativas (sempre dados reais do banco)
+  const [listingsRes, tourismPkgs, linkedLeadRes, copilotUnitsRes] = await Promise.all([
     Promise.resolve(
       db
         .from("store_listings")
@@ -384,6 +384,15 @@ export async function buildMultiNicheCopilotContextAndReply(params: {
       }
       return Promise.resolve({ data: null });
     })(),
+    Promise.resolve(
+      db
+        .from("store_locations")
+        .select("id, label, city, state, operational_status")
+        .eq("store_id", storeId)
+        .eq("is_active", true)
+        .order("is_primary", { ascending: false })
+        .limit(10),
+    ).catch(() => ({ data: [] })),
   ]);
 
   const catalogLines: string[] = [];
@@ -402,6 +411,15 @@ export async function buildMultiNicheCopilotContextAndReply(params: {
         ? new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(item.price_cents / 100)
         : "sob consulta";
     catalogLines.push(`${item.title} — ${priceStr}`);
+  }
+
+  const copilotUnits = Array.isArray((copilotUnitsRes as any)?.data) ? (copilotUnitsRes as any).data : [];
+  if (copilotUnits.length > 1) {
+    catalogLines.push(
+      `Unidades ativas (${copilotUnits.length}): ${copilotUnits
+        .map((u: any) => `${u.label}${u.city ? ` (${u.city})` : ""}`)
+        .join(", ")} — confirmar unidade preferida do cliente.`,
+    );
   }
 
   let aviationContext = "";

@@ -26,6 +26,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -112,6 +113,16 @@ function confidenceLabel(conf: string): string {
   if (conf === "window_probabilistic") return "Janela 15m";
   if (conf === "organic") return "Orgânico";
   return "Direto";
+}
+
+function formatHealthStatusLabel(raw: string | null | undefined): string {
+  const key = (raw || "").toLowerCase();
+  if (key === "unconfigured" || !key) return "Não configurado";
+  if (key === "healthy" || key === "ok" || key === "connected") return "Conectado";
+  if (key === "degraded" || key === "warning") return "Degradado";
+  if (key === "error" || key === "failed") return "Erro";
+  if (key === "pending") return "Pendente";
+  return raw || "Não configurado";
 }
 
 export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanelProps) {
@@ -482,7 +493,7 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
               variant="outline"
               className="h-11 min-h-11 px-4 text-xs font-medium gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <Link to="/workspace/marketing/anuncios">
+              <Link to="/workspace/marketing/anuncios" search={{ tab: undefined }}>
                 <ArrowUpRight className="size-4" />
                 <span>Ver Campanhas</span>
               </Link>
@@ -500,23 +511,35 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
               </Link>
             </Button>
           )}
-          <div className="flex items-center gap-2 px-3 h-11 min-h-11 rounded-lg border border-border/70 bg-card">
+          <div
+            className={cn(
+              "flex items-center gap-2 px-3 h-11 min-h-11 rounded-lg border bg-card",
+              status.directApi.connected ? "border-border/70" : "border-warning/40 bg-warning/5",
+            )}
+          >
             <Switch
               id="meta-panel-sync-toggle"
-              disabled={togglingMetaSync}
-              checked={isMetaSyncEnabled}
+              disabled={togglingMetaSync || !status.directApi.connected}
+              checked={status.directApi.connected && isMetaSyncEnabled}
               onCheckedChange={(checked) => void handleToggleMetaApiSync(checked)}
             />
             <Label
               htmlFor="meta-panel-sync-toggle"
               className="text-xs font-medium text-foreground cursor-pointer whitespace-nowrap"
             >
-              Sync API: {isMetaSyncEnabled ? "Ativo" : "Pausado"}
+              {!status.directApi.connected
+                ? "Sync API: Sem conexão"
+                : `Sync API: ${isMetaSyncEnabled ? "Ativo" : "Pausado"}`}
             </Label>
           </div>
           <Button
             type="button"
-            disabled={isSyncing || !isMetaSyncEnabled}
+            disabled={isSyncing || !isMetaSyncEnabled || !status.directApi.connected}
+            title={
+              !status.directApi.connected
+                ? "Vincule a conta Meta em Configurações > Integrações para sincronizar"
+                : undefined
+            }
             onClick={handleSyncNow}
             className="h-11 min-h-11 px-4 text-xs font-semibold gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
@@ -526,8 +549,58 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
         </div>
       </div>
 
-      {/* Plano Dual de Conexoes (API Tempo Real + Conector Remoto OAuth 2.1) */}
-      {mode !== "groups" && (
+      {/* Em Métricas/Grupos: faixa compacta de status com atalho para Integrações */}
+      {mode === "telemetry" && (
+        <div className="rounded-xl border border-border/70 bg-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className={cn("size-4 shrink-0", status.directApi.connected ? "text-success" : "text-muted-foreground")} />
+              <span className="font-medium text-foreground">Meta API:</span>
+              <Badge
+                variant="outline"
+                className={cn(
+                  "text-2xs",
+                  status.directApi.connected
+                    ? "text-success border-success/30 bg-success/10"
+                    : "text-muted-foreground",
+                )}
+              >
+                {status.directApi.hasSystemUserToken
+                  ? "Token Permanente"
+                  : status.directApi.connected
+                    ? "Ativa"
+                    : "Pendente"}
+              </Badge>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link2 className={cn("size-4 shrink-0", status.remoteConnector.connected ? "text-success" : "text-muted-foreground")} />
+              <span className="font-medium text-foreground">Conector Remoto:</span>
+              <Badge variant="outline" className="text-2xs">
+                {formatHealthStatusLabel(status.remoteConnector.healthStatus)}
+              </Badge>
+            </div>
+            <div className="flex items-center gap-2 text-muted-foreground">
+              <Clock className="size-3.5 shrink-0" />
+              <span>Rotina 08:00: {status.scheduledMonitoring.enabled ? "Ativa" : "Pausada"}</span>
+            </div>
+          </div>
+
+          <Button
+            asChild
+            variant="outline"
+            size="sm"
+            className="h-11 sm:h-9 px-3 text-xs font-medium gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <Link to="/workspace/configuracoes/integracoes" search={{ tab: "growth_pixels" }}>
+              <KeyRound className="size-3.5" />
+              <span>Gerenciar em Integrações</span>
+            </Link>
+          </Button>
+        </div>
+      )}
+
+      {/* Plano Dual de Conexoes completo apenas em modo Ads */}
+      {mode === "ads" && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <div className="rounded-xl bg-card p-5 space-y-4">
             <div className="flex items-start justify-between gap-3">
@@ -643,8 +716,8 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
               </div>
               <div>
                 <span className="text-muted-foreground block">Estado</span>
-                <span className="font-medium text-foreground capitalize">
-                  {status.remoteConnector.healthStatus}
+                <span className="font-medium text-foreground">
+                  {formatHealthStatusLabel(status.remoteConnector.healthStatus)}
                 </span>
               </div>
             </div>
@@ -797,14 +870,17 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
         <div className="rounded-xl bg-card p-4 space-y-1">
           <span className="text-xs text-muted-foreground">Receita/Cliente (30d)</span>
           <p className="text-lg font-semibold tabular-nums text-foreground">{formatMoney(ue.ltv30dCents)}</p>
+          <span className="text-2xs text-muted-foreground">Últimos 30 dias</span>
         </div>
         <div className="rounded-xl bg-card p-4 space-y-1">
           <span className="text-xs text-muted-foreground">Receita/Cliente (90d)</span>
           <p className="text-lg font-semibold tabular-nums text-foreground">{formatMoney(ue.ltv90dCents)}</p>
+          <span className="text-2xs text-muted-foreground">Últimos 90 dias</span>
         </div>
         <div className="rounded-xl bg-card p-4 space-y-1">
           <span className="text-xs text-muted-foreground">Receita Total/Cliente</span>
           <p className="text-lg font-semibold tabular-nums text-foreground">{formatMoney(ue.ltvTotalCents)}</p>
+          <span className="text-2xs text-muted-foreground">Histórico acumulado</span>
         </div>
         <div className="rounded-xl bg-card p-4 space-y-1">
           <span className="text-xs text-muted-foreground">Custo por Cliente e Retorno</span>
@@ -1003,7 +1079,7 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
         <h3 className="text-sm font-semibold text-foreground">Eventos Recentes de Grupo</h3>
         {recentGroupEvents.length === 0 ? (
           <p className="text-sm text-muted-foreground py-6 text-center">
-            Nenhum evento de entrada ou saida registrado ainda.
+            Nenhum evento de entrada ou saída registrado ainda.
           </p>
         ) : (
           <div className="divide-y divide-border/50">
@@ -1067,6 +1143,9 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
               <Label htmlFor="meta-act-id">ID da Conta de Anúncios</Label>
               <Input
                 id="meta-act-id"
+                name="waesy_dialog_meta_ad_account_id"
+                autoComplete="off"
+                data-lpignore="true"
                 placeholder="act_1234567890"
                 value={adAccountInput}
                 onChange={(e) => setAdAccountInput(e.target.value)}
@@ -1075,9 +1154,10 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
             </div>
             <div className="space-y-2">
               <Label htmlFor="meta-sys-token">System User Token</Label>
-              <Input
+              <PasswordField
                 id="meta-sys-token"
-                type="password"
+                name="waesy_dialog_meta_system_token"
+                autoComplete="new-password"
                 placeholder="EAAG..."
                 value={sysTokenInput}
                 onChange={(e) => setSysTokenInput(e.target.value)}
@@ -1088,6 +1168,9 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
               <Label htmlFor="meta-pixel-id">ID do Pixel (opcional)</Label>
               <Input
                 id="meta-pixel-id"
+                name="waesy_dialog_meta_pixel_id"
+                autoComplete="off"
+                data-lpignore="true"
                 placeholder="123456789012345"
                 value={pixelInput}
                 onChange={(e) => setPixelInput(e.target.value)}
@@ -1096,9 +1179,10 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
             </div>
             <div className="space-y-2">
               <Label htmlFor="meta-capi-token">Token CAPI (opcional)</Label>
-              <Input
+              <PasswordField
                 id="meta-capi-token"
-                type="password"
+                name="waesy_dialog_meta_capi_token"
+                autoComplete="new-password"
                 placeholder="Reutiliza o token acima se vazio"
                 value={capiTokenInput}
                 onChange={(e) => setCapiTokenInput(e.target.value)}

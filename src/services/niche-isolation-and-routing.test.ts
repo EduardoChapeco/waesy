@@ -116,8 +116,10 @@ describe("Omni-Niche Semantic Isolation & Dynamic Sidebar Engine (V136)", () => 
       const imovelItem = realEstateGroup?.items.find((i) => i.path === "/workspace/catalogo/produtos");
       expect(imovelItem?.label).toBe("Imóveis");
 
-      const clientsItem = realEstateGroup?.items.find((i) => i.path === "/workspace/clientes");
+      const clientsGroup = sidebar.find((g) => g.id === "crm-clients");
+      const clientsItem = clientsGroup?.items.find((i) => i.path === "/workspace/clientes");
       expect(clientsItem?.label).toBe("Interessados & Inquilinos");
+      expect(realEstateGroup?.items.find((i) => i.path === "/workspace/clientes")).toBeUndefined();
     });
 
     it("isola 100% o painel do Restaurante / Gastronomia (mesas, KDS e cozinha ativos, sem contratos imobiliários)", () => {

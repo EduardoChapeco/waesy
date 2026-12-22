@@ -20,6 +20,16 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { isHexColorDark } from '@/lib/builder/block-data-resolver';
 import { generateQrCodeDataUri } from '@/lib/qr-code';
+import type {
+  SlideBackground,
+  StudioAspectRatio,
+  StudioElement,
+  TextProperties,
+  ShapeProperties,
+  ImageProperties,
+  QrCodeProperties,
+} from '@/types/studio';
+import { STUDIO_DIMENSIONS } from '@/types/studio';
 
 export interface CanvasLayer {
   id: string;
@@ -40,14 +50,55 @@ export interface CanvasLayer {
 
 interface StudioCanvasProps {
   onExportToHero?: (imageUrl: string) => void;
+  exportLabel?: string;
   className?: string;
-  aspectRatio?: '1:1' | '16:9' | '9:16' | '1.91:1';
-  background?: { type: string; value: string };
-  elements?: any[];
+  aspectRatio?: StudioAspectRatio;
+  background?: SlideBackground;
+  overlayOpacity?: number;
+  elements?: StudioElement[];
   selectedElementId?: string | null;
   onSelectElement?: (id: string | null) => void;
-  onUpdateElementPosition?: (id: any, pos: any) => void;
+  onUpdateElementPosition?: (id: string, pos: { x: number; y: number }) => void;
+  onUpdateElementSize?: (id: string, size: { width: number; height: number }) => void;
+  onCommitElementChange?: () => void;
+  showGrid?: boolean;
+  showSafeZone?: boolean;
   zoom?: number;
+  hideInternalChrome?: boolean;
+}
+
+function resolveBackgroundCss(bg?: SlideBackground): React.CSSProperties {
+  if (!bg) return { backgroundColor: '#0f172a' }; /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+  if (bg.type === 'gradient' && bg.gradient && bg.gradient.colors.length >= 2) {
+    const stops = bg.gradient.colors
+      .map((c) => `${c.color} ${c.position}%`)
+      .join(', ');
+    if (bg.gradient.type === 'radial') {
+      return { backgroundImage: `radial-gradient(circle, ${stops})` };
+    }
+    const angle = bg.gradient.angle ?? 135;
+    return { backgroundImage: `linear-gradient(${angle}deg, ${stops})` };
+  }
+  if (bg.type === 'color' && bg.value) {
+    return { backgroundColor: bg.value };
+  }
+  return { backgroundColor: bg.value || '#0f172a' }; /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+}
+
+function getStageBaseSize(aspect: StudioAspectRatio): { width: number; height: number } {
+  switch (aspect) {
+    case '9:16':
+      return { width: 324, height: 576 };
+    case '4:5':
+      return { width: 400, height: 500 };
+    case '16:9':
+      return { width: 576, height: 324 };
+    case '1.91:1':
+      return { width: 573, height: 300 };
+    case '1:1':
+    default:
+      return { width: 440, height: 440 };
+  }
 }
 
 const INITIAL_LAYERS: CanvasLayer[] = [
@@ -91,16 +142,102 @@ const INITIAL_LAYERS: CanvasLayer[] = [
 
 export function StudioCanvas({
   onExportToHero,
+  exportLabel = 'Aplicar ao Hero',
   className = '',
   aspectRatio = '16:9',
   background,
+  overlayOpacity = 0,
   elements,
   selectedElementId: externalSelectedId,
   onSelectElement,
   onUpdateElementPosition,
+  onUpdateElementSize,
+  onCommitElementChange,
+  showGrid = false,
+  showSafeZone = false,
   zoom = 1,
+  hideInternalChrome = false,
 }: StudioCanvasProps) {
-  const [aspect, setAspect] = useState<'1:1' | '16:9' | '9:16' | '1.91:1'>(aspectRatio);
+  const isControlled = Boolean(hideInternalChrome && Array.isArray(elements));
+  const [controlledSnap, setControlledSnap] = useState<{ horizontal: boolean; vertical: boolean }>({
+    horizontal: false,
+    vertical: false,
+  });
+  const controlledStageRef = useRef<HTMLDivElement>(null);
+  const controlledDragRef = useRef<{
+    mode: 'move' | 'resize' | null;
+    id: string | null;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+    originW: number;
+    originH: number;
+    changed: boolean;
+  }>({
+    mode: null,
+    id: null,
+    startX: 0,
+    startY: 0,
+    originX: 50,
+    originY: 50,
+    originW: 30,
+    originH: 20,
+    changed: false,
+  });
+
+  const handleControlledPointerMove = (e: React.PointerEvent) => {
+    const drag = controlledDragRef.current;
+    if (!drag.mode || !drag.id || !controlledStageRef.current) return;
+    const rect = controlledStageRef.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const dxPct = ((e.clientX - drag.startX) / rect.width) * 100;
+    const dyPct = ((e.clientY - drag.startY) / rect.height) * 100;
+
+    if (Math.abs(dxPct) > 0.1 || Math.abs(dyPct) > 0.1) {
+      drag.changed = true;
+    }
+
+    if (drag.mode === 'move') {
+      let nextX = Math.max(0, Math.min(100, drag.originX + dxPct));
+      let nextY = Math.max(0, Math.min(100, drag.originY + dyPct));
+
+      const snapX = Math.abs(nextX - 50) < 2;
+      const snapY = Math.abs(nextY - 50) < 2;
+      if (snapX) nextX = 50;
+      if (snapY) nextY = 50;
+      setControlledSnap({ vertical: snapX, horizontal: snapY });
+
+      onUpdateElementPosition?.(drag.id, {
+        x: Math.round(nextX * 10) / 10,
+        y: Math.round(nextY * 10) / 10,
+      });
+    } else if (drag.mode === 'resize') {
+      const nextW = Math.max(6, Math.min(100, drag.originW + dxPct * 2));
+      const nextH = Math.max(4, Math.min(100, drag.originH + dyPct * 2));
+      onUpdateElementSize?.(drag.id, {
+        width: Math.round(nextW * 10) / 10,
+        height: Math.round(nextH * 10) / 10,
+      });
+    }
+  };
+
+  const handleControlledPointerUp = () => {
+    const drag = controlledDragRef.current;
+    if (drag.mode) {
+      const didChange = drag.changed;
+      drag.mode = null;
+      drag.id = null;
+      drag.changed = false;
+      setControlledSnap({ horizontal: false, vertical: false });
+      if (didChange) {
+        onCommitElementChange?.();
+      }
+    }
+  };
+
+  const [aspect, setAspect] = useState<StudioAspectRatio>(aspectRatio);
   // design-lint-ignore DL-01 reason:"HTML5 canvas default background color initialization" expiry:"2030-01-01"
   const [bgColor, setBgColor] = useState(background?.value || '#0f172a');
 
@@ -130,35 +267,6 @@ export function StudioCanvas({
       setSelectedLayerId(externalSelectedId);
     }
   }, [externalSelectedId]);
-
-  useEffect(() => {
-    if (!Array.isArray(elements)) return;
-    if (elements.length === 0) return;
-    const mapped: CanvasLayer[] = elements.map((el: any, idx: number) => {
-      const props = el.properties || {};
-      const posX = typeof el.position?.x === 'number' ? Math.round((el.position.x / 100) * 540) : typeof el.x === 'number' ? el.x : 40;
-      const posY = typeof el.position?.y === 'number' ? Math.round((el.position.y / 100) * 260) : typeof el.y === 'number' ? el.y : 40 + idx * 44;
-      const rawType = el.type === 'shape' ? 'shape' : el.type === 'badge' || el.type === 'sticker' ? 'sticker' : el.type === 'qr' ? 'qr' : 'text';
-      return {
-        id: String(el.id || `el-${idx}`),
-        type: rawType,
-        text: String(props.content ?? el.text ?? ''),
-        fontSize: Number(props.fontSize ?? el.fontSize ?? (rawType === 'text' ? 24 : 14)),
-        fontWeight: props.fontWeight === '900' || props.fontWeight === 'black' ? 'black' : props.fontWeight === 'bold' || Number(props.fontWeight) >= 600 ? 'bold' : 'bold',
-        // design-lint-ignore DL-01 reason:"Fallback ink hexadecimal padrao de camada sobre fundo escuro de artboard canvas" expiry:"2027-12-31"
-        color: String(props.color ?? el.color ?? '#ffffff'),
-        backgroundColor: props.backgroundColor ?? el.backgroundColor,
-        x: posX,
-        y: posY,
-        width: el.size?.width ? Math.max(80, Math.round(el.size.width * 3)) : el.width,
-        height: el.size?.height ? Math.max(40, Math.round(el.size.height * 2)) : el.height,
-        qrUrl: props.qrUrl ?? el.qrUrl,
-        zIndex: Number(el.zIndex ?? idx + 1),
-        isLocked: Boolean(el.locked ?? el.isLocked),
-      };
-    });
-    setHistory((curr) => ({ ...curr, present: mapped }));
-  }, [elements]);
 
   const layers = history.present;
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(externalSelectedId || 'l-2');
@@ -220,8 +328,9 @@ export function StudioCanvas({
     });
   }, []);
 
-  // Atalhos de Teclado (Ctrl+Z, Ctrl+Y, Delete)
+  // Atalhos de Teclado (somente em modo standalone)
   useEffect(() => {
+    if (isControlled) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
 
@@ -246,37 +355,7 @@ export function StudioCanvas({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedLayerId, undo, redo]);
-
-  // Sincronização de props externas
-  useEffect(() => {
-    if (aspectRatio) setAspect(aspectRatio);
-  }, [aspectRatio]);
-
-  useEffect(() => {
-    if (background?.value) setBgColor(background.value);
-  }, [background?.value]);
-
-  useEffect(() => {
-    if (elements && elements.length > 0) {
-      const converted: CanvasLayer[] = elements.map((el, i) => ({
-        id: el.id || `el-${i}`,
-        type: el.type === 'text' ? 'text' : 'shape',
-        text: el.properties?.content || el.text || 'Texto',
-        fontSize: el.properties?.fontSize || 20,
-        // design-lint-ignore DL-01 reason:"Canvas element conversion fallback color" expiry:"2030-01-01"
-        color: el.properties?.color || el.color || '#ffffff',
-        x: (el.position?.x ?? 5) * 4,
-        y: (el.position?.y ?? 5) * 4,
-        zIndex: i + 1,
-      }));
-      setHistory({
-        past: [],
-        present: converted,
-        future: [],
-      });
-    }
-  }, [elements]);
+  }, [isControlled, selectedLayerId, undo, redo]);
 
   const selectedLayer = layers.find((l) => l.id === selectedLayerId);
 
@@ -517,6 +596,324 @@ export function StudioCanvas({
     }
   };
 
+  if (isControlled && Array.isArray(elements)) {
+    const dims = STUDIO_DIMENSIONS[aspectRatio] || STUDIO_DIMENSIONS['1:1'];
+    const baseSize = getStageBaseSize(aspectRatio);
+    const bgCss = resolveBackgroundCss(background);
+    const bgIsDark =
+      background?.type === 'image'
+        ? true
+        : background?.type === 'gradient'
+          ? isHexColorDark(background.gradient?.colors?.[0]?.color || '#0f172a') /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+          : isHexColorDark(background?.value || '#0f172a'); /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+    const sortedElements = [...elements].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+
+    return (
+      <div
+        role="region"
+        aria-label="Área de edição do canvas"
+        tabIndex={0}
+        className={cn('relative flex items-center justify-center w-full h-full select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset', className)}
+        onPointerMove={handleControlledPointerMove}
+        onPointerUp={handleControlledPointerUp}
+        onPointerLeave={handleControlledPointerUp}
+        onClick={() => onSelectElement?.(null)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            onSelectElement?.(null);
+          }
+        }}
+      >
+        <div
+          id="studio-canvas-stage"
+          ref={controlledStageRef}
+          data-builder-canvas-isolated={bgIsDark ? 'dark' : 'light'}
+          data-canvas-bg={background?.type === 'color' ? background.value : undefined}
+          /* design-lint-ignore DL-05 reason:"Dynamic artboard dimensions, zoom scale and user background" expiry:"2030-01-01" */
+          style={{
+            width: `${baseSize.width}px`,
+            height: `${baseSize.height}px`,
+            aspectRatio: `${dims.width} / ${dims.height}`,
+            transform: zoom !== 1 ? `scale(${zoom})` : undefined,
+            transformOrigin: 'center center',
+            ...bgCss,
+          }}
+          className="relative overflow-hidden rounded-lg border border-border/80 shrink-0 shadow-overlay"
+        >
+          {/* Imagem de fundo com scrim */}
+          {background?.type === 'image' && background.imageUrl && (
+            <>
+              <img
+                src={background.imageUrl}
+                alt="Fundo"
+                crossOrigin="anonymous"
+                className="absolute inset-0 size-full object-cover pointer-events-none z-0"
+              />
+              {overlayOpacity > 0 && (
+                <div
+                  /* design-lint-ignore DL-05 reason:"Dynamic user background scrim opacity" expiry:"2030-01-01" */
+                  style={{ opacity: Math.max(0, Math.min(0.92, overlayOpacity)) }}
+                  className="absolute inset-0 bg-neutral-950 pointer-events-none z-0"
+                />
+              )}
+            </>
+          )}
+
+          {/* Grade auxiliar */}
+          {showGrid && (
+            <div
+              /* design-lint-ignore DL-05 reason:"Dynamic studio alignment grid overlay" expiry:"2030-01-01" */
+              style={{
+                backgroundImage:
+                  'linear-gradient(to right, rgba(255,255,255,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.12) 1px, transparent 1px)', /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+                backgroundSize: '10% 10%',
+              }}
+              className="absolute inset-0 pointer-events-none z-10"
+            />
+          )}
+
+          {/* Zona segura para Stories / Feed */}
+          {showSafeZone && (
+            <div className="absolute inset-y-12 inset-x-6 border border-dashed border-primary/60 rounded-md pointer-events-none z-10" />
+          )}
+
+          {/* Linhas Guia Magnéticas (Smart Snap) */}
+          {controlledSnap.vertical && (
+            <div className="absolute top-0 bottom-0 left-1/2 w-px border-l border-dashed border-primary pointer-events-none z-40" />
+          )}
+          {controlledSnap.horizontal && (
+            <div className="absolute left-0 right-0 top-1/2 h-px border-t border-dashed border-primary pointer-events-none z-40" />
+          )}
+
+          {/* Elementos Controlados */}
+          {sortedElements.map((el) => {
+            if (el.visible === false) return null;
+            const isSelected = externalSelectedId === el.id;
+            const props = (el.properties || {}) as Record<string, any>;
+            const widthPct = Math.max(4, Math.min(100, el.size?.width ?? 40));
+            const heightPct = Math.max(2, Math.min(100, el.size?.height ?? 16));
+            const posX = el.position?.x ?? 50;
+            const posY = el.position?.y ?? 50;
+            const rotation = el.rotation ?? 0;
+
+            return (
+              <div
+                key={el.id}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onSelectElement?.(el.id);
+                  }
+                }}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onSelectElement?.(el.id);
+                  if (el.locked) return;
+                  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                  controlledDragRef.current = {
+                    mode: 'move',
+                    id: el.id,
+                    startX: e.clientX,
+                    startY: e.clientY,
+                    originX: posX,
+                    originY: posY,
+                    originW: widthPct,
+                    originH: heightPct,
+                    changed: false,
+                  };
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectElement?.(el.id);
+                }}
+                /* design-lint-ignore DL-05 reason:"Dynamic element coordinates, size, rotation and opacity on artboard" expiry:"2030-01-01" */
+                style={{
+                  position: 'absolute',
+                  left: `${posX}%`,
+                  top: `${posY}%`,
+                  width: `${widthPct}%`,
+                  height:
+                    el.type === 'shape' || el.type === 'image' || el.type === 'qrcode'
+                      ? `${heightPct}%`
+                      : undefined,
+                  minHeight: el.type === 'text' ? '24px' : undefined,
+                  transform: `translate(-50%, -50%)${rotation ? ` rotate(${rotation}deg)` : ''}`,
+                  opacity: el.opacity ?? 1,
+                  zIndex: (el.zIndex ?? 1) + 10,
+                }}
+                className={cn(
+                  'select-none transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                  el.locked ? 'cursor-not-allowed' : 'cursor-move',
+                  isSelected
+                    ? 'ring-2 ring-primary ring-offset-1 ring-offset-transparent'
+                    : 'hover:ring-1 hover:ring-primary/50'
+                )}
+              >
+                {el.type === 'text' && (() => {
+                  const tp = props as Partial<TextProperties>;
+                  const textShadow = tp.textShadow
+                    ? `${tp.textShadow.offsetX}px ${tp.textShadow.offsetY}px ${tp.textShadow.blur}px ${tp.textShadow.color}`
+                    : undefined;
+                  return (
+                    <div
+                      /* design-lint-ignore DL-05 reason:"Dynamic typography properties edited in Studio Inspector" expiry:"2030-01-01" */
+                      style={{
+                        fontFamily: tp.fontFamily || 'Inter',
+                        fontSize: `${Math.max(10, Math.round((tp.fontSize || 32) * (baseSize.width / 540)))}px`,
+                        fontWeight: tp.fontWeight || 800,
+                        color: tp.color || '#ffffff', /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+                        textAlign: tp.textAlign || 'center',
+                        lineHeight: tp.lineHeight ?? 1.15,
+                        letterSpacing: `${tp.letterSpacing ?? 0}px`,
+                        textTransform: tp.textTransform || 'none',
+                        textShadow,
+                      }}
+                      className="w-full break-words whitespace-pre-line px-1"
+                    >
+                      {tp.content || 'Texto'}
+                    </div>
+                  );
+                })()}
+
+                {(el.type === 'shape' || el.type === 'badge') && (() => {
+                  const sp = props as Partial<ShapeProperties> & { content?: string; color?: string; fontSize?: number };
+                  const isLine = sp.shapeType === 'line';
+                  const isCircle = sp.shapeType === 'circle';
+                  const isBadge = el.type === 'badge' || sp.shapeType === 'badge';
+                  return (
+                    <div
+                      /* design-lint-ignore DL-05 reason:"Dynamic shape fill, border radius and stroke edited in Studio" expiry:"2030-01-01" */
+                      style={{
+                        backgroundColor: sp.fill || '#3b82f6', /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+                        borderRadius: isCircle ? '9999px' : `${sp.borderRadius ?? (isBadge ? 9999 : 16)}px`,
+                        border:
+                          sp.strokeWidth && sp.strokeWidth > 0
+                            ? `${sp.strokeWidth}px solid ${sp.strokeColor || '#ffffff'}` /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+                            : undefined,
+                        height: isLine ? `${Math.max(2, sp.strokeWidth || 3)}px` : '100%',
+                      }}
+                      className="w-full flex items-center justify-center px-3"
+                    >
+                      {sp.content && (
+                        <span
+                          /* design-lint-ignore DL-05 reason:"Dynamic badge text styling" expiry:"2030-01-01" */
+                          style={{
+                            color: sp.color || '#ffffff', /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+                            fontSize: `${Math.max(10, Math.round((sp.fontSize || 14) * (baseSize.width / 540)))}px`,
+                          }}
+                          className="font-bold uppercase tracking-wider text-center leading-tight truncate"
+                        >
+                          {sp.content}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {el.type === 'sticker' && (
+                  <div
+                    /* design-lint-ignore DL-05 reason:"Dynamic sticker colors and typography" expiry:"2030-01-01" */
+                    style={{
+                      backgroundColor: props.backgroundColor || props.fill || '#f59e0b', /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+                      color: props.color || '#0f172a', /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+                      fontSize: `${Math.max(10, Math.round((props.fontSize || 14) * (baseSize.width / 540)))}px`,
+                      borderRadius: `${props.borderRadius ?? 9999}px`,
+                    }}
+                    className="w-full px-3 py-2 font-extrabold uppercase tracking-wider text-center truncate"
+                  >
+                    {props.content || 'DESTAQUE'}
+                  </div>
+                )}
+
+                {el.type === 'image' && (() => {
+                  const ip = props as Partial<ImageProperties>;
+                  const filter = ip.filter
+                    ? `brightness(${ip.filter.brightness}%) contrast(${ip.filter.contrast}%) saturate(${ip.filter.saturation}%) blur(${ip.filter.blur}px)`
+                    : undefined;
+                  return ip.src ? (
+                    <img
+                      src={ip.src}
+                      alt={ip.alt || 'Camada de imagem'}
+                      crossOrigin="anonymous"
+                      draggable={false}
+                      /* design-lint-ignore DL-05 reason:"Dynamic image border radius and filters" expiry:"2030-01-01" */
+                      style={{
+                        objectFit: ip.objectFit || 'cover',
+                        borderRadius: `${ip.borderRadius ?? 12}px`,
+                        filter,
+                      }}
+                      className="size-full pointer-events-none block"
+                    />
+                  ) : (
+                    <div className="size-full rounded-lg border border-dashed border-muted-foreground/50 bg-muted/30 flex items-center justify-center text-xs text-muted-foreground">
+                      Sem imagem
+                    </div>
+                  );
+                })()}
+
+                {el.type === 'qrcode' && (() => {
+                  const qp = props as Partial<QrCodeProperties>;
+                  const qrValue = qp.value || 'https://waesy.com.br';
+                  return (
+                    // design-lint-ignore DL-18 reason:"QR code scanner quiet-zone requires guaranteed white backing" expiry:"2027-12-31"
+                    <div
+                      /* design-lint-ignore DL-05 reason:"Dynamic QR code background color" expiry:"2030-01-01" */
+                      style={{ backgroundColor: qp.bgColor || '#ffffff' }} /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+                      className="size-full p-2 rounded-lg border border-border flex flex-col items-center justify-center gap-1"
+                    >
+                      <img
+                        src={generateQrCodeDataUri(qrValue, { border: 1 })}
+                        alt="QR Code"
+                        draggable={false}
+                        className="w-full h-full object-contain pointer-events-none"
+                      />
+                      {qp.label && (
+                        <span
+                          /* design-lint-ignore DL-05 reason:"Dynamic QR code label ink" expiry:"2030-01-01" */
+                          style={{ color: qp.fgColor || '#0f172a' }} /* design-lint-ignore DL-01 reason:"Cor fisica de simulacao de papel ou fallback de exportacao do canvas editorial" expiry:"2027-12-31" */
+                          className="text-2xs font-bold leading-none truncate max-w-full"
+                        >
+                          {qp.label}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {/* Handle de redimensionamento no canto inferior direito */}
+                {isSelected && !el.locked && onUpdateElementSize && (
+                  <button
+                    type="button"
+                    aria-label="Redimensionar elemento"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+                      controlledDragRef.current = {
+                        mode: 'resize',
+                        id: el.id,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        originX: posX,
+                        originY: posY,
+                        originW: widthPct,
+                        originH: heightPct,
+                        changed: false,
+                      };
+                    }}
+                    className="absolute -right-2 -bottom-2 size-4 rounded-full bg-primary border-2 border-background cursor-nwse-resize focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" /* design-lint-ignore DL-14 reason:"Controle compacto de geometria ou swatch no editor canvas desktop" expiry:"2027-12-31" */
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={cn('p-6 rounded-lg bg-card border border-border space-y-5', className)}>
       {/* ── Toolbar Superior: Proporção, Histórico e Ferramentas ── */}
@@ -620,7 +1017,7 @@ export function StudioCanvas({
               className="h-11 min-h-11 px-4 rounded-lg bg-primary text-primary-foreground font-semibold text-xs flex items-center gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
             >
               <Send className="size-3.5" />
-              Aplicar ao Hero
+              {exportLabel}
             </Button>
           )}
         </div>

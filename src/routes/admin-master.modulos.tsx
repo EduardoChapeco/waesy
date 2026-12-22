@@ -51,6 +51,7 @@ import {
 } from "@/services/extensions-distributor.functions";
 import { createPlatformInvoice, getPlatformStoresList } from "@/services/master.functions";
 import { ExtensionWebStoreModal } from "@/components/extensions/ExtensionWebStoreModal";
+import { AdminMcpGovernancePanel } from "@/components/admin/AdminMcpGovernancePanel";
 import { ErrorState } from "@/components/state/states";
 import {
   toggleStoreModuleAddon,
@@ -128,7 +129,7 @@ function AdminMasterModulosPage() {
   const [editOrderIndex, setEditOrderIndex] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
 
-  const [categoryTab, setCategoryTab] = useState<"all" | "store_operation" | "public_discovery" | "ai_intelligence" | "browser_extensions" | "store_plans">("all");
+  const [categoryTab, setCategoryTab] = useState<"all" | "store_operation" | "public_discovery" | "ai_intelligence" | "browser_extensions" | "store_plans" | "mcp_governance">("all");
   const [togglingStoreModule, setTogglingStoreModule] = useState<string | null>(null);
   const [changingStorePlanId, setChangingStorePlanId] = useState<string | null>(null);
   const [invoiceDialogStore, setInvoiceDialogStore] = useState<any | null>(null);
@@ -586,7 +587,7 @@ function AdminMasterModulosPage() {
   }
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto py-4 px-0 sm:px-4 md:px-0">
+    <div className="w-full space-y-6 py-4 px-0 sm:px-4 md:px-0">
       {/* ─── Header ────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-5">
         <div className="space-y-1">
@@ -683,6 +684,17 @@ function AdminMasterModulosPage() {
             } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
           >
             Planos & Verticais
+          </button>
+          <button
+            type="button"
+            onClick={() => setCategoryTab("mcp_governance")}
+            className={`px-3 py-2 rounded-lg text-xs font-medium transition-colors ${
+              categoryTab === "mcp_governance"
+                ? "bg-foreground text-background"
+                : "text-muted-foreground hover:text-foreground bg-muted/40"
+            } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+          >
+            Governança MCP
           </button>
         </div>
 
@@ -1267,6 +1279,9 @@ function AdminMasterModulosPage() {
         })}
       </div>
       )}
+
+      {/* ─── Governança MCP, Limites por Plano, Overrides & OAuth ─── */}
+      {categoryTab === "mcp_governance" && <AdminMcpGovernancePanel />}
 
       {/* ─── Visão de Planos & Verticais ────────────────────────────── */}
       {categoryTab === "store_plans" && (

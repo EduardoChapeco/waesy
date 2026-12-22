@@ -55,6 +55,7 @@ import {
   Share2,
   Link2,
   List,
+  Inbox,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -120,12 +121,14 @@ import { LeadImportModal } from "@/components/commercial/lead-import-modal";
 import { LeadCommissionCalculatorSheet } from "@/components/commercial/lead-commission-calculator-sheet";
 import { LeadFlightGridSheet } from "@/components/commercial/lead-flight-grid-sheet";
 import { KanbanColumnCustomizerModal } from "@/components/workspace/kanban/kanban-column-customizer-modal";
+import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import {
   KanbanStageNavigatorBar,
   KanbanEdgeScrollControls,
   useKanbanHorizontalScroll,
 } from "@/components/workspace/kanban/kanban-stage-navigator";
 import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
+import { CommercialOmnichannelInboxSheet } from "@/components/workspace/crm/commercial-omnichannel-inbox-sheet";
 import { TourismProposalsManager } from "@/components/tourism/proposals/TourismProposalsManager";
 import { isProposalPendingClientReview } from "@/components/tourism/proposals/proposal-ui-helpers";
 import { Customer360PrintableDossier } from "@/components/dossier/customer-360-printable-dossier";
@@ -314,6 +317,7 @@ export default function WorkspaceTurismoCockpitPage() {
   }, [stages]);
 
   const [isIgnoredDrawerOpen, setIsIgnoredDrawerOpen] = useState(false);
+  const [isInboxSheetOpen, setIsInboxSheetOpen] = useState(false);
   const {
     scrollContainerRef,
     canScrollLeft,
@@ -1293,9 +1297,9 @@ export default function WorkspaceTurismoCockpitPage() {
         );
         if (clientAcceptedPendingProposals.length === 0) return null;
         return (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs">
             <div className="flex items-center gap-2 font-medium text-foreground">
-              <span className="inline-flex size-2 rounded-full bg-emerald-500" />
+              <span className="inline-flex size-2 rounded-full bg-success" />
               <span>
                 <strong>{clientAcceptedPendingProposals.length}</strong>{" "}
                 {clientAcceptedPendingProposals.length === 1
@@ -1311,7 +1315,7 @@ export default function WorkspaceTurismoCockpitPage() {
                 setProposalsPresetStatus("approved");
                 setActiveViewTab("propostas");
               }}
-              className="h-11 min-h-11 text-xs font-semibold rounded-lg border-emerald-500/40 hover:bg-emerald-500/10"
+              className="h-11 min-h-11 text-xs font-semibold rounded-lg border-success/40 hover:bg-success/10"
             >
               Ver Propostas Aceitas
             </Button>
@@ -1404,6 +1408,12 @@ export default function WorkspaceTurismoCockpitPage() {
         secondaryActions={
           activeViewTab === "kanban"
             ? [
+                {
+                  label: "Inbox",
+                  icon: Inbox,
+                  onClick: () => setIsInboxSheetOpen(true),
+                  variant: "outline",
+                },
                 {
                   label: "Minhas Vendas & Ranking",
                   icon: TrendingUp,
@@ -1504,9 +1514,9 @@ export default function WorkspaceTurismoCockpitPage() {
             <div className="p-4 rounded-2xl border border-border bg-card space-y-1">
               <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-xs font-semibold">Premiação Variável por Desempenho</span>
-                <ShieldCheck className="size-4 text-emerald-600" />
+                <ShieldCheck className="size-4 text-success" />
               </div>
-              <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-300">
+              <div className="text-xl font-bold font-mono tabular-nums text-success">
                 {formatMoney(
                   sheets.reduce(
                     (acc: number, s: any) => acc + Number(s.agent_commission_total_cents || 0),
@@ -1618,7 +1628,7 @@ export default function WorkspaceTurismoCockpitPage() {
             <div className="p-4 rounded-2xl border border-border/60 bg-card space-y-1">
               <div className="flex items-center justify-between text-muted-foreground">
                 <span className="text-xs font-semibold">Viajantes em Viagem</span>
-                <Luggage className="size-3.5 text-emerald-600" />
+                <Luggage className="size-3.5 text-success" />
               </div>
               <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-foreground">
                 {activeInTransit.length}
@@ -1651,7 +1661,7 @@ export default function WorkspaceTurismoCockpitPage() {
             <div className="p-4 rounded-2xl border border-foreground/15 bg-foreground text-background space-y-1 col-span-2 sm:col-span-1">
               <div className="flex items-center justify-between text-background/75">
                 <span className="text-xs font-semibold">Recebíveis da Semana</span>
-                <span className="text-2xs font-mono font-bold px-2 py-1 rounded-full bg-emerald-500/20 text-emerald-400">
+                <span className="text-2xs font-mono font-bold px-2 py-1 rounded-full bg-success/20 text-success">
                   Comissões
                 </span>
               </div>
@@ -1780,7 +1790,7 @@ export default function WorkspaceTurismoCockpitPage() {
 
                           <div className="text-right shrink-0">
                             <span className={`text-xs font-mono font-bold px-2 py-1 rounded ${
-                              diffDays <= 2 ? "bg-red-500/10 text-red-600" : "bg-muted text-muted-foreground"
+                              diffDays <= 2 ? "bg-destructive/10 text-destructive" : "bg-muted text-muted-foreground"
                             }`}>
                               {diffDays === 0 ? "Hoje" : diffDays === 1 ? "Amanhã" : `em ${diffDays}d`}
                             </span>
@@ -1802,7 +1812,7 @@ export default function WorkspaceTurismoCockpitPage() {
               <div className="rounded-lg border border-border/60 bg-card p-4 space-y-3">
                 <div className="flex items-center justify-between border-b border-border/40 pb-2">
                   <div className="flex items-center gap-2">
-                    <Luggage className="size-4 text-emerald-600" />
+                    <Luggage className="size-4 text-success" />
                     <h2 className="text-xs font-bold text-foreground">Viajantes no Destino</h2>
                   </div>
                   <Badge variant="outline" className="font-mono text-xs">
@@ -1828,7 +1838,7 @@ export default function WorkspaceTurismoCockpitPage() {
                           </span>
                         </div>
                         <div className="text-right shrink-0">
-                          <Badge variant="outline" className="text-xs text-emerald-600 border-border/60 font-mono">
+                          <Badge variant="outline" className="text-xs text-success border-border/60 font-mono">
                             Em Viagem
                           </Badge>
                           {d.return_date && (
@@ -2027,165 +2037,86 @@ export default function WorkspaceTurismoCockpitPage() {
       )}
 
       {activeViewTab === "kanban" && crmViewMode === "kanban" && (
-        <div className="flex-1 flex flex-col min-h-0 gap-3">
-          {/* Barra Canônica de Navegação Rápida de Etapas (Desktop + Mobile) */}
-          <KanbanStageNavigatorBar
-            stages={renderedStages.map((stage: any) => ({
+        <FullViewportKanban
+          fitViewport
+          columnWidthClass="w-full sm:w-80 min-w-full sm:min-w-80"
+          columns={renderedStages.map((stage: any, stageIndex: number) => {
+            const stageLeads = leadsByStage[stage.id] || [];
+            const stageTotalCents = stageLeads.reduce(
+              (sum: number, l: any) => sum + (l.estimated_value_cents || 0),
+              0,
+            );
+            const prevStage = stageIndex > 0 ? renderedStages[stageIndex - 1] : null;
+            const nextStage = stageIndex < renderedStages.length - 1 ? renderedStages[stageIndex + 1] : null;
+
+            return {
               id: stage.id,
-              label: stage.title,
-              count: (leadsByStage[stage.id] || []).length,
-              color: stage.dotColor,
-            }))}
-            activeStageId={mobileActiveStage}
-            onSelectStage={(stageId) => {
-              setMobileActiveStage(stageId);
-              scrollToColumn(stageId);
-            }}
-            canScrollLeft={canScrollLeft}
-            canScrollRight={canScrollRight}
-            onScrollLeft={() => scrollByStep("left")}
-            onScrollRight={() => scrollByStep("right")}
-          />
-
-          {/* Trilho Horizontal Widescreen Desktop + Setas Laterais Discretas + Coluna Ativa Mobile */}
-          <div className="relative flex-1 min-h-0 flex w-full">
-            <KanbanEdgeScrollControls
-              canScrollLeft={canScrollLeft}
-              canScrollRight={canScrollRight}
-              onScrollLeft={() => scrollByStep("left")}
-              onScrollRight={() => scrollByStep("right")}
-            />
-            {/* design-lint-ignore DL-27 reason:"Trilho horizontal canonico com rolagem suave para colunas do funil de atendimento" expiry:"2027-12-31" */}
-            {/* design-lint-ignore DL-30 reason:"Trilho horizontal canonico com rolagem suave para colunas do funil de atendimento" expiry:"2027-12-31" */}
-            <div
-              ref={scrollContainerRef}
-              className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban pb-2 pt-1 items-stretch snap-x snap-mandatory scroll-smooth w-full flex-1 min-h-0 select-none waesy-kanban-strip"
-            >
-            {renderedStages.map((stage: any, stageIndex: number) => {
-              const stageLeads = leadsByStage[stage.id] || [];
-              const stageTotalCents = stageLeads.reduce(
-                (sum: number, l: any) => sum + (l.estimated_value_cents || 0),
-                0
-              );
-              const prevStage = stageIndex > 0 ? renderedStages[stageIndex - 1] : null;
-              const nextStage = stageIndex < renderedStages.length - 1 ? renderedStages[stageIndex + 1] : null;
-              const isMobileHidden = mobileActiveStage !== stage.id;
-              const isDragOver = dragOverStageId === stage.id;
-
-              return (
-                <div
-                  key={stage.id}
-                  data-kanban-col={stage.id}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = "move";
-                    if (dragOverStageId !== stage.id) setDragOverStageId(stage.id);
-                  }}
-                  onDragLeave={(e) => {
-                    if (dragOverStageId === stage.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
-                      setDragOverStageId(null);
-                    }
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragOverStageId(null);
-                    const droppedLeadId =
-                      e.dataTransfer.getData("text/waesy-kanban-id") ||
-                      e.dataTransfer.getData("text/plain");
-                    if (droppedLeadId) {
-                      void handleMoveStage(droppedLeadId, stage.id);
-                    }
-                  }}
-                  className={cn(
-                    "flex-none w-full sm:w-80 snap-start rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 transition-colors motion-reduce:transition-none flex flex-col sm:h-full sm:min-h-0 overflow-hidden",
-                    isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5",
-                    isMobileHidden && "hidden sm:flex"
+              title: stage.title,
+              color: stage.dotColor || stage.color,
+              items: stageLeads,
+              headerAction: (
+                <div className="flex items-center gap-1 shrink-0">
+                  {stageTotalCents > 0 && (
+                    <span className="text-2xs font-mono tabular-nums font-semibold text-muted-foreground px-2 py-0 h-5 inline-flex items-center rounded-md bg-background/80">
+                      {formatMoney(stageTotalCents)}
+                    </span>
                   )}
-                >
-                  {/* Cabeçalho da Coluna com Indicador Discreto, Título sem Corte, Somatório Tabular e Ação Rápida */}
-                  <div className="px-4 py-3 border-b border-border/40 bg-transparent flex items-center justify-between shrink-0 gap-2">
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <span className={cn("size-2 rounded-full shrink-0", stage.dotColor)} />
-                      <span className="text-xs font-semibold tracking-tight text-foreground leading-tight break-words line-clamp-2" title={stage.title}>
-                        {stage.title}
-                      </span>
-                      <span className="text-2xs font-mono tabular-nums font-semibold px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 bg-background/80 text-muted-foreground shrink-0">
-                        {stageLeads.length}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {stageTotalCents > 0 && (
-                        <span className="text-2xs font-mono tabular-nums font-semibold text-muted-foreground px-2 py-0 h-5 inline-flex items-center rounded-md bg-background/80">
-                          {formatMoney(stageTotalCents)}
-                        </span>
-                      )}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="iconSm"
-                        onClick={() => {
-                          setNewLeadTargetStage(stage.id);
-                          setIsNewLeadOpen(true);
-                        }}
-                        /* design-lint-ignore DL-14 reason:"Gatilho compacto de adicao rapida no header de coluna desktop" expiry:"2027-12-31" */
-                        className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border border-transparent hover:border-border/70 text-muted-foreground hover:text-foreground hover:bg-card cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                        title={`Novo lead em ${stage.title}`}
-                      >
-                        <Plus className="size-4" />
-                      </Button>
-                    </div>
-                  </div>
-
-                  {/* Área de Rolagem Isolada dos Cards (Colunas Altas) */}
-                  <div className="p-3 space-y-3 flex-none sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:overscroll-contain scrollbar-waesy">
-                    {stageLeads.length === 0 ? (
-                      <div className="min-h-24 py-6 px-3 flex flex-col items-center justify-center text-center text-xs text-muted-foreground/70 select-none">
-                        <span>Sem oportunidades</span>
-                      </div>
-                    ) : (
-                      stageLeads.map((lead: any) => (
-                        <LeadCard
-                          key={lead.id}
-                          lead={lead}
-                          currentStageId={stage.id}
-                          stages={visibleStages.map((s: any) => ({ id: s.id, title: s.title }))}
-                          team={team}
-                          onOpenDetails={openLeadDetails}
-                          onGenerateProposal={(lead) => setProposalLead(buildProposalPayloadFromLead(lead))}
-                          onOpenFlightGrid={setFlightLead}
-                          onStageChange={(leadId, newStage) => handleMoveStage(leadId, newStage)}
-                          onPromote={handlePromoteToCustomer}
-                          onIgnoreLead={handleIgnoreLead}
-                          onDelete={handleDeleteLead}
-                          prevStageId={prevStage?.id}
-                          nextStageId={nextStage?.id}
-                        />
-                      ))
-                    )}
-                  </div>
-
-                  {/* Rodapé Ghost Discreto de Adição na Etapa */}
-                  <div className="p-2 border-t border-border/40 bg-transparent shrink-0">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setNewLeadTargetStage(stage.id);
-                        setIsNewLeadOpen(true);
-                      }}
-                      className="w-full justify-start h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/80 gap-2 cursor-pointer"
-                    >
-                      <Plus className="size-3.5 shrink-0" />
-                      <span>Adicionar</span>
-                    </Button>
-                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="iconSm"
+                    onClick={() => {
+                      setNewLeadTargetStage(stage.id);
+                      setIsNewLeadOpen(true);
+                    }}
+                    /* design-lint-ignore DL-14 reason:"Gatilho compacto de adicao rapida no header de coluna desktop" expiry:"2027-12-31" */
+                    className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border border-transparent hover:border-border/70 text-muted-foreground hover:text-foreground hover:bg-card cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    title={`Novo lead em ${stage.title}`}
+                  >
+                    <Plus className="size-4" />
+                  </Button>
                 </div>
-              );
-            })}
-            </div>
-          </div>
-        </div>
+              ),
+              emptyState: <span>Sem oportunidades</span>,
+              footerAction: (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setNewLeadTargetStage(stage.id);
+                    setIsNewLeadOpen(true);
+                  }}
+                  className="w-full justify-start h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-background/80 gap-2 cursor-pointer"
+                >
+                  <Plus className="size-3.5 shrink-0" />
+                  <span>Adicionar</span>
+                </Button>
+              ),
+              renderItem: (lead: any) => (
+                <LeadCard
+                  key={lead.id}
+                  lead={lead}
+                  currentStageId={stage.id}
+                  stages={visibleStages.map((s: any) => ({ id: s.id, title: s.title }))}
+                  team={team}
+                  onOpenDetails={openLeadDetails}
+                  onGenerateProposal={(lead) => setProposalLead(buildProposalPayloadFromLead(lead))}
+                  onOpenFlightGrid={setFlightLead}
+                  onStageChange={(leadId, newStage) => handleMoveStage(leadId, newStage)}
+                  onPromote={handlePromoteToCustomer}
+                  onIgnoreLead={handleIgnoreLead}
+                  onDelete={handleDeleteLead}
+                  prevStageId={prevStage?.id}
+                  nextStageId={nextStage?.id}
+                />
+              ),
+            };
+          })}
+          onDropItem={(droppedLeadId, targetStageId) => {
+            void handleMoveStage(droppedLeadId, targetStageId);
+          }}
+        />
       )}
 
       {/* 2. VIAGENS CONFIRMADAS */}
@@ -2232,7 +2163,7 @@ export default function WorkspaceTurismoCockpitPage() {
                     <span className="font-bold text-foreground text-sm truncate">
                       {trip.destination_city || "Destino a Definir"}
                     </span>
-                    <Badge variant="outline" className="font-mono text-xs text-emerald-600 border-border/60">
+                    <Badge variant="outline" className="font-mono text-xs text-success border-border/60">
                       Confirmada
                     </Badge>
                   </div>
@@ -2683,6 +2614,17 @@ export default function WorkspaceTurismoCockpitPage() {
       )}
 
       {/* ── PAINEL DE MÉTRICAS OPERACIONAIS ── */}
+      <CommercialOmnichannelInboxSheet
+        open={isInboxSheetOpen}
+        onOpenChange={setIsInboxSheetOpen}
+        storeId={storeId}
+        title="Inbox de Turismo"
+        onLeadCreated={() => {
+          void refetchLeads();
+          queryClient.invalidateQueries({ queryKey: ["tourism-cockpit-leads"] });
+        }}
+      />
+
       <WorkspaceDashboardSheet
         open={isDashboardOpen}
         onOpenChange={setIsDashboardOpen}

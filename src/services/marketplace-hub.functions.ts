@@ -487,11 +487,27 @@ async function upsertPulledMarketplaceOrderToMaster(params: {
       .eq("id", masterOrderId);
   } else {
     const foodPlatforms = new Set(["ifood", "99food", "rappi", "tridelivery", "amodelivery", "amoofertas", "aiqfome"]);
+    const { data: primaryUnit } = await supabase
+      .from("store_locations")
+      .select("id, auto_accept_orders")
+      .eq("store_id", params.storeId)
+      .eq("is_active", true)
+      .order("is_primary", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then((r) => r, () => ({ data: null }));
+
+    const effectiveStatus =
+      primaryUnit?.auto_accept_orders && normalizedStatus === "paid"
+        ? "processing"
+        : normalizedStatus;
+
     const { data: createdOrder } = await supabase
       .from("orders")
       .insert({
         store_id: params.storeId,
-        status: normalizedStatus as any,
+        location_id: primaryUnit?.id || null,
+        status: effectiveStatus as any,
         origin_type: "ecommerce",
         origin_channel: params.platform,
         shipping_method: foodPlatforms.has(params.platform.toLowerCase()) ? "delivery" : "provider",
@@ -644,6 +660,62 @@ export async function dispatchMarketplaceChannelSync(params: {
   let token = resolved.accessToken;
   const settings = resolved.settings;
 
+  // Resolve overrides por unidade vinculada ao conector (location_product_overrides + product_location_inventories)
+  const connectorLocationId =
+    (settings?.store_location_id as string | undefined) ||
+    (settings?.location_id as string | undefined) ||
+    null;
+  let effectiveStockQty = params.newStockQty;
+  let effectiveOverridePriceCents: number | null = null;
+  let isUnitPaused = false;
+
+  if (params.productId && connectorLocationId) {
+    const [{ data: unitOverride }, { data: unitRow }] = await Promise.all([
+      supabase
+        .from("location_product_overrides")
+        .select("is_available, price_override_cents")
+        .eq("store_id", params.storeId)
+        .eq("location_id", connectorLocationId)
+        .eq("product_id", params.productId)
+        .is("variant_id", null)
+        .maybeSingle()
+        .then((r) => r, () => ({ data: null as any })),
+      supabase
+        .from("store_locations")
+        .select("inventory_location_id")
+        .eq("id", connectorLocationId)
+        .eq("store_id", params.storeId)
+        .maybeSingle()
+        .then((r) => r, () => ({ data: null as any })),
+    ]);
+
+    if (unitOverride) {
+      if (unitOverride.is_available === false) {
+        isUnitPaused = true;
+        effectiveStockQty = 0;
+      }
+      if (typeof unitOverride.price_override_cents === "number") {
+        effectiveOverridePriceCents = unitOverride.price_override_cents;
+      }
+    }
+
+    if (!isUnitPaused && unitRow?.inventory_location_id && effectiveStockQty == null) {
+      const { data: invRows } = await supabase
+        .from("product_location_inventories")
+        .select("stock_qty")
+        .eq("store_id", params.storeId)
+        .eq("location_id", unitRow.inventory_location_id)
+        .eq("product_id", params.productId)
+        .then((r) => r, () => ({ data: [] as any[] }));
+      if (invRows && invRows.length > 0) {
+        effectiveStockQty = (invRows as any[]).reduce(
+          (sum, r) => sum + Math.max(0, Number(r.stock_qty || 0)),
+          0,
+        );
+      }
+    }
+  }
+
   try {
     // 4.1 Canal Direto: Mercado Livre (Estoque incl. variações, Pull de Pedidos e Push de Preços/Catálogo)
     if (params.platform === "mercadolivre" && token) {
@@ -666,7 +738,12 @@ export async function dispatchMarketplaceChannelSync(params: {
         }
 
         // Inspeciona se anúncio possui variações para respeitar regra da API do Mercado Livre
-        let itemBody: Record<string, any> = { available_quantity: params.newStockQty ?? 0 };
+        const finalMlQty = isUnitPaused ? 0 : (effectiveStockQty ?? params.newStockQty ?? 0);
+        let itemBody: Record<string, any> = {
+          available_quantity: finalMlQty,
+          ...(effectiveOverridePriceCents != null ? { price: Number((effectiveOverridePriceCents / 100).toFixed(2)) } : {}),
+          ...(isUnitPaused ? { status: "paused" } : {}),
+        };
         const inspectRes = await fetchWithAutoRefreshOn401({
           storeId: params.storeId,
           platform: "mercadolivre",
@@ -681,11 +758,15 @@ export async function dispatchMarketplaceChannelSync(params: {
           const variations = inspectRes.data.variations.map((v: any) => {
             const matchesSku = sku && (v.seller_custom_field === sku || v.attributes?.some((a: any) => a.id === "SELLER_SKU" && a.value_name === sku));
             if (matchesSku || !sku) {
-              return { id: v.id, available_quantity: params.newStockQty ?? 0 };
+              return { id: v.id, available_quantity: finalMlQty };
             }
             return { id: v.id, available_quantity: v.available_quantity };
           });
-          itemBody = { variations };
+          itemBody = {
+            variations,
+            ...(effectiveOverridePriceCents != null ? { price: Number((effectiveOverridePriceCents / 100).toFixed(2)) } : {}),
+            ...(isUnitPaused ? { status: "paused" } : {}),
+          };
         }
 
         const mlRes = await fetchWithAutoRefreshOn401({

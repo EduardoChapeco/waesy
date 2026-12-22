@@ -978,16 +978,111 @@ export function VoucherSidebarEditor({
                       className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
                     <Input
-                      value={tour.location || ""}
+                      value={tour.start_time || tour.pickup_time || ""}
                       onChange={(e) => {
                         const next = [...voucher.tours];
-                        next[idx] = { ...next[idx], location: e.target.value };
+                        next[idx] = { ...next[idx], start_time: e.target.value };
+                        onChange({ ...voucher, tours: next });
+                      }}
+                      placeholder="Horário (ex: 08:30)"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      value={tour.meeting_point || tour.location || ""}
+                      onChange={(e) => {
+                        const next = [...voucher.tours];
+                        next[idx] = { ...next[idx], meeting_point: e.target.value, location: e.target.value };
                         onChange({ ...voucher, tours: next });
                       }}
                       placeholder="Ponto de encontro"
                       className="h-11 min-h-11 sm:h-10 sm:min-h-10"
                     />
+                    <Input
+                      value={tour.contact_phone || ""}
+                      onChange={(e) => {
+                        const next = [...voucher.tours];
+                        next[idx] = { ...next[idx], contact_phone: e.target.value };
+                        onChange({ ...voucher, tours: next });
+                      }}
+                      placeholder="Contato / WhatsApp"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10 font-mono"
+                    />
                   </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Input
+                      value={tour.end_time || ""}
+                      onChange={(e) => {
+                        const next = [...voucher.tours];
+                        next[idx] = { ...next[idx], end_time: e.target.value };
+                        onChange({ ...voucher, tours: next });
+                      }}
+                      placeholder="Término (ex: 17:00)"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                    />
+                    <Input
+                      value={tour.duration || ""}
+                      onChange={(e) => {
+                        const next = [...voucher.tours];
+                        next[idx] = { ...next[idx], duration: e.target.value };
+                        onChange({ ...voucher, tours: next });
+                      }}
+                      placeholder="Duração (ex: 6h)"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                    />
+                    <Input
+                      value={tour.address || ""}
+                      onChange={(e) => {
+                        const next = [...voucher.tours];
+                        next[idx] = { ...next[idx], address: e.target.value };
+                        onChange({ ...voucher, tours: next });
+                      }}
+                      placeholder="Endereço / Local"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                    />
+                    <Input
+                      value={tour.city || ""}
+                      onChange={(e) => {
+                        const next = [...voucher.tours];
+                        next[idx] = { ...next[idx], city: e.target.value };
+                        onChange({ ...voucher, tours: next });
+                      }}
+                      placeholder="Cidade"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                    />
+                    <Input
+                      value={tour.supplier || ""}
+                      onChange={(e) => {
+                        const next = [...voucher.tours];
+                        next[idx] = { ...next[idx], supplier: e.target.value };
+                        onChange({ ...voucher, tours: next });
+                      }}
+                      placeholder="Fornecedor / Operadora"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10"
+                    />
+                    <Input
+                      value={tour.confirmation_code || ""}
+                      onChange={(e) => {
+                        const next = [...voucher.tours];
+                        next[idx] = { ...next[idx], confirmation_code: e.target.value };
+                        onChange({ ...voucher, tours: next });
+                      }}
+                      placeholder="Localizador / Ingresso"
+                      className="h-11 min-h-11 sm:h-10 sm:min-h-10 font-mono"
+                    />
+                  </div>
+                  <Textarea
+                    rows={2}
+                    value={tour.full_itinerary || tour.description || ""}
+                    onChange={(e) => {
+                      const next = [...voucher.tours];
+                      next[idx] = { ...next[idx], full_itinerary: e.target.value, description: e.target.value };
+                      onChange({ ...voucher, tours: next });
+                    }}
+                    placeholder="Roteiro completo e orientações..."
+                    className="text-xs"
+                  />
                   <ImageUpload
                     value={tour.photo_url || ""}
                     onChange={(url) => {

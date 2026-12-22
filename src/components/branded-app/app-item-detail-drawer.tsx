@@ -23,7 +23,9 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { toast } from "sonner";
 import { EntityFormBindingsSlot } from "@/components/leads/entity-form-bindings-slot";
+import { verifyEntityFormGateServerFn } from "@/services/entity-form-bindings.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { cn } from "@/lib/utils";
@@ -52,6 +54,11 @@ export function AppItemDetailDrawer({
   onBuyEventTicket,
 }: AppItemDetailDrawerProps) {
   const [imgIdx, setImgIdx] = useState(0);
+  const [formGateState, setFormGateState] = useState<{
+    blocked: boolean;
+    missingBindingIds: string[];
+    submissionIds: string[];
+  }>({ blocked: false, missingBindingIds: [], submissionIds: [] });
 
   const mediaList = useMemo(() => {
     if (!entity) return [] as string[];
@@ -222,6 +229,13 @@ export function AppItemDetailDrawer({
               entityId={String(item.id)}
               entityTitle={item.title}
               excludeFormIds={item.form_id ? [String(item.form_id)] : undefined}
+              onGateStatusChange={(status) =>
+                setFormGateState({
+                  blocked: status.hasRequiredGate && !status.isGateSatisfied,
+                  missingBindingIds: status.requiredBindings.map((b) => String(b.id || "")),
+                  submissionIds: status.submissionIds,
+                })
+              }
             />
           )}
         </div>
@@ -230,7 +244,31 @@ export function AppItemDetailDrawer({
           {kind === "tourism" && onOpenQuote && (
             <Button
               type="button"
-              onClick={() => {
+              disabled={formGateState.blocked}
+              onClick={async () => {
+                if (formGateState.blocked) {
+                  toast.error("Preencha o formulário obrigatório antes de solicitar cotação.");
+                  return;
+                }
+                if (item?.id && formGateState.submissionIds.length > 0) {
+                  try {
+                    const check = await verifyEntityFormGateServerFn({
+                      data: {
+                        storeId: store.id,
+                        entityKind: "tourism_experience",
+                        entityId: String(item.id),
+                        submissionIds: formGateState.submissionIds,
+                      },
+                    });
+                    if (!check.allowed) {
+                      toast.error("Preencha o formulário obrigatório antes de prosseguir.");
+                      return;
+                    }
+                  } catch (err: any) {
+                    toast.error(err?.message || "Erro ao validar formulário obrigatório.");
+                    return;
+                  }
+                }
                 onOpenChange(false);
                 onOpenQuote(item.destination || item.title);
               }}
@@ -244,7 +282,31 @@ export function AppItemDetailDrawer({
           {kind === "event" && availableLot && onBuyEventTicket && (
             <Button
               type="button"
-              onClick={() => {
+              disabled={formGateState.blocked}
+              onClick={async () => {
+                if (formGateState.blocked) {
+                  toast.error("Preencha o formulário obrigatório antes de garantir o ingresso.");
+                  return;
+                }
+                if (item?.id && formGateState.submissionIds.length > 0) {
+                  try {
+                    const check = await verifyEntityFormGateServerFn({
+                      data: {
+                        storeId: store.id,
+                        entityKind: "event",
+                        entityId: String(item.id),
+                        submissionIds: formGateState.submissionIds,
+                      },
+                    });
+                    if (!check.allowed) {
+                      toast.error("Preencha o formulário obrigatório antes de prosseguir.");
+                      return;
+                    }
+                  } catch (err: any) {
+                    toast.error(err?.message || "Erro ao validar formulário obrigatório.");
+                    return;
+                  }
+                }
                 onOpenChange(false);
                 onBuyEventTicket(item, availableLot);
               }}

@@ -959,8 +959,8 @@ export const updateClassifiedStatus = createServerFn({ method: "POST" })
       }
     }
 
-    // Auto-cura de autoria órfã se o usuário estiver alterando anúncio ou for gestor
-    if (!hasAuthority && !existing.author_profile_id) {
+    // Auto-cura de autoria órfã apenas quando o anúncio não pertence a nenhuma loja nem a outro autor
+    if (!hasAuthority && !existing.store_id && !existing.author_profile_id) {
       hasAuthority = true;
     }
 
@@ -1032,16 +1032,30 @@ export const getClassifieds = createServerFn({ method: "GET" }).handler(async ()
     throw new Error("Unauthorized");
   }
 
-  const userStoreIds = Array.isArray(identity.memberships)
-    ? identity.memberships.map((m: any) => m.store_id).filter(Boolean)
-    : [];
-  if (identity.store_id && !userStoreIds.includes(identity.store_id)) {
+  const staffRoleSet = new Set(["owner", "admin", "manager", "seller", "support", "staff", "editor", "operator", "finance", "logistics"]);
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const userStoreIds = identity.isCivilContext
+    ? []
+    : Array.isArray(identity.memberships)
+      ? Array.from(
+          new Set(
+            identity.memberships
+              .filter((m: any) => m?.store_id && uuidRegex.test(String(m.store_id)) && staffRoleSet.has(String(m.role || "").toLowerCase()))
+              .map((m: any) => String(m.store_id)),
+          ),
+        )
+      : [];
+  if (!identity.isCivilContext && identity.store_id && uuidRegex.test(identity.store_id) && !userStoreIds.includes(identity.store_id)) {
     userStoreIds.push(identity.store_id);
   }
 
   let query = supabase.from("classifieds").select("*");
 
-  if (userStoreIds.length > 0) {
+  if (identity.isCivilContext) {
+    query = query.eq("author_profile_id", identity.id);
+  } else if (identity.store_id && uuidRegex.test(identity.store_id) && userStoreIds.includes(identity.store_id)) {
+    query = query.eq("store_id", identity.store_id);
+  } else if (userStoreIds.length > 0 && uuidRegex.test(identity.id)) {
     query = query.or(`author_profile_id.eq.${identity.id},store_id.in.(${userStoreIds.join(",")})`);
   } else {
     query = query.eq("author_profile_id", identity.id);
@@ -3904,9 +3918,9 @@ export const listStoreBusinessClassifieds = createServerFn({ method: "GET" }).ha
   let query = supabase.from("classifieds").select("*").order("created_at", { ascending: false });
 
   if (identity.store_id) {
-    query = query.or(`store_id.eq.${identity.store_id},author_profile_id.eq.${identity.id}`);
+    query = query.or(`store_id.eq.${identity.store_id},and(store_id.is.null,author_profile_id.eq.${identity.id})`);
   } else {
-    query = query.eq("author_profile_id", identity.id);
+    query = query.is("store_id", null).eq("author_profile_id", identity.id);
   }
 
   const { data, error } = await query;
@@ -3931,9 +3945,9 @@ export const listStoreAllNdaSignatures = createServerFn({ method: "GET" }).handl
   const supabase = getServerClient();
   let adsQuery = supabase.from("classifieds").select("id, title");
   if (identity.store_id) {
-    adsQuery = adsQuery.or(`store_id.eq.${identity.store_id},author_profile_id.eq.${identity.id}`);
+    adsQuery = adsQuery.or(`store_id.eq.${identity.store_id},and(store_id.is.null,author_profile_id.eq.${identity.id})`);
   } else {
-    adsQuery = adsQuery.eq("author_profile_id", identity.id);
+    adsQuery = adsQuery.is("store_id", null).eq("author_profile_id", identity.id);
   }
 
   const { data: ads, error: adsErr } = await adsQuery;
@@ -3983,9 +3997,9 @@ export const listStoreDonations = createServerFn({ method: "GET" }).handler(asyn
   let query = supabase.from("classifieds").select("*").order("created_at", { ascending: false });
 
   if (identity.store_id) {
-    query = query.or(`store_id.eq.${identity.store_id},author_profile_id.eq.${identity.id}`);
+    query = query.or(`store_id.eq.${identity.store_id},and(store_id.is.null,author_profile_id.eq.${identity.id})`);
   } else {
-    query = query.eq("author_profile_id", identity.id);
+    query = query.is("store_id", null).eq("author_profile_id", identity.id);
   }
 
   const { data, error } = await query;

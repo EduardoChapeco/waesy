@@ -37,6 +37,37 @@ import {
 } from "@/lib/tourism/quote-ocr-normalizer";
 import { reconcileFlightDates, sanitizeTripRange } from "@/lib/travel/trip-dates";
 
+export function hasMeaningfulOperatorQuoteData(validated: {
+  destination?: string | null;
+  gross_price_cents?: number | null;
+  flights?: unknown[] | null;
+  hotels?: unknown[] | null;
+  transfers?: unknown[] | null;
+  tours?: unknown[] | null;
+  tickets?: unknown[] | null;
+  cruises?: unknown[] | null;
+  insurances?: unknown[] | null;
+  car_rentals?: unknown[] | null;
+  bus_segments?: unknown[] | null;
+  itinerary_days?: unknown[] | null;
+}): boolean {
+  const dest = String(validated.destination || "").trim();
+  return (
+    Boolean(dest && dest !== "Destino a definir") ||
+    Boolean(validated.gross_price_cents && validated.gross_price_cents > 0) ||
+    Boolean(Array.isArray(validated.flights) && validated.flights.length > 0) ||
+    Boolean(Array.isArray(validated.hotels) && validated.hotels.length > 0) ||
+    Boolean(Array.isArray(validated.transfers) && validated.transfers.length > 0) ||
+    Boolean(Array.isArray(validated.tours) && validated.tours.length > 0) ||
+    Boolean(Array.isArray(validated.tickets) && validated.tickets.length > 0) ||
+    Boolean(Array.isArray(validated.cruises) && validated.cruises.length > 0) ||
+    Boolean(Array.isArray(validated.insurances) && validated.insurances.length > 0) ||
+    Boolean(Array.isArray(validated.car_rentals) && validated.car_rentals.length > 0) ||
+    Boolean(Array.isArray(validated.bus_segments) && validated.bus_segments.length > 0) ||
+    Boolean(Array.isArray(validated.itinerary_days) && validated.itinerary_days.length > 0)
+  );
+}
+
 // ─── CONTRATOS DE DADOS DE COTAÇÃO DE OPERADORA B2B ─────────────────────────
 
 export const OperatorFlightItemSchema = z.object({
@@ -429,7 +460,7 @@ DIRETRIZES FUNDAMENTAIS (ZERO ALUCINAÇÃO):
    - Agrupe todas as pernas da IDA em 1 objeto ("leg": "ida", "type": "outbound", origin_iata = primeiro aeroporto, destination_iata = destino final, departure_date/departure_time da 1ª perna, arrival_date/arrival_time da última perna) e todas as pernas da VOLTA em 1 objeto ("leg": "volta", "type": "return").
    - SEMPRE preencha "legs" com TODAS as pernas individuais na ordem exata (ex: XAP->GRU, GRU->LIM, LIM->PTY, PTY->MCO), incluindo "from_iata", "from_city", "departure_date" (YYYY-MM-DD), "departure_time", "to_iata", "to_city", "arrival_date" (YYYY-MM-DD), "arrival_time", "duration_text", "airline", "operating_airline", "flight_number", "cabin_class", "aircraft", "terminal_from", "terminal_to", "baggage_rules" e "layover_duration_after".
    - Paradas / Conexões REAIS: "stops_count" e "connections_count" DEVEM ser exatamente iguais a (legs.length - 1) — se houver 3, 4 ou 5 paradas, informe 3, 4 ou 5 (nunca trunque em 2). Preencha "connection_airports" com TODOS os IATAs intermediários na ordem e "connection_details" com cidade e tempo de espera de cada conexão.
-   - Localizadores e Bagagem: extraia "locator"/"airline_locator"/"gds_locator" se constar, e bagagem inclusa real (ex: "Apenas mochila", "1x Mala de mão 10kg", "1x Despachada 23kg").
+   - Localizadores e Bagagem: extraia "locator"/"airline_locator"/"gds_locator" se constar, e bagagem inclusa real (ex: "Apenas mochila", "1x Mala de mão 10kg", "1x Despachada 23kg"). NUNCA marque uma conexão de ida (ex: XAP->GRU e GRU->SSA na mesma data) como "volta".
 8. Extraia TODOS os hotéis/resorts listados (mesmo que haja 2 ou 3 hospedagens na mesma viagem, cada uma com suas datas exatas de check-in/check-out, cidade, ENDEREÇO COMPLETO em "address", categoria do quarto em "room_category", regime em "meal_plan", "nights_count", "stars" e "price_cents").
 9. Extraia TODOS os traslados/serviços terrestres em "transfers" preservando 100% das observações (inclusive blocos longos de páginas seguintes):
    - "name": nome completo descritivo do traslado/serviço.
@@ -437,7 +468,7 @@ DIRETRIZES FUNDAMENTAIS (ZERO ALUCINAÇÃO):
    - "vehicle_type": tipo real do veículo ("Transfer Regular", "Veículo 4x4", "Van Executiva", etc.). Se o documento não especificar privativo, use "Transfer Regular" e "is_private": false.
    - "supplier": fornecedor/receptivo local (ex: "Otium International"), "emergency_phone": WhatsApp/telefone de emergência (ex: "+1 809 696-9397"), "duration": duração estimada (ex: "Aproximadamente 01 hora cada trecho"), "driver_language": idioma (ex: "espanhol"), "luggage_notes": franquia de malas no transfer, "meeting_point": instruções de encontro ao chegar no aeroporto, "exclusions": o que não inclui (ex: "Não inclui manejo de malas e gorjeta ao motorista"), e "notes": TODAS as observações completas e avisos importantes do transfer sem resumir nem cortar.
 10. SEPARE CORRETAMENTE CADA TIPO DE SERVIÇO (NUNCA MISTURE):
-   - "tours": SOMENTE passeios, excursões guiadas e experiências (title, date, duration, included, price_cents, notes).
+   - "tours": SOMENTE passeios, excursões guiadas e experiências (title, date, start_time, pickup_time, end_time, duration, location, address, meeting_point, supplier, contact_name, contact_phone, confirmation_code, full_itinerary, included, what_to_bring, price_cents, notes).
    - "tickets": SOMENTE ingressos de parques, museus, shows e atrações (title, venue, ticket_type, date, quantity, included, price_cents, notes).
    - "insurances": SOMENTE seguros viagem (provider, plan_name, coverage_medical, coverage_baggage, start_date, end_date, travelers_count, included, price_cents, policy_number, notes).
    - "car_rentals": SOMENTE locação de carros (company, category, vehicle_model, pickup_location, dropoff_location, pickup_date, dropoff_date, protection_included, price_cents, notes).
@@ -690,10 +721,16 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
 
     // Verifica se o JSON text-only ficou estruturalmente incompleto em relação ao documento (ex: PDF tabular sem voos ou sem total)
     const textLooksAviation = /\b(?:a[ée]reo|voo|iata|embarque|desembarque|\([A-Z]{3}\))\b/i.test(effectiveText);
+    const textLooksPnr = /\b(?:localizador|pnr|record\s+locator|c[óo]d(?:igo)?(?:\s+de)?\s+reserva|airline\s+(?:ref|locator))\b/i.test(effectiveText);
     const textLooksHotel = /\b(?:hotel|resort|pousada|hospedagem|check-?in)\b/i.test(effectiveText);
     const textLooksTransfer = /\b(?:traslado|transfer|receptivo)\b/i.test(effectiveText);
     const textHasMoney = /\b(?:R\$|BRL|US\$|USD)\s*[\d.,]+/i.test(effectiveText);
     const rawGrossCents = Number(rawJson?.gross_price_cents || 0);
+    const rawFlightsMissingLocator =
+      textLooksPnr &&
+      Array.isArray(rawJson?.flights) &&
+      rawJson.flights.length > 0 &&
+      rawJson.flights.some((fl: any) => !fl?.locator && !fl?.airline_locator && !fl?.gds_locator);
     const rawHotelsArePlaceholder =
       !Array.isArray(rawJson?.hotels) ||
       rawJson.hotels.length === 0 ||
@@ -706,6 +743,7 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
     const textResultIncomplete = Boolean(
       rawJson &&
         ((textLooksAviation && (!Array.isArray(rawJson.flights) || rawJson.flights.length === 0)) ||
+          rawFlightsMissingLocator ||
           (textLooksHotel && rawHotelsArePlaceholder) ||
           (textLooksTransfer && (!Array.isArray(rawJson.transfers) || rawJson.transfers.length === 0)) ||
           !rawJson.origin ||
@@ -1071,6 +1109,16 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       rawJson.infants_count = rawJson.infants_count ?? rawJson.infants ?? rawJson.bebes;
 
       rawJson = normalizeExtractedQuoteResult(rawJson);
+      if (effectiveText && Array.isArray(rawJson?.flights) && rawJson.flights.length > 0) {
+        const { backfillFlightLocatorsAndTickets } = await import("@/lib/tourism/aviation-locator-extractor");
+        const resolved = backfillFlightLocatorsAndTickets({
+          text: effectiveText,
+          flights: rawJson.flights,
+          passengers: [],
+          generalLocator: rawJson.quote_reference_number,
+        });
+        rawJson.flights = resolved.flights;
+      }
 
       // Gate unico de datas: volta nunca antes da ida; voos herdam datas do periodo e tratam voo noturno.
       const sanitizedRange = sanitizeTripRange(rawJson.travel_start, rawJson.travel_end);
@@ -1125,16 +1173,9 @@ Retorne ESTRITAMENTE um JSON compatível com o schema OperatorQuoteExtractionRes
       // Falha de persistência analítica é tolerada defensivamente
     }
 
-    const hasMeaningfulQuoteData =
-      (validated.destination && validated.destination !== "Destino a definir") ||
-      Boolean(validated.gross_price_cents && validated.gross_price_cents > 0) ||
-      Boolean(validated.flights && validated.flights.length > 0) ||
-      Boolean(validated.hotels && validated.hotels.length > 0) ||
-      Boolean(validated.transfers && validated.transfers.length > 0);
-
-    if (!hasMeaningfulQuoteData) {
+    if (!hasMeaningfulOperatorQuoteData(validated)) {
       throw new Error(
-        "Não foi possível extrair destino, voos, hotéis ou valores reais deste documento. Verifique o arquivo enviado.",
+        "Não foi possível extrair destino, serviços (voos, hotéis, traslados, passeios, ingressos) ou valores reais deste documento. Verifique o arquivo enviado.",
       );
     }
 
@@ -1373,13 +1414,47 @@ Retorne ESTRITAMENTE um JSON compatível com o schema BoletoExtractionResult:
     } catch (parseErr) {
       throw new Error(formatUserFacingOcrError(parseErr, "Não foi possível validar os dados do boleto."));
     }
+    const detDigitableLines: string[] = [];
+    if (extractedBoletoText) {
+      const boletoLineRegex =
+        /(?<!\d)(\d{5})[.\s]?(\d{5})\s+(\d{5})[.\s]?(\d{6})\s+(\d{5})[.\s]?(\d{6})\s+(\d)\s+(\d{14})(?!\d)/g;
+      let bm: RegExpExecArray | null;
+      while ((bm = boletoLineRegex.exec(extractedBoletoText)) !== null) {
+        const line47 = `${bm[1]}${bm[2]}${bm[3]}${bm[4]}${bm[5]}${bm[6]}${bm[7]}${bm[8]}`;
+        if (line47.length === 47 && !detDigitableLines.includes(line47)) {
+          detDigitableLines.push(line47);
+        }
+      }
+    }
+
+    const toFebrabanBarcode44 = (line47: string): string | undefined => {
+      const d = line47.replace(/\D/g, "");
+      if (d.length !== 47) return undefined;
+      // Febraban 47 -> 44: Banco(3) + Moeda(1) + DV(1) + Fator/Valor(14) + CampoLivre(25)
+      return `${d.slice(0, 4)}${d.slice(32, 47)}${d.slice(4, 9)}${d.slice(10, 20)}${d.slice(21, 31)}`;
+    };
+
     const sanitizedData: BoletoExtractionResult = {
       ...validated,
-      installments: (validated.installments || []).map((inst) => ({
-        ...inst,
-        digitable_line: inst.digitable_line ? inst.digitable_line.replace(/\D/g, "") : undefined,
-        barcode: inst.barcode ? inst.barcode.replace(/\D/g, "") : undefined,
-      })),
+      installments: (validated.installments || []).map((inst, idx) => {
+        const rawLine = inst.digitable_line ? inst.digitable_line.replace(/\D/g, "") : "";
+        const resolvedLine =
+          rawLine.length === 47 || rawLine.length === 48
+            ? rawLine
+            : detDigitableLines[idx] || rawLine || undefined;
+        const rawBarcode = inst.barcode ? inst.barcode.replace(/\D/g, "") : "";
+        const resolvedBarcode =
+          rawBarcode.length === 44
+            ? rawBarcode
+            : resolvedLine && resolvedLine.length === 47
+              ? toFebrabanBarcode44(resolvedLine)
+              : rawBarcode || undefined;
+        return {
+          ...inst,
+          digitable_line: resolvedLine,
+          barcode: resolvedBarcode,
+        };
+      }),
     };
 
     return {

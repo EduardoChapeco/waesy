@@ -190,7 +190,25 @@ export const Route = createFileRoute("/api/webhooks/meta-ads")({
 
                 // Identifica a loja pelo anúncio persistido ou pelo vínculo da página Meta.
                 let targetStoreId: string | null = null;
-                if (adId) {
+                let matchedLeadFormId: string | null = null;
+                if (formId) {
+                  try {
+                    const { data: syncedForm } = await supabase
+                      .from("lead_forms")
+                      .select("id, store_id")
+                      .eq("meta_sync_config->>meta_form_id", formId)
+                      .eq("status", "active")
+                      .limit(1)
+                      .maybeSingle();
+                    if (syncedForm?.store_id) {
+                      targetStoreId = syncedForm.store_id;
+                      matchedLeadFormId = syncedForm.id;
+                    }
+                  } catch {
+                    // Coluna meta_sync_config pode ainda não estar aplicada antes da migration v2
+                  }
+                }
+                if (!targetStoreId && adId) {
                   const safeAdId = adId.replace(/[^a-zA-Z0-9_-]/g, "");
                   if (safeAdId) {
                     const { data: matchedAd } = await supabase

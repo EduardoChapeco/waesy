@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NumericField } from "@/components/ui/numeric-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -180,19 +181,19 @@ export function TravelLeadQualificationSheet({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Adultos</Label>
-                <Input type="number" min={1} max={50} value={paxAdults} onChange={(e) => setPaxAdults(Number(e.target.value) || 1)} className="h-11 text-xs font-mono rounded-lg" />
+                <NumericField min={1} max={50} fallbackValue={1} value={paxAdults} onChange={setPaxAdults} className="h-11 text-xs font-mono rounded-lg" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Crianças</Label>
-                <Input type="number" min={0} max={50} value={paxChildren} onChange={(e) => setPaxChildren(Number(e.target.value) || 0)} className="h-11 text-xs font-mono rounded-lg" />
+                <NumericField min={0} max={50} fallbackValue={0} value={paxChildren} onChange={setPaxChildren} className="h-11 text-xs font-mono rounded-lg" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Estrelas Mín.</Label>
-                <Input type="number" min={1} max={5} value={hotelStarsMin} onChange={(e) => setHotelStarsMin(Number(e.target.value) || 3)} className="h-11 text-xs font-mono rounded-lg" />
+                <NumericField min={1} max={5} fallbackValue={3} value={hotelStarsMin} onChange={setHotelStarsMin} className="h-11 text-xs font-mono rounded-lg" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Score (0–100)</Label>
-                <Input type="number" min={0} max={100} value={qualificationScore} onChange={(e) => setQualificationScore(Number(e.target.value) || 0)} className="h-11 text-xs font-mono rounded-lg" />
+                <NumericField min={0} max={100} fallbackValue={0} value={qualificationScore} onChange={setQualificationScore} className="h-11 text-xs font-mono rounded-lg" />
               </div>
             </div>
 

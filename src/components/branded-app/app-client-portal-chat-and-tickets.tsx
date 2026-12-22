@@ -53,7 +53,8 @@ export function AppClientPortalChatView({
       getScopedAppChatMessagesFn({
         data: { storeId, accessToken: accessToken || null },
       }),
-    refetchInterval: 12000,
+    refetchIntervalInBackground: false,
+    refetchInterval: 20_000,
   });
 
   const { mutate: sendMessage, isPending: isSending } = useMutation({
@@ -258,7 +259,8 @@ export function AppClientPortalTicketsView({
       getClientAppTicketThreadFn({
         data: { storeId, ticketId: selectedTicketId!, accessToken: accessToken || null },
       }),
-    refetchInterval: 10000,
+    refetchIntervalInBackground: false,
+    refetchInterval: 20_000,
   });
 
   const { mutate: sendTicketReply, isPending: isReplyingTicket } = useMutation({

@@ -20,11 +20,14 @@ vi.mock("@tanstack/react-start", () => ({
 }));
 
 const mockUserId = "usr-123-uuid";
+const mockStoreA = "11111111-1111-4111-8111-111111111111";
+const mockStoreB = "22222222-2222-4222-8222-222222222222";
 
 vi.mock("@/lib/server-access", () => ({
   getServerIdentity: vi.fn(async () => ({
     id: mockUserId,
     customer_id: mockUserId,
+    store_id: mockStoreA,
     role: "owner",
   })),
 }));
@@ -33,6 +36,7 @@ const mockNotificationsData = [
   {
     id: "notif-1",
     user_id: mockUserId,
+    store_id: mockStoreA,
     type: "order",
     title: "Novo Pedido Recebido",
     message: "Pedido 1029 no valor de R$ 250,00 foi confirmado.",
@@ -43,6 +47,7 @@ const mockNotificationsData = [
   {
     id: "notif-2",
     user_id: mockUserId,
+    store_id: mockStoreA,
     type: "interaction",
     title: "Nova Mensagem de Atendimento",
     message: "Cliente enviou dúvida sobre o produto.",
@@ -50,19 +55,47 @@ const mockNotificationsData = [
     is_read: true,
     created_at: "2026-10-02T14:00:00Z",
   },
+  {
+    id: "notif-other-store",
+    user_id: mockUserId,
+    store_id: mockStoreB,
+    type: "new_lead",
+    title: "Nova Cotação Turismo",
+    message: "Maragogi 2 adultos",
+    link_url: "/workspace/turismo/cotacoes",
+    is_read: false,
+    created_at: "2026-10-02T16:00:00Z",
+  },
+  {
+    id: "notif-null-store",
+    user_id: mockUserId,
+    store_id: null,
+    type: "system",
+    title: "Alerta legado sem loja",
+    message: "Sem store_id",
+    link_url: "/conta",
+    is_read: false,
+    created_at: "2026-10-02T13:00:00Z",
+  },
 ];
 
 function createFluentBuilder(dataToReturn: any) {
+  const filters: Array<(row: any) => boolean> = [];
+  const run = () => dataToReturn.filter((r: any) => filters.every((f) => f(r)));
   const builder: any = {
-    data: dataToReturn,
-    error: null,
     select: vi.fn(() => builder),
-    eq: vi.fn(() => builder),
-    in: vi.fn(() => builder),
+    eq: vi.fn((col: string, val: any) => {
+      filters.push((r: any) => r[col] === val);
+      return builder;
+    }),
+    in: vi.fn((col: string, vals: any[]) => {
+      filters.push((r: any) => vals.includes(r[col]));
+      return builder;
+    }),
     order: vi.fn(() => builder),
     limit: vi.fn(() => builder),
     update: vi.fn(() => builder),
-    then: (resolve: any) => resolve({ data: dataToReturn, error: null }),
+    then: (resolve: any) => resolve({ data: run(), error: null }),
   };
   return builder;
 }
@@ -97,17 +130,23 @@ describe("F16: notifications.functions — Notificações em Tempo Real", () => 
     vi.clearAllMocks();
   });
 
-  it("1. listNotificationsFn deve retornar lista tipada de notificações do usuário", async () => {
+  it("1. listNotificationsFn em escopo workspace isola estritamente por store_id (zero vazamento entre lojas)", async () => {
     const res = await listNotificationsFn({
-      data: { limit: 10 },
+      data: { limit: 10, scope: "workspace", storeId: mockStoreA },
     });
 
-    expect(res).toBeDefined();
     expect(res).toHaveLength(2);
-    expect(res[0].id).toBe("notif-1");
-    expect(res[0].type).toBe("order");
-    expect(res[0].title).toBe("Novo Pedido Recebido");
-    expect(res[0].isRead).toBe(false);
+    expect(res.every((n: any) => n.storeId === mockStoreA)).toBe(true);
+    expect(res.find((n: any) => n.id === "notif-other-store")).toBeUndefined();
+    expect(res.find((n: any) => n.id === "notif-null-store")).toBeUndefined();
+  });
+
+  it("1b. listNotificationsFn para loja B retorna somente alertas da loja B", async () => {
+    const res = await listNotificationsFn({
+      data: { limit: 10, scope: "workspace", storeId: mockStoreB },
+    });
+    expect(res).toHaveLength(1);
+    expect(res[0].id).toBe("notif-other-store");
   });
 
   it("2. markNotificationReadFn deve atualizar status da notificação para lida", async () => {

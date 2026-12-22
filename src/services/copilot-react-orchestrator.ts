@@ -21,9 +21,10 @@ import {
   type WorkspaceVfsMap,
 } from "@/lib/ai/workspace-vfs";
 import type { BrowserInteractiveStep } from "@/lib/ai/steel-cdp-client";
-import { extractCreativePostSpecFromPrompt } from "@/lib/builder/canva-post-templates";
+import { extractCreativePostSpecFromPrompt } from "@/lib/builder/studio-post-templates";
 import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 import { getAllMcpTools } from "@/registries/mcp-tool-registry";
+import { AI_TOOLS_RISK_REGISTRY, evaluateToolExecutionGate } from "@/registries/ai-tools-risk-registry";
 import { executeAiCoreGateway, executeAiCoreGatewayStream } from "./ai-core-gateway.functions";
 import { runReactLoop } from "./ai-react-loop";
 import { executeMcpToolCall } from "./mcp-server.functions";
@@ -38,10 +39,12 @@ import { getEffectiveSkillPolicyForUser } from "./copilot-skill-policy";
 import { createOrUpdateBuilderDocument, type BuilderDocType } from "./builder-copilot-bridge";
 import {
   completeCopilotExecution,
+  createBoundCopilotApproval,
   loadCopilotExecutionForContinue,
   persistCopilotExecutionStep,
   saveCopilotExecutionCheckpoint,
   startCopilotExecution,
+  verifyAndConsumeCopilotApproval,
 } from "./copilot-execution-persistence";
 import type { AiCopilotContext, AiExecutionResult, AiToolExecutionRecord } from "@/lib/ai/copilot-types";
 
@@ -594,12 +597,10 @@ function buildSpreadsheetWithFormulas(
       title,
       headers,
       columns: headers,
-      rows: [
-        ["Lançamento editável 1", "Operacional", 1, 0, "=C1*D1"],
-        ["Lançamento editável 2", "Receita", 1, 0, "=C2*D2"],
-        ["Total Consolidado", "Resumo", "", "", "=SUM(E1:E2)"],
-      ],
-      summary: { linhas_modelo: 2 },
+      rows: [["Total Consolidado", "Resumo", "", "", "=SUM(E1:E1)"]],
+      isTemplate: true,
+      emptyStateMessage: "Nenhum dado transacional encontrado para preencher automaticamente. Preencha os lançamentos ou consulte os dados reais da loja primeiro.",
+      summary: { linhas_reais: 0, modo: "template_vazio" },
     };
   }
   const headers = ["Tópico / Etapa", "Responsável", "Horas / Qtd", "Custo Base (R$)", "Total"];
@@ -607,12 +608,10 @@ function buildSpreadsheetWithFormulas(
     title,
     headers,
     columns: headers,
-    rows: [
-      ["Etapa editável 1", "Equipe", 1, 0, "=C1*D1"],
-      ["Etapa editável 2", "Equipe", 1, 0, "=C2*D2"],
-      ["Total", "", "", "", "=SUM(E1:E2)"],
-    ],
-    summary: { linhas_modelo: 2 },
+    rows: [["Total", "", "", "", "=SUM(E1:E1)"]],
+    isTemplate: true,
+    emptyStateMessage: "Nenhum dado de origem encontrado para preencher automaticamente. Adicione as etapas manualmente.",
+    summary: { linhas_reais: 0, modo: "template_vazio" },
   };
 }
 
@@ -691,11 +690,9 @@ async function generateStructuredAsset(params: {
     );
     const language = wantsPython ? "python" : "javascript";
     const defaultFilename = language === "python" ? "main.py" : "script.js";
-    let scriptCode =
-      language === "python"
-        ? `# ${params.title}\nimport json, statistics\n\nprint("Ambiente Python Waesy Sandbox pronto.")\n`
-        : `// ${params.title}\nconsole.log("Ambiente JavaScript Waesy Sandbox pronto.");\n`;
+    let scriptCode = "";
     let codeTitle = params.title;
+    let llmError: string | undefined;
 
     if (!params.skipLlmRefinement) {
       try {
@@ -711,15 +708,25 @@ async function generateStructuredAsset(params: {
         });
         tokensUsed += scriptAi.metadata?.usage?.totalTokens || 0;
         const parsed = scriptAi.result?.parsedJson;
-        if (parsed && typeof parsed.code === "string" && parsed.code.trim().length > 10) {
+        if (scriptAi.success && parsed && typeof parsed.code === "string" && parsed.code.trim().length > 10) {
           scriptCode = parsed.code;
           if (typeof parsed.title === "string" && parsed.title.trim()) {
             codeTitle = parsed.title.trim();
           }
+        } else {
+          llmError = scriptAi.error?.message || "O modelo de IA não retornou código válido.";
         }
-      } catch {
-        /* mantém script base honesto */
+      } catch (err: any) {
+        llmError = err instanceof Error ? err.message : "Falha na chamada do modelo de código.";
       }
+    }
+
+    const degradedFallback = !scriptCode;
+    if (!scriptCode) {
+      scriptCode =
+        language === "python"
+          ? `# ${params.title}\n# Aviso: geração automática por IA indisponível (${llmError || "modo offline"}).\n`
+          : `// ${params.title}\n// Aviso: geração automática por IA indisponível (${llmError || "modo offline"}).\n`;
     }
 
     const filename = defaultFilename;
@@ -730,7 +737,8 @@ async function generateStructuredAsset(params: {
       filename,
       code: scriptCode,
       files,
-      runnableInBrowserSandbox: true,
+      runnableInBrowserSandbox: !degradedFallback,
+      ...(degradedFallback ? { degradedFallback: true, llmError: llmError || "llm_skipped" } : {}),
     };
     if (params.context.userId && params.context.threadId) {
       await saveCopilotArtifactRecord({
@@ -749,7 +757,9 @@ async function generateStructuredAsset(params: {
         totalVersions: 1,
         data: payload,
       },
-      observation: `Código ${language} (${filename}) gerado e pronto para execução no Sandbox interativo.`,
+      observation: degradedFallback
+        ? `Falha ao gerar código ${language} via IA (${llmError || "provedor indisponível"}). Nenhum código sintético foi assumido; tente novamente.`
+        : `Código ${language} (${filename}) gerado pela IA e pronto para execução no Sandbox interativo.`,
       tokensUsed,
     };
   }
@@ -764,6 +774,7 @@ async function generateStructuredAsset(params: {
     let files: Record<string, string> = {};
     let sections: Array<Record<string, any>> = [];
     let siteTitle = params.title;
+    let webError: string | undefined;
 
     if (!params.skipLlmRefinement) {
       try {
@@ -783,7 +794,7 @@ async function generateStructuredAsset(params: {
         });
         tokensUsed += codeAi.metadata?.usage?.totalTokens || 0;
         const parsed = codeAi.result?.parsedJson;
-        if (parsed && typeof parsed.html === "string" && parsed.html.includes("<")) {
+        if (codeAi.success && parsed && typeof parsed.html === "string" && parsed.html.includes("<")) {
           htmlCode = parsed.html;
           siteTitle = typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : siteTitle;
           if (Array.isArray(parsed.sections)) sections = parsed.sections;
@@ -793,43 +804,33 @@ async function generateStructuredAsset(params: {
               ? { "styles.css": parsed.stylesCss }
               : {}),
           };
+        } else {
+          webError = codeAi.error?.message || "A IA não retornou HTML estruturado válido.";
         }
-      } catch {
-        /* fallback determinístico estruturado sem fake claims */
+      } catch (err: any) {
+        webError = err instanceof Error ? err.message : "Falha na geração da página pela IA.";
       }
     }
 
-    if (!htmlCode) {
+    const degradedFallback = !htmlCode;
+    if (degradedFallback) {
       sections = [
         {
           id: "hero",
           type: "hero",
           headline: siteTitle,
-          subheadline: "Estrutura modular criada a partir do seu briefing, pronta para edição no Construtor de Páginas.",
-          ctaLabel: "Entrar em Contato",
-        },
-        {
-          id: "features",
-          type: "features",
-          title: "Diferenciais e Escopo",
-          items: [
-            { title: "Arquitetura Responsiva", description: "Layout mobile-first sem acúmulo de bordas ou containeritis." },
-            { title: "Conteúdo Editável", description: "Substitua títulos, serviços e contatos reais no Construtor de Páginas." },
-          ],
+          subheadline: params.brief.slice(0, 220),
+          ctaLabel: "Editar no Builder",
         },
       ];
       htmlCode = DEFAULT_HTML_SHELL(
         siteTitle,
         `<section class="space-y-4">
           <h1 class="text-3xl sm:text-5xl font-bold tracking-tight">${siteTitle.replace(/</g, "&lt;")}</h1>
-          <p class="text-slate-300 max-w-2xl leading-relaxed">Protótipo interativo compilado pelo Waesy Copilot. Personalize textos e contatos reais no editor.</p>
-          <a href="#contato" class="inline-flex items-center px-5 py-3 rounded-xl bg-slate-100 text-slate-950 font-semibold text-sm">Falar com a equipe</a>
-        </section>
-        <section id="contato" class="grid sm:grid-cols-2 gap-4">
-          <div class="rounded-2xl border border-slate-800 p-5 space-y-2"><h2 class="font-semibold">Escopo Principal</h2><p class="text-sm text-slate-400">Edite esta seção no painel lateral ou no Construtor de Páginas.</p></div>
-          <div class="rounded-2xl border border-slate-800 p-5 space-y-2"><h2 class="font-semibold">Atendimento Direto</h2><p class="text-sm text-slate-400">Integre seu canal oficial da loja.</p></div>
+          <p class="text-slate-300 max-w-2xl leading-relaxed">${params.brief.slice(0, 240).replace(/</g, "&lt;")}</p>
+          <p class="text-xs text-warning">Aviso: geração automática por IA indisponível (${(webError || "modo offline").replace(/</g, "&lt;")}). Rascunho mínimo preservado.</p>
         </section>`,
-        canonicalType === "web_app" ? "Web App" : "Preview ao Vivo",
+        canonicalType === "web_app" ? "Rascunho Web App" : "Rascunho Inicial",
       );
       files = { "index.html": htmlCode };
     }
@@ -841,8 +842,8 @@ async function generateStructuredAsset(params: {
         authorProfileId: params.context.userId,
         docType: "website",
         title: siteTitle,
-        contentSchema: { title: siteTitle, sections, htmlCode, files },
-        metadata: { generatedByCopilot: true, artifactType: canonicalType },
+        contentSchema: { title: siteTitle, sections, htmlCode, files, ...(degradedFallback ? { degradedFallback: true, llmError: webError } : {}) },
+        metadata: { generatedByCopilot: true, artifactType: canonicalType, degradedFallback },
       }).catch(() => null);
       if (savedDoc?.id) {
         documentId = savedDoc.id;
@@ -851,7 +852,7 @@ async function generateStructuredAsset(params: {
             sessionId: params.context.threadId,
             artifactType: canonicalType as any,
             title: siteTitle,
-            payload: { documentId, title: siteTitle, htmlCode, files, sections },
+            payload: { documentId, title: siteTitle, htmlCode, files, sections, ...(degradedFallback ? { degradedFallback: true, llmError: webError } : {}) },
           }).catch(() => null);
         }
       }
@@ -864,6 +865,7 @@ async function generateStructuredAsset(params: {
       files,
       sections,
       editorRoute: documentId ? `/workspace/builder?doc=${encodeURIComponent(documentId)}` : "/workspace/builder",
+      ...(degradedFallback ? { degradedFallback: true, llmError: webError || "llm_skipped" } : {}),
     };
 
     return {
@@ -875,7 +877,9 @@ async function generateStructuredAsset(params: {
         totalVersions: 1,
         data: payload,
       },
-      observation: `Site/Web App compilado (${Object.keys(files).join(", ") || "index.html"})${documentId ? ` e salvo no OmniBuilder (/workspace/builder?doc=${documentId})` : ""}.`,
+      observation: degradedFallback
+        ? `Falha ao gerar site/web app via IA (${webError || "provedor indisponível"}). Apenas o rascunho mínimo foi salvo.`
+        : `Site/Web App compilado pela IA (${Object.keys(files).join(", ") || "index.html"})${documentId ? ` e salvo no OmniBuilder (/workspace/builder?doc=${documentId})` : ""}.`,
       tokensUsed,
     };
   }
@@ -897,6 +901,7 @@ async function generateStructuredAsset(params: {
         ]
       : undefined;
 
+    let creativeError: string | undefined;
     if (!params.skipLlmRefinement) {
       try {
         const copyRes = await executeAiCoreGateway({
@@ -918,14 +923,16 @@ async function generateStructuredAsset(params: {
         if (canonicalType === "carousel" && Array.isArray(j?.slides) && j.slides.length >= 2) {
           slides = j.slides.slice(0, 8);
         }
-      } catch {
-        /* preserva baseSpec determinística */
+      } catch (err: any) {
+        creativeError = err?.message || "Falha no provedor de IA ao refinar a copy do criativo.";
       }
     }
 
+    const degradedFallback = Boolean(creativeError);
     const payload = {
       ...baseSpec,
       ...(slides ? { slides } : {}),
+      ...(degradedFallback ? { degradedFallback: true, llmError: creativeError } : {}),
     };
 
     if (params.context.userId && params.context.threadId) {
@@ -977,11 +984,8 @@ async function generateStructuredAsset(params: {
   }
 
   if (canonicalType === "presentation") {
-    let slides: Array<{ title: string; subtitle?: string; bullets: string[]; speakerNotes?: string }> = [
-      { title: params.title, subtitle: "Visão Geral", bullets: ["Contexto e objetivo central", "Fatos e premissas verificáveis"] },
-      { title: "Plano de Execução", bullets: ["Etapa 1: Diagnóstico", "Etapa 2: Implementação", "Etapa 3: Validação"] },
-      { title: "Próximos Passos", bullets: ["Alinhamento de responsáveis", "Revisão no Universal Document Studio"] },
-    ];
+    let slides: Array<{ title: string; subtitle?: string; bullets: string[]; speakerNotes?: string }> = [];
+    let presError: string | undefined;
     if (!params.skipLlmRefinement) {
       try {
         const presRes = await executeAiCoreGateway({
@@ -996,12 +1000,24 @@ async function generateStructuredAsset(params: {
         });
         tokensUsed += presRes.metadata?.usage?.totalTokens || 0;
         const parsed = presRes.result?.parsedJson;
-        if (Array.isArray(parsed?.slides) && parsed.slides.length >= 2) {
+        if (presRes.success && Array.isArray(parsed?.slides) && parsed.slides.length >= 2) {
           slides = parsed.slides.slice(0, 10);
+        } else {
+          presError = presRes.error?.message || "A IA não retornou slides estruturados válidos.";
         }
-      } catch {
-        /* mantém slides base */
+      } catch (err: any) {
+        presError = err instanceof Error ? err.message : "Falha na geração da apresentação por IA.";
       }
+    }
+    const degradedFallback = slides.length === 0;
+    if (degradedFallback) {
+      slides = [
+        {
+          title: params.title,
+          subtitle: "Rascunho inicial — IA indisponível",
+          bullets: [params.brief.slice(0, 220)],
+        },
+      ];
     }
     const sections = slides.map((s, idx) => ({
       id: `slide-${idx + 1}`,
@@ -1010,7 +1026,13 @@ async function generateStructuredAsset(params: {
       subtitle: s.subtitle,
       paragraphs: s.bullets,
     }));
-    const payload = { title: params.title, slides, sections, theme: "clean_standard" };
+    const payload = {
+      title: params.title,
+      slides,
+      sections,
+      theme: "clean_standard",
+      ...(degradedFallback ? { degradedFallback: true, llmError: presError || "llm_skipped" } : {}),
+    };
     if (params.context.userId && params.context.threadId) {
       await saveCopilotArtifactRecord({
         sessionId: params.context.threadId,
@@ -1028,7 +1050,67 @@ async function generateStructuredAsset(params: {
         totalVersions: 1,
         data: payload,
       },
-      observation: `Apresentação estruturada com ${slides.length} slides pronta para visualização e exportação em PDF.`,
+      observation: degradedFallback
+        ? `Falha ao gerar slides via IA (${presError || "provedor indisponível"}). Apenas o briefing bruto foi salvo como rascunho.`
+        : `Apresentação estruturada com ${slides.length} slides pronta para visualização e exportação em PDF.`,
+      tokensUsed,
+    };
+  }
+
+  if (canonicalType === "chart") {
+    let chartSpec: Record<string, any> | null = null;
+    let chartError: string | undefined;
+    if (!params.skipLlmRefinement) {
+      try {
+        const chartRes = await executeAiCoreGateway({
+          task: "geracao_texto",
+          mode: "sync",
+          module: "copilot_chart_builder",
+          systemPrompt:
+            "Converta os dados reais fornecidos em uma especificação de gráfico analítico sem inventar números. JSON estrito: {\"title\":\"...\",\"chartType\":\"bar|line|pie\",\"labels\":[\"...\"],\"series\":[{\"name\":\"...\",\"data\":[0]}]}.",
+          prompt: `Dados de ferramentas:\n${JSON.stringify(params.toolJsonResults).slice(0, 3500)}\n\nBriefing:\n${params.brief}`,
+          constraints: { maxTokens: 1000, temperature: 0.2, responseFormat: "json_object" },
+          authContext: { userId: params.context.userId, storeId: params.context.storeId },
+          signal: params.context.signal,
+        });
+        tokensUsed += chartRes.metadata?.usage?.totalTokens || 0;
+        const parsed = chartRes.result?.parsedJson;
+        if (chartRes.success && parsed && Array.isArray(parsed.series) && parsed.series.length > 0) {
+          chartSpec = parsed;
+        } else {
+          chartError = chartRes.error?.message || "Sem séries numéricas válidas para montar gráfico.";
+        }
+      } catch (err: any) {
+        chartError = err instanceof Error ? err.message : "Erro ao gerar gráfico via IA.";
+      }
+    }
+    const payload = {
+      title: String(chartSpec?.title || params.title),
+      chartType: String(chartSpec?.chartType || "bar"),
+      labels: Array.isArray(chartSpec?.labels) ? chartSpec.labels : [],
+      series: Array.isArray(chartSpec?.series) ? chartSpec.series : [],
+      ...(chartSpec ? {} : { degradedFallback: true, llmError: chartError || "no_numeric_data" }),
+    };
+    if (params.context.userId && params.context.threadId) {
+      await saveCopilotArtifactRecord({
+        sessionId: params.context.threadId,
+        artifactType: "chart",
+        title: payload.title,
+        payload,
+      }).catch(() => null);
+    }
+    return {
+      artifact: {
+        id: randomUUID(),
+        type: "chart",
+        title: payload.title,
+        version: 1,
+        totalVersions: 1,
+        data: payload,
+      },
+      observation: chartSpec
+        ? `Gráfico "${payload.title}" compilado com ${payload.series.length} série(s) reais.`
+        : `Não foi possível compilar gráfico com dados reais (${chartError || "dados insuficientes"}).`,
       tokensUsed,
     };
   }
@@ -1283,12 +1365,112 @@ async function generateStructuredAsset(params: {
     };
   }
 
+  // ─── ARTEFATO DEDICADO: VIDEO / MOTION_VIDEO (Zero Fake) ─────────────────
+  if (canonicalType === "video" || canonicalType === "motion_video") {
+    const videoRes = await executeAiCoreGateway({
+      task: "video",
+      mode: "sync",
+      module: "copilot_video_builder",
+      prompt: params.brief || params.userPrompt,
+      authContext: { userId: params.context.userId, storeId: params.context.storeId },
+      signal: params.context.signal,
+    });
+    tokensUsed += videoRes.metadata?.usage?.totalTokens || 0;
+    const videoUrl = videoRes.result?.media?.url || null;
+    const asyncJobId = videoRes.result?.asyncJobId || null;
+    const degradedFallback = !videoRes.success;
+    const payload = {
+      title: params.title,
+      prompt: params.brief,
+      videoUrl,
+      asyncJobId,
+      status: videoUrl ? "completed" : asyncJobId ? "queued" : "failed",
+      ...(degradedFallback ? { degradedFallback: true, llmError: videoRes.error?.message || "video_provider_unavailable" } : {}),
+    };
+    if (params.context.userId && params.context.threadId) {
+      await saveCopilotArtifactRecord({
+        sessionId: params.context.threadId,
+        artifactType: "video" as any,
+        title: params.title,
+        payload,
+      }).catch(() => null);
+    }
+    return {
+      artifact: {
+        id: randomUUID(),
+        type: canonicalType,
+        title: params.title,
+        version: 1,
+        totalVersions: 1,
+        data: payload,
+      },
+      observation: videoUrl
+        ? `Vídeo gerado com sucesso (${videoUrl}).`
+        : asyncJobId
+          ? `Geração de vídeo enfileirada (job ${asyncJobId}).`
+          : `Não foi possível gerar o vídeo: ${videoRes.error?.message || "provedor de vídeo não configurado"}.`,
+      tokensUsed,
+    };
+  }
+
+  // ─── ARTEFATO DEDICADO: BIOLINK_CLUSTER (Dados Reais do Guia/Loja) ──────
+  if (canonicalType === "biolink_cluster") {
+    let links: Array<{ id: string; title: string; subtitle?: string; url: string; category?: string }> = [];
+    try {
+      const { getServerClient } = await import("@/lib/supabase");
+      const db = getServerClient();
+      if (params.context.storeId) {
+        const { data: st } = await db
+          .from("stores")
+          .select("id, slug, name, description, whatsapp, instagram, website")
+          .eq("id", params.context.storeId)
+          .maybeSingle();
+        if (st) {
+          links.push({ id: `store-${st.id}`, title: st.name || "Vitrine Oficial", url: `/loja/${encodeURIComponent(st.slug || st.id)}`, category: "Vitrine" });
+          if (st.whatsapp) links.push({ id: "wa", title: "WhatsApp Oficial", url: `https://wa.me/${String(st.whatsapp).replace(/\D/g, "")}`, category: "Contato" });
+          if (st.website) links.push({ id: "web", title: "Site Oficial", url: String(st.website), category: "Link" });
+          if (st.instagram) links.push({ id: "ig", title: "Instagram", url: String(st.instagram).startsWith("http") ? String(st.instagram) : `https://instagram.com/${String(st.instagram).replace(/^@/, "")}`, category: "Social" });
+        }
+      }
+    } catch {
+      /* mantém lista vazia honesta */
+    }
+    const payload = {
+      title: params.title,
+      city: params.context.city || undefined,
+      places: links.map((l) => ({ id: l.id, name: l.title, category: l.category || "Link", href: l.url })),
+      links,
+      isEmpty: links.length === 0,
+    };
+    if (params.context.userId && params.context.threadId) {
+      await saveCopilotArtifactRecord({
+        sessionId: params.context.threadId,
+        artifactType: "biolink_cluster",
+        title: params.title,
+        payload,
+      }).catch(() => null);
+    }
+    return {
+      artifact: {
+        id: randomUUID(),
+        type: "biolink_cluster",
+        title: params.title,
+        version: 1,
+        totalVersions: 1,
+        data: payload,
+      },
+      observation:
+        links.length > 0
+          ? `Central de contatos (Biolink) montada com ${links.length} link(s) reais da loja.`
+          : "Nenhum link oficial encontrado para esta loja. Configure WhatsApp/site no perfil da loja.",
+      tokensUsed,
+    };
+  }
+
   // document / proposal / business_plan / schedule_plan / travel_itinerary
-  let docSections: Array<{ heading: string; content: string; paragraphs?: string[] }> = [
-    { heading: "1. Objetivo", content: params.brief },
-    { heading: "2. Escopo e Entregáveis", content: "Estrutura pronta para personalização com dados reais no Universal Document Studio." },
-  ];
+  let docSections: Array<{ heading: string; content: string; paragraphs?: string[] }> = [];
   let docTitle = params.title;
+  let docError: string | undefined;
   if (!params.skipLlmRefinement) {
     try {
       const docRes = await executeAiCoreGateway({
@@ -1303,13 +1485,19 @@ async function generateStructuredAsset(params: {
       });
       tokensUsed += docRes.metadata?.usage?.totalTokens || 0;
       const j = docRes.result?.parsedJson;
-      if (j?.title) docTitle = String(j.title);
-      if (Array.isArray(j?.sections) && j.sections.length > 0) {
+      if (docRes.success && j?.title) docTitle = String(j.title);
+      if (docRes.success && Array.isArray(j?.sections) && j.sections.length > 0) {
         docSections = j.sections;
+      } else {
+        docError = docRes.error?.message || "A IA não retornou seções estruturadas válidas.";
       }
-    } catch {
-      /* mantém esqueleto limpo */
+    } catch (err: any) {
+      docError = err instanceof Error ? err.message : "Falha na geração do documento pela IA.";
     }
+  }
+  const docDegradedFallback = docSections.length === 0;
+  if (docDegradedFallback) {
+    docSections = [{ heading: "1. Briefing Original", content: params.brief }];
   }
 
   const builderDocType: BuilderDocType =
@@ -1321,8 +1509,8 @@ async function generateStructuredAsset(params: {
       authorProfileId: params.context.userId,
       docType: builderDocType,
       title: docTitle,
-      contentSchema: { title: docTitle, docType: canonicalType, sections: docSections },
-      metadata: { generatedByCopilot: true, artifactType: canonicalType },
+      contentSchema: { title: docTitle, docType: canonicalType, sections: docSections, ...(docDegradedFallback ? { degradedFallback: true, llmError: docError } : {}) },
+      metadata: { generatedByCopilot: true, artifactType: canonicalType, degradedFallback: docDegradedFallback },
     }).catch(() => null);
     if (savedDoc?.id) {
       documentId = savedDoc.id;
@@ -1331,7 +1519,7 @@ async function generateStructuredAsset(params: {
           sessionId: params.context.threadId,
           artifactType: canonicalType as any,
           title: docTitle,
-          payload: { documentId, title: docTitle, sections: docSections },
+          payload: { documentId, title: docTitle, sections: docSections, ...(docDegradedFallback ? { degradedFallback: true, llmError: docError } : {}) },
         }).catch(() => null);
       }
     }
@@ -1349,9 +1537,12 @@ async function generateStructuredAsset(params: {
         title: docTitle,
         sections: docSections,
         editorRoute: documentId ? `/workspace/builder?doc=${encodeURIComponent(documentId)}` : undefined,
+        ...(docDegradedFallback ? { degradedFallback: true, llmError: docError || "llm_skipped" } : {}),
       },
     },
-    observation: `Documento "${docTitle}" estruturado com ${docSections.length} seções e pronto para exportação PDF.`,
+    observation: docDegradedFallback
+      ? `Falha ao estruturar documento via IA (${docError || "provedor indisponível"}). Apenas o briefing original foi preservado.`
+      : `Documento "${docTitle}" estruturado pela IA com ${docSections.length} seções e pronto para exportação PDF.`,
     tokensUsed,
   };
 }
@@ -1554,10 +1745,33 @@ export async function runCopilotReactOrchestrator(
       }
     }
 
+    const storeMcpPolicyBundle = context.storeId
+      ? await import("@/services/mcp-oauth-provider.server")
+          .then((m) => m.loadEffectiveStoreMcpPolicy(context.storeId!))
+          .catch(() => null)
+      : null;
+    const { evaluateMcpToolPolicy, isWriteScopeOrAction } = await import(
+      "@/lib/mcp/mcp-policy-engine"
+    );
+
     const allTools = getAllMcpTools().filter((t) => {
       if (!skillPolicy.isToolAllowed(t.name)) return false;
       if (!context.userId && t.tier !== "public") return false;
       if (t.tier !== "public" && !context.storeId) return false;
+      if (t.tier === "admin_only") return false;
+      if (storeMcpPolicyBundle && t.tier === "store_staff") {
+        const decision = evaluateMcpToolPolicy({
+          toolName: t.name,
+          toolModule: t.module,
+          toolTier: t.tier,
+          requiredScope: t.requiredScope,
+          isReadOnly: !isWriteScopeOrAction(t.requiredScope),
+          callerKind: "copilot",
+          effectiveStorePolicy: storeMcpPolicyBundle.policy,
+          todayCallsUsed: storeMcpPolicyBundle.todayCallsUsed,
+        });
+        if (!decision.allowed) return false;
+      }
       return true;
     });
     const externalTools = (loadedExternalTools || []).filter((t) =>
@@ -1972,6 +2186,53 @@ ${state.observations.length > 0 ? state.observations.join("\n---\n").slice(0, 26
           if (!allowedToolSet.has(action.toolName) || !skillPolicy.isToolAllowed(action.toolName)) {
             const blockedMsg = `Ferramenta "${action.toolName}" bloqueada pela política de skills ativas.`;
             return blockedMsg;
+          }
+
+          // Gate de segurança para ferramentas de alto impacto (EXTERNAL_WRITE / FINANCIAL / IRREVERSIBLE)
+          const registeredRisk = AI_TOOLS_RISK_REGISTRY[action.toolName];
+          const gate = evaluateToolExecutionGate(action.toolName);
+          if (registeredRisk && gate.requiresUserPrompt && registeredRisk.requiresExplicitConfirmation) {
+            const providedApprovalId =
+              typeof action.toolArgs?.approvalId === "string" && action.toolArgs.approvalId.trim()
+                ? action.toolArgs.approvalId.trim()
+                : null;
+            if (!context.storeId || !context.userId) {
+              return `Ação "${action.toolName}" (${gate.riskTier}) bloqueada: exige sessão autenticada e loja vinculada com aprovação explícita.`;
+            }
+            const targetRef = String(
+              action.toolArgs?.targetRef ||
+                action.toolArgs?.orderId ||
+                action.toolArgs?.listingId ||
+                action.toolArgs?.repo ||
+                action.toolArgs?.projectName ||
+                action.toolName,
+            );
+            if (providedApprovalId) {
+              const verification = await verifyAndConsumeCopilotApproval({
+                approvalId: providedApprovalId,
+                storeId: context.storeId,
+                actorId: context.userId,
+                toolName: action.toolName,
+                targetRef,
+                payload: action.toolArgs || {},
+              }).catch((err) => ({ allowed: false, reason: err?.message || "approval_check_failed" }));
+              if (!verification.allowed) {
+                return `Ação "${action.toolName}" (${gate.riskTier}) bloqueada: aprovação inválida ou expirada (${verification.reason}).`;
+              }
+            } else {
+              const approvalRow = await createBoundCopilotApproval({
+                storeId: context.storeId,
+                executionId,
+                actorId: context.userId,
+                toolName: action.toolName,
+                actionTier: gate.riskTier === "IRREVERSIBLE" ? "EXTERNAL_WRITE" : gate.riskTier,
+                targetRef,
+                payload: action.toolArgs || {},
+                idempotencyKey: `react_${executionId}_${action.toolName}_${state.toolRecords.length}`,
+              }).catch(() => null);
+              const approvalRef = approvalRow?.id ? ` (ID de aprovação: ${approvalRow.id})` : "";
+              return `Ação "${action.toolName}" (${gate.riskTier}) aguarda aprovação explícita do responsável antes da execução${approvalRef}.`;
+            }
           }
 
           const step: AIActivityStep = {

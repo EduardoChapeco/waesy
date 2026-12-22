@@ -365,7 +365,7 @@ export function SmartTravelBookingModal({
 
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
-      <DialogContent className="max-w-3xl max-h-screen overflow-y-auto pt-safe-modal">
+      <DialogContent size="lg" className="max-h-screen overflow-y-auto pt-safe-modal">
         <DialogHeader>
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 text-2xs text-primary font-bold uppercase tracking-wider">

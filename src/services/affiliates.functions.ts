@@ -1117,20 +1117,31 @@ export const getCommissionSummary = createServerFn({ method: "GET" }).handler(as
     }
 
     // Reconcilia saldos ao vivo a partir do ledger SSOT (evita divergência entre tabelas)
-    const ledgerByUser = new Map<string, { pending: number; paid: number }>();
+    const ledgerByUser = new Map<
+      string,
+      { pending: number; paid: number; tracked: number; escrow: number; available: number }
+    >();
     for (const row of (ledgerRows || []) as any[]) {
       if (row.status === "cancelled_refunded") continue;
       const uid = String(row.affiliate_user_id || "");
       if (!uid) continue;
-      const cur = ledgerByUser.get(uid) || { pending: 0, paid: 0 };
+      const cur = ledgerByUser.get(uid) || { pending: 0, paid: 0, tracked: 0, escrow: 0, available: 0 };
       const val = Math.max(0, Number(row.affiliate_share_cents || 0));
       if (row.status === "paid_out") cur.paid += val;
-      else cur.pending += val;
+      else {
+        cur.pending += val;
+        if (row.status === "tracked_pending") cur.tracked += val;
+        else if (row.status === "awaiting_escrow") cur.escrow += val;
+        else if (row.status === "available") cur.available += val;
+      }
       ledgerByUser.set(uid, cur);
     }
 
     let totalPendingCents = 0;
     let totalPaidCents = 0;
+    let totalTrackedCents = 0;
+    let totalEscrowCents = 0;
+    let totalAvailableCents = 0;
     let activeCount = 0;
     const accountedUsers = new Set<string>();
 
@@ -1142,6 +1153,9 @@ export const getCommissionSummary = createServerFn({ method: "GET" }).handler(as
         accountedUsers.add(uid);
         totalPendingCents += fromLedger.pending;
         totalPaidCents += Math.max(fromLedger.paid, Number(p.paid_commission_cents || 0));
+        totalTrackedCents += fromLedger.tracked;
+        totalEscrowCents += fromLedger.escrow;
+        totalAvailableCents += fromLedger.available;
       } else {
         const pending = Math.max(0, Number(p.total_commission_cents || 0) - Number(p.paid_commission_cents || 0));
         totalPendingCents += pending;
@@ -1155,11 +1169,17 @@ export const getCommissionSummary = createServerFn({ method: "GET" }).handler(as
       activeCount++;
       totalPendingCents += totals.pending;
       totalPaidCents += totals.paid;
+      totalTrackedCents += totals.tracked;
+      totalEscrowCents += totals.escrow;
+      totalAvailableCents += totals.available;
     }
 
     return {
       totalPendingCents,
       totalPaidCents,
+      totalTrackedCents,
+      totalEscrowCents,
+      totalAvailableCents,
       sellerCount: activeCount,
     };
   } catch (err) {
@@ -1205,23 +1225,47 @@ export const getAffiliatePerformance = createServerFn({ method: "GET" })
 
       const ledgerByUser = new Map<
         string,
-        { orders: number; gmv: number; totalComm: number; pendingComm: number }
+        {
+          orders: number;
+          gmv: number;
+          totalComm: number;
+          pendingComm: number;
+          availableComm: number;
+          escrowComm: number;
+          trackedComm: number;
+        }
       >();
       for (const row of (ledgerRows || []) as any[]) {
         if (row.status === "cancelled_refunded") continue;
         const uid = String(row.affiliate_user_id || "");
         if (!uid) continue;
-        const cur = ledgerByUser.get(uid) || { orders: 0, gmv: 0, totalComm: 0, pendingComm: 0 };
+        const cur = ledgerByUser.get(uid) || {
+          orders: 0,
+          gmv: 0,
+          totalComm: 0,
+          pendingComm: 0,
+          availableComm: 0,
+          escrowComm: 0,
+          trackedComm: 0,
+        };
         const share = Math.max(0, Number(row.affiliate_share_cents || 0));
         cur.orders += 1;
         cur.gmv += Math.max(0, Number(row.order_gross_cents || 0));
         cur.totalComm += share;
-        if (row.status !== "paid_out") cur.pendingComm += share;
+        if (row.status !== "paid_out") {
+          cur.pendingComm += share;
+          if (row.status === "available") cur.availableComm += share;
+          else if (row.status === "awaiting_escrow") cur.escrowComm += share;
+          else if (row.status === "tracked_pending") cur.trackedComm += share;
+        }
         ledgerByUser.set(uid, cur);
       }
 
-      return data.map((p: any) => {
-        const fromLedger = p.user_id ? ledgerByUser.get(String(p.user_id)) : undefined;
+      const accountedUsers = new Set<string>();
+      const rows = data.map((p: any) => {
+        const uid = p.user_id ? String(p.user_id) : "";
+        if (uid) accountedUsers.add(uid);
+        const fromLedger = uid ? ledgerByUser.get(uid) : undefined;
         const totalCommissionCents = fromLedger
           ? fromLedger.totalComm
           : Number(p.total_commission_cents) || 0;
@@ -1231,14 +1275,67 @@ export const getAffiliatePerformance = createServerFn({ method: "GET" })
         return {
           sellerId: p.id,
           sellerName: p.display_name || p.handle,
+          handle: p.handle || "",
           commissionRate: Number(p.commission_rate_percent) || 0,
           totalOrders: fromLedger ? fromLedger.orders : Number(p.total_orders) || 0,
           totalRevenueCents: fromLedger ? fromLedger.gmv : Number(p.total_gmv_cents) || 0,
           totalCommissionCents,
           pendingCommissionCents: pending,
+          availableCommissionCents: fromLedger ? fromLedger.availableComm : 0,
+          escrowCommissionCents: fromLedger ? fromLedger.escrowComm : 0,
+          trackedCommissionCents: fromLedger ? fromLedger.trackedComm : 0,
           totalClicks: Number(p.total_clicks) || 0,
+          isExternal: false,
         };
       });
+
+      // Inclui afiliados externos que venderam nesta loja via affiliate_commission_ledger
+      const externalUserIds = Array.from(ledgerByUser.keys()).filter((uid) => !accountedUsers.has(uid));
+      if (externalUserIds.length > 0) {
+        const { data: extPartners } = await supabase
+          .from("affiliate_partners")
+          .select("id, user_id, handle, display_name, commission_rate_percent, total_clicks")
+          .in("user_id", externalUserIds);
+
+        const extMap = new Map<string, any>();
+        for (const ep of (extPartners || []) as any[]) {
+          if (ep.user_id && !extMap.has(String(ep.user_id))) {
+            extMap.set(String(ep.user_id), ep);
+          }
+        }
+
+        const searchTerm = input?.search?.trim().toLowerCase() || "";
+        for (const uid of externalUserIds) {
+          const stats = ledgerByUser.get(uid)!;
+          const ep = extMap.get(uid);
+          const name = ep?.display_name || ep?.handle || `Afiliado ${uid.slice(0, 8)}`;
+          const handle = ep?.handle || "";
+          if (
+            searchTerm &&
+            !name.toLowerCase().includes(searchTerm) &&
+            !handle.toLowerCase().includes(searchTerm)
+          ) {
+            continue;
+          }
+          rows.push({
+            sellerId: ep?.id || uid,
+            sellerName: name,
+            handle,
+            commissionRate: Number(ep?.commission_rate_percent) || 0,
+            totalOrders: stats.orders,
+            totalRevenueCents: stats.gmv,
+            totalCommissionCents: stats.totalComm,
+            pendingCommissionCents: stats.pendingComm,
+            availableCommissionCents: stats.availableComm,
+            escrowCommissionCents: stats.escrowComm,
+            trackedCommissionCents: stats.trackedComm,
+            totalClicks: Number(ep?.total_clicks) || 0,
+            isExternal: true,
+          });
+        }
+      }
+
+      return rows;
     } catch (err) {
       console.error("[affiliates] getAffiliatePerformance error:", err);
       return [];
@@ -1268,43 +1365,38 @@ export const payAffiliateCommission = createServerFn({ method: "POST" })
       throw new Error("Parceiro não encontrado nesta loja ou acesso não autorizado.");
     }
 
-    const pendingCents = Math.max(0, Number(partner.total_commission_cents || 0) - Number(partner.paid_commission_cents || 0));
-    if (pendingCents <= 0) {
-      throw new Error("Não há comissões pendentes para este parceiro.");
-    }
-
-    // 2. Atualiza comissões elegíveis no ledger canônico (`affiliate_commission_ledger`) e legado (`affiliate_commissions`)
-    const nowIso = new Date().toISOString();
-    const { data: updatedLedger } = await supabase
+    // 2. Quando houver lançamentos no ledger canônico, liquida EXCLUSIVAMENTE saldo maturado (`available`)
+    const { data: storeLedgerRows } = await supabase
       .from("affiliate_commission_ledger")
-      .update({
-        status: "paid_out",
-        paid_out_at: nowIso,
-        updated_at: nowIso,
-      })
+      .select("id, affiliate_share_cents, status")
       .eq("store_id", identity.store_id)
-      .eq("affiliate_user_id", partner.user_id)
-      .in("status", ["available", "awaiting_escrow", "tracked_pending"])
-      .select("id");
+      .eq("affiliate_user_id", partner.user_id);
 
-    const { data: updatedCommissions, error: commErr } = await supabase
-      .from("affiliate_commissions")
-      .update({
-        status: "paid",
-        paid_at: nowIso,
-        payout_reference: `PAYOUT_STORE_${identity.store_id.slice(0, 8)}_${Date.now()}`,
-      })
-      .eq("affiliate_id", partner.id)
-      .eq("status", "pending")
-      .select("id");
+    const hasLedger = Array.isArray(storeLedgerRows) && storeLedgerRows.length > 0;
+    const availableLedgerRows = hasLedger
+      ? storeLedgerRows.filter((r: any) => r.status === "available")
+      : [];
+    const availableLedgerCents = availableLedgerRows.reduce(
+      (sum: number, r: any) => sum + Math.max(0, Number(r.affiliate_share_cents || 0)),
+      0,
+    );
 
-    if (commErr) {
-      console.warn("[payAffiliateCommission] Aviso ao atualizar comissões legadas:", commErr);
+    const payableCents = hasLedger
+      ? availableLedgerCents
+      : Math.max(0, Number(partner.total_commission_cents || 0) - Number(partner.paid_commission_cents || 0));
+
+    if (payableCents <= 0) {
+      throw new Error(
+        hasLedger
+          ? "Não há comissões maturadas (disponíveis) para repasse neste momento."
+          : "Não há comissões pendentes para este parceiro.",
+      );
     }
 
-    // 3. Atualiza montante pago no cadastro do parceiro com trava otimista contra double-payout
+    // 3. Trava otimista PRIMEIRO em `affiliate_partners` (previne double-payout antes de tocar no ledger)
+    const nowIso = new Date().toISOString();
     const prevPaidCents = Number(partner.paid_commission_cents || 0);
-    const newPaidCents = prevPaidCents + pendingCents;
+    const newPaidCents = prevPaidCents + payableCents;
     const { data: partnerUpdated, error: updatePartnerErr } = await supabase
       .from("affiliate_partners")
       .update({
@@ -1325,27 +1417,65 @@ export const payAffiliateCommission = createServerFn({ method: "POST" })
       );
     }
 
-    // 3B. Registra despesa real no financeiro da loja
+    // 4. Registra despesa real no financeiro da loja (falha explícita com rollback otimista)
     const { error: finTxErr } = await supabase.from("financial_transactions").insert({
       store_id: identity.store_id,
       type: "expense_other",
-      amount_cents: -pendingCents,
+      amount_cents: -payableCents,
       category: "comissao_afiliados",
       description: `Repasse de comissão de parceiro — ${partner.display_name || partner.id.slice(0, 8)}`,
       reference_date: nowIso.slice(0, 10),
       created_by: identity.id,
     });
     if (finTxErr) {
-      console.error("[payAffiliateCommission] Falha ao lançar despesa em financial_transactions:", finTxErr);
+      await supabase
+        .from("affiliate_partners")
+        .update({ paid_commission_cents: prevPaidCents, updated_at: new Date().toISOString() })
+        .eq("id", partner.id)
+        .eq("store_id", identity.store_id);
+      throw new Error(`Falha ao lançar despesa no caixa/financeiro: ${finTxErr.message}`);
     }
 
-    const liquidatedCount = (updatedLedger?.length || 0) + (updatedCommissions?.length || 0);
+    // 5. Atualiza comissões elegíveis no ledger canônico (`available` -> `paid_out`) e legado
+    let updatedLedgerCount = 0;
+    if (availableLedgerRows.length > 0) {
+      const { data: updatedLedger } = await supabase
+        .from("affiliate_commission_ledger")
+        .update({
+          status: "paid_out",
+          paid_out_at: nowIso,
+          updated_at: nowIso,
+        })
+        .eq("store_id", identity.store_id)
+        .eq("affiliate_user_id", partner.user_id)
+        .eq("status", "available")
+        .in("id", availableLedgerRows.map((r: any) => r.id))
+        .select("id");
+      updatedLedgerCount = updatedLedger?.length || 0;
+    }
 
-    // 4. Registro no Ledger Criptográfico Imutável (Bacen standard)
+    const { data: updatedCommissions, error: commErr } = await supabase
+      .from("affiliate_commissions")
+      .update({
+        status: "paid",
+        paid_at: nowIso,
+        payout_reference: `PAYOUT_STORE_${identity.store_id.slice(0, 8)}_${Date.now()}`,
+      })
+      .eq("affiliate_id", partner.id)
+      .eq("status", "pending")
+      .select("id");
+
+    if (commErr) {
+      console.warn("[payAffiliateCommission] Aviso ao atualizar comissões legadas:", commErr);
+    }
+
+    const liquidatedCount = updatedLedgerCount + (updatedCommissions?.length || 0);
+
+    // 6. Registro no Ledger Criptográfico Imutável (Bacen standard)
     try {
       await recordLedgerEntryCore({
         transactionType: "commission_payout",
-        amountCents: pendingCents,
+        amountCents: payableCents,
         senderId: identity.id,
         receiverId: partner.user_id,
         storeId: identity.store_id,
@@ -1364,7 +1494,7 @@ export const payAffiliateCommission = createServerFn({ method: "POST" })
 
     return {
       paidCount: liquidatedCount,
-      totalPaidCents: pendingCents,
+      totalPaidCents: payableCents,
     };
   });
 
@@ -2067,6 +2197,8 @@ export const requestAffiliatePayout = createServerFn({ method: "POST" })
       .from("affiliate_partners")
       .select("id, store_id, total_commission_cents, paid_commission_cents, status")
       .eq("user_id", effectiveUserId)
+      .order("updated_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
     if (partnerErr || !partner) {
@@ -2077,10 +2209,38 @@ export const requestAffiliatePayout = createServerFn({ method: "POST" })
       throw new Error("Sua conta de parceiro não está ativa para saques.");
     }
 
-    const availableBalanceCents = Math.max(0, (partner.total_commission_cents || 0) - (partner.paid_commission_cents || 0));
+    // 2. Valida saldo EXCLUSIVAMENTE contra comissões maturadas (`available`) quando houver ledger
+    const [{ data: ledgerRows }, { data: paidReqs }] = await Promise.all([
+      supabase
+        .from("affiliate_commission_ledger")
+        .select("affiliate_share_cents, status")
+        .eq("affiliate_user_id", effectiveUserId),
+      supabase
+        .from("affiliate_payout_requests")
+        .select("amount_cents")
+        .eq("user_id", effectiveUserId)
+        .eq("status", "paid"),
+    ]);
+
+    const hasLedger = Array.isArray(ledgerRows) && ledgerRows.length > 0;
+    const paidViaRequestsCents = (paidReqs || []).reduce(
+      (sum: number, r: any) => sum + Math.max(0, Number(r.amount_cents || 0)),
+      0,
+    );
+    const availableLedgerCents = hasLedger
+      ? ledgerRows
+          .filter((r: any) => r.status === "available")
+          .reduce((sum: number, r: any) => sum + Math.max(0, Number(r.affiliate_share_cents || 0)), 0)
+      : 0;
+
+    const availableBalanceCents = hasLedger
+      ? Math.max(0, availableLedgerCents - paidViaRequestsCents)
+      : Math.max(0, Number(partner.total_commission_cents || 0) - Number(partner.paid_commission_cents || 0));
 
     if (amountCents > availableBalanceCents) {
-      throw new Error(`Saldo insuficiente. Disponível para saque: R$ ${(availableBalanceCents / 100).toFixed(2)}`);
+      throw new Error(
+        `Saldo maturado insuficiente. Disponível para saque: R$ ${(availableBalanceCents / 100).toFixed(2)}`,
+      );
     }
 
     // 2. Trava contra saques pendentes duplicados

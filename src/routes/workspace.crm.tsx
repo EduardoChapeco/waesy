@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-r
 import { openOrCreateWhatsAppThreadForLead, listWhatsAppThreadsForLeadPicker } from "@/services/chat-quick-actions.functions";
 import { useEffect, useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Users, Search, Plus, Phone, Mail, ArrowUpRight, TrendingUp, MessageCircle, ExternalLink, ChevronRight, Filter, DollarSign, Kanban, CheckCircle2, Clock, Building2, Tag, MoreHorizontal, X, Globe, Share2, Brain, Calendar, Navigation, EyeOff, BarChart3, Headphones, ShieldCheck, UserCheck } from "lucide-react";
+import { Users, Search, Plus, Phone, Mail, ArrowUpRight, TrendingUp, MessageCircle, ExternalLink, ChevronRight, Filter, DollarSign, Kanban, CheckCircle2, Clock, Building2, Tag, MoreHorizontal, X, Globe, Share2, Brain, Calendar, Navigation, EyeOff, BarChart3, Headphones, ShieldCheck, UserCheck, Inbox, Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +16,10 @@ import { FieldRoutesView } from "@/components/workspace/crm/field-routes-view";
 import { listCustomers, listLeads, updateLeadStatus, promoteLeadToCustomer, persistLeadMove, updateLeadDetails, ignoreLeadInCommercialFunnel, restoreLead, archiveLead, listArchivedLeads, deduplicateAndLinkLead, getLeadStats } from "@/services/crm.functions";
 import { listStorePersonasOverview } from "@/services/ai-persona.functions";
 import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
+import { CommercialOmnichannelInboxSheet } from "@/components/workspace/crm/commercial-omnichannel-inbox-sheet";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { TaskCardCoverPicker } from "@/components/tasks/task-card-cover-picker";
+import { normalizeTaskCardCover, type TaskCardCover } from "@/lib/tasks/card-appearance";
 import { formatKanbanActionError } from "@/lib/niches/kanban-niche-taxonomy";
 import { toast } from "sonner";
 import { getDashboardData } from "@/services/dashboard.functions";
@@ -99,7 +103,7 @@ export default function WorkspaceCrmPage() {
     if (["dashboard", "clientes", "funil", "personas", "whatsapp", "rotary", "rotas"].includes(t)) {
       return t as any;
     }
-    return "clientes";
+    return "funil";
   });
 
   useEffect(() => {
@@ -112,6 +116,7 @@ export default function WorkspaceCrmPage() {
     }
   }, [routeSearch?.tab, routeSearch?.search]);
   const [isIgnoredDrawerOpen, setIsIgnoredDrawerOpen] = useState(false);
+  const [isInboxSheetOpen, setIsInboxSheetOpen] = useState(false);
 
   const { data: leadStats } = useQuery<any>({
     queryKey: ["workspace-crm-lead-stats"],
@@ -214,6 +219,7 @@ export default function WorkspaceCrmPage() {
       tags: l.tags || [],
       followUpAt: l.follow_up_at || null,
       source: l.source || l.lead_source_detail || null,
+      cardCover: l.card_cover || l.custom_fields?.card_cover || null,
       custom_fields: l.custom_fields || null,
       metadata: {
         ...(l.custom_fields || {}),
@@ -307,7 +313,7 @@ export default function WorkspaceCrmPage() {
     const q = search.toLowerCase();
     return list.filter(
       (c: any) =>
-        c.full_name?.toLowerCase().includes(q) ||
+        (c.fullName || c.name || c.full_name || "").toLowerCase().includes(q) ||
         c.email?.toLowerCase().includes(q) ||
         c.phone?.includes(q) ||
         c.document?.includes(q) ||
@@ -320,7 +326,7 @@ export default function WorkspaceCrmPage() {
   const metrics = useMemo(() => {
     const total = customers.length;
     const active = customers.filter((c: any) => c.status === "active").length;
-    const totalLtvCents = customers.reduce((acc: number, c: any) => acc + (c.total_spent_cents || 0), 0);
+    const totalLtvCents = customers.reduce((acc: number, c: any) => acc + Number(c.ltvCents ?? c.total_spent_cents ?? 0), 0);
     const avgTicketCents = total > 0 ? Math.round(totalLtvCents / total) : 0;
     return {
       total,
@@ -371,8 +377,8 @@ export default function WorkspaceCrmPage() {
         onTabChange={(tabId) => setActiveTab(tabId as any)}
         onOpenDashboard={activeTab !== "dashboard" ? () => setActiveTab("dashboard") : undefined}
         dashboardLabel="Dashboard"
-        searchValue={activeTab === "clientes" ? search : undefined}
-        onSearchChange={activeTab === "clientes" ? setSearch : undefined}
+        searchValue={activeTab === "clientes" || activeTab === "funil" ? search : undefined}
+        onSearchChange={activeTab === "clientes" || activeTab === "funil" ? setSearch : undefined}
         searchPlaceholder="Buscar por nome, telefone, email..."
         filters={
           activeTab === "clientes"
@@ -411,6 +417,11 @@ export default function WorkspaceCrmPage() {
           activeTab === "funil"
             ? [
                 {
+                  label: "Inbox",
+                  icon: Inbox,
+                  onClick: () => setIsInboxSheetOpen(true),
+                },
+                {
                   label: "Arquivados",
                   icon: Clock,
                   onClick: () => setArchivedSheetOpen(true),
@@ -426,7 +437,7 @@ export default function WorkspaceCrmPage() {
                 {
                   label: "Base Completa",
                   icon: Users,
-                  onClick: () => void navigate({ to: "/workspace/clientes" }),
+                  onClick: () => void navigate({ to: "/workspace/clientes", search: { novo: undefined, search: undefined, status: undefined } }),
                 },
               ]
             : undefined
@@ -437,6 +448,12 @@ export default function WorkspaceCrmPage() {
                 label: "Novo Cliente",
                 icon: Plus,
                 onClick: () => void navigate({ to: "/workspace/clientes", search: { novo: true } as any }),
+              }
+            : activeTab === "funil"
+            ? {
+                label: "Novo Lead",
+                icon: Plus,
+                onClick: () => void navigate({ to: "/workspace/comercial" }),
               }
             : undefined
         }
@@ -507,20 +524,20 @@ export default function WorkspaceCrmPage() {
                     className="flex items-center gap-3 min-w-0 flex-1"
                   >
                     <div className="size-11 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-xs shrink-0">
-                      {(customer.full_name || "C").charAt(0).toUpperCase()}
+                      {(customer.fullName || customer.name || customer.full_name || "C").charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <p className="font-bold text-sm text-foreground truncate">
-                          {customer.full_name || "Cliente sem nome"}
+                          {customer.fullName || customer.name || customer.full_name || "Cliente sem nome"}
                         </p>
                         {customer.status === "active" && (
-                          <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
+                          <span className="size-2 rounded-full bg-success shrink-0" />
                         )}
                       </div>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
                         <span className="font-mono text-foreground font-semibold">
-                          {formatMoney(customer.total_spent_cents || 0)}
+                          {formatMoney(Number(customer.ltvCents ?? customer.total_spent_cents ?? 0))}
                         </span>
                         <span>•</span>
                         <span className="capitalize truncate">{customer.channel || "Direto"}</span>
@@ -537,10 +554,10 @@ export default function WorkspaceCrmPage() {
                         onClick={() =>
                           trackAndOpenWhatsApp(
                             phoneDigits,
-                            `Olá, ${customer.full_name || ""}! Como posso ajudar você hoje?`
+                            `Olá, ${customer.fullName || customer.name || customer.full_name || ""}! Como posso ajudar você hoje?`
                           )
                         }
-                        className="size-11 p-0 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10 cursor-pointer"
+                        className="size-11 p-0 rounded-lg text-success hover:text-success hover:bg-success/10 cursor-pointer"
                         title="WhatsApp"
                       >
                         <MessageCircle className="size-5" />
@@ -587,7 +604,7 @@ export default function WorkspaceCrmPage() {
                           className="flex items-center gap-3 group"
                         >
                           <CustomerIdentityTagPill
-                            name={customer.full_name || "Cliente sem nome"}
+                            name={customer.fullName || customer.name || customer.full_name || "Cliente sem nome"}
                             avatarUrl={customer.avatar_url || null}
                             traceHash={buildEntityTraceHash("customer", customer.id || customer.phone)}
                             subtitle={customer.document || undefined}
@@ -628,7 +645,7 @@ export default function WorkspaceCrmPage() {
 
                       <td className="py-4 px-4 text-right">
                         <span className="font-mono font-bold text-foreground text-xs">
-                          {formatMoney(customer.total_spent_cents || 0)}
+                          {formatMoney(Number(customer.ltvCents ?? customer.total_spent_cents ?? 0))}
                         </span>
                       </td>
 
@@ -642,10 +659,10 @@ export default function WorkspaceCrmPage() {
                               onClick={() =>
                                 trackAndOpenWhatsApp(
                                   phoneDigits,
-                                  `Olá, ${customer.full_name || ""}! Como posso ajudar você hoje?`
+                                  `Olá, ${customer.fullName || customer.name || customer.full_name || ""}! Como posso ajudar você hoje?`
                                 )
                               }
-                              className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10 cursor-pointer"
+                              className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-success hover:text-success hover:bg-success/10 cursor-pointer"
                               title="Conversar no WhatsApp"
                             >
                               <MessageCircle className="size-4" />
@@ -663,7 +680,7 @@ export default function WorkspaceCrmPage() {
                             >
                               <Link
                                 to="/workspace/atendimento/chat"
-                                search={{ search: customer.phone || customer.full_name || undefined, threadId: undefined }}
+                                search={{ search: customer.phone || customer.fullName || customer.name || customer.full_name || undefined, threadId: undefined }}
                                 target="_blank"
                                 rel="noopener noreferrer"
                               >
@@ -796,6 +813,55 @@ export default function WorkspaceCrmPage() {
                     Gerar Proposta
                   </Link>
                 </Button>
+
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="text-xs h-11 min-h-11 gap-2 cursor-pointer"
+                    >
+                      <Palette className="size-3.5 text-primary" />
+                      <span>
+                        {normalizeTaskCardCover(
+                          selectedLead.card_cover || selectedLead.custom_fields?.card_cover,
+                        )
+                          ? "Capa ativa"
+                          : "Capa"}
+                      </span>
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-72 p-3">
+                    <TaskCardCoverPicker
+                      storeId={String(
+                        selectedLead.store_id ||
+                          (dashboardMetrics as any)?.store?.id ||
+                          "",
+                      )}
+                      value={normalizeTaskCardCover(
+                        selectedLead.card_cover || selectedLead.custom_fields?.card_cover,
+                      )}
+                      onChange={async (nextCover: TaskCardCover | null) => {
+                        try {
+                          await updateLeadDetails({
+                            data: {
+                              leadId: selectedLead.id,
+                              custom_fields: {
+                                ...(selectedLead.custom_fields || {}),
+                                card_cover: nextCover,
+                              },
+                            } as any,
+                          });
+                          toast.success(nextCover ? "Capa do card salva" : "Capa removida");
+                          void refetchLeads();
+                        } catch (err: any) {
+                          toast.error(err?.message || "Erro ao salvar capa do card");
+                        }
+                      }}
+                    />
+                  </PopoverContent>
+                </Popover>
 
                 <Button
                   type="button"
@@ -1000,6 +1066,17 @@ export default function WorkspaceCrmPage() {
         open={isIgnoredDrawerOpen}
         onOpenChange={setIsIgnoredDrawerOpen}
         onRestoredOrCleaned={() => {
+          void refetchLeads();
+          queryClient.invalidateQueries({ queryKey: ["workspace-crm-leads"] });
+        }}
+      />
+
+      <CommercialOmnichannelInboxSheet
+        open={isInboxSheetOpen}
+        onOpenChange={setIsInboxSheetOpen}
+        storeId={String((dashboardMetrics as any)?.store?.id || "")}
+        title="Inbox CRM"
+        onLeadCreated={() => {
           void refetchLeads();
           queryClient.invalidateQueries({ queryKey: ["workspace-crm-leads"] });
         }}

@@ -58,9 +58,8 @@ export const listProductsKitchenPrep = createServerFn({ method: "GET" })
   )
   .handler(async ({ data: input }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook", "operations", "seller", "support"]);
     await requireStoreVerticalAccess("gastronomy", identity.store_id);
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
     const supabase = getServerClient();
 
     let query = supabase
@@ -115,9 +114,8 @@ export const updateProductPrepTimeAndStation = createServerFn({ method: "POST" }
   .validator(withDataPayload(updateProductPrepTimeSchema))
   .handler(async ({ data: input }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook", "operations"]);
     await requireStoreVerticalAccess("gastronomy", identity.store_id);
-    assertStoreAccess(identity, ["owner", "admin", "manager"]);
     const supabase = getServerClient();
 
     // 1. Busca atributos atuais
@@ -177,9 +175,8 @@ export const batchUpdateProductPrepTime = createServerFn({ method: "POST" })
   .validator(withDataPayload(batchUpdateProductPrepTimeSchema))
   .handler(async ({ data: input }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook", "operations"]);
     await requireStoreVerticalAccess("gastronomy", identity.store_id);
-    assertStoreAccess(identity, ["owner", "admin", "manager"]);
     const supabase = getServerClient();
 
     let successCount = 0;
@@ -223,7 +220,7 @@ export const batchUpdateProductPrepTime = createServerFn({ method: "POST" })
 export const getKitchenSlaTelemetry = createServerFn({ method: "GET" })
   .handler(async () => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook", "operations", "seller", "support"]);
     const supabase = getServerClient();
 
     // 1. Busca pedidos dos últimos 14 dias para telemetria real
@@ -296,8 +293,8 @@ export const getKitchenSlaTelemetry = createServerFn({ method: "GET" })
       }
     }
 
-    const avgMinutes = completedCount > 0 ? Math.round(totalPrepMinutes / completedCount) : 18;
-    const slaCompliancePercent = completedCount > 0 ? Math.round((onTimeCount / completedCount) * 100) : 95;
+    const avgMinutes = completedCount > 0 ? Math.round(totalPrepMinutes / completedCount) : 0;
+    const slaCompliancePercent = completedCount > 0 ? Math.round((onTimeCount / completedCount) * 100) : 0;
 
     // Identifica estação mais sobrecarregada
     let bottleneckStation: KitchenStation = "chapa";
@@ -319,7 +316,7 @@ export const getKitchenSlaTelemetry = createServerFn({ method: "GET" })
         station: station as KitchenStation,
         totalItems: stats.totalOrders,
         delayedItems: stats.delayedOrders,
-        avgMinutes: stats.totalOrders > 0 ? Math.round(stats.totalMinutes / stats.totalOrders) : 15,
+        avgMinutes: stats.totalOrders > 0 ? Math.round(stats.totalMinutes / stats.totalOrders) : 0,
       })),
       hourlyVolume,
     };
@@ -330,23 +327,25 @@ export const assignOrderCourier = createServerFn({ method: "POST" })
   .validator(withDataPayload(assignOrderCourierSchema))
   .handler(async ({ data: input }) => {
     const identity = await getServerIdentity();
-    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "kitchen", "cook", "operations", "seller"]);
     await requireStoreVerticalAccess("gastronomy", identity.store_id);
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
     const supabase = getServerClient();
 
-    const updatePayload: any = {
-      updated_at: new Date().toISOString(),
+    const nowIso = new Date().toISOString();
+    const updatePayload: Record<string, any> = {
+      updated_at: nowIso,
     };
 
     if (input.courierType === "customer_pickup") {
-      updatePayload.status = "shipped";
+      updatePayload.status = "ready_for_pickup";
+      updatePayload.ready_at = nowIso;
       updatePayload.shipping_method = "pickup";
     } else {
       updatePayload.status = "shipped";
+      updatePayload.shipped_at = nowIso;
       updatePayload.shipping_method = "delivery";
       if (input.driverId) {
-        updatePayload.assigned_driver_id = input.driverId;
+        updatePayload.driver_id = input.driverId;
       }
     }
 

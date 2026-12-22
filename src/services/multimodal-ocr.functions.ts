@@ -135,7 +135,7 @@ Extraia e retorne EXCLUSIVAMENTE um JSON estruturado com as propriedades:
 - niche: "tourism" | "real_estate" | "service" | "auto" | "retail" | "health"
 - title: string
 - subtitle?: string
-- code?: string (localizador, PNR ou código do documento)
+- code?: string (localizador, PNR ou código do documento; em voos com conexão na mesma data/jornada, ex: XAP->GRU->SSA, mantenha a mesma direção "ida" para todos os trechos da ida; em vouchers de passeios extras, capture horários, ponto de encontro, endereço, contatos/WhatsApp, localizador, inclusões e roteiro completo em details/rawText)
 - companyName: string (companhia aérea, agência, hotel ou emissora)
 - clientName?: string (nome do passageiro principal/titular)
 - clientPhone?: string (telefone ou WhatsApp)
@@ -249,7 +249,14 @@ Texto extraído mecanicamente:${mechanicalText}`,
 
     // Camada 3 (Visão Computacional IA Multimodal): executa direto para scans/imagens/lotes grandes OU como fallback
     // automático caso a Camada 2 falhe ou retorne resultado vazio/incompleto.
-    if (isParsedResultEmpty(parsedOcrResult) && originalVisualPayloads.length > 0) {
+    const textHasFlightLocatorHint = /\b(?:localizador|pnr|record\s+locator|c[óo]d(?:igo)?(?:\s+de)?\s+reserva)\b/i.test(mechanicalText);
+    const fastMissingFlightLocator =
+      textHasFlightLocatorHint &&
+      Array.isArray(parsedOcrResult?.flightSegments) &&
+      parsedOcrResult.flightSegments.length > 0 &&
+      parsedOcrResult.flightSegments.some((seg) => !seg.locator);
+
+    if ((isParsedResultEmpty(parsedOcrResult) || fastMissingFlightLocator) && originalVisualPayloads.length > 0) {
       const callVisionUniversal = async (imgs: Array<{ mimeType: string; base64: string }>) => {
         const aiRes = await executeUnifiedAiCall({
           systemInstruction: SYSTEM_INSTRUCTION_OCR,
@@ -306,6 +313,21 @@ Texto extraído mecanicamente (fonte auxiliar; valide visualmente contra o docum
       throw new Error(
         "A leitura OCR não conseguiu extrair dados legíveis deste arquivo. Envie um PDF ou imagem mais nítida.",
       );
+    }
+
+    if (mechanicalText && Array.isArray(parsedOcrResult.flightSegments) && parsedOcrResult.flightSegments.length > 0) {
+      try {
+        const { backfillFlightLocatorsAndTickets } = await import("@/lib/tourism/aviation-locator-extractor");
+        const resolved = backfillFlightLocatorsAndTickets({
+          text: mechanicalText,
+          flights: parsedOcrResult.flightSegments,
+          passengers: [],
+          generalLocator: parsedOcrResult.code,
+        });
+        parsedOcrResult.flightSegments = resolved.flights;
+      } catch {
+        // Não-bloqueante
+      }
     }
 
     // Cobra tokens somente após extração real confirmada (evita cobrança por erro de IA).

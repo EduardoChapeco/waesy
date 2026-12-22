@@ -15,13 +15,13 @@ import {
   type StorePixelConfigDTO,
 } from "@/services/pixels.functions";
 import { MarketingSourcesMultiPixelPanel } from "@/components/marketing/MarketingSourcesMultiPixelPanel";
-import { MarketingByokVaultPanel } from "@/components/marketing/MarketingByokVaultPanel";
 import { getStoreMarketingTierStatus, upgradeStoreToWaesyMax } from "@/services/ads.functions";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Lock } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { sanitizeCustomerEmail } from "@/lib/contact-sanitize";
+import { ErrorState } from "@/components/state/states";
 
 export const Route = createFileRoute("/workspace/marketing/pixels")({
   head: () => ({
@@ -34,10 +34,15 @@ export const Route = createFileRoute("/workspace/marketing/pixels")({
         getStoreAttributionOverview({ data: { days: 30 } }).catch(() => null),
         listMarketingSourcesAndPixels().catch(() => ({ sources: [], migrationReady: false })),
       ]);
-      return { config, attributionOverview, marketingSources };
+      return { config, attributionOverview, marketingSources, loadError: null as string | null };
     } catch (err: any) {
       console.error("[loader:workspace.marketing.pixels] error:", err);
-      return { config: null, attributionOverview: null, marketingSources: { sources: [], migrationReady: false } };
+      return {
+        config: null,
+        attributionOverview: null,
+        marketingSources: { sources: [], migrationReady: false },
+        loadError: err?.message || "Erro ao carregar configuração de pixels.",
+      };
     }
   },
   component: WorkspaceMarketingPixelsPage,
@@ -45,25 +50,14 @@ export const Route = createFileRoute("/workspace/marketing/pixels")({
 
 export default function WorkspaceMarketingPixelsPage() {
   const router = useRouter();
-  const { config, tierStatus: initialTierStatus, attributionOverview, marketingSources } = Route.useLoaderData() as any;
-  const [tierStatus, setTierStatus] = useState<any>(initialTierStatus || { planTier: "free", isMaxUnlocked: false });
-  const [maxUpsellOpen, setMaxUpsellOpen] = useState(false);
-  const [isUpgradingMax, setIsUpgradingMax] = useState(false);
+  const { config, attributionOverview, marketingSources, loadError } = Route.useLoaderData() as any;
 
   const [metaPixelId, setMetaPixelId] = useState(config?.meta_pixel_id || "");
-  const [metaCapiToken, setMetaCapiToken] = useState(config?.meta_capi_token || "");
   const [testEventCode, setTestEventCode] = useState("");
   const [metaDomainVerification, setMetaDomainVerification] = useState(config?.meta_domain_verification || "");
   const [googleAdsId, setGoogleAdsId] = useState(config?.google_ads_id || "");
   const [googleAdsConversionLabel, setGoogleAdsConversionLabel] = useState(config?.google_ads_conversion_label || "");
   const [googleAnalyticsId, setGoogleAnalyticsId] = useState(config?.google_analytics_id || "");
-  const [ga4ApiSecret, setGa4ApiSecret] = useState(() => {
-    try {
-      return JSON.parse(config?.google_ads_id || "{}").api_secret || "";
-    } catch {
-      return "";
-    }
-  });
   const [googleSiteVerification, setGoogleSiteVerification] = useState(config?.google_site_verification || "");
   const [gtmId, setGtmId] = useState(config?.gtm_id || "");
   const [tiktokPixelId, setTiktokPixelId] = useState(config?.tiktok_pixel_id || "");
@@ -87,13 +81,11 @@ export default function WorkspaceMarketingPixelsPage() {
         data: {
           storeId: config?.store_id,
           meta_pixel_id: metaPixelId.trim() || null,
-          meta_capi_token: metaCapiToken.trim() || null,
           meta_test_event_code: testEventCode.trim() || null,
           meta_domain_verification: metaDomainVerification.trim() || null,
           google_ads_id: googleAdsId.trim() || null,
           google_ads_conversion_label: googleAdsConversionLabel.trim() || null,
           google_analytics_id: googleAnalyticsId.trim() || null,
-          ga4_api_secret: ga4ApiSecret.trim() || null,
           google_site_verification: googleSiteVerification.trim() || null,
           gtm_id: gtmId.trim() || null,
           tiktok_pixel_id: tiktokPixelId.trim() || null,
@@ -119,9 +111,9 @@ export default function WorkspaceMarketingPixelsPage() {
       toast.error("Identificador de loja não encontrado.");
       return;
     }
-    const hasTokenConfigured = Boolean(metaCapiToken.trim() || config?.meta_capi_configured);
+    const hasTokenConfigured = Boolean(config?.meta_capi_configured);
     if (metaPixelId.trim().length === 0 || hasTokenConfigured === false) {
-      toast.error("Preencha e salve o ID do Pixel e o Token da API de Conversões antes de testar.");
+      toast.error("Salve o ID do Pixel aqui e configure o Token CAPI em Configurações → Integrações antes de testar.");
       return;
     }
 
@@ -154,9 +146,9 @@ export default function WorkspaceMarketingPixelsPage() {
       return;
     }
     const hasGaConfig = Boolean(googleAnalyticsId.trim() || googleAdsId.trim());
-    const hasSecret = Boolean(ga4ApiSecret.trim() || config?.ga4_api_secret_configured);
+    const hasSecret = Boolean(config?.ga4_api_secret_configured);
     if (hasGaConfig === false || hasSecret === false) {
-      toast.error("Informe e salve o ID do GA4/Google Ads e o API Secret antes de testar.");
+      toast.error("Salve o ID do GA4/Google Ads aqui e configure o API Secret em Configurações → Integrações antes de testar.");
       return;
     }
 
@@ -181,6 +173,18 @@ export default function WorkspaceMarketingPixelsPage() {
       setIsTestingGoogle(false);
     }
   };
+
+  if (loadError) {
+    return (
+      <div className="p-6 max-w-4xl mx-auto">
+        <ErrorState
+          title="Erro ao carregar pixels"
+          description={String(loadError)}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
@@ -250,10 +254,25 @@ export default function WorkspaceMarketingPixelsPage() {
         onRefresh={() => router.invalidate()}
       />
 
-      <MarketingByokVaultPanel
-        storeId={config?.store_id}
-        onSaved={() => router.invalidate()}
-      />
+      <div className="rounded-xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <ShieldCheck className="size-5" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-foreground">Credenciais & Cofre de Integrações</h2>
+            <p className="text-xs text-muted-foreground">
+              Tokens Meta Graph/CAPI, Google Ads API, webhooks e chaves privadas são gerenciados exclusivamente no Hub de Integrações.
+            </p>
+          </div>
+        </div>
+        <Button asChild variant="outline" className="h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0">
+          <Link to="/workspace/configuracoes/integracoes" search={{ tab: "growth_pixels" }}>
+            <span>Gerenciar em Integrações</span>
+            <ExternalLink className="size-3.5" />
+          </Link>
+        </Button>
+      </div>
 
       <form onSubmit={handleSave} className="space-y-6">
         {/* ── Bloco 1: Meta Ads (Facebook & Instagram) ── */}
@@ -300,15 +319,20 @@ export default function WorkspaceMarketingPixelsPage() {
 
             <div className="space-y-2">
               <Label className="text-xs font-bold">Token da API de Conversões (Meta)</Label>
-              <Input
-                type="password"
-                value={metaCapiToken}
-                onChange={(e) => setMetaCapiToken(e.target.value)}
-                placeholder={config?.meta_capi_configured ? "Token salvo no cofre (deixe vazio para manter)" : "EAAB..."}
-                className="h-9 rounded-lg text-xs font-mono"
-              />
+              <div className="h-11 rounded-lg border border-border/70 bg-muted/30 px-3 flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground truncate">
+                  {config?.meta_capi_configured ? "Configurado no Cofre" : "Pendente no Cofre"}
+                </span>
+                <Link
+                  to="/workspace/configuracoes/integracoes"
+                  search={{ tab: "growth_pixels" }}
+                  className="text-xs font-semibold text-primary hover:underline shrink-0"
+                >
+                  Configurar
+                </Link>
+              </div>
               <span className="text-xs text-muted-foreground block">
-                Armazenado criptografado no cofre. Garante envio pelo servidor sem bloqueadores.
+                Armazenado criptografado no Hub de Integrações para envio server-side.
               </span>
             </div>
 
@@ -344,8 +368,20 @@ export default function WorkspaceMarketingPixelsPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-foreground">Event Match Quality (EMQ Scoring)</span>
-                <Badge variant="outline" className="text-xs font-mono text-emerald-600 border-emerald-500/30">
-                  Paridade Server + Client
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    "text-xs font-mono",
+                    metaPixelId && config?.meta_capi_configured
+                      ? "text-success border-success/30"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  {metaPixelId && config?.meta_capi_configured
+                    ? "Paridade Server + Client"
+                    : metaPixelId
+                      ? "Somente Client (CAPI pendente)"
+                      : "Não configurado"}
                 </Badge>
               </div>
               <span className="text-xs text-muted-foreground">
@@ -355,20 +391,28 @@ export default function WorkspaceMarketingPixelsPage() {
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
               <div className="p-3 rounded-lg bg-muted/30 border border-border/40 flex items-center justify-between">
-                <span className="text-muted-foreground">E-mail (protegido)</span>
-                <span className="text-emerald-600 font-bold">Ativo</span>
+                <span className="text-muted-foreground">E-mail (SHA-256)</span>
+                <span className={cn("font-bold", config?.meta_capi_configured ? "text-success" : "text-muted-foreground")}>
+                  {config?.meta_capi_configured ? "Ativo" : "Pendente"}
+                </span>
               </div>
               <div className="p-3 rounded-lg bg-muted/30 border border-border/40 flex items-center justify-between">
                 <span className="text-muted-foreground">Telefone (E.164)</span>
-                <span className="text-emerald-600 font-bold">Ativo</span>
+                <span className={cn("font-bold", config?.meta_capi_configured ? "text-success" : "text-muted-foreground")}>
+                  {config?.meta_capi_configured ? "Ativo" : "Pendente"}
+                </span>
               </div>
               <div className="p-3 rounded-lg bg-muted/30 border border-border/40 flex items-center justify-between">
                 <span className="text-muted-foreground">Click IDs (gclid/fbclid)</span>
-                <span className="text-emerald-600 font-bold">Ativo</span>
+                <span className={cn("font-bold", metaPixelId || googleAdsId ? "text-success" : "text-muted-foreground")}>
+                  {metaPixelId || googleAdsId ? "Ativo" : "Pendente"}
+                </span>
               </div>
               <div className="p-3 rounded-lg bg-muted/30 border border-border/40 flex items-center justify-between">
                 <span className="text-muted-foreground">Cookies _fbp / _fbc</span>
-                <span className="text-emerald-600 font-bold">Coletado</span>
+                <span className={cn("font-bold", metaPixelId ? "text-success" : "text-muted-foreground")}>
+                  {metaPixelId ? "Coletado" : "Pendente"}
+                </span>
               </div>
             </div>
           </div>
@@ -457,15 +501,20 @@ export default function WorkspaceMarketingPixelsPage() {
 
             <div className="space-y-2">
               <Label className="text-xs font-bold">API Secret do GA4 (Measurement Protocol)</Label>
-              <Input
-                type="password"
-                value={ga4ApiSecret}
-                onChange={(e) => setGa4ApiSecret(e.target.value)}
-                placeholder={config?.ga4_api_secret_configured ? "Secret salvo no cofre (deixe vazio para manter)" : "Chave secreta do stream GA4"}
-                className="h-9 rounded-lg text-xs font-mono"
-              />
+              <div className="h-11 rounded-lg border border-border/70 bg-muted/30 px-3 flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground truncate">
+                  {config?.ga4_api_secret_configured ? "Configurado no Cofre" : "Pendente no Cofre"}
+                </span>
+                <Link
+                  to="/workspace/configuracoes/integracoes"
+                  search={{ tab: "growth_pixels" }}
+                  className="text-xs font-semibold text-primary hover:underline shrink-0"
+                >
+                  Configurar
+                </Link>
+              </div>
               <span className="text-xs text-muted-foreground block">
-                Dispara generate_lead e qualificação do CRM pelo servidor.
+                Gerenciado no Hub de Integrações. Dispara generate_lead pelo servidor.
               </span>
             </div>
 
@@ -511,115 +560,8 @@ export default function WorkspaceMarketingPixelsPage() {
               value={tiktokPixelId}
               onChange={(e) => setTiktokPixelId(e.target.value)}
               placeholder="Ex: CXXXXXXXXXXXXXX"
-              className="h-9 rounded-lg text-xs font-mono"
+              className="h-11 sm:h-9 rounded-lg text-xs font-mono"
             />
-          </div>
-        </div>
-
-        {/* ── Bloco: Feeds de Catálogo para Anúncios Dinâmicos (DPA & Google Shopping) ── */}
-        <div className="p-5 sm:p-6 rounded-lg bg-card border border-border/60 space-y-4 shadow-xs">
-          <div className="flex items-center justify-between pb-3 border-b border-border/40">
-            <div className="flex items-center gap-3">
-              <div className="size-8 rounded-lg bg-blue-500/10 text-blue-600 flex items-center justify-center">
-                <Share2 className="size-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-bold text-foreground">Feeds de Catálogo para Anúncios Dinâmicos</h2>
-                <p className="text-xs text-muted-foreground">
-                  URLs padronizadas para sincronização contínua com Google Shopping e Catálogo Meta/Instagram.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                  <GoogleLogo size={16} weight="bold" className="text-warning-strong" />
-                  Google Merchant Center (Feed RSS XML)
-                </span>
-                <Badge variant="outline" className="text-xs uppercase font-mono">XML 2.0</Badge>
-              </div>
-              <div className="flex items-center gap-2">
-                <Input
-                  readOnly
-                  value={typeof window !== "undefined" && config?.store_id ? `${window.location.origin}/api/feed/xml?store=${config.store_id}` : ""}
-                  className="h-8 rounded-lg text-xs font-mono bg-background text-muted-foreground"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-8 px-3 rounded-lg text-xs shrink-0 cursor-pointer min-h-11 sm:min-h-0"
-                  onClick={() => {
-                    if (config?.store_id) {
-                      const url = `${window.location.origin}/api/feed/xml?store=${config.store_id}`;
-                      navigator.clipboard.writeText(url);
-                      toast.success("Link do Feed XML copiado!");
-                    }
-                  }}
-                >
-                  <Copy className="size-3.5 mr-1" />
-                  Copiar
-                </Button>
-                {config?.store_id && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 px-2 rounded-lg text-xs shrink-0 cursor-pointer min-h-11 sm:min-h-0"
-                    onClick={() => window.open(`/api/feed/xml?store=${config.store_id}`, "_blank")}
-                  >
-                    <ExternalLink className="size-3.5" />
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-foreground flex items-center gap-2">
-                  <MetaLogo size={16} weight="bold" className="text-blue-600" />
-                  Meta Commerce Manager (Catálogo DPA CSV)
-                </span>
-                <Badge variant="outline" className="text-xs uppercase font-mono">CSV UTF-8</Badge>
-              </div>
-              <div className="flex items-center gap-2">
-                <Input
-                  readOnly
-                  value={typeof window !== "undefined" && config?.store_id ? `${window.location.origin}/api/feed/meta.csv?store=${config.store_id}` : ""}
-                  className="h-8 rounded-lg text-xs font-mono bg-background text-muted-foreground"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-8 px-3 rounded-lg text-xs shrink-0 cursor-pointer min-h-11 sm:min-h-0"
-                  onClick={() => {
-                    if (config?.store_id) {
-                      const url = `${window.location.origin}/api/feed/meta.csv?store=${config.store_id}`;
-                      navigator.clipboard.writeText(url);
-                      toast.success("Link do Catálogo CSV copiado!");
-                    }
-                  }}
-                >
-                  <Copy className="size-3.5 mr-1" />
-                  Copiar
-                </Button>
-                {config?.store_id && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 px-2 rounded-lg text-xs shrink-0 cursor-pointer min-h-11 sm:min-h-0"
-                    onClick={() => window.open(`/api/feed/meta.csv?store=${config.store_id}`, "_blank")}
-                  >
-                    <ExternalLink className="size-3.5" />
-                  </Button>
-                )}
-              </div>
-            </div>
           </div>
         </div>
 

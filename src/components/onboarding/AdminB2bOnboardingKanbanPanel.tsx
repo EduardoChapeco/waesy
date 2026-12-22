@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/state/states";
+import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import { formatMoney } from "@/lib/money";
 import {
   listB2bOnboardingKanbanLeads,
@@ -135,131 +136,147 @@ export function AdminB2bOnboardingKanbanPanel() {
           description="Leads capturados na landing /home e empresas credenciadas em /onboarding/empresa aparecem aqui automaticamente."
         />
       ) : (
-        <div className="flex gap-4 overflow-x-auto scroll-area-kanban waesy-kanban-strip pb-2 items-stretch">
-          {B2B_STAGES.map((stage, stageIdx) => {
+        <FullViewportKanban
+          columnWidthClass="w-72 sm:w-80"
+          onDropItem={(cardId, targetStage) => {
+            const found = cards.find((c) => c.id === cardId);
+            if (!found || found.pipeline_stage === targetStage) return;
+            void handleAdvanceStage(found, targetStage as B2bOnboardingLeadCardDTO["pipeline_stage"]);
+          }}
+          columns={B2B_STAGES.map((stage, stageIdx) => {
             const stageCards = cards.filter((c) => c.pipeline_stage === stage.key);
             const nextStage = B2B_STAGES[stageIdx + 1]?.key || null;
 
-            return (
-              <div key={stage.key} className="flex-none w-72 sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 p-3 space-y-3 overflow-hidden">
-                <div className="flex items-center justify-between gap-2 px-1">
-                  <div>
-                    <h3 className="text-xs font-bold text-foreground">{stage.label}</h3>
-                    <span className="text-2xs font-mono text-muted-foreground">{stage.eventLabel}</span>
-                  </div>
-                  <Badge variant="secondary" className="text-xs font-mono">
-                    {stageCards.length}
-                  </Badge>
-                </div>
-
-                <div className="space-y-3">
-                  {stageCards.map((card) => (
-                    <div key={card.id} className="rounded-lg border border-border bg-card p-4 space-y-3 overflow-hidden min-w-0">
-                      <div className="space-y-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-sm font-bold text-foreground leading-snug break-words min-w-0 flex-1">
-                            {card.company_name}
-                          </span>
-                          <Badge variant="outline" className="text-2xs font-mono uppercase shrink-0">
-                            {card.plan_tier}
-                          </Badge>
-                        </div>
-                        {card.city && (
-                          <span className="text-xs text-muted-foreground flex items-center gap-1">
-                            <Building2 className="size-3 shrink-0" />
-                            {card.city}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Barra de Progresso de Ativação */}
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-2xs text-muted-foreground">
-                          <span>Ativação</span>
-                          <span className="font-mono font-semibold text-foreground">{card.onboarding_progress}%</span>
-                        </div>
-                        <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                          <div
-                            className="h-full bg-primary"
-                            style={{ width: `${Math.min(100, Math.max(0, card.onboarding_progress))}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Badges de Canal de Aquisição */}
-                      <div className="flex flex-wrap items-center gap-1">
-                        {card.has_meta_click && (
-                          <Badge variant="outline" className="text-2xs font-mono">
-                            Meta Ads
-                          </Badge>
-                        )}
-                        {card.has_google_click && (
-                          <Badge variant="outline" className="text-2xs font-mono">
-                            Google Ads
-                          </Badge>
-                        )}
-                        {card.utm_source && (
-                          <Badge variant="secondary" className="text-2xs font-mono">
-                            {card.utm_source}
-                          </Badge>
-                        )}
-                        {card.utm_campaign && (
-                          <Badge variant="outline" className="text-2xs font-mono truncate max-w-full">
-                            {card.utm_campaign}
-                          </Badge>
-                        )}
-                        {!card.has_meta_click && !card.has_google_click && !card.utm_source && (
-                          <span className="text-2xs text-muted-foreground flex items-center gap-1">
-                            <Globe className="size-3" /> Orgânico / Direto
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 min-w-0">
-                        {card.whatsapp ? (
-                          <a
-                            href={`https://wa.me/55${card.whatsapp.replace(/\D/g, "")}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg border border-border text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                          >
-                            <Phone className="size-3.5" />
-                            <span>WhatsApp</span>
-                          </a>
-                        ) : (
-                          <span className="text-2xs text-muted-foreground">Sem telefone</span>
-                        )}
-
-                        {nextStage ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            disabled={movingId === card.id}
-                            onClick={() => handleAdvanceStage(card, nextStage)}
-                            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:ring-2"
-                          >
-                            {movingId === card.id ? (
-                              <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
-                            ) : (
-                              <>
-                                <span>Avançar</span>
-                                <ArrowRight className="size-3.5" />
-                              </>
-                            )}
-                          </Button>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
-                            <CheckCircle2 className="size-4" /> Ativo
-                          </span>
-                        )}
-                      </div>
+            return {
+              id: stage.key,
+              title: stage.label,
+              color:
+                stage.key === "paid_subscriber"
+                  ? "var(--success)"
+                  : stage.key === "onboarding_completed"
+                    ? "var(--primary)"
+                    : stage.key === "onboarding_in_progress"
+                      ? "var(--warning)"
+                      : "var(--muted-foreground)",
+              items: stageCards,
+              headerMeta: (
+                <span className="text-2xs font-mono text-muted-foreground">{stage.eventLabel}</span>
+              ),
+              emptyState: <span>Nenhuma empresa nesta etapa</span>,
+              renderItem: (card) => (
+                <div
+                  key={card.id}
+                  draggable
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/waesy-kanban-id", card.id);
+                    e.dataTransfer.setData("text/plain", card.id);
+                  }}
+                  className="rounded-xl border border-border/60 bg-card p-4 space-y-3 overflow-hidden min-w-0 cursor-grab active:cursor-grabbing"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-sm font-bold text-foreground leading-snug break-words min-w-0 flex-1">
+                        {card.company_name}
+                      </span>
+                      <Badge variant="outline" className="text-2xs font-mono uppercase shrink-0">
+                        {card.plan_tier}
+                      </Badge>
                     </div>
-                  ))}
+                    {card.city && (
+                      <span className="text-xs text-muted-foreground flex items-center gap-1">
+                        <Building2 className="size-3 shrink-0" />
+                        {card.city}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Barra de Progresso de Ativação */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-2xs text-muted-foreground">
+                      <span>Ativação</span>
+                      <span className="font-mono font-semibold text-foreground">{card.onboarding_progress}%</span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                      <div
+                        className="h-full bg-primary"
+                        style={{ width: `${Math.min(100, Math.max(0, card.onboarding_progress))}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Badges de Canal de Aquisição */}
+                  <div className="flex flex-wrap items-center gap-1">
+                    {card.has_meta_click && (
+                      <Badge variant="outline" className="text-2xs font-mono">
+                        Meta Ads
+                      </Badge>
+                    )}
+                    {card.has_google_click && (
+                      <Badge variant="outline" className="text-2xs font-mono">
+                        Google Ads
+                      </Badge>
+                    )}
+                    {card.utm_source && (
+                      <Badge variant="secondary" className="text-2xs font-mono">
+                        {card.utm_source}
+                      </Badge>
+                    )}
+                    {card.utm_campaign && (
+                      <Badge variant="outline" className="text-2xs font-mono truncate max-w-full">
+                        {card.utm_campaign}
+                      </Badge>
+                    )}
+                    {!card.has_meta_click && !card.has_google_click && !card.utm_source && (
+                      <span className="text-2xs text-muted-foreground flex items-center gap-1">
+                        <Globe className="size-3" /> Orgânico / Direto
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 min-w-0">
+                    {card.whatsapp ? (
+                      <a
+                        href={`https://wa.me/55${card.whatsapp.replace(/\D/g, "")}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg border border-border text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Phone className="size-3.5" />
+                        <span>WhatsApp</span>
+                      </a>
+                    ) : (
+                      <span className="text-2xs text-muted-foreground">Sem telefone</span>
+                    )}
+
+                    {nextStage ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={movingId === card.id}
+                        onClick={() => handleAdvanceStage(card, nextStage)}
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-1 cursor-pointer focus-visible:ring-2"
+                      >
+                        {movingId === card.id ? (
+                          <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+                        ) : (
+                          <>
+                            <span>Avançar</span>
+                            <ArrowRight className="size-3.5" />
+                          </>
+                        )}
+                      </Button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
+                        <CheckCircle2 className="size-4" /> Ativo
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
+              ),
+            };
           })}
-        </div>
+        />
       )}
     </div>
   );

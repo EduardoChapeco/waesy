@@ -2715,9 +2715,9 @@ function WorkspaceConfiguracoesContent({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
             <div className="space-y-2">
-              <Label className="text-xs font-semibold text-foreground">URL Externa do Conteúdo (Drive, Notion, Membros)</Label>
+              <Label className="text-xs font-semibold text-foreground">URL Externa do Conteúdo (Drive, Área de Membros)</Label>
               <Input
-                placeholder="https://drive.google.com/... ou https://notion.so/..."
+                placeholder="https://drive.google.com/... ou link da área de membros"
                 value={digitalExternalUrl}
                 onChange={(e) => setDigitalExternalUrl(e.target.value)}
                 className="h-11 text-xs rounded-lg"

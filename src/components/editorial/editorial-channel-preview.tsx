@@ -1,28 +1,28 @@
-import { useEffect, useState } from "react";
-import {
-  ChevronLeft,
-  ChevronRight,
-  Heart,
-  MessageCircle,
-  Send,
-  Bookmark,
-  CheckCheck,
-  Globe,
-  Mail,
-  Smartphone,
-  Video,
-  ExternalLink,
-} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Copy, Download, Eye, EyeOff, FileText, Loader2, Printer } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import {
   EDITORIAL_DESTINATION_MAP,
+  formatDimensionsLabel,
+  getEditorialFormatSpec,
+  getFormatsForCategory,
+  PRINT_SUBSTRATES,
+  resolveDefaultFormatForChannels,
   type EditorialDestinationChannel,
+  type EditorialFormatCategory,
+  type EditorialFormatId,
   type EditorialMediaItem,
+  type EditorialPostType,
+  type PrintCutShape,
+  type PrintSubstrateId,
 } from "@/lib/editorial/editorial-domain";
+import { downloadCanvasAsPng, renderElementToCanvasSafe } from "@/lib/canvas/html2canvas-safe";
+import { exportElementAsPdf } from "@/lib/pdf-export";
+import { EditorialMockupStage, type MockupZoomMode } from "./editorial-mockup-stage";
 import { cn } from "@/lib/utils";
 
-export type PreviewChannelTab = "instagram" | "whatsapp" | "app" | "google" | "email";
+export type PreviewChannelTab = EditorialFormatCategory;
 
 interface EditorialChannelPreviewProps {
   storeName: string;
@@ -32,17 +32,34 @@ interface EditorialChannelPreviewProps {
   firstComment?: string;
   hashtags?: string[];
   channels: EditorialDestinationChannel[];
+  postType?: EditorialPostType;
   mediaItems: EditorialMediaItem[];
   utmUrl?: string;
   scheduledLabel?: string;
+  activeFormatId?: EditorialFormatId;
+  onFormatChange?: (formatId: EditorialFormatId) => void;
 }
 
 const PREVIEW_TABS: Array<{ id: PreviewChannelTab; label: string }> = [
   { id: "instagram", label: "Instagram" },
   { id: "whatsapp", label: "WhatsApp" },
-  { id: "app", label: "App Oficial" },
+  { id: "app", label: "App" },
   { id: "google", label: "Google" },
   { id: "email", label: "E-mail" },
+  { id: "print", label: "Impressão" },
+];
+
+const ZOOM_OPTIONS: Array<{ id: MockupZoomMode; label: string }> = [
+  { id: "fit", label: "Ajustar" },
+  { id: 0.5, label: "50%" },
+  { id: 0.75, label: "75%" },
+  { id: 1, label: "100%" },
+];
+
+const CUT_SHAPE_OPTIONS: Array<{ id: PrintCutShape; label: string }> = [
+  { id: "rect", label: "Reto" },
+  { id: "rounded", label: "Arredondado" },
+  { id: "circle", label: "Circular" },
 ];
 
 export function EditorialChannelPreview({
@@ -53,139 +70,247 @@ export function EditorialChannelPreview({
   firstComment,
   hashtags = [],
   channels,
+  postType,
   mediaItems,
   utmUrl,
   scheduledLabel,
+  activeFormatId: controlledFormatId,
+  onFormatChange,
 }: EditorialChannelPreviewProps) {
-  const [activeTab, setActiveTab] = useState<PreviewChannelTab>("instagram");
+  const exportRef = useRef<HTMLDivElement | null>(null);
+  const exportElementId = "editorial-mockup-export-surface";
+  const [internalFormatId, setInternalFormatId] = useState<EditorialFormatId>(() =>
+    resolveDefaultFormatForChannels(channels, postType),
+  );
+  const [activeCategory, setActiveCategory] = useState<PreviewChannelTab>(
+    () => getEditorialFormatSpec(controlledFormatId ?? internalFormatId).category,
+  );
   const [slideIdx, setSlideIdx] = useState(0);
-  const [logoError, setLogoError] = useState(false);
+  const [zoomMode, setZoomMode] = useState<MockupZoomMode>("fit");
+  const [showGuides, setShowGuides] = useState(true);
+  const [substrateId, setSubstrateId] = useState<PrintSubstrateId>("couche_matte");
+  const [cutShape, setCutShape] = useState<PrintCutShape | undefined>(undefined);
+  const [isExporting, setIsExporting] = useState<"png" | "pdf" | null>(null);
+  const [copiedCaption, setCopiedCaption] = useState(false);
+
+  const activeFormatId = controlledFormatId ?? internalFormatId;
+  const activeSpec = getEditorialFormatSpec(activeFormatId);
+  const categoryFormats = getFormatsForCategory(activeCategory);
+  const activeMedia = mediaItems[slideIdx] || null;
+  const isVideoActive = activeMedia?.kind === "video";
+
+  const setFormat = (nextId: EditorialFormatId) => {
+    setInternalFormatId(nextId);
+    onFormatChange?.(nextId);
+    const nextSpec = getEditorialFormatSpec(nextId);
+    setActiveCategory(nextSpec.category);
+    if (nextSpec.category === "print") {
+      setCutShape(nextSpec.defaultCutShape ?? "rect");
+    }
+  };
 
   useEffect(() => {
     setSlideIdx((prev) => (mediaItems.length === 0 ? 0 : Math.min(prev, mediaItems.length - 1)));
   }, [mediaItems.length]);
 
   useEffect(() => {
-    const firstChannel = channels[0];
-    if (firstChannel && EDITORIAL_DESTINATION_MAP[firstChannel]) {
-      setActiveTab(EDITORIAL_DESTINATION_MAP[firstChannel].previewTab);
+    if (controlledFormatId) {
+      setActiveCategory(getEditorialFormatSpec(controlledFormatId).category);
+      return;
     }
-  }, [channels.join(",")]);
+    const nextDefault = resolveDefaultFormatForChannels(channels, postType);
+    const nextSpec = getEditorialFormatSpec(nextDefault);
+    setInternalFormatId(nextDefault);
+    setActiveCategory(nextSpec.category);
+  }, [channels.join(","), postType, controlledFormatId]);
 
-  const activeMedia = mediaItems[slideIdx] || null;
-  const handleSlug = storeName
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "");
-  const isStoryOrReel =
-    channels.includes("instagram_stories") || channels.includes("instagram_reels");
-  const isWhatsAppStatus =
-    channels.includes("whatsapp_status") && !channels.includes("whatsapp_campaign");
-  const hashtagLine = hashtags.length > 0 ? hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ") : "";
+  const handleCategorySelect = (cat: PreviewChannelTab) => {
+    setActiveCategory(cat);
+    const formats = getFormatsForCategory(cat);
+    if (formats.length > 0 && activeSpec.category !== cat) {
+      const next = formats[0];
+      setFormat(next.id);
+    }
+  };
 
-  const renderMediaFrame = (aspectClass: string) => {
-    if (!activeMedia) {
-      return (
-        <div
-          className={cn(
-            "w-full rounded-lg bg-muted/50 border border-border/60 flex flex-col items-center justify-center p-6 text-center gap-2",
-            aspectClass,
-          )}
-        >
-          <span className="text-xs font-semibold text-foreground break-words">
-            {title || "Publicação em texto"}
-          </span>
-          <span className="text-xs text-muted-foreground">Sem mídia anexada</span>
-        </div>
+  const handleCopyCaption = async () => {
+    const hashLine =
+      hashtags.length > 0 ? hashtags.map((h) => `#${h.replace(/^#/, "")}`).join(" ") : "";
+    const parts = [caption || title, hashLine, utmUrl || ""].filter(Boolean);
+    if (parts.length === 0) {
+      toast.error("Nenhuma legenda para copiar.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(parts.join("\n\n"));
+      setCopiedCaption(true);
+      toast.success("Legenda copiada.");
+      setTimeout(() => setCopiedCaption(false), 2000);
+    } catch {
+      toast.error("Não foi possível copiar a legenda.");
+    }
+  };
+
+  const handleExportPng = async () => {
+    if (isVideoActive) {
+      toast.error("Exportação PNG não está disponível para vídeo.");
+      return;
+    }
+    const node = exportRef.current;
+    if (!node) {
+      toast.error("Nenhuma arte pronta para exportação.");
+      return;
+    }
+    setIsExporting("png");
+    try {
+      const canvas = await renderElementToCanvasSafe(node, {
+        width: activeSpec.widthPx,
+        height: activeSpec.heightPx,
+        scale: 2,
+      });
+      const safeName = (title || activeSpec.id)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      downloadCanvasAsPng(canvas, `${safeName || "publicacao"}-${activeSpec.ratioLabel}.png`);
+      toast.success("PNG exportado na proporção real.");
+    } catch (err) {
+      console.error("[EditorialChannelPreview] Export PNG failed:", err);
+      toast.error("Falha ao exportar PNG.");
+    } finally {
+      setIsExporting(null);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (isVideoActive) {
+      toast.error("Exportação PDF não está disponível para vídeo.");
+      return;
+    }
+    const node = exportRef.current;
+    if (!node) {
+      toast.error("Nenhuma arte pronta para exportação.");
+      return;
+    }
+    setIsExporting("pdf");
+    try {
+      const safeName = (title || activeSpec.id)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      await exportElementAsPdf(
+        exportElementId,
+        `${safeName || "arte-editorial"}-${activeSpec.id}.pdf`,
+        activeSpec.widthPx > activeSpec.heightPx ? "l" : "p",
       );
+      toast.success("PDF gerado com sucesso.");
+    } catch (err) {
+      console.error("[EditorialChannelPreview] Export PDF failed:", err);
+      toast.error("Falha ao exportar PDF.");
+    } finally {
+      setIsExporting(null);
     }
-
-    return (
-      <div className={cn("relative w-full overflow-hidden rounded-lg bg-muted/40 border border-border/50", aspectClass)}>
-        {activeMedia.kind === "video" ? (
-          <video
-            src={activeMedia.url}
-            controls
-            playsInline
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <img
-            src={activeMedia.url}
-            alt={activeMedia.alt || title || "Mídia da publicação"}
-            className="w-full h-full object-cover"
-          />
-        )}
-
-        {activeMedia.kind === "video" && (
-          <Badge variant="secondary" className="absolute top-2 left-2 text-xs gap-1">
-            <Video className="size-3" />
-            <span>Vídeo</span>
-          </Badge>
-        )}
-
-        {mediaItems.length > 1 && (
-          <>
-            <Badge variant="secondary" className="absolute top-2 right-2 text-xs tabular-nums">
-              {slideIdx + 1}/{mediaItems.length}
-            </Badge>
-            <div className="absolute inset-x-2 top-1/2 -translate-y-1/2 flex items-center justify-between pointer-events-none">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setSlideIdx((i) => Math.max(0, i - 1))}
-                disabled={slideIdx === 0}
-                className="pointer-events-auto size-11 min-h-11 p-0 rounded-full"
-                aria-label="Slide anterior"
-              >
-                <ChevronLeft className="size-4" />
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setSlideIdx((i) => Math.min(mediaItems.length - 1, i + 1))}
-                disabled={slideIdx >= mediaItems.length - 1}
-                className="pointer-events-auto size-11 min-h-11 p-0 rounded-full"
-                aria-label="Próximo slide"
-              >
-                <ChevronRight className="size-4" />
-              </Button>
-            </div>
-          </>
-        )}
-      </div>
-    );
   };
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-foreground">Preview ao Vivo</span>
-        {scheduledLabel && (
-          <span className="text-xs text-muted-foreground tabular-nums">{scheduledLabel}</span>
-        )}
+    <div className="flex flex-col h-full min-h-0 gap-3">
+      {/* Cabeçalho do palco */}
+      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-foreground">Palco & Preview Real</span>
+            {scheduledLabel && (
+              <span className="text-2xs text-muted-foreground tabular-nums">{scheduledLabel}</span>
+            )}
+          </div>
+          <p className="text-2xs font-mono text-muted-foreground truncate">
+            {formatDimensionsLabel(activeSpec)}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant={showGuides ? "secondary" : "outline"}
+            size="sm"
+            onClick={() => setShowGuides((v) => !v)}
+            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-2"
+            aria-label={showGuides ? "Ocultar guias" : "Mostrar guias"}
+          >
+            {showGuides ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+            <span>{activeCategory === "print" ? "Sangria" : "Guias"}</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleCopyCaption}
+            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-2"
+            aria-label="Copiar legenda"
+          >
+            {copiedCaption ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+            <span>Copiar</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportPng}
+            disabled={isExporting !== null || isVideoActive}
+            title={isVideoActive ? "Exportação PNG indisponível para vídeo" : "Exportar PNG em proporção real"}
+            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-2"
+            aria-label="Exportar PNG"
+          >
+            {isExporting === "png" ? (
+              <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Download className="size-3.5" />
+            )}
+            <span>PNG</span>
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleExportPdf}
+            disabled={isExporting !== null || isVideoActive}
+            title={isVideoActive ? "Exportação PDF indisponível para vídeo" : "Exportar PDF"}
+            className="h-11 sm:h-9 px-3 rounded-lg text-xs gap-2"
+            aria-label="Exportar PDF"
+          >
+            {isExporting === "pdf" ? (
+              <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
+            ) : (
+              <FileText className="size-3.5" />
+            )}
+            <span>PDF</span>
+          </Button>
+        </div>
       </div>
 
-      {/* Seletor de canal do preview */}
-      <div className="flex flex-wrap items-center gap-1 rounded-lg bg-muted/40 p-1">
+      {/* Seletor de canal + modo Impressão */}
+      <div className="flex flex-wrap items-center gap-1 rounded-lg bg-muted/40 p-1 shrink-0">
         {PREVIEW_TABS.map((tab) => {
-          const isSelected = activeTab === tab.id;
-          const isTarget = channels.some((c) => EDITORIAL_DESTINATION_MAP[c]?.previewTab === tab.id);
+          const isSelected = activeCategory === tab.id;
+          const isTarget =
+            tab.id !== "print" &&
+            channels.some((c) => EDITORIAL_DESTINATION_MAP[c]?.previewTab === tab.id);
           return (
             <Button
               key={tab.id}
               type="button"
               variant={isSelected ? "secondary" : "ghost"}
               size="sm"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => handleCategorySelect(tab.id)}
               className={cn(
                 "h-11 sm:h-9 px-3 rounded-lg text-xs font-medium gap-2",
                 isSelected && "text-foreground font-semibold",
               )}
             >
+              {tab.id === "print" && <Printer className="size-3.5" />}
               <span>{tab.label}</span>
               {isTarget && <span className="size-1.5 rounded-full bg-primary" />}
             </Button>
@@ -193,215 +318,101 @@ export function EditorialChannelPreview({
         })}
       </div>
 
-      {/* 1. Preview Instagram */}
-      {activeTab === "instagram" && (
-        <div className="rounded-xl border border-border bg-card overflow-hidden">
-          <div className="flex items-center justify-between px-3 py-3 border-b border-border/60">
-            <div className="flex items-center gap-2 min-w-0">
-              {storeLogoUrl && !logoError ? (
-                <img
-                  src={storeLogoUrl}
-                  alt={storeName}
-                  onError={() => setLogoError(true)}
-                  className="size-8 rounded-full object-cover border border-border/60 shrink-0"
-                />
-              ) : (
-                <div className="size-8 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-bold shrink-0">
-                  {storeName.charAt(0).toUpperCase()}
-                </div>
-              )}
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground truncate">
-                  {handleSlug || "empresa"}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {isStoryOrReel
-                    ? channels.includes("instagram_reels")
-                      ? "Reels"
-                      : "Stories"
-                    : mediaItems.length > 1
-                      ? "Carrossel"
-                      : "Feed"}
-                </p>
-              </div>
-            </div>
-            <Badge variant="outline" className="text-xs rounded-md">
-              Instagram
-            </Badge>
+      {/* Seletor de formato real e zoom */}
+      <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1">
+          {categoryFormats.map((fmt) => {
+            const selected = fmt.id === activeFormatId;
+            return (
+              <Button
+                key={fmt.id}
+                type="button"
+                variant={selected ? "default" : "outline"}
+                size="sm"
+                onClick={() => setFormat(fmt.id)}
+                className="h-11 sm:h-8 px-3 rounded-md text-2xs font-semibold"
+              >
+                {fmt.shortLabel}
+              </Button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-1">
+          {ZOOM_OPTIONS.map((opt) => (
+            <Button
+              key={String(opt.id)}
+              type="button"
+              variant={zoomMode === opt.id ? "secondary" : "ghost"}
+              size="sm"
+              onClick={() => setZoomMode(opt.id)}
+              className="h-11 sm:h-8 px-2 rounded-md text-2xs font-mono"
+            >
+              {opt.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      {/* Controles físicos de substrato e faca de corte (apenas em Impressão) */}
+      {activeCategory === "print" && (
+        <div className="rounded-lg border border-border/70 bg-card p-3 space-y-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
+            {PRINT_SUBSTRATES.map((sub) => (
+              <Button
+                key={sub.id}
+                type="button"
+                variant={substrateId === sub.id ? "secondary" : "outline"}
+                size="sm"
+                onClick={() => setSubstrateId(sub.id)}
+                className="h-11 sm:h-8 px-3 rounded-md text-2xs"
+              >
+                {sub.label}
+              </Button>
+            ))}
           </div>
-
-          <div className="p-3 space-y-3">
-            {renderMediaFrame("aspect-square")}
-
-            <div className="flex items-center justify-between text-foreground">
-              <div className="flex items-center gap-3">
-                <Heart className="size-4" />
-                <MessageCircle className="size-4" />
-                <Send className="size-4" />
-              </div>
-              {mediaItems.length > 1 && (
-                <div className="flex items-center gap-1">
-                  {mediaItems.map((m, idx) => (
-                    <span
-                      key={m.id}
-                      className={cn(
-                        "size-1.5 rounded-full",
-                        idx === slideIdx ? "bg-primary" : "bg-muted-foreground/30",
-                      )}
-                    />
-                  ))}
-                </div>
-              )}
-              <Bookmark className="size-4" />
-            </div>
-
-            <div className="space-y-2 text-xs">
-              <p className="text-foreground whitespace-pre-line break-words">
-                <span className="font-semibold mr-2">{handleSlug || "empresa"}</span>
-                {caption || title || "Escreva a legenda para visualizar aqui."}
-              </p>
-              {hashtagLine && (
-                <p className="text-primary break-words">{hashtagLine}</p>
-              )}
-              {utmUrl && (
-                <p className="text-info break-all">{utmUrl}</p>
-              )}
-              {firstComment && (
-                <div className="pt-2 mt-2 border-t border-border/50 text-muted-foreground">
-                  <span className="font-semibold text-foreground mr-1">1º comentário:</span>
-                  <span className="whitespace-pre-line break-words">{firstComment}</span>
-                </div>
-              )}
-            </div>
+          <div className="flex items-center gap-2">
+            <span className="text-2xs text-muted-foreground mr-1">Corte:</span>
+            {CUT_SHAPE_OPTIONS.map((shape) => {
+              const activeShape = cutShape ?? activeSpec.defaultCutShape ?? "rect";
+              return (
+                <Button
+                  key={shape.id}
+                  type="button"
+                  variant={activeShape === shape.id ? "secondary" : "ghost"}
+                  size="sm"
+                  onClick={() => setCutShape(shape.id)}
+                  className="h-11 sm:h-8 px-3 rounded-md text-2xs"
+                >
+                  {shape.label}
+                </Button>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* 2. Preview WhatsApp */}
-      {activeTab === "whatsapp" && (
-        <div className="rounded-xl border border-border bg-muted/30 overflow-hidden">
-          <div className="flex items-center justify-between px-3 py-3 bg-card border-b border-border/60">
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="size-8 rounded-full bg-success/10 text-success flex items-center justify-center text-xs font-bold shrink-0">
-                {storeName.charAt(0).toUpperCase()}
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground truncate">{storeName}</p>
-                <p className="text-xs text-muted-foreground">
-                  {isWhatsAppStatus ? "Status do WhatsApp" : "Campanha WhatsApp"}
-                </p>
-              </div>
-            </div>
-            <Badge variant="outline" className="text-xs rounded-md">
-              WhatsApp
-            </Badge>
-          </div>
-
-          <div className="p-4">
-            <div className="rounded-xl bg-card border border-border/70 p-3 space-y-3 max-w-sm">
-              {activeMedia && renderMediaFrame("aspect-video")}
-              {title && (
-                <p className="text-xs font-bold text-foreground break-words">*{title}*</p>
-              )}
-              <p className="text-xs text-foreground whitespace-pre-line break-words">
-                {caption || "Texto da mensagem de campanha aparecerá aqui."}
-              </p>
-              {utmUrl && (
-                <p className="text-xs text-info break-all flex items-center gap-1">
-                  <ExternalLink className="size-3 shrink-0" />
-                  <span>{utmUrl}</span>
-                </p>
-              )}
-              <div className="flex items-center justify-end gap-1 text-xs text-muted-foreground">
-                <span className="tabular-nums">18:00</span>
-                <CheckCheck className="size-3.5 text-info" />
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 3. Preview App Oficial & Vitrine */}
-      {activeTab === "app" && (
-        <div className="rounded-xl border border-border bg-card overflow-hidden">
-          <div className="flex items-center justify-between px-3 py-3 border-b border-border/60">
-            <div className="flex items-center gap-2 min-w-0">
-              <Smartphone className="size-4 text-primary shrink-0" />
-              <span className="text-xs font-semibold text-foreground truncate">{storeName}</span>
-            </div>
-            <Badge variant="outline" className="text-xs rounded-md">
-              App Oficial
-            </Badge>
-          </div>
-          <div className="p-3 space-y-3">
-            {renderMediaFrame("aspect-video")}
-            <div className="space-y-1">
-              <h4 className="text-sm font-bold text-foreground break-words">
-                {title || "Destaque na Vitrine"}
-              </h4>
-              {caption && (
-                <p className="text-xs text-muted-foreground line-clamp-3 whitespace-pre-line break-words">
-                  {caption}
-                </p>
-              )}
-            </div>
-            <div className="rounded-lg bg-primary text-primary-foreground h-11 px-4 flex items-center justify-center text-xs font-semibold">
-              Ver Oferta
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 4. Preview Google Meu Negócio */}
-      {activeTab === "google" && (
-        <div className="rounded-xl border border-border bg-card p-3 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Globe className="size-4 text-primary shrink-0" />
-              <span className="text-xs font-semibold text-foreground truncate">{storeName}</span>
-            </div>
-            <Badge variant="outline" className="text-xs rounded-md">
-              Google
-            </Badge>
-          </div>
-          {activeMedia && renderMediaFrame("aspect-video")}
-          <div className="space-y-1">
-            <p className="text-sm font-semibold text-foreground break-words">
-              {title || "Atualização no Google"}
-            </p>
-            <p className="text-xs text-muted-foreground whitespace-pre-line break-words">
-              {caption || "Texto da atualização local no perfil da empresa."}
-            </p>
-          </div>
-          <div className="pt-1 text-xs font-semibold text-primary">Saiba mais</div>
-        </div>
-      )}
-
-      {/* 5. Preview E-mail Marketing */}
-      {activeTab === "email" && (
-        <div className="rounded-xl border border-border bg-card overflow-hidden">
-          <div className="px-3 py-3 border-b border-border/60 bg-muted/30 space-y-1">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Mail className="size-3.5 shrink-0" />
-              <span className="truncate">De: {storeName}</span>
-            </div>
-            <p className="text-xs font-semibold text-foreground break-words">
-              Assunto: {title || "Campanha da semana"}
-            </p>
-          </div>
-          <div className="p-3 space-y-3">
-            {activeMedia && renderMediaFrame("aspect-video")}
-            <p className="text-xs text-foreground whitespace-pre-line break-words">
-              {caption || "Corpo do e-mail promocional."}
-            </p>
-            {utmUrl && (
-              <div className="rounded-lg bg-primary text-primary-foreground h-11 px-4 flex items-center justify-center text-xs font-semibold">
-                Acessar Oferta
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+      {/* Palco proporcional em tamanho lógico exato */}
+      <EditorialMockupStage
+        spec={activeSpec}
+        zoomMode={zoomMode}
+        showGuides={showGuides}
+        storeName={storeName}
+        storeLogoUrl={storeLogoUrl}
+        title={title}
+        caption={caption}
+        firstComment={firstComment}
+        hashtags={hashtags}
+        mediaItems={mediaItems}
+        slideIdx={slideIdx}
+        onSlideChange={setSlideIdx}
+        utmUrl={utmUrl}
+        scheduledLabel={scheduledLabel}
+        substrateId={substrateId}
+        cutShape={cutShape}
+        exportRef={exportRef}
+        exportId={exportElementId}
+      />
     </div>
   );
 }

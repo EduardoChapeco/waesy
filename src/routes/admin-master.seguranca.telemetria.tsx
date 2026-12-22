@@ -111,7 +111,11 @@ function SecurityTelemetryPage() {
 
   useEffect(() => {
     if (liveMode) {
-      intervalRef.current = setInterval(() => refreshData(true), 5000);
+      intervalRef.current = setInterval(() => {
+        if (typeof document !== "undefined" && document.visibilityState === "visible") {
+          refreshData(true);
+        }
+      }, 15_000);
     } else {
       if (intervalRef.current) clearInterval(intervalRef.current);
     }
@@ -202,7 +206,7 @@ function SecurityTelemetryPage() {
   });
 
   return (
-    <div className="min-h-dvh bg-background text-foreground space-y-6 p-4 sm:p-6 max-w-7xl mx-auto">
+    <div className="w-full min-h-dvh bg-background text-foreground space-y-6 p-4 sm:p-6">
       {/* ── Sub-navegação Canônica de Segurança ── */}
       <div className="flex items-center gap-2 border-b border-border/60 pb-3 text-xs overflow-x-auto scroll-area-carousel no-scrollbar">
         <Link
@@ -252,10 +256,10 @@ function SecurityTelemetryPage() {
             variant={liveMode ? "default" : "outline"}
             size="sm"
             onClick={() => setLiveMode((v) => !v)}
-            className={cn("rounded-lg text-xs gap-2", liveMode && "bg-emerald-600 hover:bg-emerald-700 text-foreground font-bold")}
+            className={cn("h-11 sm:h-9 rounded-lg text-xs gap-2", liveMode && "bg-success text-success-foreground font-bold")}
           >
             <Radio className={cn("size-3.5", liveMode && "animate-pulse motion-reduce:animate-none")} />
-            {liveMode ? "LIVE ATIVO (5s)" : "Modo Live"}
+            {liveMode ? "LIVE ATIVO (15s)" : "Modo Live"}
           </Button>
 
           <Button

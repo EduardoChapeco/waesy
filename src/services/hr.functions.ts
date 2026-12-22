@@ -998,7 +998,8 @@ export interface LaborComplianceItem {
 }
 
 export interface LaborComplianceReport {
-  complianceScore: number;
+  complianceScore: number | null;
+  employeesCount: number;
   criticalAlertsCount: number;
   warningsCount: number;
   totalRiskExposureCents: number;
@@ -1111,10 +1112,12 @@ export const analyzeLaborCompliance = createServerFn({ method: "GET" })
     const criticalCount = items.filter((i) => i.severity === "high").length;
     const warningCount = items.filter((i) => i.severity === "medium").length;
     const totalExposure = items.reduce((sum, i) => sum + i.internalRiskEstimateCents, 0);
-    const score = Math.max(0, 100 - criticalCount * 25 - warningCount * 10);
+    const hasEvaluatedData = employees.length > 0 || (financialRecords?.length || 0) > 0 || (timeEntries?.length || 0) > 0;
+    const score = hasEvaluatedData ? Math.max(0, 100 - criticalCount * 25 - warningCount * 10) : null;
 
     return {
       complianceScore: score,
+      employeesCount: employees.length,
       criticalAlertsCount: criticalCount,
       warningsCount: warningCount,
       totalRiskExposureCents: totalExposure,

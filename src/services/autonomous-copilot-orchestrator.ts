@@ -587,8 +587,8 @@ export async function executeSubagentDAG(
       ];
       return {
         detail: `Plano DAG gerado (${planSteps.length} frentes) para ${targetScope}: ${planSteps.join(" -> ")}`,
-        tokensUsed: 18,
-        data: { planSteps, targetQuery: ctx.targetQuery },
+        tokensUsed: 0,
+        data: { planSteps, targetQuery: ctx.targetQuery, stepKind: "deterministic_plan" },
       };
     },
   });
@@ -631,8 +631,8 @@ export async function executeSubagentDAG(
         }
         return {
           detail: `Contexto local verificado em ${ctx.city || "todas as regiões"}: ${localCount} registros no diretório e ${storesCount} lojas cadastradas.`,
-          tokensUsed: 24,
-          data: { localCount, storesCount },
+          tokensUsed: 0,
+          data: { localCount, storesCount, stepKind: "db_query" },
         };
       },
     }),
@@ -677,8 +677,8 @@ export async function executeSubagentDAG(
       const hasData = Boolean(harvesterRes?.data && Object.keys(harvesterRes.data).length > 0);
       return {
         detail: `0 dados fictícios detectados. Conferência e integridade validadas com sucesso${hasData ? " sobre payload real" : ""}.`,
-        tokensUsed: 15,
-        data: { verified: true, hasData },
+        tokensUsed: 0,
+        data: { verified: true, hasData, stepKind: "deterministic_audit" },
       };
     },
   });
@@ -724,7 +724,8 @@ export async function executeAutonomousCopilotTask(
   }).catch((error) => console.warn("[copilot-execution] execution telemetry unavailable", error));
   const steps: AIActivityStep[] = createPersistedActivitySteps({ executionId: taskId });
 
-  // Passo 1: Otimização e Fragmentação de Prompt (@planner)
+  // Passo 1: Otimização e Fragmentação de Prompt (@planner — determinístico, 0 tokens LLM)
+  const planEndMs = Date.now();
   steps.push({
     id: `step-1-${taskId.slice(0, 8)}`,
     type: "planner",
@@ -734,9 +735,9 @@ export async function executeAutonomousCopilotTask(
     detail: `Organizando atendimento para '${task.domain}' com foco em '${task.city}/${task.state}'`,
     status: "completed",
     startedAt: new Date(startTime).toISOString(),
-    completedAt: new Date(startTime + 60).toISOString(),
-    durationMs: 60,
-    tokensUsed: 45,
+    completedAt: new Date(planEndMs).toISOString(),
+    durationMs: Math.max(0, planEndMs - startTime),
+    tokensUsed: 0,
   });
 
   if (needsCityClarification(task)) {
@@ -786,15 +787,16 @@ export async function executeAutonomousCopilotTask(
   }
 
   if (isCacheHit && cachedData) {
+    const cacheHitEndMs = Date.now();
     steps.push({
       id: `step-2-${taskId.slice(0, 8)}`,
       type: "tool",
       label: "Consulta à Memória de Atendimento",
       detail: `Informações recuperadas com agilidade da memória recente do sistema`,
       status: "completed",
-      startedAt: new Date(startTime + 65).toISOString(),
-      completedAt: new Date(startTime + 110).toISOString(),
-      durationMs: 45,
+      startedAt: new Date(planEndMs).toISOString(),
+      completedAt: new Date(cacheHitEndMs).toISOString(),
+      durationMs: Math.max(0, cacheHitEndMs - planEndMs),
       tokensUsed: 0,
     });
 
@@ -812,7 +814,7 @@ export async function executeAutonomousCopilotTask(
       domain: task.domain,
       summaryMessage: cachedData.summaryMessage || "Recuperei as informações salvas na memória recente para você:",
       isCacheHit: true,
-      tokensSaved: 4500,
+      tokensSaved: 0,
       steps,
       artifact: cachedData.artifact,
       durationMs: cacheDuration,
@@ -837,7 +839,7 @@ export async function executeAutonomousCopilotTask(
       context: { threadId: context.threadId, storeId: context.storeId, city: task.city, state: task.state },
       execute: async () => ({
         detail: `Contexto local e parâmetros operacionais validados para '${task.domain}'`,
-        tokensUsed: 30,
+        tokensUsed: 0,
       }),
     });
     steps.push(investigatorRes.step);
@@ -889,7 +891,7 @@ export async function executeAutonomousCopilotTask(
     };
 
     summaryMessage = `Localizei ${rows.length} estabelecimentos em ${task.city} para "${task.targetQuery}". Estruturei a planilha abaixo com os contatos e endereços para você conferir:`;
-    tokensSaved = rows.length * 150;
+    tokensSaved = 0;
   } else if (task.domain === "web_research" && task.startUrl) {
     steps.push({
       id: `step-3-${taskId.slice(0, 8)}`,
@@ -1253,7 +1255,7 @@ export async function executeAutonomousCopilotTask(
     } else {
       summaryMessage = "Envie os ingredientes, um por linha, com quantidade (ex: 500g farinha de trigo).";
     }
-    tokensSaved = matches.length * 50;
+    tokensSaved = 0;
   } else if (task.domain === "news_harvest") {
     steps.push({
       id: `step-3-${taskId.slice(0, 8)}`,
@@ -1299,7 +1301,7 @@ export async function executeAutonomousCopilotTask(
     } else {
       summaryMessage = `Nenhuma notícia publicada encontrada no momento. A esteira automatizada pode ser acionada via API.`;
     }
-    tokensSaved = articles.length * 180;
+    tokensSaved = 0;
   } else if (task.domain === "sheet_generator") {
     const sheetPayload = buildSpreadsheetPayload(task.targetQuery || "Controle Operacional", prompt);
     steps.push({
@@ -1322,7 +1324,7 @@ export async function executeAutonomousCopilotTask(
       },
     };
     summaryMessage = `Estruturei a planilha "${artifact.title}" com cálculos operacionais e dados prontos para análise e edição.`;
-    tokensSaved = 250;
+    tokensSaved = 0;
   } else {
     summaryMessage = `Não localizei registros específicos para "${task.targetQuery.slice(0, 80)}". Posso pesquisar por uma categoria relacionada ou cidade próxima para você.`;
     tokensSaved = 0;
@@ -1363,7 +1365,7 @@ export async function executeAutonomousCopilotTask(
       context: { threadId: context.threadId, storeId: context.storeId, city: task.city, state: task.state },
       execute: async () => ({
         detail: `Falha externa interceptada com transparência: ${toolExecutionError?.message.slice(0, 80)}`,
-        tokensUsed: 10,
+        tokensUsed: 0,
       }),
     });
     steps.push(criticErrRes.step);

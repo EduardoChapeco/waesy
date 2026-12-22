@@ -73,6 +73,7 @@ vi.mock("@/lib/server-access", () => ({
   },
   assertManagerAccess: () => true,
   assertStoreAccess: () => true,
+  clearIdentityCache: () => {},
 }));
 
 vi.mock("@/services/identity.functions", () => ({

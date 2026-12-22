@@ -944,7 +944,8 @@ export const upsertSurfaceSection = createServerFn({ method: "POST" })
  store_id: authCtx.storeId,
  slug: targetSlug,
  title: "Vitrine da Loja",
- type: "store",
+ is_global: false,
+ is_active: true,
  })
  .select("id")
  .single();

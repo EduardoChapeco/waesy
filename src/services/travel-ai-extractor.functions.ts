@@ -305,7 +305,8 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este formato:
 
     const flyerTextIncomplete =
       !extracted ||
-      (!extracted.destination_city && !extracted.hotel_name && !extracted.price_cents);
+      !extracted.destination_city ||
+      (!extracted.hotel_name && !extracted.price_cents);
 
     if (flyerTextIncomplete && originalVisionPayloads.length > 0) {
       const runFlyerVision = async (payloads: Array<{ mimeType: string; base64: string }>) => {

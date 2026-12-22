@@ -50,12 +50,18 @@ function classifyItemStation(productTitle: string): Exclude<PrepStation, "all"> 
 // ─── SLA de Tempo ─────────────────────────────────────────────────
 type UrgencyLevel = "normal" | "warning" | "critical";
 
-function getUrgency(createdAt: string, status: string): UrgencyLevel {
+function getUrgency(createdAt: string, status: string, prepSlaMinutes?: number | null): UrgencyLevel {
  const mins = Math.floor((Date.now() - new Date(createdAt).getTime()) / 60000);
- if (status === "processing") {
- if (mins >= 20) return "critical";
- if (mins >= 10) return "warning";
- return "normal";
+ const targetSla = Number(prepSlaMinutes || 0);
+ if (targetSla > 0) {
+  if (mins >= targetSla) return "critical";
+  if (mins >= Math.round(targetSla * 0.65)) return "warning";
+  return "normal";
+ }
+ if (status === "processing" || status === "kitchen_prep") {
+  if (mins >= 20) return "critical";
+  if (mins >= 10) return "warning";
+  return "normal";
  }
  // Em fila (pending)
  if (mins >= 15) return "critical";
@@ -107,8 +113,9 @@ function KDSDashboard() {
  const { data: orders } = useQuery({
  queryKey: ["kds-orders"],
  queryFn: () => listOrders(),
- refetchInterval: 10000,
- refetchOnWindowFocus: true,
+ refetchIntervalInBackground: false,
+ refetchInterval: 15_000,
+ refetchOnWindowFocus: false,
  });
 
  const { mutate: changeStatus, isPending } = useMutation({
@@ -125,7 +132,7 @@ function KDSDashboard() {
  const activeOrders = useMemo(() => {
  return (
  orders?.filter((o: any) =>
- ["pending", "paid", "awaiting_payment", "processing", "ready_for_pickup", "shipped"].includes(o.status),
+ ["pending", "paid", "confirmed", "awaiting_payment", "processing", "kitchen_prep", "ready_for_pickup", "shipped"].includes(o.status),
  ) || []
  );
  }, [orders]);
@@ -134,9 +141,11 @@ function KDSDashboard() {
  const originFiltered = useMemo(() => {
  if (originFilter === "all") return activeOrders;
  return activeOrders.filter((o: any) => {
- if (originFilter === "table") return o.origin_type === "table" || Boolean(o.table_identifier);
- if (originFilter === "delivery") return o.shipping_method === "delivery";
- if (originFilter === "counter") return !o.table_identifier && o.shipping_method !== "delivery";
+ const isTable = o.origin_type === "table" || o.origin_type === "manual_table" || Boolean(o.table_identifier);
+ const isDelivery = o.shipping_method === "delivery" || o.origin_type === "provider";
+ if (originFilter === "table") return isTable;
+ if (originFilter === "delivery") return isDelivery;
+ if (originFilter === "counter") return !isTable && !isDelivery;
  return true;
  });
  }, [activeOrders, originFilter]);
@@ -155,11 +164,11 @@ function KDSDashboard() {
 
  // Colunas do Kanban
  const colPending = useMemo(
- () => filteredOrders.filter((o: any) => ["pending", "paid", "awaiting_payment"].includes(o.status)),
+ () => filteredOrders.filter((o: any) => ["pending", "paid", "confirmed", "awaiting_payment"].includes(o.status)),
  [filteredOrders],
  );
  const colProcessing = useMemo(
- () => filteredOrders.filter((o: any) => o.status === "processing"),
+ () => filteredOrders.filter((o: any) => ["processing", "kitchen_prep"].includes(o.status)),
  [filteredOrders],
  );
  const colReady = useMemo(
@@ -230,9 +239,9 @@ function KDSDashboard() {
 
  const moveOrder = (orderId: string, currentStatus: string) => {
  let nextStatus: any = "processing";
- if (["pending", "paid", "awaiting_payment"].includes(currentStatus)) {
+ if (["pending", "paid", "confirmed", "awaiting_payment"].includes(currentStatus)) {
  nextStatus = "processing";
- } else if (currentStatus === "processing") {
+ } else if (["processing", "kitchen_prep"].includes(currentStatus)) {
  nextStatus = "ready_for_pickup";
  } else if (currentStatus === "ready_for_pickup") {
  nextStatus = "completed";
@@ -296,7 +305,7 @@ function KDSDashboard() {
  </Badge>
  </div>
  <p className="text-xs text-muted-foreground mt-1">
- {activeOrders.length} pedido{activeOrders.length !== 1 ? "s" : ""} ativos • Atualiza a cada 3s
+ {activeOrders.length} pedido{activeOrders.length !== 1 ? "s" : ""} ativos • Atualiza a cada 15s
  </p>
  </div>
  </div>
@@ -704,14 +713,14 @@ function KitchenTicketCard({
 }: any) {
  const ticketNumber = order.id.split("-")[0].toUpperCase();
  const waitMinutes = Math.floor((Date.now() - new Date(order.created_at).getTime()) / 60000);
- const urgency = getUrgency(order.created_at, order.status);
+ const urgency = getUrgency(order.created_at, order.status, order.prep_time_sla_minutes);
 
  const itemsList = order.order_items || order.items || [];
 
  const originLabel =
- order.origin_type === "table" || order.table_identifier
+ order.origin_type === "table" || order.origin_type === "manual_table" || order.table_identifier
  ? `Mesa ${(order.table_identifier || "").replace(/^Mesa\s+/i, "")}`
- : order.shipping_method === "delivery"
+ : order.shipping_method === "delivery" || order.origin_type === "provider"
  ? "Delivery"
  : "Balcão";
 

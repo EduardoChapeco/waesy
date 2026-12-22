@@ -26,8 +26,7 @@ import { format } from "date-fns";
 import { ptBR } from "date-fns/locale/pt-BR";
 import { toast } from "sonner";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
-
-import { PageHeader } from "@/components/commerce/page-header";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -233,71 +232,27 @@ function WorkspacePackagesPage() {
 
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      <PageHeader
-        title="Pacotes de Aulas e Serviços"
-        actions={
-          <div className="flex items-center gap-2">
-            <Button
-              onClick={handleOpenNew}
-              className="rounded-lg font-bold bg-foreground text-background hover:bg-foreground/90 h-11 min-h-11 px-4 text-xs cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <Plus className="size-4 mr-2" />
-              Novo Pacote
-            </Button>
-          </div>
+      <WorkspaceCanonicalToolbar
+        title="Pacotes e Clubes"
+        viewModes={[
+          { id: "pacotes", label: `Pacotes (${packages.length})`, icon: Ticket },
+          { id: "passes", label: "Passes de Clientes", icon: Users },
+          { id: "assinaturas", label: "Assinaturas", icon: Repeat },
+          { id: "ledger", label: "Extrato Ledger", icon: History },
+        ]}
+        activeViewMode={activeTab}
+        onViewModeChange={(mode) => setActiveTab(mode as any)}
+        primaryAction={
+          <Button
+            type="button"
+            onClick={handleOpenNew}
+            className="rounded-lg font-bold h-11 min-h-11 sm:h-9 px-4 text-xs cursor-pointer focus-visible:ring-2"
+          >
+            <Plus className="size-4 mr-2" aria-hidden="true" />
+            <span>Novo Pacote</span>
+          </Button>
         }
       />
-
-      {/* ── Abas de Navegação em Linha Única (B.39) ── */}
-      <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar border-b border-border/40 pb-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab("pacotes")}
-          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-primary ${
-            activeTab === "pacotes"
-              ? "bg-foreground text-background"
-              : "bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
-          }`}
-        >
-          <Ticket size={16} /> Pacotes Cadastrados ({packages.length})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("passes")}
-          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-primary ${
-            activeTab === "passes"
-              ? "bg-foreground text-background"
-              : "bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
-          }`}
-        >
-          <Users size={16} /> Passes de Clientes
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("assinaturas")}
-          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-primary ${
-            activeTab === "assinaturas"
-              ? "bg-foreground text-background"
-              : "bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
-          }`}
-        >
-          <Repeat size={16} /> Assinaturas Mensais
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("ledger")}
-          className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold whitespace-nowrap transition-colors flex items-center gap-2 focus-visible:ring-2 focus-visible:ring-primary ${
-            activeTab === "ledger"
-              ? "bg-foreground text-background"
-              : "bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
-          }`}
-        >
-          <History size={16} /> Extrato de Auditoria (Ledger)
-        </button>
-      </div>
 
       {/* ── ABA 1: Pacotes Cadastrados ── */}
       {activeTab === "pacotes" && (

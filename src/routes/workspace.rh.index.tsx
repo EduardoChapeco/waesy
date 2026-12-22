@@ -50,7 +50,7 @@ export const Route = createFileRoute("/workspace/rh/")({
   gcTime: 300_000,
   head: () => ({
     meta: [
-      { title: "Gente & Gestão (RH/DP) | Workspace Waesy" },
+      { title: "Equipe & RH | Workspace Waesy" },
       { name: "description", content: "Sistema integrado de Recursos Humanos, Departamento Pessoal, Ponto Eletrônico e Setores." },
     ],
   }),
@@ -318,7 +318,7 @@ function WorkspaceRHHubPage() {
             {/* Card 4: Alertas Regulatórios & Compliance */}
             <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-3">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-bold uppercase tracking-wider">Compliance & ASOs</span>
+                <span className="text-xs font-bold uppercase tracking-wider">Conformidade</span>
                 <span className="size-8 rounded-xl bg-warning/10 text-warning flex items-center justify-center shrink-0">
                   <HeartPulse className="size-4" />
                 </span>
@@ -407,7 +407,7 @@ function WorkspaceRHHubPage() {
                       Quadro de Colaboradores
                     </h3>
                     <p className="text-xs text-muted-foreground">
-                      Visão rápida dos vínculos ativos e acesso direto à ficha 360°.
+                      Vínculos ativos e acesso ao cadastro.
                     </p>
                   </div>
                   <Button
@@ -595,7 +595,7 @@ function WorkspaceRHHubPage() {
                           className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                         >
                           <Edit3 className="size-3.5 text-primary" />
-                          <span>Ficha 360°</span>
+                          <span>Cadastro</span>
                         </Button>
                       </div>
                     </div>
@@ -687,7 +687,7 @@ function WorkspaceRHHubPage() {
                               className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                             >
                               <Edit3 className="size-3.5 text-primary" />
-                              <span>Ficha 360°</span>
+                              <span>Cadastro</span>
                             </Button>
                           </td>
                         </tr>

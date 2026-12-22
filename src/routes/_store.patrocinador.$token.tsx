@@ -1,7 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Eye, MousePointerClick, TrendingUp, Clock, ExternalLink, ShieldCheck, CheckCircle2, Share2, Calendar } from "lucide-react";
+import { Eye, MousePointerClick, TrendingUp, Clock, ExternalLink, ShieldCheck, CheckCircle2, Share2, Calendar, Radio } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { getPublicSponsorReport, type PublicSponsorReportDTO } from "@/services/news.functions";
+import { getPlacementZoneLabel } from "@/lib/sponsors/sponsor-constants";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/_store/patrocinador/$token")({
@@ -54,7 +56,7 @@ function PublicSponsorReportPage() {
     );
   }
 
-  const { sponsor, newspaperName, newspaperLogo, newspaperCity, metrics, dailyPoints } = report;
+  const { sponsor, newspaperName, newspaperLogo, newspaperCity, metrics, dailyPoints, byZone, creatives } = report;
 
   const handleShareLink = () => {
     if (typeof window !== "undefined" && navigator.clipboard) {
@@ -200,13 +202,88 @@ function PublicSponsorReportPage() {
         </div>
       </div>
 
-      {/* ── Prévia do Criativo Ativo da Rede Display ── */}
+      {/* ── Progresso de Cota e Eficiência Financeira (quando habilitado) ── */}
+      {(metrics.impressionsQuotaPercent != null ||
+        metrics.cpmBRL != null ||
+        metrics.cpcBRL != null) && (
+        <div className="p-5 rounded-lg bg-card border space-y-4">
+          {metrics.impressionsQuotaPercent != null && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="font-sans font-bold text-foreground">Progresso da Cota Contratada</span>
+                <span className="font-bold text-primary">{metrics.impressionsQuotaPercent}%</span>
+              </div>
+              <div className="h-2 rounded-full bg-muted overflow-hidden">
+                <div
+                  className="h-full bg-primary transition-opacity duration-200"
+                  style={{ width: `${metrics.impressionsQuotaPercent}%` }}
+                />
+              </div>
+            </div>
+          )}
+          {(metrics.cpmBRL != null || metrics.cpcBRL != null) && (
+            <div className="grid grid-cols-2 gap-4 pt-1 font-mono text-xs">
+              <div className="p-3 rounded-lg bg-muted/40">
+                <span className="font-sans text-muted-foreground block">CPM Real</span>
+                <strong className="text-base text-foreground">
+                  {metrics.cpmBRL != null ? `R$ ${metrics.cpmBRL.toFixed(2)}` : "—"}
+                </strong>
+              </div>
+              <div className="p-3 rounded-lg bg-muted/40">
+                <span className="font-sans text-muted-foreground block">CPC Real</span>
+                <strong className="text-base text-foreground">
+                  {metrics.cpcBRL != null ? `R$ ${metrics.cpcBRL.toFixed(2)}` : "—"}
+                </strong>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Desempenho por Canal / Zona de Veiculação ── */}
+      {byZone && byZone.length > 0 && (
+        <div className="p-6 rounded-lg bg-card border space-y-4">
+          <div className="space-y-1 border-b pb-4">
+            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <Radio className="size-4 text-primary" />
+              <span>Canais Onde Sua Marca Aparece</span>
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Distribuição de visualizações e cliques por posição da Rede Display
+            </p>
+          </div>
+          <div className="divide-y text-xs">
+            {byZone.map((z) => (
+              <div key={z.zone} className="py-3 flex items-center justify-between gap-4 font-mono">
+                <span className="font-sans font-bold text-foreground">
+                  {getPlacementZoneLabel(z.zone)}
+                </span>
+                <div className="flex items-center gap-5 text-muted-foreground">
+                  <span>
+                    <strong className="text-foreground">{z.impressions}</strong> views
+                  </span>
+                  <span>
+                    <strong className="text-foreground">{z.clicks}</strong> cliques
+                  </span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                    {z.ctrPercent}% CTR
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Prévia dos Criativos Ativos da Rede Display ── */}
       <div className="p-6 rounded-lg bg-card border space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-4">
           <div className="space-y-1">
-            <h3 className="text-sm font-bold text-foreground">Criativo em Veiculação</h3>
+            <h3 className="text-sm font-bold text-foreground">
+              {creatives && creatives.length > 1 ? `Criativos em Veiculação (${creatives.length})` : "Criativo em Veiculação"}
+            </h3>
             <p className="text-xs text-muted-foreground">
-              Formato responsivo distribuído randomicamente nas matérias e feed do jornal
+              Formato responsivo distribuído nas matérias, portal e feed
             </p>
           </div>
           {targetUrl && (
@@ -223,40 +300,74 @@ function PublicSponsorReportPage() {
           )}
         </div>
 
-        <div className="space-y-3">
-          {sponsor.video_url ? (
-            <div className="rounded-lg overflow-hidden border bg-foreground aspect-16/9 max-w-xl mx-auto">
-              <video
-                src={sponsor.video_url}
-                autoPlay
-                loop
-                muted
-                playsInline
-                controls
-                className="size-full object-cover"
-              />
-            </div>
-          ) : sponsor.banner_url ? (
-            <div className="rounded-lg overflow-hidden border bg-muted/40 max-w-xl mx-auto">
-              <img
-                src={sponsor.banner_url}
-                alt={sponsor.name}
-                className="w-full h-auto object-cover max-h-72"
-              />
-            </div>
-          ) : (
-            <div className="p-8 rounded-lg bg-muted/20 border border-dashed text-center text-xs text-muted-foreground">
-              Nenhum banner ou vídeo cadastrado. O anúncio está sendo veiculado em formato textual.
-            </div>
-          )}
+        {creatives && creatives.length > 0 ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {creatives.map((c) => (
+              <div key={c.id} className="space-y-2 rounded-lg bg-muted/30 p-3">
+                <div className="aspect-video rounded-md overflow-hidden bg-muted flex items-center justify-center">
+                  {c.media_type === "video" && c.video_url ? (
+                    <video
+                      src={c.video_url}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      controls
+                      className="size-full object-cover"
+                    />
+                  ) : c.image_url ? (
+                    <img
+                      src={c.image_url}
+                      alt={c.title}
+                      className="size-full object-cover"
+                    />
+                  ) : null}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-foreground truncate">{c.title}</span>
+                  <Badge variant="outline" className="text-xs shrink-0">
+                    {getPlacementZoneLabel(c.placement_zone)}
+                  </Badge>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {sponsor.video_url ? (
+              <div className="rounded-lg overflow-hidden border bg-foreground aspect-16/9 max-w-xl mx-auto">
+                <video
+                  src={sponsor.video_url}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  controls
+                  className="size-full object-cover"
+                />
+              </div>
+            ) : sponsor.banner_url ? (
+              <div className="rounded-lg overflow-hidden border bg-muted/40 max-w-xl mx-auto">
+                <img
+                  src={sponsor.banner_url}
+                  alt={sponsor.name}
+                  className="w-full h-auto object-cover max-h-72"
+                />
+              </div>
+            ) : (
+              <div className="p-8 rounded-lg bg-muted/20 border border-dashed text-center text-xs text-muted-foreground">
+                Nenhum banner ou vídeo cadastrado. O anúncio está sendo veiculado em formato textual.
+              </div>
+            )}
+          </div>
+        )}
 
-          {targetUrl && (
-            <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
-              <span className="font-bold text-foreground">Link de Destino:</span>
-              <span className="font-mono truncate">{targetUrl}</span>
-            </div>
-          )}
-        </div>
+        {targetUrl && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
+            <span className="font-bold text-foreground">Link de Destino:</span>
+            <span className="font-mono truncate">{targetUrl}</span>
+          </div>
+        )}
       </div>
 
       {/* ── Desempenho Diário de Telemetria ── */}

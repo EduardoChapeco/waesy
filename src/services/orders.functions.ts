@@ -10,7 +10,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, SupabaseUnconfiguredError } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, assertLocationAccess, getAllowedLocationIds } from "@/lib/server-access";
 import { ORDER_STATUS_VALUES } from "@/lib/order-constants";
 import { syncCommissionOnOrderStatusChange } from "@/services/affiliate-ledger.functions";
 import { deductSuppliesForOrder } from "@/services/gastronomy-supplies.functions";
@@ -22,6 +22,7 @@ export const listOrdersInputSchema = z.object({
   limit: z.number().int().min(1).max(100).optional().default(50),
   cursor: z.string().nullable().optional(),
   storeId: z.string().uuid().optional(),
+  locationId: z.string().uuid().nullable().optional(),
 });
 
 export type ListOrdersInput = z.infer<typeof listOrdersInputSchema>;
@@ -82,7 +83,11 @@ export const listOrdersFn = createServerFn({ method: "GET" })
       throw new Error("Loja ativa não identificada para listar pedidos");
     }
 
-    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"], targetStoreId);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support", "operations", "kitchen", "cook", "logistics"], targetStoreId);
+    if (data?.locationId) {
+      assertLocationAccess(identity, data.locationId, targetStoreId);
+    }
+    const allowedLocations = getAllowedLocationIds(identity, targetStoreId);
 
     const db = getServerClient();
     const limit = data?.limit || 50;
@@ -95,6 +100,7 @@ export const listOrdersFn = createServerFn({ method: "GET" })
         order_number,
         public_token,
         status,
+        location_id,
         total_cents,
         subtotal_cents,
         shipping_cents,
@@ -116,6 +122,12 @@ export const listOrdersFn = createServerFn({ method: "GET" })
       .eq("store_id", targetStoreId)
       .order("created_at", { ascending: false })
       .limit(limit);
+
+    if (data?.locationId) {
+      query = query.eq("location_id", data.locationId);
+    } else if (allowedLocations && allowedLocations.length > 0) {
+      query = query.in("location_id", allowedLocations);
+    }
 
     if (data?.status && data.status !== "all") {
       query = query.eq("status", data.status);
@@ -366,7 +378,7 @@ export const updateOrderStatusFn = createServerFn({ method: "POST" })
           console.warn("[orders.functions] Falha ao estornar comissão do vendedor:", revErr);
         }
       }
-      if (["paid", "processing", "ready", "shipped", "delivered"].includes(data.status)) {
+      if (["paid", "processing", "kitchen_prep", "ready", "ready_for_pickup", "shipped", "delivered"].includes(data.status)) {
         try {
           await deductSuppliesForOrder({ data: { orderId: data.orderId } });
         } catch (supplyErr) {

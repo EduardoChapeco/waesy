@@ -21,6 +21,9 @@ import {
   DollarSign,
   Ticket,
   Store,
+  FlaskConical,
+  Receipt,
+  CalendarClock,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -42,6 +45,7 @@ export interface BookingDossierModalProps {
   isStaff?: boolean;
   onUpdated?: () => void;
   onOpenClinicalRecords?: (apptId: string, guestName: string) => void;
+  onOpenCheckout?: (appt: any) => void;
 }
 
 export function BookingDossierModal({
@@ -51,6 +55,7 @@ export function BookingDossierModal({
   isStaff = false,
   onUpdated,
   onOpenClinicalRecords,
+  onOpenCheckout,
 }: BookingDossierModalProps) {
   const queryClient = useQueryClient();
   const [viewMode, setViewMode] = useState<"details" | "reschedule" | "cancel">("details");
@@ -114,7 +119,7 @@ export function BookingDossierModal({
   });
 
   const cancelMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async (): Promise<{ success: boolean }> => {
       if (isStaff) {
         return updateAppointmentStatus({
           data: {
@@ -325,7 +330,63 @@ export function BookingDossierModal({
                   <span>Sessão vinculada à carteira de passes do cliente.</span>
                 </div>
               )}
+              {Array.isArray(appointment.extra_items) && appointment.extra_items.length > 0 && (
+                <div className="pt-2 border-t border-border/30 space-y-1 text-xs">
+                  <span className="font-bold text-foreground block">Itens Extras / Homecare na Comanda:</span>
+                  {appointment.extra_items.map((it: any, idx: number) => (
+                    <div key={`${it.id || idx}`} className="flex items-center justify-between text-muted-foreground">
+                      <span>{it.quantity || 1}x {it.title}</span>
+                      <span className="font-mono">{formatMoney((it.quantity || 1) * Number(it.unit_price_cents || 0))}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {(Number(appointment.discount_cents || 0) > 0 || Number(appointment.tip_cents || 0) > 0 || appointment.final_total_cents != null) && (
+                <div className="pt-2 border-t border-border/30 space-y-1 text-xs">
+                  {Number(appointment.discount_cents || 0) > 0 && (
+                    <div className="flex items-center justify-between text-destructive">
+                      <span>Desconto aplicado:</span>
+                      <span className="font-mono">-{formatMoney(Number(appointment.discount_cents))}</span>
+                    </div>
+                  )}
+                  {Number(appointment.tip_cents || 0) > 0 && (
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span>Gorjeta:</span>
+                      <span className="font-mono">+{formatMoney(Number(appointment.tip_cents))}</span>
+                    </div>
+                  )}
+                  {appointment.final_total_cents != null && (
+                    <div className="flex items-center justify-between font-bold text-foreground">
+                      <span>Total liquidado na comanda:</span>
+                      <span className="font-mono">{formatMoney(Number(appointment.final_total_cents))}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
+
+            {/* 4b. Fórmula Química & Lembrete de Retorno (quando preenchidos) */}
+            {isStaff && (appointment.formula_notes || appointment.return_reminder_at) && (
+              <div className="p-4 rounded-lg bg-muted/30 space-y-2 text-xs">
+                {appointment.formula_notes && (
+                  <div className="space-y-1">
+                    <span className="font-bold text-foreground flex items-center gap-2">
+                      <FlaskConical className="size-3.5 text-primary" aria-hidden="true" />
+                      Fórmula / Protocolo Técnico:
+                    </span>
+                    <p className="text-muted-foreground whitespace-pre-wrap">{appointment.formula_notes}</p>
+                  </div>
+                )}
+                {appointment.return_reminder_at && (
+                  <div className="flex items-center gap-2 text-primary font-semibold pt-1">
+                    <CalendarClock className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      Retorno sugerido em {new Date(appointment.return_reminder_at).toLocaleDateString("pt-BR")}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* 5. Histórico e Políticas Contratadas */}
             <div className="space-y-2 text-xs text-muted-foreground">
@@ -350,7 +411,7 @@ export function BookingDossierModal({
               )}
 
               {appointment.cancelled_at && (
-                <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400">
+                <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive">
                   <span className="font-bold block">Detalhes do Cancelamento:</span>
                   <p className="text-xs">
                     Cancelado em {new Date(appointment.cancelled_at).toLocaleString("pt-BR")} por {appointment.cancelled_by === "provider" ? "estabelecimento" : "cliente"}.
@@ -362,6 +423,20 @@ export function BookingDossierModal({
 
             {/* 6. Barra de Ações Operacionais */}
             <div className="pt-2 flex flex-col gap-2 border-t border-border/40">
+              {isStaff && onOpenCheckout && ["pending", "confirmed", "checked_in", "in_service"].includes(appointment.status) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    onClose();
+                    onOpenCheckout(appointment);
+                  }}
+                  className="w-full h-11 min-h-11 text-xs font-bold gap-2 rounded-lg focus-visible:ring-2"
+                >
+                  <Receipt className="size-4" aria-hidden="true" />
+                  <span>Abrir Comanda & Fechar Atendimento</span>
+                </Button>
+              )}
               {/* Ações Específicas do Prestador */}
               {isStaff && ["pending", "confirmed"].includes(appointment.status) && (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">

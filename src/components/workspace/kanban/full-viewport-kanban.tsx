@@ -17,6 +17,7 @@ export interface KanbanColumnDefinition<T = any> {
   title: string;
   color?: string;
   count?: number;
+  headerMeta?: React.ReactNode;
   headerAction?: React.ReactNode;
   footerAction?: React.ReactNode;
   items: T[];
@@ -30,6 +31,8 @@ export interface FullViewportKanbanProps<T = any> {
   columnWidthClass?: string;
   fitViewport?: boolean;
   onDropItem?: (itemId: string, targetColumnId: string) => void;
+  onDropItemAtIndex?: (itemId: string, targetColumnId: string, targetIndex: number) => void;
+  onDropExternalItem?: (payload: string, targetColumnId: string) => void;
 }
 
 export function FullViewportKanban<T = any>({
@@ -38,8 +41,11 @@ export function FullViewportKanban<T = any>({
   columnWidthClass = "min-w-72 sm:min-w-80 flex-1",
   fitViewport = false,
   onDropItem,
+  onDropItemAtIndex,
+  onDropExternalItem,
 }: FullViewportKanbanProps<T>) {
   const [dragOverColId, setDragOverColId] = React.useState<string | null>(null);
+  const [dragOverTarget, setDragOverTarget] = React.useState<{ colId: string; index: number } | null>(null);
   const {
     scrollContainerRef,
     canScrollLeft,
@@ -95,7 +101,7 @@ export function FullViewportKanban<T = any>({
               key={col.id}
               data-kanban-col={col.id}
             onDragOver={(e) => {
-              if (!onDropItem) return;
+              if (!onDropItem && !onDropItemAtIndex && !onDropExternalItem) return;
               e.preventDefault();
               e.dataTransfer.dropEffect = "move";
               if (dragOverColId !== col.id) setDragOverColId(col.id);
@@ -103,15 +109,26 @@ export function FullViewportKanban<T = any>({
             onDragLeave={(e) => {
               if (dragOverColId === col.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
                 setDragOverColId(null);
+                setDragOverTarget((prev) => (prev?.colId === col.id ? null : prev));
               }
             }}
             onDrop={(e) => {
-              if (!onDropItem) return;
+              if (!onDropItem && !onDropItemAtIndex && !onDropExternalItem) return;
               e.preventDefault();
               setDragOverColId(null);
+              setDragOverTarget(null);
+              const externalPayload = e.dataTransfer.getData("text/waesy-inbox-item");
+              if (externalPayload && onDropExternalItem) {
+                onDropExternalItem(externalPayload, col.id);
+                return;
+              }
               const itemId = e.dataTransfer.getData("text/waesy-kanban-id") || e.dataTransfer.getData("text/plain");
               if (itemId) {
-                onDropItem(itemId, col.id);
+                if (onDropItemAtIndex) {
+                  onDropItemAtIndex(itemId, col.id, col.items.length);
+                } else if (onDropItem) {
+                  onDropItem(itemId, col.id);
+                }
               }
             }}
             className={cn(
@@ -122,33 +139,81 @@ export function FullViewportKanban<T = any>({
             )}
           >
             {/* ── Header da Coluna (Sem truncamento prematuro) ── */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 bg-transparent shrink-0 gap-2">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                {col.color && (
-                  <span
-                    className={cn("size-2 rounded-full shrink-0", getColumnColorClass(col.color))}
-                  />
-                )}
-                <h3 className="text-xs font-semibold text-foreground leading-tight break-words line-clamp-2" title={col.title}>
-                  {col.title}
-                </h3>
-                <span className="text-2xs font-mono tabular-nums font-semibold text-muted-foreground bg-background/80 px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 shrink-0">
-                  {col.count ?? col.items.length}
-                </span>
-              </div>
+            <div className="px-4 py-3 border-b border-border/40 bg-transparent shrink-0 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  {col.color && (
+                    <span
+                      className={cn("size-2 rounded-full shrink-0", getColumnColorClass(col.color))}
+                    />
+                  )}
+                  <h3 className="text-xs font-semibold text-foreground leading-tight break-words line-clamp-2" title={col.title}>
+                    {col.title}
+                  </h3>
+                  <span className="text-2xs font-mono tabular-nums font-semibold text-muted-foreground bg-background/80 px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 shrink-0">
+                    {col.count ?? col.items.length}
+                  </span>
+                </div>
 
-              {col.headerAction && (
-                <div className="shrink-0 flex items-center">{col.headerAction}</div>
-              )}
+                {col.headerAction && (
+                  <div className="shrink-0 flex items-center">{col.headerAction}</div>
+                )}
+              </div>
+              {col.headerMeta && <div>{col.headerMeta}</div>}
             </div>
 
             {/* ── Área de Cards com Scroll Interno Independente ── */}
             <div className="min-w-0 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
-              {col.items.map((item, idx) => (
-                <React.Fragment key={(item as any)?.id || idx}>
-                  {col.renderItem(item, idx)}
-                </React.Fragment>
-              ))}
+              {col.items.map((item, idx) => {
+                const isDropHere =
+                  dragOverTarget?.colId === col.id && dragOverTarget?.index === idx;
+                if (!onDropItemAtIndex) {
+                  return (
+                    <React.Fragment key={(item as any)?.id || idx}>
+                      {col.renderItem(item, idx)}
+                    </React.Fragment>
+                  );
+                }
+                return (
+                  <div
+                    key={(item as any)?.id || idx}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      e.dataTransfer.dropEffect = "move";
+                      if (dragOverColId !== col.id) setDragOverColId(col.id);
+                      if (dragOverTarget?.colId !== col.id || dragOverTarget?.index !== idx) {
+                        setDragOverTarget({ colId: col.id, index: idx });
+                      }
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setDragOverColId(null);
+                      setDragOverTarget(null);
+                      const externalPayload = e.dataTransfer.getData("text/waesy-inbox-item");
+                      if (externalPayload && onDropExternalItem) {
+                        onDropExternalItem(externalPayload, col.id);
+                        return;
+                      }
+                      const itemId =
+                        e.dataTransfer.getData("text/waesy-kanban-id") ||
+                        e.dataTransfer.getData("text/plain");
+                      if (itemId) {
+                        onDropItemAtIndex(itemId, col.id, idx);
+                      }
+                    }}
+                  >
+                    {isDropHere && (
+                      <div
+                        aria-hidden="true"
+                        className="h-1 w-full rounded-full bg-primary mb-2"
+                      />
+                    )}
+                    {col.renderItem(item, idx)}
+                  </div>
+                );
+              })}
 
               {col.items.length === 0 && (
                 <div className="min-h-24 flex flex-col items-center justify-center px-3 py-6 text-center text-muted-foreground/70 text-xs gap-2">

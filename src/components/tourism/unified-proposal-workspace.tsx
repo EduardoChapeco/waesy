@@ -134,6 +134,7 @@ import { processOperatorQuoteOcr, type OperatorQuoteExtractionResult } from "@/s
 import { publishExtractedTravelPackageToCatalogAndMatchRadar } from "@/services/travel-ai-extractor.functions";
 import { getHotelByNameOrSlug } from "@/lib/data/hotels-resorts-catalog";
 import {
+  allocateTotalCentsAcrossAdults,
   resolveDestinationGatewayEngine,
   calculateMultiRoomQuoteBreakdown,
   type QuoteRoomConfigInput,
@@ -155,6 +156,10 @@ import { CANONICAL_DESTINATIONS } from "@/lib/tourism/destinations-catalog";
 import { normalizeOpportunityText } from "@/lib/travel/opportunity-matching-engine";
 import { reconcileFlightDates, sanitizeTripRange, deriveTripDatesAndCities } from "@/lib/travel/trip-dates";
 import { formatUserFacingOcrError } from "@/lib/ai/ocr-payload-sanitizer";
+import {
+  formatProposalHotelDateRange,
+  resolveProposalHotelSummaryStatus,
+} from "@/components/tourism/proposals/proposal-ui-helpers";
 import { deriveCanonicalInclusionsAndExclusions } from "@/lib/tourism/quote-ocr-normalizer";
 import type { DestinationCatalogSearchHit } from "@/lib/travel/travel-intent-parser";
 import { searchUnifiedDestinationsCatalogFn } from "@/services/travel-intent-ai.functions";
@@ -642,14 +647,23 @@ export function UnifiedProposalWorkspace({
               return {
                 roomNumber: idx + 1,
                 roomLabel: `Quarto ${idx + 1}`,
-                roomCategory: rmAdults >= 3 ? "Triplo" : rmAdults === 1 ? "Single" : "Standard Double",
-                mealPlan: rm.boardBasis || "Café da Manhã",
+                roomCategory: rmAdults >= 3 ? "Grupo" : rmAdults === 1 ? "Single" : "Standard Double",
+                mealPlan: rm.boardBasis || "",
                 adultsCount: rmAdults,
                 childrenCount: rmChildren,
                 childrenAges: paddedAges,
-                baseAdultPriceCents: lead.estimated_value_cents
-                  ? Math.round(lead.estimated_value_cents / Math.max(1, adults))
-                  : 0,
+                ...(lead.estimated_value_cents
+                  ? (() => {
+                      const alloc = allocateTotalCentsAcrossAdults(
+                        lead.estimated_value_cents,
+                        rmAdults,
+                      );
+                      return {
+                        baseAdultPriceCents: alloc.baseAdultPriceCents,
+                        exactAdultsTotalCents: alloc.exactAdultsTotalCents,
+                      };
+                    })()
+                  : { baseAdultPriceCents: 0 }),
                 baseChildPriceCents: 0,
                 addons: [],
                 payerName: lead.fullName || "",
@@ -663,7 +677,18 @@ export function UnifiedProposalWorkspace({
               adultsCount: adults,
               childrenCount: Math.max(children, hydratedChildrenAges.length),
               childrenAges: hydratedChildrenAges,
-              baseAdultPriceCents: lead.estimated_value_cents ? Math.round(lead.estimated_value_cents / adults) : prev[0].baseAdultPriceCents,
+              ...(lead.estimated_value_cents
+                ? (() => {
+                    const alloc = allocateTotalCentsAcrossAdults(
+                      lead.estimated_value_cents,
+                      adults,
+                    );
+                    return {
+                      baseAdultPriceCents: alloc.baseAdultPriceCents,
+                      exactAdultsTotalCents: alloc.exactAdultsTotalCents,
+                    };
+                  })()
+                : { baseAdultPriceCents: prev[0].baseAdultPriceCents }),
               payerName: lead.fullName || prev[0].payerName,
             },
             ...prev.slice(1),
@@ -749,6 +774,20 @@ export function UnifiedProposalWorkspace({
         if (incomingInsurances.length > 0) setProposalInsurances(incomingInsurances);
         if (incomingCarRentals.length > 0) setProposalCarRentals(incomingCarRentals);
         if (incomingBusSegments.length > 0) setProposalBusSegments(incomingBusSegments);
+        const detectedOcrServiceTabs: WorkspaceStepTab[] = [
+          ...(incomingFlights.length > 0 ? (["aereo"] as WorkspaceStepTab[]) : []),
+          ...(incomingHotels.length > 0 ? (["quartos"] as WorkspaceStepTab[]) : []),
+          ...(incomingTransfers.length > 0 ? (["traslados"] as WorkspaceStepTab[]) : []),
+          ...(incomingTours.length > 0 ? (["passeios"] as WorkspaceStepTab[]) : []),
+          ...(incomingTickets.length > 0 ? (["ingressos"] as WorkspaceStepTab[]) : []),
+          ...(incomingInsurances.length > 0 ? (["seguros"] as WorkspaceStepTab[]) : []),
+          ...(incomingBusSegments.length > 0 ? (["rodoviario"] as WorkspaceStepTab[]) : []),
+          ...(incomingCruises.length > 0 ? (["cruzeiros"] as WorkspaceStepTab[]) : []),
+          ...(incomingCarRentals.length > 0 ? (["carros"] as WorkspaceStepTab[]) : []),
+        ];
+        if (detectedOcrServiceTabs.length > 0) {
+          setEnabledServiceTabs(detectedOcrServiceTabs);
+        }
         if (ocr.currency && typeof ocr.currency === "string") setCurrency(ocr.currency.toUpperCase());
         if (typeof ocr.taxes_cents === "number" && ocr.taxes_cents > 0) setTaxesCents(ocr.taxes_cents);
         if (typeof ocr.fees_cents === "number" && ocr.fees_cents > 0) setFeesCents(ocr.fees_cents);
@@ -832,21 +871,36 @@ export function UnifiedProposalWorkspace({
     [destinationQuery]
   );
 
+  const initialLeadAdults = lead?.adultsCount || (lead?.passenger_count ? Math.max(1, lead.passenger_count) : 2);
   // Divisão Real por Quartos
   const [rooms, setRooms] = useState<QuoteRoomConfigInput[]>([
     {
       roomNumber: 1,
-      roomLabel: "Quarto 1 — Casal",
-      roomCategory: "Standard Double",
-      mealPlan: "Café da Manhã",
-      adultsCount: lead?.adultsCount || (lead?.passenger_count ? Math.max(1, lead.passenger_count) : 2),
+      roomLabel:
+        initialLeadAdults === 1
+          ? "Quarto 1 — Single"
+          : initialLeadAdults === 2
+            ? "Quarto 1 — Casal"
+            : "Grupo / Participantes",
+      roomCategory: initialLeadAdults === 1 ? "Single" : initialLeadAdults === 2 ? "Standard Double" : "Grupo",
+      mealPlan: "",
+      adultsCount: initialLeadAdults,
       childrenCount: Math.max(lead?.childrenCount || 0, Array.isArray(lead?.childrenAges) ? lead.childrenAges.length : 0),
       childrenAges: Array.isArray(lead?.childrenAges)
         ? lead.childrenAges.map((a) => Math.max(0, Math.min(17, Number(a) || 0)))
         : Array.from({ length: Math.max(0, lead?.childrenCount || 0) }, () => 6),
-      baseAdultPriceCents: lead?.estimated_value_cents
-        ? Math.round(lead.estimated_value_cents / Math.max(1, lead?.passenger_count || 2))
-        : 0,
+      ...(lead?.estimated_value_cents
+        ? (() => {
+            const alloc = allocateTotalCentsAcrossAdults(
+              lead.estimated_value_cents,
+              Math.max(1, lead?.adultsCount || lead?.passenger_count || 2),
+            );
+            return {
+              baseAdultPriceCents: alloc.baseAdultPriceCents,
+              exactAdultsTotalCents: alloc.exactAdultsTotalCents,
+            };
+          })()
+        : { baseAdultPriceCents: 0 }),
       baseChildPriceCents: 0,
       addons: [],
       payerName: lead?.fullName || initialClientName || "",
@@ -872,7 +926,7 @@ export function UnifiedProposalWorkspace({
       airlineDesc: "",
       operatorSlug: "",
       adultPriceCents: lead?.estimated_value_cents
-        ? Math.round(lead.estimated_value_cents / Math.max(1, lead?.passenger_count || 2))
+        ? allocateTotalCentsAcrossAdults(lead.estimated_value_cents, initialLeadAdults).baseAdultPriceCents
         : 0,
       isRecommended: true,
     },
@@ -1121,7 +1175,7 @@ export function UnifiedProposalWorkspace({
           roomNumber: 1,
           roomLabel: "Quarto 1 - Casal",
           roomCategory: "Standard Double",
-          mealPlan: "Café da Manhã",
+          mealPlan: "",
           adultsCount: pkg.defaultAdults || 2,
           childrenCount: pkg.defaultChildren || 0,
           childrenAges: Array.from({ length: Math.max(0, pkg.defaultChildren || 0) }, () => 6),
@@ -1426,6 +1480,29 @@ export function UnifiedProposalWorkspace({
     ? internalPricing.final_selling_price_cents
     : effectiveGrandTotalCents;
 
+  const visibleWizardTabs = [
+    { id: "destino" as WorkspaceStepTab, label: "Destino", icon: MapPin, count: 0, always: true },
+    { id: "aereo" as WorkspaceStepTab, label: "Aéreo", icon: Plane, count: proposalFlights.length },
+    { id: "quartos" as WorkspaceStepTab, label: "Hospedagem", icon: Building2, count: proposalHotels.length || rooms.length },
+    { id: "traslados" as WorkspaceStepTab, label: "Traslados", icon: ArrowLeftRight, count: proposalTransfers.length },
+    { id: "passeios" as WorkspaceStepTab, label: "Passeios", icon: Compass, count: proposalTours.length },
+    { id: "ingressos" as WorkspaceStepTab, label: "Ingressos", icon: Ticket, count: proposalTickets.length },
+    { id: "seguros" as WorkspaceStepTab, label: "Seguros", icon: ShieldCheck, count: proposalInsurances.length },
+    { id: "rodoviario" as WorkspaceStepTab, label: "Rodoviário", icon: Bus, count: proposalBusSegments.length },
+    { id: "cruzeiros" as WorkspaceStepTab, label: "Cruzeiros", icon: Ship, count: proposalCruises.length },
+    { id: "carros" as WorkspaceStepTab, label: "Carros", icon: Car, count: proposalCarRentals.length },
+    { id: "roteiro" as WorkspaceStepTab, label: "Roteiro", icon: Calendar, count: proposalItinerary.length },
+    { id: "opcoes" as WorkspaceStepTab, label: "Inclusões", icon: Tag, count: selectedInclusions.length, always: true },
+    { id: "pagamento" as WorkspaceStepTab, label: "Valores & Políticas", icon: CreditCard, count: 0, always: true },
+    { id: "precificacao" as WorkspaceStepTab, label: "Precificação & Comissão", icon: BadgeDollarSign, count: 0, always: true },
+  ].filter(
+    (tab) =>
+      tab.always ||
+      tab.count > 0 ||
+      tab.id === stepTab ||
+      enabledServiceTabs.includes(tab.id),
+  );
+
   const dilutedClientItems = useMemo(() => {
     const flightsBase = proposalFlights.reduce((acc, f: any) => acc + Number(f?.price_cents || 0), 0);
     const hotelsBase = proposalHotels.reduce((acc, h: any) => acc + Number(h?.price_cents || 0), 0);
@@ -1582,7 +1659,7 @@ export function UnifiedProposalWorkspace({
         roomNumber: nextRoomNumber,
         roomLabel: `Quarto ${nextRoomNumber} — Duplo`,
         roomCategory: "Standard Double",
-        mealPlan: "Café da Manhã",
+        mealPlan: "",
         adultsCount: 2,
         childrenCount: 0,
         childrenAges: [],
@@ -1603,8 +1680,20 @@ export function UnifiedProposalWorkspace({
   };
 
   const handleUpdateRoom = (roomNumber: number, patch: Partial<QuoteRoomConfigInput>) => {
+    const clearsExactTotal =
+      "baseAdultPriceCents" in patch || "adultsCount" in patch || "singleSupplementPct" in patch;
     setRooms((prev) =>
-      prev.map((r) => (r.roomNumber === roomNumber ? { ...r, ...patch } : r))
+      prev.map((r) =>
+        r.roomNumber === roomNumber
+          ? {
+              ...r,
+              ...patch,
+              ...(clearsExactTotal && !("exactAdultsTotalCents" in patch)
+                ? { exactAdultsTotalCents: undefined }
+                : {}),
+            }
+          : r,
+      )
     );
   };
 
@@ -1640,11 +1729,11 @@ export function UnifiedProposalWorkspace({
           title: customTitle.trim() || `Pacote ${destinationQuery.trim()}`,
           destination_city: destinationQuery.trim(),
           destination_country: "Brasil",
-          departure_city: originCity || "Chapecó",
+          departure_city: originCity || "",
           departure_date: departureDate || null,
           return_date: returnDate || null,
           hotel_name: primaryHotel || null,
-          meal_plan: rooms[0]?.mealPlan || "Café da Manhã",
+          meal_plan: rooms[0]?.mealPlan || "",
           transport_type: "airplane",
           inclusions: selectedInclusions,
           highlights: [],
@@ -2654,6 +2743,7 @@ export function UnifiedProposalWorkspace({
       const propRes = await createTravelProposal({
         data: {
           quoteId: createdQuoteId,
+          status: openStudioAfterSave ? "draft" : undefined,
           title: effectiveTitle,
           destinationCity: destinationQuery,
           travelStartDate: departureDate || undefined,
@@ -3264,7 +3354,7 @@ export function UnifiedProposalWorkspace({
                   }`}
                 >
                   <Layers className="size-3 text-primary" />
-                  <span>Passo a Passo (6 Etapas)</span>
+                  <span>Passo a Passo ({visibleWizardTabs.length} Etapas)</span>
                 </button>
               </div>
             </div>
@@ -3331,30 +3421,7 @@ export function UnifiedProposalWorkspace({
                 contentClassName="gap-1"
                 ariaLabel="Etapas da proposta"
               >
-                {[
-                  { id: "destino" as WorkspaceStepTab, label: "Destino", icon: MapPin, count: 0, always: true },
-                  { id: "aereo" as WorkspaceStepTab, label: "Aéreo", icon: Plane, count: proposalFlights.length },
-                  { id: "quartos" as WorkspaceStepTab, label: "Hospedagem", icon: Building2, count: proposalHotels.length || rooms.length },
-                  { id: "traslados" as WorkspaceStepTab, label: "Traslados", icon: ArrowLeftRight, count: proposalTransfers.length },
-                  { id: "passeios" as WorkspaceStepTab, label: "Passeios", icon: Compass, count: proposalTours.length },
-                  { id: "ingressos" as WorkspaceStepTab, label: "Ingressos", icon: Ticket, count: proposalTickets.length },
-                  { id: "seguros" as WorkspaceStepTab, label: "Seguros", icon: ShieldCheck, count: proposalInsurances.length },
-                  { id: "rodoviario" as WorkspaceStepTab, label: "Rodoviário", icon: Bus, count: proposalBusSegments.length },
-                  { id: "cruzeiros" as WorkspaceStepTab, label: "Cruzeiros", icon: Ship, count: proposalCruises.length },
-                  { id: "carros" as WorkspaceStepTab, label: "Carros", icon: Car, count: proposalCarRentals.length },
-                  { id: "roteiro" as WorkspaceStepTab, label: "Roteiro", icon: Calendar, count: proposalItinerary.length },
-                  { id: "opcoes" as WorkspaceStepTab, label: "Inclusões", icon: Tag, count: selectedInclusions.length, always: true },
-                  { id: "pagamento" as WorkspaceStepTab, label: "Valores & Políticas", icon: CreditCard, count: 0, always: true },
-                  { id: "precificacao" as WorkspaceStepTab, label: "Precificação & Comissão", icon: BadgeDollarSign, count: 0, always: true },
-                ]
-                  .filter(
-                    (tab) =>
-                      tab.always ||
-                      tab.count > 0 ||
-                      tab.id === stepTab ||
-                      enabledServiceTabs.includes(tab.id),
-                  )
-                  .map((tab) => {
+                {visibleWizardTabs.map((tab) => {
                   const Icon = tab.icon;
                   const active = stepTab === tab.id;
                   return (
@@ -4472,7 +4539,7 @@ export function UnifiedProposalWorkspace({
                             destination: destinationQuery || "",
                             checkin_date: departureDate || undefined,
                             checkout_date: returnDate || undefined,
-                            board_basis: rooms[0]?.mealPlan || "Café da Manhã",
+                            board_basis: rooms[0]?.mealPlan || "",
                           },
                         ])
                       }
@@ -5223,6 +5290,7 @@ export function UnifiedProposalWorkspace({
                         flights={proposalFlights}
                         paxCount={Math.max(1, Number(lead?.adultsCount ?? (lead as any)?.paxAdults ?? 2) + Number(lead?.childrenCount ?? (lead as any)?.paxChildren ?? 0))}
                         departureDate={departureDate || null}
+                        hasLodging={proposalHotels.length > 0 || Boolean(bundleOptions[0]?.hotelName?.trim())}
                         overrides={regulatoryOverrides}
                         customNote={regulatoryCustomNote}
                         onToggleCourtesy={(reqId) =>
@@ -5382,7 +5450,7 @@ export function UnifiedProposalWorkspace({
                             </div>
 
                             <div className="space-y-1">
-                              <Label className="text-2xs font-bold">Valor Individual</Label>
+                              <Label className="text-2xs font-bold">Valor do Item (fixo)</Label>
                               <CurrencyField
                                 value={Number(trItem.price_cents || 0)}
                                 onChange={(cents) =>
@@ -5479,7 +5547,7 @@ export function UnifiedProposalWorkspace({
                                   )
                                 }
                               />
-                              <span>Somar ao Total</span>
+                              <span>Somar ao Total (por item)</span>
                             </label>
                           </div>
 
@@ -5895,7 +5963,7 @@ export function UnifiedProposalWorkspace({
                                   )
                                 }
                               />
-                              <span>Somar ao Total</span>
+                              <span>Somar ao Total (por item)</span>
                             </label>
                           </div>
                         </div>
@@ -7051,31 +7119,46 @@ export function UnifiedProposalWorkspace({
               )}
 
               {/* Card Hotel */}
-              {(proposalHotels.length > 0 || bundleOptions[0]?.hotelName) ? (
-                <div className="p-3 rounded-lg bg-card border border-border/60 space-y-1 text-xs">
-                  <div className="flex items-center justify-between text-2xs font-bold text-primary">
-                    <span className="flex items-center gap-2"><Building2 className="size-3" /> Hospedagem ({proposalHotels.length || 1})</span>
-                    <span className="text-primary font-bold">Confirmada</span>
-                  </div>
-                  {(proposalHotels.length > 0
+              {(proposalHotels.length > 0 || bundleOptions[0]?.hotelName) ? (() => {
+                const summaryHotels =
+                  proposalHotels.length > 0
                     ? proposalHotels
-                    : [{ hotel_name: bundleOptions[0].hotelName } as HotelDTO]
-                  ).map((h, i) => (
-                    <div key={i} className="space-y-1">
-                      <p className="font-bold text-foreground truncate">{h.hotel_name}</p>
-                      <p className="text-2xs text-muted-foreground">
-                        {[
-                          h.room_type || rooms[0]?.roomLabel,
-                          h.board_basis,
-                          (h.checkin_date || departureDate)
-                            ? `${(h.checkin_date || departureDate).slice(0, 10).split("-").reverse().join("/")} a ${(h.checkout_date || returnDate || "").slice(0, 10).split("-").reverse().join("/")}`
-                            : null,
-                        ].filter(Boolean).join(" • ")}
-                      </p>
+                    : [{ hotel_name: bundleOptions[0].hotelName } as HotelDTO];
+                const hotelStatus = resolveProposalHotelSummaryStatus(
+                  summaryHotels,
+                  departureDate,
+                  returnDate,
+                );
+                return (
+                  <div className="p-3 rounded-lg bg-card border border-border/60 space-y-1 text-xs">
+                    <div className="flex items-center justify-between text-2xs font-bold text-primary">
+                      <span className="flex items-center gap-2"><Building2 className="size-3" /> Hospedagem ({summaryHotels.length})</span>
+                      <span className={`${hotelStatus.toneClassName} font-bold`}>{hotelStatus.label}</span>
                     </div>
-                  ))}
-                </div>
-              ) : (
+                    {summaryHotels.map((h, i) => {
+                      const displayHotelName = (h.hotel_name || "").trim() || "Nome não informado";
+                      const dateRange = formatProposalHotelDateRange(
+                        h.checkin_date || departureDate,
+                        h.checkout_date || returnDate,
+                      );
+                      return (
+                        <div key={i} className="space-y-1">
+                          <p className={`font-bold truncate ${hotelStatus.hasNamedHotel && (h.hotel_name || "").trim() ? "text-foreground" : "text-muted-foreground italic"}`}>
+                            {displayHotelName}
+                          </p>
+                          <p className="text-2xs text-muted-foreground">
+                            {[
+                              h.room_type || rooms[0]?.roomLabel,
+                              h.board_basis,
+                              dateRange,
+                            ].filter(Boolean).join(" • ")}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })() : (
                 <div className="p-3 rounded-lg border border-dashed border-border/60 text-2xs text-muted-foreground flex items-center gap-2">
                   <Building2 className="size-3.5 text-muted-foreground/60" />
                   <span>Nenhum hotel selecionado.</span>
@@ -7312,7 +7395,7 @@ export function UnifiedProposalWorkspace({
                 </Button>
               )}
 
-              {builderViewMode === "wizard" && stepTab !== "pagamento" && (
+              {builderViewMode === "wizard" && stepTab !== WIZARD_STEP_ORDER[WIZARD_STEP_ORDER.length - 1] && (
                 <Button
                   type="button"
                   onClick={() => {
@@ -7386,7 +7469,7 @@ export function UnifiedProposalWorkspace({
 
       {/* Modal de Importação Rápida de Pacote / Roteiro do Catálogo */}
       <Dialog open={showCatalogModal} onOpenChange={setShowCatalogModal}>
-        <DialogContent className="sm:max-w-3xl max-h-screen flex flex-col p-0 overflow-hidden">
+        <DialogContent size="lg" className="max-h-screen flex flex-col p-0 overflow-hidden">
           <DialogHeader className="p-4 sm:p-6 border-b border-border/40 pb-3">
             <div className="flex items-center gap-2">
               <span className="p-2 rounded-lg bg-primary/10 text-primary">

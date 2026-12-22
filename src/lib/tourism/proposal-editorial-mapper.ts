@@ -85,10 +85,17 @@ function formatShortDateBr(value?: string | null): string | undefined {
 
 function computeDateDiffDays(startDate?: string | null, endDate?: string | null): number | null {
   if (!startDate || !endDate) return null;
-  const start = new Date(startDate);
-  const end = new Date(endDate);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
-  const diffMs = end.getTime() - start.getTime();
+  const parseUtcMs = (raw: string): number => {
+    const match = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (match) {
+      return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    }
+    return new Date(raw).getTime();
+  };
+  const startMs = parseUtcMs(startDate);
+  const endMs = parseUtcMs(endDate);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return null;
+  const diffMs = endMs - startMs;
   if (diffMs < 0) return null;
   return Math.round(diffMs / (1000 * 60 * 60 * 24));
 }

@@ -10,7 +10,7 @@ import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import { generatePixBrCode } from "@/lib/pix-payload";
 import { saveCopilotArtifactRecord } from "./copilot-memory.functions";
-import { extractCreativePostSpecFromPrompt } from "@/lib/builder/canva-post-templates";
+import { extractCreativePostSpecFromPrompt } from "@/lib/builder/studio-post-templates";
 import type { ChatArtifactData } from "@/types/chat";
 
 // ============================================================
@@ -202,7 +202,7 @@ export function buildWebsitePayload(title: string, userPrompt: string): {
           items: [
             { title: "Atendimento Rápido", description: "Atendimento humano com suporte via WhatsApp." },
             { title: "Entrega Garantida", description: "Rastreio e pontualidade na sua região." },
-            { title: "Qualidade Comprovada", description: "Produtos e serviços selecionados com nota máxima." },
+            { title: "Qualidade Comprovada", description: "Produtos e serviços selecionados para o seu negócio." },
           ],
         },
       },
@@ -1186,9 +1186,9 @@ export const listUnifiedBuilderDocumentsFn = createServerFn({ method: "GET" }).h
       .limit(50);
 
     if (hasSafeStoreUuid && hasSafeAuthorUuid) {
-      builderQuery = builderQuery.or(`author_profile_id.eq.${identity.id},store_id.eq.${storeId}`);
+      builderQuery = builderQuery.or(`store_id.eq.${storeId},and(store_id.is.null,author_profile_id.eq.${identity.id})`);
     } else {
-      builderQuery = builderQuery.eq("author_profile_id", identity.id);
+      builderQuery = builderQuery.is("store_id", null).eq("author_profile_id", identity.id);
     }
 
     const expQuery = hasSafeStoreUuid

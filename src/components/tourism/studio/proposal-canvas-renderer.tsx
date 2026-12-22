@@ -25,7 +25,7 @@ import {
   resolveTransferKindBadge,
   sanitizeRichTextToPlain,
 } from "@/lib/tourism/proposal-normalization";
-import { resolveFlightStopsCount } from "@/lib/tourism/flight-connections";
+import { groupConnectedFlights, resolveFlightStopsCount } from "@/lib/tourism/flight-connections";
 
 interface ProposalCanvasRendererProps {
   proposal: TravelProposalDTO;
@@ -126,35 +126,35 @@ function normalizeProposalForCanvas(proposal: TravelProposalDTO): Record<string,
     );
   }
 
-  const normalizedFlights = (proposal.flights || []).map((f: any, idx: number, allFlights: any[]) => {
-    const resolvedDir = resolveFlightSegmentDirection(f, idx, allFlights);
-    const resolvedStops = resolveFlightStopsCount(f);
-    const waitText = f.connection_wait || f.layover_duration || undefined;
-    const totalDur = f.total_duration || f.duration || undefined;
+  const groupedSourceFlights = groupConnectedFlights(
+    Array.isArray(proposal.flights) ? proposal.flights : [],
+  );
+
+  const normalizedFlights = groupedSourceFlights.map((gf, idx: number) => {
+    const resolvedDir = gf.direction === "volta" ? "volta" : gf.direction === "trecho" ? "trecho" : resolveFlightSegmentDirection(gf, idx, groupedSourceFlights);
+    const resolvedStops = Math.max(gf.stops_count, resolveFlightStopsCount(gf));
+    const waitText = gf.connection_details?.[0]?.layover_duration || undefined;
+    const totalDur = gf.total_duration || undefined;
     return {
-      ...f,
+      ...gf,
       type: resolvedDir === "volta" ? "return" : "outbound",
       leg: resolvedDir,
-      airline: f.airline || f.airline_name || "Companhia Aérea",
-      airline_name: f.airline_name || f.airline || "Companhia Aérea",
-      origin: f.origin_iata || f.origin || f.origin_city || "---",
-      origin_iata: f.origin_iata || f.origin || "---",
-      destination: f.destination_iata || f.destination || f.destination_city || "---",
-      destination_iata: f.destination_iata || f.destination || "---",
-      date: f.date || f.departure_date || proposal.travel_start_date || "",
+      airline: gf.airline || "Companhia Aérea",
+      airline_name: gf.airline || "Companhia Aérea",
+      origin: gf.origin_iata || gf.origin_city || "---",
+      origin_iata: gf.origin_iata || "---",
+      destination: gf.destination_iata || gf.destination_city || "---",
+      destination_iata: gf.destination_iata || "---",
+      date: gf.departure_date || proposal.travel_start_date || "",
       stops: resolvedStops,
       stops_count: resolvedStops,
-      connection_airports: Array.isArray(f.connection_airports) ? f.connection_airports : undefined,
-      connection_details: Array.isArray(f.connection_details) ? f.connection_details : undefined,
+      connection_airports: gf.connection_airports.length > 0 ? gf.connection_airports : undefined,
+      connection_details: gf.connection_details.length > 0 ? gf.connection_details : undefined,
       ...(waitText ? { connection_wait: waitText, layover_duration: waitText } : {}),
       ...(totalDur ? { total_duration: totalDur, duration: totalDur } : {}),
-      legs: Array.isArray(f.legs) ? f.legs : undefined,
-      baggage_rules:
-        f.baggage_rules ||
-        (typeof f.baggage_included === "string"
-          ? f.baggage_included
-          : f.baggage || "Bagagem inclusa"),
-      price: Number(f.price || 0),
+      legs: gf.legs.length > 0 ? gf.legs : undefined,
+      baggage_rules: gf.baggage || "Bagagem inclusa",
+      price: 0,
     };
   });
 

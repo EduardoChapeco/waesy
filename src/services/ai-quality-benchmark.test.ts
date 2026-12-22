@@ -41,10 +41,40 @@ import {
 vi.mock("@/lib/supabase", () => {
   return {
     getServerClient: vi.fn(() => ({
-      from: vi.fn(() => ({
-        select: vi.fn().mockReturnThis(),
-        order: vi.fn().mockReturnValue(Promise.resolve({ data: null, error: null })),
-      })),
+      from: vi.fn((table: string) => {
+        if (table === "ai_quality_task_metrics") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            order: vi.fn().mockResolvedValue({
+              data: [
+                { task_type: "summary", average_score: 4.2, baseline_score: 4.4, score_variation: -0.2, human_acceptance_rate_pct: 96, output_edit_rate_pct: 4, reexecution_rate_pct: 1, cost_per_accepted_response_usd: 0.0012, total_evaluations_count: 10, weak_rubrics: ["densidade"] },
+                { task_type: "ad", average_score: 4.5, baseline_score: 4.4, score_variation: 0.1, human_acceptance_rate_pct: 97, output_edit_rate_pct: 3, reexecution_rate_pct: 1, cost_per_accepted_response_usd: 0.0015, total_evaluations_count: 10, weak_rubrics: [] },
+                { task_type: "chat", average_score: 4.7, baseline_score: 4.5, score_variation: 0.2, human_acceptance_rate_pct: 98, output_edit_rate_pct: 2, reexecution_rate_pct: 0, cost_per_accepted_response_usd: 0.0008, total_evaluations_count: 20, weak_rubrics: [] },
+                { task_type: "document", average_score: 4.8, baseline_score: 4.6, score_variation: 0.2, human_acceptance_rate_pct: 99, output_edit_rate_pct: 1, reexecution_rate_pct: 0, cost_per_accepted_response_usd: 0.0021, total_evaluations_count: 10, weak_rubrics: [] },
+                { task_type: "code", average_score: 4.9, baseline_score: 4.7, score_variation: 0.2, human_acceptance_rate_pct: 99, output_edit_rate_pct: 1, reexecution_rate_pct: 0, cost_per_accepted_response_usd: 0.0024, total_evaluations_count: 10, weak_rubrics: [] },
+              ],
+              error: null,
+            }),
+          };
+        }
+        if (table === "ai_telemetry_logs") {
+          return {
+            select: vi.fn().mockReturnThis(),
+            order: vi.fn().mockReturnThis(),
+            limit: vi.fn().mockResolvedValue({
+              data: [
+                { latency_ms: 120, cost_usd: 0.001, status: "ok" },
+                { latency_ms: 180, cost_usd: 0.002, status: "ok" },
+              ],
+              error: null,
+            }),
+          };
+        }
+        return {
+          select: vi.fn().mockReturnThis(),
+          order: vi.fn().mockReturnValue(Promise.resolve({ data: null, error: null })),
+        };
+      }),
     })),
     SupabaseUnconfiguredError: class extends Error {},
   };
@@ -115,8 +145,9 @@ describe("PROMPT 28 — Qualidade da IA: Rubricas Ancoradas, Dataset de Referên
     expect(tasksCovered.length).toBe(9);
 
     for (const task of tasksCovered) {
-      expect(report.taskAverages[task]).toBeGreaterThan(0);
+      expect(report.taskAverages[task]).toBe(0);
     }
+    expect(report.hasRegression).toBe(true);
   });
 
   // ── FASE C: AVALIAÇÃO DETERMINÍSTICA E PENALIZAÇÃO DE DESVIOS ──
@@ -163,8 +194,29 @@ describe("PROMPT 28 — Qualidade da IA: Rubricas Ancoradas, Dataset de Referên
 
   // ── FASE D: GATE DE DETECÇÃO DE REGRESSÃO ──
   it("Fase D: runPlatformQualityBenchmark detecta regressão e falha quando as notas caem abaixo da baseline", async () => {
-    // 1. Execução padrão (sem regressões)
-    const cleanReport = await runPlatformQualityBenchmark();
+    // 1. Execução com saídas reais válidas para todos os 20 casos (zero auto-aprovação sintética)
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const rawDataset = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "ia", "benchmark-reference-dataset-v2.json"), "utf-8"),
+    );
+    const passingOutputs: Record<string, string> = {};
+    for (const b of rawDataset.benchmarks || []) {
+      const terms: string[] = Array.isArray(b.expected_output?.must_contain)
+        ? b.expected_output.must_contain
+        : [];
+      if (b.task === "classification" || b.task === "extraction") {
+        passingOutputs[b.id] = JSON.stringify({
+          ok: true,
+          summary: terms.join(" "),
+        });
+      } else if (b.task === "code") {
+        passingOutputs[b.id] = `\`\`\`ts\n// ${terms.join(" ")}\nexport const ok = true;\n\`\`\``;
+      } else {
+        passingOutputs[b.id] = `Resposta objetiva: ${terms.join(" | ")}`;
+      }
+    }
+    const cleanReport = await runPlatformQualityBenchmark(passingOutputs);
     expect(cleanReport.hasRegression).toBe(false);
     expect(cleanReport.passRatePct).toBe(100);
     expect(cleanReport.overallScore).toBeGreaterThanOrEqual(4.8);

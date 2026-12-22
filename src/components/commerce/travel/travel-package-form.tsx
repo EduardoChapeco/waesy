@@ -234,7 +234,7 @@ export function TravelPackageForm({
 
   // Condições Comerciais & Parcelamento (Bilateral — SSOT 1x..36x contínuo)
   const paymentConditions = value.payment_conditions || {};
-  const maxInstallments = clampInstallments(paymentConditions.installments_max ?? 12, 12);
+  const maxInstallments = clampInstallments(paymentConditions.installments_max ?? 1, 1);
   const feeFreeInstallments = Math.max(
     1,
     Math.min(maxInstallments, paymentConditions.installments_fee_free ?? maxInstallments)
@@ -245,16 +245,16 @@ export function TravelPackageForm({
   const fullPaymentBeforeDeparture = Boolean(paymentConditions.full_payment_before_departure);
   const depositBalancePlan = calcDepositAndBalancePlan({
     totalCents: priceCents,
-    depositPercent: useDepositRule ? (depositPercent || 10) : 0,
+    depositPercent: useDepositRule ? Math.max(0, Number(depositPercent) || 0) : 0,
     applyDepositRule: useDepositRule,
     fullPaymentBeforeDeparture,
     balanceDeadlineDays: paymentConditions.balance_deadline_days ?? 0,
   });
   const acceptsBoleto = paymentConditions.accepts_boleto ?? true;
-  const boletoInstallments = clampInstallments(paymentConditions.boleto_installments ?? 12, 12);
+  const boletoInstallments = clampInstallments(paymentConditions.boleto_installments ?? 1, 1);
   const hasBoletoDownpayment = Boolean(paymentConditions.has_boleto_downpayment);
   const boletoDownpaymentType = paymentConditions.boleto_downpayment_type || "percentage";
-  const boletoDownpaymentPct = paymentConditions.boleto_downpayment_pct ?? 20;
+  const boletoDownpaymentPct = paymentConditions.boleto_downpayment_pct ?? 0;
   const boletoDownpaymentFixedCents = paymentConditions.boleto_downpayment_fixed_cents ?? 0;
   const firstBoletoDue = paymentConditions.first_boleto_due || "Primeiro boleto para 30 dias";
   const firstBoletoCondition = paymentConditions.first_boleto_condition || "Sem juros operadora";
@@ -296,13 +296,22 @@ export function TravelPackageForm({
   };
 
   const updateRoomRate = (field: keyof TravelRoomRates, cents: number) => {
+    const nextRates = {
+      ...roomRates,
+      [field]: cents,
+    };
     onChange({
       ...value,
-      room_rates: {
-        ...roomRates,
-        [field]: cents,
-      },
+      room_rates: nextRates,
     });
+    // Mantém preço base/preview sincronizado ao preencher tarifa dupla com preço principal zerado
+    if (field === "double_cents" && cents > 0 && (!priceCents || priceCents <= 0)) {
+      if (onPriceChange) {
+        onPriceChange(cents);
+      } else if (setValue) {
+        setValue("price_cents", cents);
+      }
+    }
   };
 
   // Story Highlights
@@ -2795,16 +2804,16 @@ export function TravelPackageForm({
                         <Label className="text-xs text-foreground font-medium">Sinal Mínimo de Entrada (%)</Label>
                         <Input
                           type="number"
-                          min={5}
+                          min={0}
                           max={90}
-                          value={depositPercent || 10}
+                          value={depositPercent ?? 0}
                           onChange={(e) =>
                             updatePaymentConditions(
                               "deposit_percent",
-                              Math.min(90, Math.max(5, Number(e.target.value) || 10))
+                              Math.min(90, Math.max(0, Number(e.target.value) || 0))
                             )
                           }
-                          placeholder="10"
+                          placeholder="0"
                           className="h-11 rounded-lg text-xs bg-background font-mono"
                         />
                       </div>

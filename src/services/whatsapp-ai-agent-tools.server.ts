@@ -12,6 +12,7 @@ import { generatePixBrCode } from "@/lib/pix-payload";
 export interface StockCheckInput {
   storeId: string;
   query: string;
+  locationId?: string | null;
   limit?: number;
 }
 
@@ -84,23 +85,71 @@ export async function toolCheckInventory(input: StockCheckInput): Promise<StockI
 
   if (!products || products.length === 0) return [];
 
-  return products.map((p: any) => {
-    const variants = Array.isArray(p.product_variants) ? p.product_variants : [];
-    const qty =
-      variants.length > 0
-        ? variants.reduce((sum: number, v: any) => sum + (v.allow_backorder ? 99 : Math.max(0, Number(v.stock_on_hand ?? 0))), 0)
-        : 0;
-    const priceCents = Number(p.price_cents ?? 0);
-    return {
-      productId: p.id,
-      title: p.title,
-      priceCents,
-      priceDisplay: formatMoney(priceCents),
-      stockQuantity: qty,
-      inStock: qty > 0 || p.status === "published" || p.status === "active",
-      sku: variants[0]?.sku || undefined,
-    };
-  });
+  const overrideMap = new Map<string, { is_available: boolean; price_override_cents: number | null }>();
+  const unitInvMap = new Map<string, number>();
+
+  if (input.locationId) {
+    const productIds = products.map((p: any) => p.id);
+    const [{ data: overrides }, { data: unitRow }] = await Promise.all([
+      db
+        .from("location_product_overrides")
+        .select("product_id, is_available, price_override_cents")
+        .eq("store_id", input.storeId)
+        .eq("location_id", input.locationId)
+        .in("product_id", productIds)
+        .is("variant_id", null)
+        .then((r) => r, () => ({ data: [] as any[] })),
+      db
+        .from("store_locations")
+        .select("inventory_location_id")
+        .eq("id", input.locationId)
+        .eq("store_id", input.storeId)
+        .maybeSingle()
+        .then((r) => r, () => ({ data: null })),
+    ]);
+
+    for (const o of (overrides || []) as any[]) {
+      overrideMap.set(o.product_id, o);
+    }
+
+    if (unitRow?.inventory_location_id) {
+      const { data: invRows } = await db
+        .from("product_location_inventories")
+        .select("product_id, stock_qty")
+        .eq("store_id", input.storeId)
+        .eq("location_id", unitRow.inventory_location_id)
+        .in("product_id", productIds)
+        .then((r) => r, () => ({ data: [] as any[] }));
+      for (const r of (invRows || []) as any[]) {
+        unitInvMap.set(r.product_id, (unitInvMap.get(r.product_id) || 0) + Number(r.stock_qty || 0));
+      }
+    }
+  }
+
+  return products
+    .filter((p: any) => {
+      const ov = overrideMap.get(p.id);
+      return !ov || ov.is_available !== false;
+    })
+    .map((p: any) => {
+      const variants = Array.isArray(p.product_variants) ? p.product_variants : [];
+      const globalQty =
+        variants.length > 0
+          ? variants.reduce((sum: number, v: any) => sum + (v.allow_backorder ? 99 : Math.max(0, Number(v.stock_on_hand ?? 0))), 0)
+          : 0;
+      const qty = input.locationId && unitInvMap.has(p.id) ? unitInvMap.get(p.id)! : globalQty;
+      const ov = overrideMap.get(p.id);
+      const priceCents = Number(ov?.price_override_cents ?? p.price_cents ?? 0);
+      return {
+        productId: p.id,
+        title: p.title,
+        priceCents,
+        priceDisplay: formatMoney(priceCents),
+        stockQuantity: qty,
+        inStock: qty > 0 || p.status === "published" || p.status === "active",
+        sku: variants[0]?.sku || undefined,
+      };
+    });
 }
 
 export function buildStoreAgentPixPayload(params: {

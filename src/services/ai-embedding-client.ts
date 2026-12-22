@@ -98,10 +98,10 @@ export async function embedSingleWithProvider(params: {
     if (params.provider === "gemini") {
       const model = params.model || "gemini-embedding-001";
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:embedContent?key=${params.key}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:embedContent`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "x-goog-api-key": params.key },
           body: JSON.stringify({
             content: { parts: [{ text: params.prompt }] },
             taskType: params.taskType || "SEMANTIC_SIMILARITY",
@@ -235,10 +235,10 @@ export async function generateBatchEmbeddings(params: {
         subrequests++;
         const slice = cleaned.slice(start, start + batchSize);
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:batchEmbedContents?key=${key}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:batchEmbedContents`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", "x-goog-api-key": key },
             body: JSON.stringify({
               requests: slice.map((text) => ({
                 model: `models/${model}`,

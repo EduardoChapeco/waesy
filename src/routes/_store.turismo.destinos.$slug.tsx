@@ -18,6 +18,16 @@ import { Badge } from "@/components/ui/badge";
 import { TravelQuoteModal } from "@/components/tourism/travel-quote-modal";
 import { InteractiveDestinationMapPanel } from "@/components/tourism/traveler/interactive-destination-map-panel";
 import {
+  TravelGenuiArtifactRenderer,
+  TravelGenuiBlockSkeleton,
+} from "@/components/chat/visual-blocks/TravelGenuiBlocks";
+import { CanonicalPlaceDetailSheet } from "@/components/tourism/traveler/CanonicalPlaceDetailSheet";
+import { buildDestinationGenuiGuideFn } from "@/services/canonical-places.functions";
+import type {
+  HydratedCanonicalPlaceDTO,
+  HydratedUIArtifact,
+} from "@/lib/ai/genui-travel-schema";
+import {
   getPublicDestinationBySlug,
   type PublicDestinationViewDTO,
 } from "@/services/travel-catalog.functions";
@@ -83,6 +93,29 @@ function PublicDestinationDetailPage() {
     destination: PublicDestinationViewDTO | null;
   };
   const [isQuoteModalOpen, setIsQuoteModalOpen] = useState(false);
+  const [genuiArtifact, setGenuiArtifact] = useState<HydratedUIArtifact | null>(null);
+  const [genuiLoading, setGenuiLoading] = useState(false);
+  const [selectedPlace, setSelectedPlace] = useState<HydratedCanonicalPlaceDTO | null>(null);
+
+  const handleLoadGenuiGuide = async () => {
+    if (!destination) return;
+    setGenuiLoading(true);
+    try {
+      const res = await buildDestinationGenuiGuideFn({
+        data: {
+          destinationName: destination.city || destination.name,
+          stateCode: destination.state || null,
+          profileType: "traditional_balanced",
+          forceResearch: false,
+        },
+      });
+      setGenuiArtifact(res.artifact);
+    } catch {
+      toast.error("Não foi possível carregar o guia visual agora.");
+    } finally {
+      setGenuiLoading(false);
+    }
+  };
 
   if (!destination) {
     return (
@@ -310,6 +343,44 @@ function PublicDestinationDetailPage() {
           </section>
         )}
 
+        {/* Guia Visual Canônico (GenUI) */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="text-xl font-bold text-foreground">
+                Guia Visual de {destination.name}
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Circuitos geográficos, atrações clássicas, cultura e praias em um só mapa.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={genuiLoading}
+              onClick={handleLoadGenuiGuide}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2"
+            >
+              <Compass className="size-4 text-primary" />
+              <span>{genuiLoading ? "Carregando..." : genuiArtifact ? "Atualizar guia" : "Abrir guia interativo"}</span>
+            </Button>
+          </div>
+          {genuiLoading && (
+            <div className="space-y-3">
+              <TravelGenuiBlockSkeleton component="hero_mosaic" />
+              <TravelGenuiBlockSkeleton component="interactive_circuit_map" />
+            </div>
+          )}
+          {!genuiLoading && genuiArtifact && (
+            <TravelGenuiArtifactRenderer
+              artifact={genuiArtifact}
+              actions={{
+                onOpenPlace: (place) => setSelectedPlace(place),
+              }}
+            />
+          )}
+        </section>
+
         {/* Mapa Interativo de Pontos Turísticos, Praias, Restaurantes & Lojas Parceiras */}
         <section className="space-y-4">
           <InteractiveDestinationMapPanel
@@ -319,6 +390,13 @@ function PublicDestinationDetailPage() {
           />
         </section>
       </main>
+
+      <CanonicalPlaceDetailSheet
+        place={selectedPlace}
+        open={Boolean(selectedPlace)}
+        onClose={() => setSelectedPlace(null)}
+        onSelectNearby={(p) => setSelectedPlace(p)}
+      />
 
       {/* Modal de Cotação */}
       <TravelQuoteModal

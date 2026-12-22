@@ -245,7 +245,7 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
             });
           }
 
-          // ── FLUXO GOOGLE ADS OAUTH 2.0 + MCP listAccessibleCustomers (v19 + MCC) ──
+          // ── FLUXO GOOGLE ADS OAUTH 2.0 + MCP listAccessibleCustomers (v26 + MCC) ──
           const googleClientId = resolvedCreds.google.clientId;
           const googleClientSecret = resolvedCreds.google.clientSecret;
 
@@ -280,40 +280,39 @@ export const Route = createFileRoute("/api/auth/ads/callback")({
           const refreshToken = tokenJson.refresh_token ? String(tokenJson.refresh_token) : null;
           const expiresInSec = Number(tokenJson.expires_in) || 3600;
 
-          // Descoberta oficial Google Ads API v19: customers:listAccessibleCustomers
+          // Descoberta oficial Google Ads API v26: customers:listAccessibleCustomers
+          // Developer tokens foram desativados em 09/09/2026; acesso agora é por projeto Cloud.
           const devToken = resolvedCreds.google.developerToken;
           const discoveredCustomers: Array<{ customerId: string; resourceName: string; descriptiveName: string }> = [];
 
-          if (devToken) {
-            try {
-              const listRes = await fetch(
-                `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`,
-                {
-                  method: "GET",
-                  headers: buildGoogleAdsHeaders({
-                    accessToken,
-                    developerToken: devToken,
-                    loginCustomerId: resolvedCreds.google.loginCustomerId,
-                  }),
-                }
-              );
-              const listJson = await listRes.json().catch(() => ({}));
-              const resourceNames: string[] = Array.isArray(listJson?.resourceNames)
-                ? listJson.resourceNames
-                : [];
-
-              for (const rName of resourceNames) {
-                const cid = String(rName).replace(/^customers\//, "").replace(/\D/g, "");
-                if (!cid) continue;
-                discoveredCustomers.push({
-                  customerId: cid,
-                  resourceName: rName,
-                  descriptiveName: `Google Ads (${cid.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3")})`,
-                });
+          try {
+            const listRes = await fetch(
+              `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers:listAccessibleCustomers`,
+              {
+                method: "GET",
+                headers: buildGoogleAdsHeaders({
+                  accessToken,
+                  developerToken: devToken,
+                  loginCustomerId: resolvedCreds.google.loginCustomerId,
+                }),
               }
-            } catch (gErr) {
-              console.warn("[ads-oauth:google] Aviso ao listar accessible customers:", gErr);
+            );
+            const listJson = await listRes.json().catch(() => ({}));
+            const resourceNames: string[] = Array.isArray(listJson?.resourceNames)
+              ? listJson.resourceNames
+              : [];
+
+            for (const rName of resourceNames) {
+              const cid = String(rName).replace(/^customers\//, "").replace(/\D/g, "");
+              if (!cid) continue;
+              discoveredCustomers.push({
+                customerId: cid,
+                resourceName: rName,
+                descriptiveName: `Google Ads (${cid.replace(/(\d{3})(\d{3})(\d{4})/, "$1-$2-$3")})`,
+              });
             }
+          } catch (gErr) {
+            console.warn("[ads-oauth:google] Aviso ao listar accessible customers:", gErr);
           }
 
           const primaryCustomerId =

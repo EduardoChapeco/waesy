@@ -344,6 +344,38 @@ export const deleteEntityFormBindingFn = createServerFn({ method: "POST" })
     return { success: true, id: data.id };
   });
 
+async function isEntityPubliclyVisible(
+  db: ReturnType<typeof getServerClient>,
+  entityKind: z.infer<typeof EntityKindForAppSchema>,
+  entityId: string,
+  storeId?: string,
+): Promise<boolean> {
+  const specs: Record<
+    z.infer<typeof EntityKindForAppSchema>,
+    { table: string; statuses: string[] }
+  > = {
+    product: { table: "products", statuses: ["published", "active"] },
+    booking_service: { table: "booking_services", statuses: ["active", "published"] },
+    tourism_experience: { table: "tourism_experiences", statuses: ["active", "published"] },
+    event: { table: "events", statuses: ["published", "active"] },
+    classified: { table: "classifieds", statuses: ["active", "published"] },
+    cms_item: { table: "cms_collection_items", statuses: ["published"] },
+  };
+  const spec = specs[entityKind];
+  if (!spec) return false;
+
+  let q = db
+    .from(spec.table)
+    .select("id")
+    .eq("id", entityId)
+    .in("status", spec.statuses);
+  if (storeId) {
+    q = q.eq("store_id", storeId);
+  }
+  const { data: row, error } = await q.maybeSingle();
+  return !error && Boolean(row?.id);
+}
+
 export const getPublicEntityFormBindingsFn = createServerFn({ method: "GET" })
   .validator(
     z.object({
@@ -354,6 +386,13 @@ export const getPublicEntityFormBindingsFn = createServerFn({ method: "GET" })
   )
   .handler(async ({ data }): Promise<PublicEntityFormBindingDTO[]> => {
     const db = getServerClient();
+
+    // Anti-enumeração: só expõe vínculos de entidades efetivamente publicadas/ativas
+    const isPublished = await isEntityPubliclyVisible(db, data.entityKind, data.entityId, data.storeId);
+    if (!isPublished) {
+      return [];
+    }
+
     let q = db
       .from("entity_form_bindings")
       .select(
@@ -458,7 +497,12 @@ export const verifyEntityFormGateServerFn = createServerFn({ method: "POST" })
       .eq("is_active", true)
       .eq("is_required_before_action", true);
 
-    if (error || !requiredRows || requiredRows.length === 0) {
+    // Fail-closed: erro de consulta nunca libera gate obrigatório
+    if (error) {
+      throw new Error("Não foi possível verificar os formulários obrigatórios. Tente novamente.");
+    }
+
+    if (!requiredRows || requiredRows.length === 0) {
       return { allowed: true, missingBindingIds: [] as string[] };
     }
 
@@ -467,15 +511,27 @@ export const verifyEntityFormGateServerFn = createServerFn({ method: "POST" })
       return evaluateEntityFormGate(requiredBindingIds, []);
     }
 
-    const { data: validSubmissions } = await db
+    const { data: validSubmissions, error: subErr } = await db
       .from("lead_form_submissions")
-      .select("id, form_id")
+      .select("id, form_id, entity_form_binding_id, is_flagged_spam")
       .eq("store_id", data.storeId)
       .in("id", data.submissionIds);
 
-    const submittedFormIds = new Set((validSubmissions || []).map((s: any) => String(s.form_id)));
+    if (subErr) {
+      throw new Error("Não foi possível validar as submissões do formulário obrigatório.");
+    }
+
+    const cleanSubs = (validSubmissions || []).filter((s: any) => s.is_flagged_spam !== true);
     const satisfiedBindingIds = requiredRows
-      .filter((r: any) => submittedFormIds.has(String(r.form_id)))
+      .filter((r: any) => {
+        const bindingId = String(r.id);
+        const formId = String(r.form_id);
+        return cleanSubs.some(
+          (s: any) =>
+            (s.entity_form_binding_id && String(s.entity_form_binding_id) === bindingId) ||
+            (!s.entity_form_binding_id && String(s.form_id) === formId),
+        );
+      })
       .map((r: any) => String(r.id));
 
     return evaluateEntityFormGate(requiredBindingIds, satisfiedBindingIds);

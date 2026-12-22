@@ -1,0 +1,18 @@
+# Copy to Caddyfile on the Ubuntu ARM64 VM and replace the domain placeholder.
+browser.example.com {
+  encode gzip
+
+  @runner path /run /health
+  handle @runner {
+    reverse_proxy 127.0.0.1:3002 {
+      transport http {
+        read_timeout 50s
+        write_timeout 50s
+      }
+    }
+  }
+
+  handle {
+    respond "Not Found" 404
+  }
+}

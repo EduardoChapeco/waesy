@@ -186,7 +186,7 @@ describe("Security P0 Regression: Auth Null-ID Guard & JUS Owner Scoping", () =>
 
     const monitorDel = mockDbOps.find((op) => op.table === "lawsuit_monitors" && op.op === "delete");
     const deadlineDel = mockDbOps.find((op) => op.table === "lawsuit_deadlines" && op.op === "delete");
-    expect(monitorDel?.filter).toContain("or(profile_id.eq.22222222-2222-2222-2222-222222222222,store_id.eq.33333333-3333-3333-3333-333333333333)");
-    expect(deadlineDel?.filter).toContain("or(profile_id.eq.22222222-2222-2222-2222-222222222222,store_id.eq.33333333-3333-3333-3333-333333333333)");
+    expect(monitorDel?.filter).toContain("or(store_id.eq.33333333-3333-3333-3333-333333333333,and(store_id.is.null,profile_id.eq.22222222-2222-2222-2222-222222222222))");
+    expect(deadlineDel?.filter).toContain("or(store_id.eq.33333333-3333-3333-3333-333333333333,and(store_id.is.null,profile_id.eq.22222222-2222-2222-2222-222222222222))");
   });
 });

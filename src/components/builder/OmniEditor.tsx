@@ -61,7 +61,7 @@ import {
   WixScrollAnimationsAndDockingInspector,
   type WixAppNavConfig,
   type WixButtonStylerConfig,
-} from "@/components/admin/builder/BuilderWixStudioPanels";
+} from "@/components/admin/builder/BuilderWaesyStudioPanels";
 import { listStudioTemplateDrafts } from "@/services/studio-template-library.functions";
 import { listPublicArticles } from "@/services/news.functions";
 import {

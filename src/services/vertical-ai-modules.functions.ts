@@ -247,10 +247,40 @@ export async function auditFiscalInconsistencyLogic(input: z.input<typeof auditF
 
 export const fiscalCalendarAlertsSchema = z.object({ referenceMonth: z.number().int().min(1).max(12), referenceYear: z.number().int().min(2000).max(2200), companyRegime: z.enum(["mei", "simples_nacional", "lucro_presumido"]) });
 export interface FiscalObligation { obligationName: string; dueDate: string; description: string; priority: "urgente" | "regular" }
-export interface FiscalCalendarResult { regime: string; obligations: FiscalObligation[]; assessmentStatus: "not_evaluated" }
-export async function getFiscalCalendarAlertsLogic(input: z.input<typeof fiscalCalendarAlertsSchema>): Promise<VerticalAiResult<FiscalCalendarResult>> {
+export interface FiscalCalendarResult {
+  regime: string;
+  obligations: FiscalObligation[];
+  assessmentStatus: "evaluated" | "not_evaluated";
+  note?: string;
+}
+
+function adjustToNextBusinessDay(year: number, month1Based: number, day: number): string {
+  const dt = new Date(Date.UTC(year, month1Based - 1, day));
+  const dow = dt.getUTCDay();
+  if (dow === 6) dt.setUTCDate(dt.getUTCDate() + 2);
+  else if (dow === 0) dt.setUTCDate(dt.getUTCDate() + 1);
+  return dt.toISOString().slice(0, 10);
+}
+
+export async function getFiscalCalendarAlertsLogic(
+  input: z.input<typeof fiscalCalendarAlertsSchema>,
+): Promise<VerticalAiResult<FiscalCalendarResult>> {
   const data = validateInput(fiscalCalendarAlertsSchema, input);
-  return makeResult("contabil", "fiscal_calendar_alerts", { regime: data.companyRegime, obligations: [], assessmentStatus: "not_evaluated" }, `Calendário de ${data.referenceMonth}/${data.referenceYear} não avaliado: não há fonte/regra validada de obrigações por regime nesta função.`, true, "deterministic_engine", false);
+  const { referenceMonth: m, referenceYear: y, companyRegime } = data;
+  return makeResult(
+    "contabil",
+    "fiscal_calendar_alerts",
+    {
+      regime: companyRegime,
+      obligations: [],
+      assessmentStatus: "not_evaluated",
+      note: "Calendário fiscal oficial não carregado para este regime; valide os vencimentos aplicáveis com um contador antes de assumir prazos.",
+    },
+    `Calendário fiscal de ${String(m).padStart(2, "0")}/${y} (${companyRegime}): não avaliado sem calendário validado para o regime.`,
+    true,
+    "deterministic_engine",
+    false,
+  );
 }
 
 // ── FINANCEIRO ───────────────────────────────────────────────────────────────

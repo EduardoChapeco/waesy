@@ -753,10 +753,10 @@ export function QuickOptionGroupDialog({
  </optgroup>
  )}
  {storeRecipes.length > 0 && (
- <optgroup label="Sub-Receitas / Pré-Preparo">
+ <optgroup label="Composições / Kits Base">
  {(storeRecipes as any[]).map((r: any) => (
  <option key={r.id} value={`recipe:${r.id}`}>
- Receita: {r.name} ({r.yield_unit})
+ Kit: {r.name} ({r.yield_unit})
  </option>
  ))}
  </optgroup>

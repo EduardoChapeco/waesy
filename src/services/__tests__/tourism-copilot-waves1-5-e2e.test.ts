@@ -13,7 +13,7 @@ import {
 import {
   buildSanitizedTravelShareArt,
   buildTrelloBoardingProjection,
-} from "@/lib/tourism/traveler-pack-and-trello";
+} from "@/lib/tourism/traveler-pack-and-kanban";
 import {
   buildInvalidatedCheckinMonitors,
   evaluateCheckinWindowPolicy,

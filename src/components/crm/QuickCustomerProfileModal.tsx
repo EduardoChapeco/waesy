@@ -454,7 +454,7 @@ export function QuickCustomerProfileModal({
                 className="h-11 min-h-11 px-3 text-xs text-primary hover:bg-primary/5 font-semibold gap-2 cursor-pointer"
               >
                 <FileText className="size-3.5" />
-                <span>Ver Ficha Completa 360°</span>
+                <span>Ver Ficha do Cliente</span>
               </Button>
             ) : <div />}
 

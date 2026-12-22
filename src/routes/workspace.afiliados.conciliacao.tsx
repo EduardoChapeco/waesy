@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   FileText,
   DollarSign,
@@ -10,15 +11,20 @@ import {
   Clock,
   ArrowRight,
   BarChart3,
+  RefreshCw,
+  CheckCircle2,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { AffiliateModuleNav } from "@/components/workspace/affiliates/AffiliateModuleNav";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import {
   listMerchantAffiliateInvoices,
+  markMerchantAffiliateInvoicePaid,
+  recomputeMerchantAffiliateInvoice,
 } from "@/services/affiliate-ledger.functions";
 
 export const Route = createFileRoute("/workspace/afiliados/conciliacao")({
@@ -36,6 +42,25 @@ function MerchantAffiliateReconciliationPage() {
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [activeView, setActiveView] = useState<"operacao" | "dashboard">("operacao");
   const [search, setSearch] = useState("");
+  const queryClient = useQueryClient();
+
+  const recomputeMutation = useMutation({
+    mutationFn: (invoiceId: string) => recomputeMerchantAffiliateInvoice({ data: { invoiceId } }),
+    onSuccess: () => {
+      toast.success("Fatura recomputada a partir do livro-razão.");
+      queryClient.invalidateQueries({ queryKey: ["merchant-affiliate-invoices"] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Erro ao recomputar fatura."),
+  });
+
+  const markPaidMutation = useMutation({
+    mutationFn: (invoiceId: string) => markMerchantAffiliateInvoicePaid({ data: { invoiceId } }),
+    onSuccess: () => {
+      toast.success("Fatura marcada como conciliada/paga.");
+      queryClient.invalidateQueries({ queryKey: ["merchant-affiliate-invoices"] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Erro ao liquidar fatura."),
+  });
 
   const { data: invoices = [], isLoading, isError, refetch } = useQuery({
     queryKey: ["merchant-affiliate-invoices"],
@@ -64,6 +89,8 @@ function MerchantAffiliateReconciliationPage() {
 
   return (
     <div className="space-y-6 w-full px-0 sm:px-4 pb-24">
+      <AffiliateModuleNav />
+
       <WorkspaceCanonicalToolbar
         title="Conciliação de Afiliados"
         tabs={[
@@ -103,9 +130,9 @@ function MerchantAffiliateReconciliationPage() {
             variant="outline"
             className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-primary"
           >
-            <Link to="/workspace/pedidos/entregadores">
+            <Link to="/workspace/financeiro/afiliados" search={{ tab: "painel" } as any}>
               <ArrowRight className="size-4" />
-              <span>Voltar ao Workspace</span>
+              <span>Ver Parceiros</span>
             </Link>
           </Button>
         }
@@ -208,13 +235,40 @@ function MerchantAffiliateReconciliationPage() {
                   </div>
                 </div>
 
-                <div className="text-right sm:self-center shrink-0">
-                  <span className="text-xs text-muted-foreground block">
-                    Comissão Líquida Devida
-                  </span>
-                  <span className="text-lg font-bold text-foreground">
-                    {formatMoney(Number(inv.total_valid_commission_cents) || 0)}
-                  </span>
+                <div className="flex flex-col sm:items-end gap-2 shrink-0">
+                  <div className="text-right">
+                    <span className="text-xs text-muted-foreground block">
+                      Comissão Líquida Devida
+                    </span>
+                    <span className="text-lg font-bold text-foreground">
+                      {formatMoney(Number(inv.total_valid_commission_cents) || 0)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={recomputeMutation.isPending}
+                      onClick={() => recomputeMutation.mutate(inv.id)}
+                      className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs font-semibold gap-1 focus-visible:ring-2"
+                    >
+                      <RefreshCw className="size-3.5" />
+                      Recomputar
+                    </Button>
+                    {inv.status !== "reconciled_paid" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={markPaidMutation.isPending}
+                        onClick={() => markPaidMutation.mutate(inv.id)}
+                        className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs font-semibold gap-1 focus-visible:ring-2"
+                      >
+                        <CheckCircle2 className="size-3.5" />
+                        Liquidar
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}

@@ -3,15 +3,17 @@ import {
   executeMcpToolCall,
   readMcpResource,
   getMcpPrompt,
+  getFilteredMcpToolsForCaller,
+  getFilteredMcpResourcesForCaller,
   McpToolCallRequestSchema,
   MCP_TOOLS_MANIFEST,
-  MCP_RESOURCES_MANIFEST,
   MCP_PROMPTS_MANIFEST,
 } from "@/services/mcp-server.functions";
 import {
   buildAgentApiHeaders,
   buildStructuredApiErrorResponse,
 } from "@/lib/agentic/agentic-readiness-engine";
+import { AI_TOOLS_RISK_REGISTRY } from "@/registries/ai-tools-risk-registry";
 
 import type {} from "@tanstack/react-start";
 
@@ -68,6 +70,7 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
               supportedProtocolVersions: ["2025-03-26", "2024-11-05"],
               transport: "streamable-http",
               endpoint: "/api/mcp/v1/tools/call",
+              oauthMetadata: "/api/oauth/mcp/metadata",
               manifest: "/api/webmcp.json",
               openapi: "/api/openapi.json",
               capabilities: {
@@ -97,7 +100,12 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
             const method = String(body.method || "");
 
             if (method === "initialize") {
-              const requestedVersion = body.params?.protocolVersion || "2025-03-26";
+              const supportedVersions = ["2025-03-26", "2024-11-05"];
+              const requestedVersion =
+                typeof body.params?.protocolVersion === "string" &&
+                supportedVersions.includes(body.params.protocolVersion)
+                  ? body.params.protocolVersion
+                  : "2025-03-26";
               return new Response(
                 JSON.stringify(
                   {
@@ -129,13 +137,11 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
             }
 
             if (method === "notifications/initialized" || method === "initialized") {
-              return new Response(
-                JSON.stringify({ jsonrpc: "2.0", id: rpcId, result: {} }),
-                {
-                  status: 200,
-                  headers: buildAgentApiHeaders(),
-                },
-              );
+              // Spec MCP Streamable HTTP 2025-03-26: notificações retornam 202 sem corpo JSON-RPC
+              return new Response(null, {
+                status: 202,
+                headers: buildAgentApiHeaders(),
+              });
             }
 
             if (method === "ping") {
@@ -149,17 +155,32 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
             }
 
             if (method === "tools/list") {
+              const filteredTools = await getFilteredMcpToolsForCaller(inboundAuthToken);
               return new Response(
                 JSON.stringify(
                   {
                     jsonrpc: "2.0",
                     id: rpcId,
                     result: {
-                      tools: MCP_TOOLS_MANIFEST.map((t) => ({
-                        name: t.name,
-                        description: t.description,
-                        inputSchema: t.inputSchema,
-                      })),
+                      tools: filteredTools.map((t) => {
+                        const risk = AI_TOOLS_RISK_REGISTRY[t.name];
+                        const isReadOnly = risk ? risk.riskTier === "READ" : t.tier === "public";
+                        const isDestructive = risk
+                          ? risk.riskTier === "IRREVERSIBLE" || risk.riskTier === "FINANCIAL"
+                          : false;
+                        const isOpenWorld = risk ? risk.riskTier === "EXTERNAL_WRITE" : false;
+                        return {
+                          name: t.name,
+                          description: t.description,
+                          inputSchema: t.inputSchema,
+                          annotations: {
+                            readOnlyHint: isReadOnly,
+                            destructiveHint: isDestructive,
+                            idempotentHint: t.idempotent ?? isReadOnly,
+                            openWorldHint: isOpenWorld,
+                          },
+                        };
+                      }),
                     },
                   },
                   null,
@@ -173,13 +194,14 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
             }
 
             if (method === "resources/list") {
+              const filteredResources = await getFilteredMcpResourcesForCaller(inboundAuthToken);
               return new Response(
                 JSON.stringify(
                   {
                     jsonrpc: "2.0",
                     id: rpcId,
                     result: {
-                      resources: MCP_RESOURCES_MANIFEST,
+                      resources: filteredResources,
                     },
                   },
                   null,
@@ -400,6 +422,18 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
               }
 
               const rpcResult = await executeMcpToolCall(parsedRpc.data);
+              const rpcErrText = rpcResult.status === "error" ? rpcResult.content?.[0]?.text || "" : "";
+              const origin = new URL(request.url).origin;
+              const isUnauthorized = rpcErrText.includes("401 Unauthorized");
+              const isForbidden = rpcErrText.includes("403 Forbidden");
+              const isRateLimited = rpcErrText.includes("429") || rpcErrText.includes("Rate Limit Exceeded");
+              const rpcHttpStatus = isUnauthorized
+                ? 401
+                : isForbidden
+                  ? 403
+                  : isRateLimited
+                    ? 429
+                    : 200;
               return new Response(
                 JSON.stringify(
                   {
@@ -415,8 +449,16 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
                   2,
                 ),
                 {
-                  status: 200,
-                  headers: buildAgentApiHeaders(),
+                  status: rpcHttpStatus,
+                  headers: buildAgentApiHeaders(
+                    isUnauthorized
+                      ? {
+                          extraHeaders: {
+                            "WWW-Authenticate": `Bearer resource_metadata="${origin}/api/oauth/mcp/metadata"`,
+                          },
+                        }
+                      : undefined,
+                  ),
                 },
               );
             }
@@ -441,10 +483,12 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
             );
           }
 
-          // 2. Suporte Direto REST ({ tool, arguments, storeId })
+          // 2. Suporte Direto REST ({ tool, arguments, storeId }) — token SOMENTE via header
+          const rawBodyObj = body && typeof body === "object" ? { ...body } : {};
+          delete (rawBodyObj as Record<string, unknown>).authToken;
           const parsed = McpToolCallRequestSchema.safeParse({
-            ...(body && typeof body === "object" ? body : {}),
-            ...(inboundAuthToken && !body?.authToken ? { authToken: inboundAuthToken } : {}),
+            ...rawBodyObj,
+            ...(inboundAuthToken ? { authToken: inboundAuthToken } : {}),
           });
 
           if (!parsed.success) {
@@ -470,12 +514,19 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
           const isError = result.status === "error";
 
           let httpStatus = 200;
+          const origin = new URL(request.url).origin;
+          let extraHeaders: Record<string, string> | undefined;
           if (isError) {
             const errorText = result.content?.[0]?.text || "";
             if (errorText.includes("403 Forbidden") || errorText.includes("multi-tenant")) {
               httpStatus = 403;
             } else if (errorText.includes("401 Unauthorized")) {
               httpStatus = 401;
+              extraHeaders = {
+                "WWW-Authenticate": `Bearer resource_metadata="${origin}/api/oauth/mcp/metadata"`,
+              };
+            } else if (errorText.includes("429") || errorText.includes("Rate Limit Exceeded")) {
+              httpStatus = 429;
             } else {
               httpStatus = 400;
             }
@@ -483,7 +534,7 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
 
           return new Response(JSON.stringify(result, null, 2), {
             status: httpStatus,
-            headers: buildAgentApiHeaders(),
+            headers: buildAgentApiHeaders(extraHeaders ? { extraHeaders } : undefined),
           });
         } catch (err: any) {
           return buildStructuredApiErrorResponse({

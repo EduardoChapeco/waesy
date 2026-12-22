@@ -37,6 +37,8 @@ import { CartSheet } from "@/components/commerce/cart-sheet";
 import { ProductModifiersModal, type SelectedModifier } from "@/components/pos/product-modifiers-modal";
 import { ProductAiSdrChat } from "@/components/commerce/product-ai-sdr-chat";
 import { BrandedAppBottomNav } from "@/components/branded-app/BrandedAppBottomNav";
+import { BrandedAppUnitSwitcherBar } from "@/components/branded-app/BrandedAppUnitSwitcherBar";
+import type { BrandedAppUnitSummaryDTO } from "@/types/branded-app";
 const TicketPurchaseModal = lazy(() =>
   import("@/components/eventos/ticket-purchase-modal").then((m) => ({
     default: m.TicketPurchaseModal,
@@ -163,7 +165,116 @@ export function BrandedAppShell({
   selectedSectionId = null,
   selectedTarget = null,
 }: BrandedAppShellProps) {
-  const { store, appConfig, sections, categories, leadForms } = bundle;
+  const { store: rawStore, appConfig, sections, categories, leadForms } = bundle;
+  const availableUnits = useMemo<BrandedAppUnitSummaryDTO[]>(
+    () => (Array.isArray(bundle.units) ? bundle.units : []),
+    [bundle.units],
+  );
+  const [activeUnitId, setActiveUnitId] = useState<string | null>(() => {
+    if (availableUnits.length === 0) return null;
+    if (typeof window !== "undefined") {
+      const unitParam = new URLSearchParams(window.location.search).get("unidade");
+      if (unitParam) {
+        const match = availableUnits.find(
+          (u) => u.slug === unitParam || u.id === unitParam,
+        );
+        if (match) return match.id;
+      }
+      try {
+        const saved = sessionStorage.getItem(`waesy_app_unit:${rawStore.id}`);
+        if (saved && availableUnits.some((u) => u.id === saved)) return saved;
+      } catch {}
+    }
+    return availableUnits[0]?.id || null;
+  });
+
+  const activeUnit = useMemo<BrandedAppUnitSummaryDTO | null>(
+    () => availableUnits.find((u) => u.id === activeUnitId) || availableUnits[0] || null,
+    [availableUnits, activeUnitId],
+  );
+
+  // Sobrepõe o perfil real da unidade selecionada sobre o store & catálogo (Multi-Vitrine real)
+  const store = useMemo(() => {
+    if (!activeUnit || availableUnits.length <= 1) return rawStore;
+    const unitAddress = [activeUnit.street, activeUnit.number, activeUnit.neighborhood]
+      .filter(Boolean)
+      .join(", ");
+    return {
+      ...rawStore,
+      name: activeUnit.label || rawStore.name,
+      logo_url: activeUnit.logo_url || rawStore.logo_url,
+      banner_url: activeUnit.cover_url || rawStore.banner_url,
+      description: activeUnit.description || rawStore.description,
+      whatsapp: activeUnit.whatsapp_number || rawStore.whatsapp,
+      phone: activeUnit.whatsapp_number || rawStore.phone,
+      address: unitAddress || rawStore.address,
+      city: activeUnit.city || rawStore.city,
+      state: activeUnit.state || rawStore.state,
+      settings: {
+        ...(rawStore.settings || {}),
+        ...(activeUnit.working_hours ? { working_hours: activeUnit.working_hours } : {}),
+        allow_delivery: activeUnit.accepts_delivery !== false,
+        allow_pickup: activeUnit.accepts_pickup !== false,
+      },
+    };
+  }, [rawStore, activeUnit, availableUnits.length]);
+
+  const effectiveBundle = useMemo(() => {
+    if (!activeUnit || availableUnits.length <= 1) return bundle;
+    const overridesForUnit = bundle.unitOverrides?.[activeUnit.id] || {};
+    const invForUnit = activeUnit.inventory_location_id
+      ? bundle.unitInventories?.[activeUnit.inventory_location_id]
+      : undefined;
+
+    const nowMs = Date.now();
+    const mappedProducts = (bundle.products || [])
+      .filter((p: any) => {
+        const ov = overridesForUnit[p.id];
+        if (!ov) return true;
+        if (ov.is_available === false) return false;
+        if (ov.paused_until && new Date(ov.paused_until).getTime() > nowMs) return false;
+        return true;
+      })
+      .map((p: any) => {
+        const ov = overridesForUnit[p.id];
+        const unitStock = invForUnit ? invForUnit[p.id] : undefined;
+        return {
+          ...p,
+          ...(ov?.price_override_cents != null
+            ? { priceCents: ov.price_override_cents, price_cents: ov.price_override_cents }
+            : {}),
+          ...(typeof unitStock === "number" ? { unitStockQty: unitStock } : {}),
+        };
+      });
+
+    return {
+      ...bundle,
+      store,
+      products: mappedProducts,
+    };
+  }, [bundle, store, activeUnit, availableUnits.length]);
+
+  const handleSelectAppUnit = useCallback(
+    (unit: BrandedAppUnitSummaryDTO) => {
+      if (unit.is_franchise && unit.store_slug && unit.store_slug !== rawStore.slug) {
+        if (typeof window !== "undefined") {
+          window.location.href = `/app/${encodeURIComponent(unit.store_slug)}`;
+        }
+        return;
+      }
+      setActiveUnitId(unit.id);
+      if (typeof window !== "undefined") {
+        try {
+          sessionStorage.setItem(`waesy_app_unit:${rawStore.id}`, unit.id);
+          const url = new URL(window.location.href);
+          url.searchParams.set("unidade", unit.slug);
+          window.history.replaceState({}, "", url.toString());
+        } catch {}
+      }
+      toast.success(`Vitrine alterada para ${unit.label}`);
+    },
+    [rawStore.id, rawStore.slug],
+  );
   const queryClient = useQueryClient();
   const taxonomy = useMemo(
     () => resolveBrandedAppNicheTaxonomy(appConfig.template_id, store.primary_niche_id),
@@ -665,6 +776,14 @@ export function BrandedAppShell({
     },
   });
 
+  const switchTab = useCallback(
+    (nextTabId: string) => {
+      setActiveTabId(nextTabId);
+      onTabChange?.(nextTabId);
+    },
+    [onTabChange],
+  );
+
   const navigateToPortalModule = useCallback(
     (mod: PortalModuleKey) => {
       setPortalInitialModule(mod);
@@ -737,7 +856,7 @@ export function BrandedAppShell({
   };
 
   const filteredCatalogProducts = useMemo(() => {
-    return (bundle.products || []).filter((p: any) => {
+    return (effectiveBundle.products || []).filter((p: any) => {
       const catOk =
         catalogCategoryId === "todas" || String(p.category_id || "") === String(catalogCategoryId);
       const q = catalogSearch.trim().toLowerCase();
@@ -747,7 +866,7 @@ export function BrandedAppShell({
         String(p.description || "").toLowerCase().includes(q);
       return catOk && searchOk;
     });
-  }, [bundle.products, catalogCategoryId, catalogSearch]);
+  }, [effectiveBundle.products, catalogCategoryId, catalogSearch]);
 
   return (
     <AppThemeScope
@@ -791,6 +910,16 @@ export function BrandedAppShell({
           }
         />
       )}
+      {/* 0. Seletor Multi-Vitrine de Lojas / Unidades dentro do App Oficial */}
+      {availableUnits.length > 1 && (
+        <BrandedAppUnitSwitcherBar
+          units={availableUnits}
+          activeUnitId={activeUnitId}
+          onSelectUnit={handleSelectAppUnit}
+          brandName={appConfig.app_name || store.name}
+        />
+      )}
+
       {/* 1. Cabeçalho Canônico Unificado (6 Variantes Estruturais via AppChromeHeader) */}
       <div
         className={cn(
@@ -810,7 +939,9 @@ export function BrandedAppShell({
             showStoreName: resolvedChromeVariant !== "discovery_greeting",
             showLocation: Boolean(store.city),
             showCover: Boolean(coverUrl) && (resolvedChromeVariant === "cover_profile" || resolvedChromeVariant === "immersive_bleed"),
-            showGreeting: resolvedChromeVariant === "discovery_greeting",
+            showGreeting:
+              Boolean((appConfig.settings?.chromeOverrides?.greetingText as string | undefined)?.trim()) ||
+              resolvedChromeVariant === "discovery_greeting",
             greetingTemplate:
               (appConfig.settings?.chromeOverrides?.greetingText as string | undefined)?.trim() ||
               (portalClient?.userName ? "Olá, {nome}!" : "Olá!"),
@@ -848,6 +979,10 @@ export function BrandedAppShell({
                     ? "Agendar"
                     : "Explorar"
                 : undefined),
+            primaryCtaAction:
+              appConfig.template_id === "tourism_cvc"
+                ? { type: "open_sheet", sheetId: "quoter" }
+                : { type: "open_sheet", sheetId: "search" },
             overlayOpacity: resolvedChromeVariant === "cover_profile" ? 28 : 48,
           }}
           storeName={appConfig.app_name || store.name}
@@ -863,7 +998,19 @@ export function BrandedAppShell({
           onOpenCart={() => setIsCartOpen(true)}
           onOpenSearch={() => {
             const catTab = activeTabs.find((t) => t.kind === "catalog");
-            if (catTab) handleTabClick(catTab);
+            if (catTab) {
+              handleTabClick(catTab);
+            } else if (appConfig.template_id === "tourism_cvc") {
+              setQuoteDestination("");
+              setQuotePrefill(null);
+              setQuoteModalOpen(true);
+            } else if (typeof document !== "undefined") {
+              const firstSearch = document.querySelector<HTMLInputElement>(
+                'input[type="search"], input[placeholder*="Buscar"], input[placeholder*="destino"]',
+              );
+              firstSearch?.focus();
+              firstSearch?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
           }}
           onAction={() => {
             if (appConfig.template_id === "tourism_cvc") {
@@ -1006,7 +1153,7 @@ export function BrandedAppShell({
           />
         ) : activeTab?.kind === "home" && (
           <AppSectionsRenderer
-            bundle={bundle}
+            bundle={effectiveBundle}
             sections={sections}
             activeTabId={activeTab.id}
             isHomeTab
@@ -1029,7 +1176,7 @@ export function BrandedAppShell({
             onInspectJob={(job) => setInspectedJob(job)}
             onBookService={(svc) => setBookingService(svc)}
             onBuyEventTicket={(ev, lot) => setTicketModalState({ event: ev, lot })}
-            onNavigateTab={setActiveTabId}
+            onNavigateTab={switchTab}
             onOpenPortalModule={(mod) => navigateToPortalModule(mod)}
             isB2BGated={isB2BGated}
             isAuthenticatedClient={isAuthenticatedClient}
@@ -1792,7 +1939,7 @@ export function BrandedAppShell({
               onInspectJob={(job) => setInspectedJob(job)}
               onBookService={(svc) => setBookingService(svc)}
               onBuyEventTicket={(ev, lot) => setTicketModalState({ event: ev, lot })}
-              onNavigateTab={setActiveTabId}
+              onNavigateTab={switchTab}
               isB2BGated={isB2BGated}
               isAuthenticatedClient={isAuthenticatedClient}
               clientPriceTableName={clientPriceTableName}
@@ -1834,7 +1981,7 @@ export function BrandedAppShell({
               onInspectJob={(job) => setInspectedJob(job)}
               onBookService={(svc) => setBookingService(svc)}
               onBuyEventTicket={(ev, lot) => setTicketModalState({ event: ev, lot })}
-              onNavigateTab={setActiveTabId}
+              onNavigateTab={switchTab}
               isB2BGated={isB2BGated}
               isAuthenticatedClient={isAuthenticatedClient}
               clientPriceTableName={clientPriceTableName}
@@ -2001,6 +2148,7 @@ export function BrandedAppShell({
           open={inAppCheckoutOpen}
           onOpenChange={setInAppCheckoutOpen}
           store={store}
+          activeUnit={activeUnit}
           appSlug={(appConfig as any)?.slug || store.slug}
           onNavigateToOrders={() => navigateToPortalModule("orders")}
           onNavigateToCatalog={() => {

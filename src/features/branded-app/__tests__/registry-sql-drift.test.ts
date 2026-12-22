@@ -13,9 +13,8 @@ function findLatestConstraintValues(constraintName: string, columnName: string) 
   const files = fs
     .readdirSync(migrationsDir)
     .filter((f) => f.endsWith(".sql"))
-    .sort((a, b) => a.localeCompare(b));
+    .sort((a, b) => b.localeCompare(a));
 
-  let latest: { file: string; values: string[] } | null = null;
   for (const file of files) {
     const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
     const idx = sql.lastIndexOf(`ADD CONSTRAINT ${constraintName}`);
@@ -27,9 +26,9 @@ function findLatestConstraintValues(constraintName: string, columnName: string) 
     if (!m) continue;
     const stripped = m[1].replace(/--.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
     const values = [...stripped.matchAll(/'([a-z0-9_]+)'/g)].map((x) => x[1]);
-    latest = { file, values };
+    return { file, values };
   }
-  return latest;
+  return null;
 }
 
 describe("Onda 0 — Anti-drift TS x SQL CHECK (Branded App Registry)", () => {

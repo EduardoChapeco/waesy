@@ -127,15 +127,31 @@ export const MODULE_PERMISSIONS_CATALOG: PermissionModuleItem[] = [
     ],
   },
   {
+    key: "pedidos_operacoes",
+    label: "Pedidos, KDS & Expedição",
+    description: "Operação do painel de pedidos, preparo/SLA, cancelamento parcial/total, estorno e despacho de entregas.",
+    actions: [
+      { key: "access", label: "Acessar" },
+      { key: "update_status", label: "Avançar status" },
+      { key: "extend_sla", label: "Estender tempo de preparo", isSpecial: true },
+      { key: "dispatch_courier", label: "Despachar entregador / retirada", isSpecial: true },
+      { key: "partial_cancel", label: "Cancelar item em falta", isSpecial: true },
+      { key: "cancel_order", label: "Cancelar pedido completo", isSpecial: true },
+      { key: "refund_order", label: "Estornar pagamento", isSpecial: true },
+    ],
+  },
+  {
     key: "servicos_produtos",
-    label: "Serviços & Produtos",
-    description: "Cadastro de catálogo, precificação, fichas técnicas e pacotes predefinidos.",
+    label: "Serviços, Cardápio & Catálogo",
+    description: "Cadastro de catálogo, precificação, fichas técnicas, pausa de itens por unidade e replicação multi-loja.",
     actions: [
       { key: "access", label: "Acessar" },
       { key: "create", label: "Criar" },
       { key: "edit", label: "Editar" },
       { key: "delete", label: "Excluir" },
+      { key: "pause_item", label: "Pausar/ativar item por loja", isSpecial: true },
       { key: "inline_stock", label: "Ajuste rápido de estoque", isSpecial: true },
+      { key: "replicate_catalog", label: "Replicar catálogo multi-loja", isSpecial: true },
     ],
   },
 ];

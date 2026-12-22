@@ -26,6 +26,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ExtensionWebStoreModal } from "@/components/extensions/ExtensionWebStoreModal";
 import { TravelGdsConnectorsPanel } from "@/components/settings/travel-gds-connectors-panel";
+import { TravelMenuB2cConfigPanel } from "@/components/tourism/quotes/TravelMenuB2cConfigPanel";
 import type { ExtensionPackageType } from "@/services/extensions-distributor.functions";
 import {
   ingestOperatorSyncBatch,
@@ -657,6 +658,8 @@ export function InfotravelIntegrationPanel() {
           </div>
         )}
       </section>
+
+      <TravelMenuB2cConfigPanel />
 
       <ExtensionWebStoreModal
         isOpen={isWebStoreOpen}

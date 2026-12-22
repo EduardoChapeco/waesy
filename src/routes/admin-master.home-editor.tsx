@@ -60,9 +60,9 @@ import { getNavigationMenus, upsertNavigationMenu } from "@/services/cms.functio
 import { openOrCreatePageExperienceDocument } from "@/services/surface-cms.functions";
 import { CANONICAL_CITIES } from "@/lib/constants/cities";
 import { MetamorphicBannerSlider } from "@/components/home/MetamorphicBannerSlider";
-import { NoorNativeCategoryDock } from "@/components/home/NoorNativeCategoryDock";
+import { NativeCategoryDock } from "@/components/home/NativeCategoryDock";
 import { BentoGridTetris } from "@/components/home/BentoGridTetris";
-import { IFoodSquareCategoryButton } from "@/components/home/IFoodSquareCategoryButton";
+import { SquareCategoryButton } from "@/components/home/SquareCategoryButton";
 
 export const Route = createFileRoute("/admin-master/home-editor")({
   head: () => ({ meta: [{ title: "Páginas & Seções | Admin Master" }] }),
@@ -1037,7 +1037,7 @@ function AdminMasterHomeEditorPage() {
                       />
                     )}
                     {sec.layout_variant === "horizontal_scroll" && (
-                      <NoorNativeCategoryDock items={sec.items} />
+                      <NativeCategoryDock items={sec.items} />
                     )}
                     {sec.layout_variant === "bento_grid" && (
                       <BentoGridTetris items={sec.items} aspectRatio={sec.aspect_ratio} />
@@ -1053,7 +1053,7 @@ function AdminMasterHomeEditorPage() {
                         }
                       >
                         {sec.items.map((it) => (
-                          <IFoodSquareCategoryButton
+                          <SquareCategoryButton
                             key={it.id}
                             title={it.title}
                             imageUrl={it.image_desktop_url || it.image_url}

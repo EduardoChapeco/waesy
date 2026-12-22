@@ -90,6 +90,7 @@ export const createSocialPost = createServerFn({ method: "POST" })
       networks: z.array(SocialNetworkSchema).min(1, "Selecione ao menos uma rede"),
       referenceType: z.enum(["product", "tour", "classified", "news", "event", "custom"]).optional().nullable(),
       referenceId: z.string().uuid().optional().nullable(),
+      scheduledAt: z.string().datetime().optional().nullable(),
     })
   )
   .handler(async ({ data }) => {
@@ -107,7 +108,8 @@ export const createSocialPost = createServerFn({ method: "POST" })
         image_url: data.imageUrl || null,
         image_format: data.imageFormat || null,
         networks: data.networks,
-        status: "draft",
+        status: data.scheduledAt ? "scheduled" : "draft",
+        scheduled_at: data.scheduledAt || null,
         reference_type: data.referenceType || null,
         reference_id: data.referenceId || null,
         created_by: (identity as any).userId || identity.id,

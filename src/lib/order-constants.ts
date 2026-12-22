@@ -4,23 +4,7 @@
  * Desacoplamento para evitar dependências circulares entre order.functions.ts e orders.functions.ts.
  */
 
-export const ORDER_STATUS_VALUES = [
-  "draft",
-  "awaiting_shipping_quote",
-  "awaiting_payment",
-  "payment_processing",
-  "confirmed",
-  "paid",
-  "processing",
-  "ready_for_pickup",
-  "shipped",
-  "delivered",
-  "completed",
-  "cancelled",
-  "payment_failed",
-  "return_requested",
-  "returned",
-  "refunded",
-] as const;
+import { ORDER_STATUSES, type OrderStatus } from "@/types/orders";
 
-export type { OrderStatus } from "@/types/orders";
+export const ORDER_STATUS_VALUES = ORDER_STATUSES;
+export type { OrderStatus };

@@ -16,6 +16,12 @@ import { CustomerSuccessOnboardingSheet } from "@/components/support/CustomerSuc
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { formatMoney } from "@/lib/money";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
+import {
+  filterTourismTrips,
+  getTripStatusMeta,
+  hasActiveListFilters,
+  normalizeTripStatus,
+} from "@/lib/tourism/trip-list-helpers";
 
 export const Route = createFileRoute("/workspace/turismo/viagens/")({
   head: () => ({
@@ -75,6 +81,8 @@ export default function WorkspaceTripsListPage() {
     enabled: Boolean(storeId),
   });
 
+  const hasActiveFilters = hasActiveListFilters(activeStatus, searchQuery);
+
   const {
     data: rawTrips = [],
     refetch,
@@ -88,13 +96,49 @@ export default function WorkspaceTripsListPage() {
           query: searchQuery || undefined,
         },
       }),
-    initialData: safeInitialTrips,
+    initialData: !hasActiveFilters ? safeInitialTrips : undefined,
   });
 
-  const trips = Array.isArray(rawTrips) ? rawTrips : [];
+  const rawTripsList = Array.isArray(rawTrips) ? rawTrips : [];
+  const trips = useMemo(
+    () =>
+      filterTourismTrips(rawTripsList, {
+        status: activeStatus,
+        query: searchQuery,
+      }),
+    [rawTripsList, activeStatus, searchQuery],
+  );
+  const metricsSourceTrips = useMemo(
+    () => (hasActiveFilters && safeInitialTrips.length > 0 ? safeInitialTrips : rawTripsList),
+    [hasActiveFilters, safeInitialTrips, rawTripsList],
+  );
 
   const mergedCsSheetRows = useMemo<CustomerSuccessSheetRowDTO[]>(() => {
-    const baseRows = Array.isArray(csSheetRows) ? csSheetRows : [];
+    const baseRowsRaw = Array.isArray(csSheetRows) ? csSheetRows : [];
+    const baseRows = hasActiveFilters
+      ? baseRowsRaw.filter((r) => {
+          const targetStatus = normalizeTripStatus(activeStatus);
+          if (targetStatus && targetStatus !== "all" && normalizeTripStatus(r.status) !== targetStatus) {
+            return false;
+          }
+          const q = searchQuery.trim().toLowerCase();
+          if (q) {
+            const haystack = [
+              r.entity_code,
+              r.title,
+              r.subtitle,
+              r.customer_name,
+              r.operator_name,
+              r.pnr_locator,
+            ]
+              .filter(Boolean)
+              .join(" ")
+              .toLowerCase();
+            if (!haystack.includes(q)) return false;
+          }
+          return true;
+        })
+      : baseRowsRaw;
     const existingTripIds = new Set(
       baseRows
         .map((r) => r.trip_id || (r.entity_type === "trip" ? r.entity_id : null))
@@ -159,21 +203,21 @@ export default function WorkspaceTripsListPage() {
       });
 
     return [...missingTripRows, ...baseRows];
-  }, [csSheetRows, trips]);
+  }, [csSheetRows, trips, hasActiveFilters, activeStatus, searchQuery]);
 
-  // Métricas calculadas
+  // Métricas calculadas sobre a carteira carregada (não zeradas por troca de aba)
   const metrics = useMemo(() => {
-    const total = trips.length;
-    const confirmed = trips.filter((t: TourismTripDTO) => t.status === "confirmed").length;
-    const inProgress = trips.filter((t: TourismTripDTO) => t.status === "in_progress").length;
-    const completed = trips.filter((t: TourismTripDTO) => t.status === "completed").length;
-    const cancelled = trips.filter((t: TourismTripDTO) => t.status === "cancelled").length;
-    const totalRevenueCents = trips
-      .filter((t: TourismTripDTO) => t.status !== "cancelled")
+    const total = metricsSourceTrips.length;
+    const confirmed = metricsSourceTrips.filter((t: TourismTripDTO) => normalizeTripStatus(t.status) === "confirmed").length;
+    const inProgress = metricsSourceTrips.filter((t: TourismTripDTO) => normalizeTripStatus(t.status) === "in_progress").length;
+    const completed = metricsSourceTrips.filter((t: TourismTripDTO) => normalizeTripStatus(t.status) === "completed").length;
+    const cancelled = metricsSourceTrips.filter((t: TourismTripDTO) => normalizeTripStatus(t.status) === "cancelled").length;
+    const totalRevenueCents = metricsSourceTrips
+      .filter((t: TourismTripDTO) => normalizeTripStatus(t.status) !== "cancelled")
       .reduce((acc: number, t: TourismTripDTO) => acc + (t.total_cents || 0), 0);
 
     return { total, confirmed, inProgress, completed, cancelled, totalRevenueCents };
-  }, [trips]);
+  }, [metricsSourceTrips]);
 
   const metricsItems: MetricCardItem[] = [
     {
@@ -320,20 +364,7 @@ export default function WorkspaceTripsListPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {trips.map((trip: TourismTripDTO) => {
             const paxTotal = (trip.adults_count || 1) + (trip.children_count || 0);
-
-            const statusColors: Record<string, string> = {
-              confirmed: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
-              in_progress: "bg-warning/10 text-warning-strong border-warning/20",
-              completed: "bg-sky-500/10 text-sky-600 border-sky-500/20",
-              cancelled: "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-300 dark:border-rose-800",
-            };
-
-            const statusLabels: Record<string, string> = {
-              confirmed: "Confirmada",
-              in_progress: "Em Andamento",
-              completed: "Concluída",
-              cancelled: "Cancelada",
-            };
+            const statusMeta = getTripStatusMeta(trip.status);
 
             return (
               <div
@@ -364,9 +395,9 @@ export default function WorkspaceTripsListPage() {
 
                     <Badge
                       variant="outline"
-                      className={`text-xs font-bold uppercase tracking-wider rounded-lg px-2 py-1 ${statusColors[trip.status] || ""}`}
+                      className={`text-xs font-bold uppercase tracking-wider rounded-lg px-2 py-1 ${statusMeta.className}`}
                     >
-                      {statusLabels[trip.status] || trip.status}
+                      {statusMeta.label}
                     </Badge>
                   </div>
 
@@ -375,7 +406,7 @@ export default function WorkspaceTripsListPage() {
                     <div className="flex items-center gap-2">
                       <Users className="size-3.5 text-muted-foreground shrink-0" />
                       <span className="font-medium text-foreground truncate">{trip.client_name}</span>
-                      <span className="text-xs text-muted-foreground">({paxTotal} pax)</span>
+                      <span className="text-xs text-muted-foreground">({paxTotal} pax previstos)</span>
                     </div>
 
                     {(trip.travel_start_date || trip.travel_end_date) && (

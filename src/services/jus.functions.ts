@@ -50,8 +50,8 @@ async function requireJusIdentity() {
 
 function buildJusOwnerFilter(identity: { id: string; store_id?: string | null }): string {
   return identity.store_id
-    ? `profile_id.eq.${identity.id},store_id.eq.${identity.store_id}`
-    : `profile_id.eq.${identity.id}`;
+    ? `store_id.eq.${identity.store_id},and(store_id.is.null,profile_id.eq.${identity.id})`
+    : `and(store_id.is.null,profile_id.eq.${identity.id})`;
 }
 
 // ============================================================
@@ -388,9 +388,9 @@ export const listLawsuitMonitors = createServerFn({ method: "GET" }).handler(asy
  .order("created_at", { ascending: false });
 
  if (identity.store_id) {
- query = query.or(`profile_id.eq.${identity.id},store_id.eq.${identity.store_id}`);
+ query = query.or(`store_id.eq.${identity.store_id},and(store_id.is.null,profile_id.eq.${identity.id})`);
  } else {
- query = query.eq("profile_id", identity.id);
+ query = query.is("store_id", null).eq("profile_id", identity.id);
  }
 
  const { data: monitors, error } = await query;
@@ -578,9 +578,9 @@ export const listLawsuitDeadlines = createServerFn({ method: "GET" })
  .order("due_date", { ascending: true });
 
  if (identity.store_id) {
- query = query.or(`profile_id.eq.${identity.id},store_id.eq.${identity.store_id}`);
+ query = query.or(`store_id.eq.${identity.store_id},and(store_id.is.null,profile_id.eq.${identity.id})`);
  } else {
- query = query.eq("profile_id", identity.id);
+ query = query.is("store_id", null).eq("profile_id", identity.id);
  }
 
  if (data?.status && data.status !== "all") {
@@ -712,9 +712,9 @@ export const getLawsuitDeadlinesDigest = createServerFn({ method: "GET" }).handl
  let query = supabase.from("lawsuit_deadlines").select("id, due_date, priority, status");
 
  if (identity.store_id) {
- query = query.or(`profile_id.eq.${identity.id},store_id.eq.${identity.store_id}`);
+ query = query.or(`store_id.eq.${identity.store_id},and(store_id.is.null,profile_id.eq.${identity.id})`);
  } else {
- query = query.eq("profile_id", identity.id);
+ query = query.is("store_id", null).eq("profile_id", identity.id);
  }
 
  const { data: deadlines, error } = await query;

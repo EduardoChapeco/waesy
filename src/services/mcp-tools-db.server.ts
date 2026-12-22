@@ -1005,13 +1005,36 @@ export const MCP_WORKSPACE_ANALYTICS_HANDLERS: Record<string, McpHandlerFn> = {
             description: args.description?.trim() || null,
             priority: args.priority || "medium",
             status: args.status || "todo",
+            kanban_column_id: args.status || "todo",
+            project_id: args.projectId || null,
+            label_ids: Array.isArray(args.labelIds) ? args.labelIds : [],
+            watcher_ids: Array.isArray(args.watcherIds) ? args.watcherIds : [],
+            start_date: args.startDateIso || null,
             due_date: args.dueDateIso || null,
+            card_cover: args.cardCover || null,
+            location: args.location || null,
             is_my_day: Boolean(args.isMyDay),
+            inbox_status: "board",
+            source_channel: "ai",
           })
-          .select("id, task_code, title, priority, status, due_date, created_at")
+          .select("id, task_code, title, priority, status, project_id, label_ids, start_date, due_date, card_cover, location, created_at")
           .single();
 
         if (error) throw new Error(error.message);
+
+        if (data?.id && Array.isArray(args.checklists) && args.checklists.length > 0) {
+          await ctx.supabase.from("workspace_task_checklists").insert(
+            args.checklists.map((item: any, idx: number) => ({
+              task_id: data.id,
+              store_id: args.storeId,
+              group_name: String(item.groupName || "Checklist").trim().slice(0, 80),
+              title: String(item.title || "").trim().slice(0, 200),
+              is_completed: false,
+              sort_order: idx,
+            })),
+          );
+        }
+
         return { success: true, task: data };
       }
 
@@ -1021,12 +1044,13 @@ export const MCP_WORKSPACE_ANALYTICS_HANDLERS: Record<string, McpHandlerFn> = {
           .from("workspace_tasks")
           .update({
             status: args.status,
+            kanban_column_id: args.status,
             completed_at: args.status === "done" ? new Date().toISOString() : null,
             updated_at: new Date().toISOString(),
           })
           .eq("id", args.taskId)
           .eq("store_id", args.storeId)
-          .select("id, task_code, title, status, priority")
+          .select("id, task_code, title, status, priority, project_id")
           .maybeSingle();
 
         if (error) throw new Error(error.message);
@@ -1037,7 +1061,7 @@ export const MCP_WORKSPACE_ANALYTICS_HANDLERS: Record<string, McpHandlerFn> = {
       const limit = clampLimit(args.limit, 30, 100);
       let query = ctx.supabase
         .from("workspace_tasks")
-        .select("id, task_code, title, status, priority, due_date, is_my_day, context_type, assigned_to_profile_id, created_at")
+        .select("id, task_code, title, status, priority, project_id, label_ids, start_date, due_date, is_my_day, context_type, assigned_to_profile_id, inbox_status, source_channel, created_at")
         .eq("store_id", args.storeId)
         .neq("status", "archived")
         .order("due_date", { ascending: true, nullsFirst: false })
@@ -1046,6 +1070,8 @@ export const MCP_WORKSPACE_ANALYTICS_HANDLERS: Record<string, McpHandlerFn> = {
       if (args.status) query = query.eq("status", args.status);
       if (args.priority) query = query.eq("priority", args.priority);
       if (args.isMyDay) query = query.eq("is_my_day", true);
+      if (args.projectId) query = query.eq("project_id", args.projectId);
+      if (args.labelId) query = query.contains("label_ids", [args.labelId]);
 
       const { data, error } = await query;
       if (error) throw new Error(error.message);
@@ -1059,10 +1085,243 @@ export const MCP_WORKSPACE_ANALYTICS_HANDLERS: Record<string, McpHandlerFn> = {
           title: t.title,
           status: t.status,
           priority: t.priority,
+          projectId: t.project_id || null,
+          labelIds: Array.isArray(t.label_ids) ? t.label_ids : [],
+          startDate: t.start_date || null,
           dueDate: t.due_date,
           isMyDay: Boolean(t.is_my_day),
+          inboxStatus: t.inbox_status || "board",
+          sourceChannel: t.source_channel || "manual",
           contextType: t.context_type,
         })),
+      };
+    },
+  workspace_projects_manage: async (ctx, args) => {
+      if (args.action === "create") {
+        if (!args.name?.trim()) throw new Error("Nome do projeto obrigatório.");
+        const { data, error } = await ctx.supabase
+          .from("workspace_projects")
+          .insert({
+            store_id: args.storeId,
+            name: args.name.trim(),
+            description: args.description?.trim() || null,
+            color_token: args.colorToken || "primary",
+            status: args.status || "active",
+            start_date: args.startDateIso || null,
+            due_date: args.dueDateIso || null,
+            member_ids: Array.isArray(args.memberIds) ? args.memberIds : [],
+            linked_travel_project_id: args.linkedTravelProjectId || null,
+            linked_copilot_project_id: args.linkedCopilotProjectId || null,
+            linked_studio_project_id: args.linkedStudioProjectId || null,
+            owner_profile_id: ctx.identity?.id || null,
+          })
+          .select("id, store_id, name, description, color_token, status, start_date, due_date, member_ids, linked_travel_project_id, linked_copilot_project_id, linked_studio_project_id, created_at")
+          .single();
+        if (error) throw new Error(error.message);
+        return { success: true, project: data };
+      }
+
+      if (args.action === "update" || args.action === "archive") {
+        if (!args.projectId) throw new Error("projectId obrigatório para atualizar projeto.");
+        const patch: Record<string, any> = { updated_at: new Date().toISOString() };
+        if (args.action === "archive") {
+          patch.status = "archived";
+        } else {
+          if (args.name !== undefined) patch.name = args.name.trim();
+          if (args.description !== undefined) patch.description = args.description?.trim() || null;
+          if (args.colorToken !== undefined) patch.color_token = args.colorToken;
+          if (args.status !== undefined) patch.status = args.status;
+          if (args.startDateIso !== undefined) patch.start_date = args.startDateIso;
+          if (args.dueDateIso !== undefined) patch.due_date = args.dueDateIso;
+          if (args.memberIds !== undefined) patch.member_ids = args.memberIds;
+          if (args.linkedTravelProjectId !== undefined) patch.linked_travel_project_id = args.linkedTravelProjectId;
+          if (args.linkedCopilotProjectId !== undefined) patch.linked_copilot_project_id = args.linkedCopilotProjectId;
+          if (args.linkedStudioProjectId !== undefined) patch.linked_studio_project_id = args.linkedStudioProjectId;
+        }
+        const { data, error } = await ctx.supabase
+          .from("workspace_projects")
+          .update(patch)
+          .eq("id", args.projectId)
+          .eq("store_id", args.storeId)
+          .select("id, name, status, color_token, start_date, due_date, updated_at")
+          .maybeSingle();
+        if (error) throw new Error(error.message);
+        if (!data) throw new Error(`Projeto "${args.projectId}" não pertence à loja ${args.storeId}.`);
+        return { success: true, project: data };
+      }
+
+      const limit = clampLimit(args.limit, 50, 100);
+      const { data, error } = await ctx.supabase
+        .from("workspace_projects")
+        .select("id, name, description, color_token, status, start_date, due_date, member_ids, created_at, updated_at")
+        .eq("store_id", args.storeId)
+        .neq("status", "archived")
+        .order("updated_at", { ascending: false })
+        .limit(limit);
+      if (error) throw new Error(error.message);
+      return {
+        storeId: args.storeId,
+        count: (data || []).length,
+        projects: data || [],
+      };
+    },
+  workspace_inbox_triage: async (ctx, args) => {
+      if (args.action === "dismiss") {
+        if (!args.sourceChannel || !args.sourceId) {
+          throw new Error("sourceChannel e sourceId obrigatórios para dispensar item do Inbox.");
+        }
+        if (args.sourceChannel === "manual") {
+          await ctx.supabase
+            .from("workspace_tasks")
+            .update({ status: "archived", inbox_status: "dismissed", updated_at: new Date().toISOString() })
+            .eq("id", args.sourceId)
+            .eq("store_id", args.storeId);
+        } else {
+          const kind = args.sourceChannel === "email" ? "email" : "form";
+          await ctx.supabase.from("workspace_inbox_dismissals").upsert(
+            {
+              store_id: args.storeId,
+              kind,
+              source_id: args.sourceId,
+              dismissed_by: ctx.identity?.id || null,
+            },
+            { onConflict: "store_id,kind,source_id" },
+          );
+        }
+        return { success: true, dismissed: true, sourceChannel: args.sourceChannel, sourceId: args.sourceId };
+      }
+
+      if (args.action === "convert_to_task") {
+        if (!args.sourceChannel || !args.sourceId) {
+          throw new Error("sourceChannel e sourceId obrigatórios para converter item do Inbox.");
+        }
+        const stageKey = args.targetStageKey || "todo";
+        if (args.sourceChannel === "manual") {
+          const { data, error } = await ctx.supabase
+            .from("workspace_tasks")
+            .update({
+              inbox_status: "board",
+              kanban_column_id: stageKey,
+              ...(args.projectId !== undefined ? { project_id: args.projectId } : {}),
+              ...(args.dueDateIso !== undefined ? { due_date: args.dueDateIso } : {}),
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", args.sourceId)
+            .eq("store_id", args.storeId)
+            .select("id, task_code, title, status, kanban_column_id, project_id")
+            .maybeSingle();
+          if (error) throw new Error(error.message);
+          if (!data) throw new Error(`Captura "${args.sourceId}" não pertence à loja ${args.storeId}.`);
+          return { success: true, task: data };
+        }
+        if (args.sourceChannel === "email") {
+          const { data: thread } = await ctx.supabase
+            .from("corporate_email_threads")
+            .select("id, subject, snippet, from_name, from_email, customer_id, ticket_id, task_id")
+            .eq("id", args.sourceId)
+            .eq("store_id", args.storeId)
+            .maybeSingle();
+          if (!thread) throw new Error(`Thread de e-mail "${args.sourceId}" não encontrada na loja.`);
+          if (thread.task_id) {
+            return { success: true, alreadyExisted: true, taskId: thread.task_id };
+          }
+          const code = `TSK-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+          const { data: task, error } = await ctx.supabase
+            .from("workspace_tasks")
+            .insert({
+              store_id: args.storeId,
+              created_by_profile_id: ctx.identity?.id || null,
+              task_code: code,
+              title: (thread.subject || "Demanda via E-mail").slice(0, 200),
+              description: thread.snippet || null,
+              status: "todo",
+              kanban_column_id: stageKey,
+              priority: "medium",
+              project_id: args.projectId || null,
+              due_date: args.dueDateIso || null,
+              inbox_status: "board",
+              source_channel: "email",
+              source_email_thread_id: thread.id,
+              linked_customer_id: thread.customer_id || null,
+              linked_ticket_id: thread.ticket_id || null,
+            })
+            .select("id, task_code, title, status, project_id")
+            .single();
+          if (error) throw new Error(error.message);
+          await ctx.supabase
+            .from("corporate_email_threads")
+            .update({ task_id: task.id })
+            .eq("id", thread.id)
+            .eq("store_id", args.storeId);
+          return { success: true, task };
+        }
+        const { data: sub } = await ctx.supabase
+          .from("lead_form_submissions")
+          .select("id, contact_name, contact_email, contact_phone, raw_answers")
+          .eq("id", args.sourceId)
+          .eq("store_id", args.storeId)
+          .maybeSingle();
+        if (!sub) throw new Error(`Submissão de formulário "${args.sourceId}" não encontrada na loja.`);
+        const code = `TSK-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+        const { data: task, error } = await ctx.supabase
+          .from("workspace_tasks")
+          .insert({
+            store_id: args.storeId,
+            created_by_profile_id: ctx.identity?.id || null,
+            task_code: code,
+            title: `Formulário: ${sub.contact_name || "Lead"}`.slice(0, 200),
+            description: `Contato: ${sub.contact_name || ""} | Tel: ${sub.contact_phone || ""} | E-mail: ${sub.contact_email || ""}`,
+            status: "todo",
+            kanban_column_id: stageKey,
+            priority: "medium",
+            project_id: args.projectId || null,
+            due_date: args.dueDateIso || null,
+            inbox_status: "board",
+            source_channel: "form",
+            source_form_submission_id: sub.id,
+          })
+          .select("id, task_code, title, status, project_id")
+          .single();
+        if (error) throw new Error(error.message);
+        return { success: true, task };
+      }
+
+      const limit = clampLimit(args.limit, 25, 50);
+      const [{ data: inboxTasks }, { data: emails }, { data: forms }, { data: dismissals }] = await Promise.all([
+        ctx.supabase
+          .from("workspace_tasks")
+          .select("id, task_code, title, source_channel, created_at")
+          .eq("store_id", args.storeId)
+          .eq("inbox_status", "inbox")
+          .neq("status", "archived")
+          .limit(limit),
+        ctx.supabase
+          .from("corporate_email_threads")
+          .select("id, subject, from_name, from_email, last_message_at")
+          .eq("store_id", args.storeId)
+          .eq("folder", "inbox")
+          .is("task_id", null)
+          .order("last_message_at", { ascending: false })
+          .limit(limit),
+        ctx.supabase
+          .from("lead_form_submissions")
+          .select("id, contact_name, contact_phone, created_at")
+          .eq("store_id", args.storeId)
+          .order("created_at", { ascending: false })
+          .limit(limit),
+        ctx.supabase
+          .from("workspace_inbox_dismissals")
+          .select("kind, source_id")
+          .eq("store_id", args.storeId),
+      ]);
+      const dismissedSet = new Set(
+        ((dismissals as any[]) || []).map((d) => `${d.kind}:${d.source_id}`),
+      );
+      return {
+        storeId: args.storeId,
+        captures: inboxTasks || [],
+        emails: ((emails as any[]) || []).filter((e) => !dismissedSet.has(`email:${e.id}`)),
+        forms: ((forms as any[]) || []).filter((f) => !dismissedSet.has(`form:${f.id}`)),
       };
     },
   email_list_corporate_inbox: async (ctx, args) => {
@@ -1272,6 +1531,7 @@ export const MCP_WORKSPACE_ANALYTICS_HANDLERS: Record<string, McpHandlerFn> = {
         { data: tickets },
         { data: orders },
         { data: tasks },
+        { data: projects },
         { data: emails },
       ] = await Promise.all([
         ctx.supabase
@@ -1303,10 +1563,17 @@ export const MCP_WORKSPACE_ANALYTICS_HANDLERS: Record<string, McpHandlerFn> = {
           .limit(350),
         ctx.supabase
           .from("workspace_tasks")
-          .select("id, status, priority, due_date")
+          .select("id, status, priority, due_date, inbox_status")
           .eq("store_id", args.storeId)
           .neq("status", "archived")
           .limit(200),
+        ctx.supabase
+          .from("workspace_projects")
+          .select("id, status")
+          .eq("store_id", args.storeId)
+          .neq("status", "archived")
+          .limit(100)
+          .then((r: any) => r, () => ({ data: [] })),
         ctx.supabase
           .from("corporate_email_threads")
           .select("id, is_read, ai_category")
@@ -1341,6 +1608,19 @@ export const MCP_WORKSPACE_ANALYTICS_HANDLERS: Record<string, McpHandlerFn> = {
       const openTasks = ((tasks as any[]) || []).filter((tk) => tk.status !== "done");
       const unreadEmails = ((emails as any[]) || []).filter((em) => !em.is_read).length;
 
+      const { data: storeUnitsRows } = await ctx.supabase
+        .from("store_locations")
+        .select("id, label, city, state, is_primary, is_active, operational_status, auto_accept_orders")
+        .eq("store_id", args.storeId)
+        .eq("is_active", true)
+        .order("is_primary", { ascending: false })
+        .limit(25)
+        .then((r: any) => r, () => ({ data: [] }));
+      const activeUnits = (storeUnitsRows || []) as any[];
+      const onlineUnitsCount = activeUnits.filter(
+        (u) => (u.operational_status || "open") === "open",
+      ).length;
+
       return {
         storeId: args.storeId,
         storeName: storeRow?.name || "Loja",
@@ -1349,6 +1629,18 @@ export const MCP_WORKSPACE_ANALYTICS_HANDLERS: Record<string, McpHandlerFn> = {
           label: nicheSpec.label,
           customerLabel: nicheSpec.dynamicFields?.clientStepLabel || "Cliente",
           orderLabel: nicheSpec.capabilities?.defaultOrderFlow || "order",
+        },
+        multiStore: {
+          totalUnits: activeUnits.length,
+          onlineUnits: onlineUnitsCount,
+          units: activeUnits.map((u) => ({
+            id: u.id,
+            label: u.label,
+            city: u.city,
+            state: u.state,
+            status: u.operational_status || "open",
+            autoAcceptOrders: Boolean(u.auto_accept_orders),
+          })),
         },
         pulse: {
           attendance: {
@@ -1372,6 +1664,8 @@ export const MCP_WORKSPACE_ANALYTICS_HANDLERS: Record<string, McpHandlerFn> = {
           tasks: {
             openTasksCount: openTasks.length,
             urgentTasksCount: openTasks.filter((t) => t.priority === "urgent" || t.priority === "high").length,
+            inboxPendingCount: ((tasks as any[]) || []).filter((t) => t.inbox_status === "inbox").length,
+            activeProjectsCount: ((projects as any[]) || []).filter((p) => p.status === "active").length,
           },
           corporateEmail: {
             unreadInboxCount: unreadEmails,
@@ -1423,16 +1717,144 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
       const { data, error } = await query;
       if (error) throw new Error(error.message);
 
+      let overrideMap = new Map<string, { is_available: boolean; price_override_cents: number | null }>();
+      if (args.locationId && data && data.length > 0) {
+        const { data: overrides } = await ctx.supabase
+          .from("location_product_overrides")
+          .select("product_id, is_available, price_override_cents")
+          .eq("location_id", args.locationId)
+          .in("product_id", data.map((p: any) => p.id))
+          .is("variant_id", null)
+          .then((r: any) => r, () => ({ data: [] }));
+        overrideMap = new Map(
+          ((overrides || []) as any[]).map((o) => [o.product_id, o]),
+        );
+      }
+
+      const filtered = (data || []).filter((p: any) => {
+        const ov = overrideMap.get(p.id);
+        return !ov || ov.is_available !== false;
+      });
+
       return {
-        total: data?.length || 0,
-        results: (data || []).map((p: any) => ({
-          id: p.id,
-          title: p.title,
-          slug: p.slug,
-          priceBrl: (p.price_cents || 0) / 100,
-          storeId: p.store_id,
-          thumbnailUrl: p.media?.[0]?.url || null,
-        })),
+        total: filtered.length,
+        locationId: args.locationId || null,
+        results: filtered.map((p: any) => {
+          const ov = overrideMap.get(p.id);
+          const effectiveCents = ov?.price_override_cents ?? p.price_cents ?? 0;
+          return {
+            id: p.id,
+            title: p.title,
+            slug: p.slug,
+            priceBrl: effectiveCents / 100,
+            storeId: p.store_id,
+            thumbnailUrl: p.media?.[0]?.url || null,
+          };
+        }),
+      };
+    },
+  list_store_units_and_availability: async (ctx, args) => {
+      const targetStoreId = String(args.storeId || "").trim();
+      if (!targetStoreId) throw new Error("storeId obrigatório para consultar unidades.");
+
+      const { data: units, error } = await ctx.supabase
+        .from("store_locations")
+        .select("id, label, slug, city, state, address, whatsapp_phone, operational_status, working_hours, accepts_delivery, accepts_pickup, min_order_cents, auto_accept_orders")
+        .eq("store_id", targetStoreId)
+        .eq("is_active", true)
+        .order("is_primary", { ascending: false })
+        .limit(50);
+
+      if (error) throw new Error(error.message);
+      return {
+        storeId: targetStoreId,
+        totalUnits: (units || []).length,
+        units: units || [],
+      };
+    },
+  orders_extend_prep_sla: async (ctx, args) => {
+      const storeId = String(args.storeId || "").trim();
+      const orderId = String(args.orderId || "").trim();
+      const extraMinutes = Math.min(120, Math.max(5, Number(args.extraMinutes) || 10));
+      const { data: order, error: fetchErr } = await ctx.supabase
+        .from("orders")
+        .select("id, status, prep_time_sla_minutes, delivery_time_sla_minutes")
+        .eq("id", orderId)
+        .eq("store_id", storeId)
+        .single();
+      if (fetchErr || !order) throw new Error("Pedido não encontrado para extensão de SLA.");
+
+      const nextPrep = Number(order.prep_time_sla_minutes || 20) + extraMinutes;
+      const nextDelivery = Number(order.delivery_time_sla_minutes || 45) + extraMinutes;
+      const { error: updErr } = await ctx.supabase
+        .from("orders")
+        .update({
+          prep_time_sla_minutes: nextPrep,
+          delivery_time_sla_minutes: nextDelivery,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", orderId)
+        .eq("store_id", storeId);
+      if (updErr) throw new Error(updErr.message);
+
+      await ctx.supabase
+        .from("order_events")
+        .insert({
+          order_id: orderId,
+          store_id: storeId,
+          actor_id: ctx.identity?.id || null,
+          actor_type: "ai_agent",
+          event_type: "prep_time_extended",
+          from_status: order.status,
+          to_status: order.status,
+          note: args.reason || `SLA estendido em +${extraMinutes} min via Copilot MCP`,
+          metadata: { extra_minutes: extraMinutes, new_prep_time_sla_minutes: nextPrep },
+        })
+        .then(() => {}, () => {});
+
+      return { success: true, orderId, prepTimeSlaMinutes: nextPrep, deliveryTimeSlaMinutes: nextDelivery };
+    },
+  franchise_get_network_health: async (ctx, args) => {
+      const storeId = String(args.storeId || "").trim();
+      const periodDays = Math.min(365, Math.max(1, Number(args.periodDays) || 30));
+      const { data: storeRow } = await ctx.supabase
+        .from("stores")
+        .select("id, organization_id")
+        .eq("id", storeId)
+        .maybeSingle();
+      if (!storeRow?.organization_id) {
+        return { hasFranchiseNetwork: false, units: [] };
+      }
+      const { data: network } = await ctx.supabase
+        .from("franchise_networks")
+        .select("id, name, slug, catalog_governance_mode, default_royalty_pct, default_marketing_fund_pct")
+        .eq("organization_id", storeRow.organization_id)
+        .eq("is_active", true)
+        .maybeSingle();
+      if (!network) {
+        return { hasFranchiseNetwork: false, units: [] };
+      }
+      const toDate = new Date();
+      const fromDate = new Date(toDate.getTime() - periodDays * 24 * 60 * 60 * 1000);
+      const [{ data: overviewRows }, { data: healthRows }] = await Promise.all([
+        ctx.supabase.rpc("get_franchise_network_overview", {
+          p_network_id: network.id,
+          p_from: fromDate.toISOString(),
+          p_to: toDate.toISOString(),
+        }),
+        ctx.supabase
+          .rpc("list_franchise_units_health", {
+            p_network_id: network.id,
+            p_from: fromDate.toISOString(),
+            p_to: toDate.toISOString(),
+          })
+          .then((r: any) => r, () => ({ data: [] })),
+      ]);
+      return {
+        hasFranchiseNetwork: true,
+        network,
+        overview: Array.isArray(overviewRows) ? overviewRows[0] || null : overviewRows || null,
+        unitsHealth: Array.isArray(healthRows) ? healthRows : [],
       };
     },
   query_master_catalog: async (ctx, args) => {
@@ -1803,7 +2225,8 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
       );
 
       const candidateSlots: string[] = [];
-      if (dayAvailabilities.length > 0) {
+      const availabilityConfigured = dayAvailabilities.length > 0;
+      if (availabilityConfigured) {
         const slotSet = new Set<string>();
         for (const av of dayAvailabilities) {
           const [sh, sm] = String(av.start_time || "08:00").split(":").map(Number);
@@ -1818,8 +2241,6 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
           }
         }
         candidateSlots.push(...Array.from(slotSet).sort());
-      } else {
-        candidateSlots.push("08:00", "09:00", "10:00", "11:00", "13:30", "14:30", "15:30", "16:30", "17:30");
       }
 
       const occupiedHours = new Set(
@@ -1834,6 +2255,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
         storeId: args.storeId,
         date: args.date,
         serviceTitle: service?.title || null,
+        availabilityConfigured,
         availableSlots,
         bookedCount: occupiedHours.size,
         timezone: "America/Sao_Paulo",
@@ -1928,7 +2350,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
     };
   },
   tourism_prepare_traveler_pack_art: async (ctx, args) => {
-    const { buildSanitizedTravelShareArt } = await import("@/lib/tourism/traveler-pack-and-trello");
+    const { buildSanitizedTravelShareArt } = await import("@/lib/tourism/traveler-pack-and-kanban");
     const [{ data: trip, error: tripErr }, { data: confirmations }] = await Promise.all([
       ctx.supabase
         .from("tourism_trips")
@@ -1961,7 +2383,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
     };
   },
   tourism_project_trello_boarding_card: async (ctx, args) => {
-    const { buildTrelloBoardingProjection } = await import("@/lib/tourism/traveler-pack-and-trello");
+    const { buildTrelloBoardingProjection } = await import("@/lib/tourism/traveler-pack-and-kanban");
     const [{ data: trip, error: tripErr }, { data: openConflicts }] = await Promise.all([
       ctx.supabase
         .from("tourism_trips")
@@ -2380,6 +2802,16 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
       if (error) throw new Error(error.message);
       if (!data) throw new Error(`Chamado RMA "${args.rmaId}" não encontrado.`);
 
+      const { data: rmaItems } = await ctx.supabase
+        .from("rma_items")
+        .select("photos_jsonb")
+        .eq("rma_id", data.id);
+
+      const photosCount = ((rmaItems as any[]) || []).reduce((acc, item) => {
+        const list = Array.isArray(item?.photos_jsonb) ? item.photos_jsonb : [];
+        return acc + list.length;
+      }, 0);
+
       return {
         rmaId: data.id,
         orderId: data.order_id,
@@ -2387,7 +2819,7 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
         reason: data.notes || null,
         status: data.status,
         refundMethod: data.resolution || null,
-        photosCount: 0,
+        photosCount,
         hasForensics: false,
         forensics: null,
         createdAt: data.created_at,

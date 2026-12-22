@@ -35,6 +35,32 @@ export function normalizeCanonicalKey(raw: string | null | undefined): string {
     .trim();
 }
 
+function isSafeExternalHttpsMediaUrl(rawUrl: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "::1" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^169\.254\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export async function mirrorExternalImageToStorage(
   supabase: any,
   imageUrl: string | null | undefined,
@@ -42,40 +68,75 @@ export async function mirrorExternalImageToStorage(
 ): Promise<string | null> {
   if (!imageUrl || typeof imageUrl !== "string") return null;
   const trimmed = imageUrl.trim();
-  if (!trimmed.startsWith("http")) return trimmed || null;
+  if (!trimmed) return null;
+  if (!isSafeExternalHttpsMediaUrl(trimmed)) return null;
   // Evita re-upload se já estiver no Supabase Storage do projeto
   if (trimmed.includes(".supabase.co/storage/")) return trimmed;
 
+  const MAX_BYTES = 8 * 1024 * 1024;
   try {
     const res = await fetch(trimmed, {
       headers: { "User-Agent": "WaesyMediaMirror/1.0" },
+      redirect: "manual",
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return trimmed;
+    if (res.status >= 300 && res.status < 400) return null;
+    if (!res.ok) return null;
 
-    const contentType = res.headers.get("content-type") || "image/jpeg";
-    if (!contentType.startsWith("image/")) return trimmed;
+    const contentType = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    if (!contentType.startsWith("image/") || contentType === "image/svg+xml") return null;
 
-    const arrayBuf = await res.arrayBuffer();
-    if (arrayBuf.byteLength === 0 || arrayBuf.byteLength > 8 * 1024 * 1024) return trimmed;
+    const declaredLength = Number(res.headers.get("content-length") || 0);
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_BYTES) return null;
 
-    const ext = contentType.includes("png")
-      ? "png"
-      : contentType.includes("webp")
-        ? "webp"
-        : "jpg";
-    const fileName = `${folderPrefix}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+    // Leitura incremental com teto de bytes antes de acumular na memória
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    if (res.body && typeof res.body.getReader === "function") {
+      const reader = res.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_BYTES) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+    } else {
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.byteLength > MAX_BYTES) return null;
+      chunks.push(buf);
+      totalBytes = buf.byteLength;
+    }
+    if (totalBytes === 0) return null;
+
+    const merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+
+    const digest = await crypto.subtle.digest("SHA-256", merged);
+    const contentHash = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0"))
+      .join("")
+      .slice(0, 24);
+    const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
+    const fileName = `${folderPrefix}/${contentHash}.${ext}`;
 
     const { error: uploadErr } = await supabase.storage
       .from("cms-media")
-      .upload(fileName, arrayBuf, { contentType, upsert: false });
+      .upload(fileName, merged, { contentType, upsert: true });
 
-    if (uploadErr) return trimmed;
+    if (uploadErr) return null;
 
     const { data: pub } = supabase.storage.from("cms-media").getPublicUrl(fileName);
-    return pub?.publicUrl || trimmed;
+    return pub?.publicUrl || null;
   } catch {
-    return trimmed;
+    return null;
   }
 }
 
@@ -407,7 +468,7 @@ export async function upsertCanonicalHotelAndRooms(
         policies: params.policies || {},
         structure: params.structure || {},
         amenities: params.amenities || [],
-        verified_by_master: true,
+        verified_by_master: false,
         created_by_profile_id: params.profileId || null,
         last_enriched_at: new Date().toISOString(),
       })

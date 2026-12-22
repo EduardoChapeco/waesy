@@ -71,6 +71,7 @@ import {
   HeartPulse,
   BookOpen,
   Image as ImageIcon,
+  Palette,
 } from "lucide-react";
 import { sanitizeLeadCustomFieldsForProposal } from "@/lib/tourism/proposal-custom-fields";
 import {
@@ -169,6 +170,13 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { KanbanCardIconBadge, TaskCardCoverPicker } from "@/components/tasks/task-card-cover-picker";
+import {
+  normalizeTaskCardCover,
+  resolveCardColorPreset,
+  type TaskCardCover,
+} from "@/lib/tasks/card-appearance";
 import { Customer360PrintableDossier } from "@/components/dossier/customer-360-printable-dossier";
 import { Customer360EditableCard } from "@/components/dossier/customer-360-editable-card";
 import { QuickCustomerProfileModal } from "@/components/crm/QuickCustomerProfileModal";
@@ -606,7 +614,7 @@ export function TourismPipeCardDossier({
 
     const resolvedInst = resolveMaxInstallmentsFromOptions(
       optionsList,
-      Number(pricing.max_installments || prop.max_installments || prop.installments_card || 10),
+      Number(pricing.max_installments || prop.max_installments || prop.installments_card || 1),
     );
 
     const explicitInstallments = Number(
@@ -618,9 +626,9 @@ export function TourismPipeCardDossier({
       pricing.max_installments ||
       prop.max_installments ||
       prop.installments_card ||
-      10,
+      1,
     );
-    const safeInstallments = clampInstallments(explicitInstallments, 10);
+    const safeInstallments = clampInstallments(explicitInstallments, 1);
 
     // Resolução de Entrada / Sinal configurado na proposta
     let downPaymentCents = Number(
@@ -1900,11 +1908,59 @@ export function TourismPipeCardDossier({
       formData.estimated_value_cents ??
       0
     );
+    const formatInstallmentOption = (opt: any): string => {
+      if (typeof opt === "string") return opt.trim();
+      if (!opt || typeof opt !== "object") return "";
+      if (typeof opt.label === "string" && opt.label.trim()) return opt.label.trim();
+      if (typeof opt.description === "string" && opt.description.trim()) return opt.description.trim();
+      if (typeof opt.text === "string" && opt.text.trim()) return opt.text.trim();
+      const count = Number(opt.installments_count ?? opt.installments ?? opt.count ?? 0);
+      const valCents = Number(opt.installment_value_cents ?? opt.value_cents ?? 0);
+      const methodRaw = String(opt.method || "").toLowerCase();
+      const methodLabel =
+        methodRaw === "pix"
+          ? "PIX"
+          : methodRaw === "credit_card" || methodRaw === "cartao"
+            ? "Cartão"
+            : methodRaw === "boleto" || methodRaw === "operator_boleto"
+              ? "Boleto"
+              : methodRaw
+                ? methodRaw.replace(/_/g, " ")
+                : "";
+      if (count > 1 && valCents > 0) {
+        return `${count}x de ${formatMoney(valCents)}${methodLabel ? ` (${methodLabel})` : ""}`;
+      }
+      if (valCents > 0) {
+        return `${methodLabel ? `${methodLabel}: ` : ""}${formatMoney(valCents)}`;
+      }
+      if (count > 1 && methodLabel) {
+        return `${count}x no ${methodLabel}`;
+      }
+      return methodLabel;
+    };
+
+    const rawTerms =
+      typeof pricing.payment_terms === "string" &&
+      pricing.payment_terms.trim() &&
+      !pricing.payment_terms.includes("[object Object]")
+        ? pricing.payment_terms.trim()
+        : Array.isArray(pricing.installments_options) && pricing.installments_options.length > 0
+          ? pricing.installments_options
+              .map(formatInstallmentOption)
+              .filter(Boolean)
+              .join(" | ")
+          : "";
     const terms =
-      pricing.payment_terms ||
-      (Array.isArray(pricing.installments_options) && pricing.installments_options.length > 0
-        ? pricing.installments_options.join(" | ")
-        : prop.conditions?.payment_terms || paymentPlan.notes || "20% de entrada via PIX + 10x no cartão");
+      rawTerms ||
+      (typeof prop.conditions?.payment_terms === "string" &&
+      !prop.conditions.payment_terms.includes("[object Object]")
+        ? prop.conditions.payment_terms
+        : "") ||
+      (typeof paymentPlan.notes === "string" &&
+      !paymentPlan.notes.includes("[object Object]")
+        ? paymentPlan.notes
+        : "") ||
+      "20% de entrada via PIX + 10x no cartão";
 
     setContractFormTitle(`Contrato de Intermediação Turística - ${prop.title || dest} - ${formData.name || "Cliente"}`);
     setContractFormSummary(
@@ -2612,7 +2668,7 @@ export function TourismPipeCardDossier({
           hotel_cents: hotelSum > 0 ? hotelSum : nextPaymentPlan.hotel_cents,
           boarding_tax_cents: q.taxes_cents || nextPaymentPlan.boarding_tax_cents || 0,
           commission_cents: q.suggested_commission_cents || nextPaymentPlan.commission_cents || 0,
-          installments_count: q.max_installments || nextPaymentPlan.installments_count || 10,
+          installments_count: q.max_installments || nextPaymentPlan.installments_count || 1,
           notes: q.max_installments ? `Até ${q.max_installments}x de ${formatMoney(q.installment_cents || Math.round((q.gross_price_cents || 0) / q.max_installments))}` : nextPaymentPlan.notes,
         };
         setPaymentPlan(nextPaymentPlan);
@@ -3053,8 +3109,54 @@ export function TourismPipeCardDossier({
     toast.success("Link da ficha de anamnese e acompanhantes copiado!");
   };
 
+  const leadCardCover = useMemo<TaskCardCover | null>(
+    () => normalizeTaskCardCover((lead as any)?.card_cover || lead.custom_fields?.card_cover),
+    [(lead as any)?.card_cover, lead.custom_fields?.card_cover],
+  );
+  const leadCoverPreset = leadCardCover?.colorToken
+    ? resolveCardColorPreset(leadCardCover.colorToken)
+    : null;
+
+  const handleLeadCardCoverChange = async (nextCover: TaskCardCover | null) => {
+    try {
+      await onSaveLead({
+        custom_fields: {
+          ...(lead.custom_fields || {}),
+          card_cover: nextCover,
+        },
+      });
+      toast.success(nextCover ? "Capa do card atualizada" : "Capa do card removida");
+    } catch {
+      toast.error("Não foi possível salvar a capa do card.");
+    }
+  };
+
   return (
     <div className="dossier-container flex flex-col h-full bg-background overflow-hidden text-foreground">
+      {leadCardCover?.kind === "image" && leadCardCover.imageUrl && (
+        <div className="relative w-full aspect-banner-hero max-h-40 bg-muted overflow-hidden border-b border-border/50 shrink-0">
+          <img
+            src={leadCardCover.imageUrl}
+            alt={formData.name || "Capa da oportunidade"}
+            className="w-full h-full object-cover"
+          />
+          {leadCardCover.colorToken && leadCardCover.colorToken !== "none" && leadCoverPreset && (
+            <div className={cn("absolute inset-x-0 bottom-0 h-1.5", leadCoverPreset.headerBarClass)} />
+          )}
+          {(leadCardCover.iconToken || leadCardCover.iconImageUrl) && (
+            <div className="absolute left-4 bottom-3">
+              <KanbanCardIconBadge
+                iconToken={leadCardCover.iconToken}
+                iconImageUrl={leadCardCover.iconImageUrl}
+                label={leadCardCover.iconLabel}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      {leadCardCover?.kind === "color" && leadCoverPreset && leadCardCover.colorToken !== "none" && (
+        <div className={cn("h-2 w-full shrink-0", leadCoverPreset.headerBarClass)} />
+      )}
       {/* ── HEADER SOBERANO DO CARD (PIPEFY STYLE) ── */}
       <SheetHeader className="px-4 sm:px-6 py-3 pr-14 sm:pr-16 border-b border-border/50 shrink-0 space-y-2 bg-background">
         <div className="dossier-header-row">
@@ -3156,6 +3258,27 @@ export function TourismPipeCardDossier({
 
           {/* Cluster de Ações Primárias (Wrap limpo sem colisão em telas comprimidas) */}
           <div className="flex items-center gap-2 flex-wrap min-w-0">
+            {/* Capa e Cor do Card */}
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium gap-1 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Palette className="size-3.5 text-primary" />
+                  <span>{leadCardCover ? "Capa ativa" : "Capa"}</span>
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-72 p-3">
+                <TaskCardCoverPicker
+                  storeId={storeId}
+                  value={leadCardCover}
+                  onChange={(nextCover) => void handleLeadCardCoverChange(nextCover)}
+                />
+              </PopoverContent>
+            </Popover>
+
             {/* WhatsApp Dropdown */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -3165,7 +3288,7 @@ export function TourismPipeCardDossier({
                   disabled={!cleanPhone && !onOpenInternalWhatsAppChat}
                   className="min-h-11 sm:min-h-8 sm:h-8 px-3 rounded-lg text-xs font-medium gap-1 border-border/60 hover:bg-muted cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <MessageSquare className="size-3.5 text-emerald-600" />
+                  <MessageSquare className="size-3.5 text-success" />
                   <span>WhatsApp</span>
                   <ChevronDown className="size-3 text-muted-foreground" />
                 </Button>
@@ -3404,12 +3527,7 @@ export function TourismPipeCardDossier({
           <div
             ref={mainColRef}
             data-mode={activeSection === "form" ? "form" : "scroll"}
-            className={cn(
-              "dossier-main-pane overscroll-contain scrollbar-waesy",
-              activeSection === "form"
-                ? "flex flex-col"
-                : "space-y-6 pb-16"
-            )}
+            className="dossier-main-pane overscroll-contain scrollbar-waesy space-y-6 pb-16"
           >
             {/* ALERTA INTELIGENTE DE INATIVIDADE (STALENESS QUIZ) */}
             {diffDays >= 3 &&
@@ -3476,60 +3594,49 @@ export function TourismPipeCardDossier({
             {(activeSection === "all" || activeSection === "form") && (
               <div
                 id="section-form"
-                className={cn(
-                  "min-w-0",
-                  activeSection === "form"
-                    ? "flex-1 min-h-0 flex flex-col"
-                    : "space-y-6"
-                )}
+                className="min-w-0 space-y-5 pb-6"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/40 shrink-0 mb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/40">
                   <div className="flex items-center gap-2 min-w-0">
                     <FileText className="size-4 text-primary shrink-0" />
-                    <h3 className="font-bold text-xs uppercase tracking-wide text-foreground">
-                      Dados Gerais da Viagem
+                    <h3 className="font-semibold text-sm text-foreground">
+                      Dados da Viagem
                     </h3>
                   </div>
                   <span className="text-xs text-muted-foreground font-mono shrink-0">
-                    Sincronizado com CRM
+                    Sincronizado
                   </span>
                 </div>
 
                 {/* BANNER RÁPIDO: IMPORTAR COTAÇÃO POR OCR */}
-                <div className="flex flex-wrap sm:flex-nowrap items-center justify-between p-3 rounded-xl border border-primary/25 bg-primary/5 gap-3 shrink-0 mb-4">
-                  <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-                    <div className="p-2 rounded-lg bg-primary/10 text-primary shrink-0">
-                      <FileCheck2 className="size-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-foreground leading-snug">
-                        Tem um orçamento em PDF ou print da operadora?
-                      </p>
-                      <p className="text-2xs text-muted-foreground leading-snug line-clamp-2">
-                        O OCR inteligente extrai destino, datas, voos, hotéis, passageiros e valores e preenche este card automaticamente.
-                      </p>
-                    </div>
+                <div className="flex items-center justify-between px-3 py-2 rounded-xl border border-border/60 bg-muted/30 gap-3">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <FileCheck2 className="size-4 text-primary shrink-0" />
+                    <p className="text-xs font-medium text-foreground truncate">
+                      Importar orçamento via PDF ou print
+                    </p>
                   </div>
                   <Button
                     type="button"
+                    variant="outline"
                     onClick={() => setIsQuoteOcrModalOpen(true)}
-                    className="min-h-11 sm:min-h-8 sm:h-8 px-3 text-xs font-semibold shrink-0 bg-primary text-primary-foreground rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 text-xs font-semibold shrink-0 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Upload className="size-3.5 mr-2" />
                     <span>Escanear OCR</span>
                   </Button>
                 </div>
 
-                {/* Grid 1->2 colunas orientado por @container (só divide com >= 860px livres) */}
+                {/* Grid 1->2 colunas orientado por @container com scroll único soberano */}
                 <div
                   data-mode={activeSection === "form" ? "form" : "all"}
-                  className="dossier-form-columns scrollbar-waesy"
+                  className="dossier-form-columns"
                 >
                   {/* Coluna 1: Viagem & Destino */}
                   <div
                     ref={formCol1Ref}
                     data-mode={activeSection === "form" ? "form" : "all"}
-                    className="dossier-form-col overscroll-contain scrollbar-waesy space-y-4"
+                    className="dossier-form-col space-y-4 min-w-0"
                   >
                     <h4 className="font-bold text-xs uppercase tracking-wide text-foreground flex items-center gap-2">
                       <MapPin className="size-4 text-primary" />
@@ -3814,17 +3921,6 @@ export function TourismPipeCardDossier({
                         />
                       </div>
 
-                      {/* Botão de Salvar Alterações na Coluna 1 */}
-                      <div className="flex justify-end pt-2">
-                        <Button
-                          type="button"
-                          disabled={isSaving}
-                          onClick={handleSaveForm}
-                          className="h-11 min-h-11 px-6 text-xs font-bold rounded-lg bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          {isSaving ? "Salvando..." : "Salvar Dados da Viagem"}
-                        </Button>
-                      </div>
                     </div>
                   </div>
 
@@ -3832,7 +3928,7 @@ export function TourismPipeCardDossier({
                   <div
                     ref={formCol2Ref}
                     data-mode={activeSection === "form" ? "form" : "all"}
-                    className="dossier-form-col overscroll-contain scrollbar-waesy"
+                    className="dossier-form-col min-w-0"
                   >
                     <div className="dossier-card-container space-y-5 p-4 sm:p-5 rounded-xl border border-border/40 bg-card/60 flex flex-col">
                     <div className="space-y-4">
@@ -4124,35 +4220,21 @@ export function TourismPipeCardDossier({
                         />
                       </div>
                     </div>
-
-                    {/* Botão de Salvar Alterações na Coluna 2 */}
-                    <div className="flex justify-end pt-4 border-t border-border/40">
-                      <Button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={handleSaveForm}
-                        className="h-11 min-h-11 px-6 text-xs font-bold rounded-lg bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        {isSaving ? "Salvando..." : "Salvar Dados da Viagem"}
-                      </Button>
-                    </div>
                   </div>
                 </div>
               </div>
 
-                {/* Botão de Salvar Alterações para exibição no modo 'all' */}
-                {activeSection === "all" && (
-                  <div className="flex justify-end pt-2">
-                    <Button
-                      type="button"
-                      disabled={isSaving}
-                      onClick={handleSaveForm}
-                      className="h-11 min-h-11 px-6 text-xs font-bold rounded-lg bg-primary text-primary-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {isSaving ? "Salvando..." : "Salvar Dados da Viagem"}
-                    </Button>
-                  </div>
-                )}
+                {/* Ação única de salvar no rodapé do formulário (sem botões duplicados por coluna) */}
+                <div className="flex justify-end pt-4 border-t border-border/40">
+                  <Button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={handleSaveForm}
+                    className="h-11 min-h-11 px-6 text-xs font-semibold rounded-lg bg-primary text-primary-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {isSaving ? "Salvando..." : "Salvar Dados"}
+                  </Button>
+                </div>
               </div>
             )}
 
@@ -4297,7 +4379,7 @@ export function TourismPipeCardDossier({
                         {activeTraveler.customer_linked ? (
                           <Badge variant="secondary" className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 border border-emerald-500/30 bg-emerald-500/10 text-emerald-600">
                             <CheckCircle2 className="size-3.5" />
-                            <span>Cliente Carteira 360°</span>
+                            <span>Ficha do Cliente</span>
                           </Badge>
                         ) : (
                           <Button
@@ -6056,13 +6138,13 @@ export function TourismPipeCardDossier({
                     {(paymentPlanNiche === "turismo"
                       ? [
                           { id: "pix_cash", label: "PIX à Vista (com desconto)" },
-                          { id: "credit_card", label: `Cartão de Crédito (${paymentPlan.installments_count || 10}x)` },
-                          { id: "operator_boleto", label: `Boleto Operadora (${paymentPlan.installments_count || 10}x)` },
-                          { id: "split_deposit", label: `Entrada + Saldo (${paymentPlan.installments_count || 10}x)` },
+                          { id: "credit_card", label: `Cartão de Crédito (${paymentPlan.installments_count || 1}x)` },
+                          { id: "operator_boleto", label: `Boleto Operadora (${paymentPlan.installments_count || 1}x)` },
+                          { id: "split_deposit", label: `Entrada + Saldo (${paymentPlan.installments_count || 1}x)` },
                         ]
                       : [
                           { id: "pix_cash", label: "PIX à Vista" },
-                          { id: "credit_card", label: `Cartão até ${paymentPlan.installments_count || 12}x` },
+                          { id: "credit_card", label: `Cartão até ${paymentPlan.installments_count || 1}x` },
                           { id: "bank_slip", label: `Boleto PJ (${paymentPlan.installments_count || 1}x)` },
                           { id: "entry_plus_installments", label: `Sinal + Saldo (${paymentPlan.installments_count || 2}x)` },
                         ]
@@ -6157,11 +6239,11 @@ export function TourismPipeCardDossier({
                               Qtd. de Parcelas (1 a 36)
                             </Label>
                             <Select
-                              value={String(paymentPlan.installments_count || 10)}
+                              value={String(paymentPlan.installments_count || 1)}
                               onValueChange={(val) =>
                                 setPaymentPlan((prev) => ({
                                   ...prev,
-                                  installments_count: clampInstallments(val, 10),
+                                  installments_count: clampInstallments(val, 1),
                                 }))
                               }
                             >
@@ -6307,14 +6389,11 @@ export function TourismPipeCardDossier({
               <div id="section-anamnese" className="space-y-4">
                 <div className="flex items-center justify-between pb-2 border-b border-border/40">
                   <div className="flex items-center gap-2">
-                    <HeartPulse className="size-4 text-primary" />
-                    <h3 className="font-bold text-xs uppercase tracking-wide text-foreground">
-                      Anamnese & Preferências do Passageiro
+                    <HeartPulse className="size-4 text-primary shrink-0" />
+                    <h3 className="font-semibold text-sm text-foreground">
+                      Anamnese
                     </h3>
                   </div>
-                  <span className="text-2xs text-muted-foreground font-mono">
-                    Perfil Comportamental & Clínico
-                  </span>
                 </div>
 
                 <AnamneseDocEditor
@@ -6436,7 +6515,7 @@ export function TourismPipeCardDossier({
                       className="h-11 min-h-11 px-5 text-xs font-bold gap-2 bg-primary text-primary-foreground rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <UserPlus className="size-4" />
-                      <span>{isPromoting ? "Promovendo..." : "Promover Titular a Cliente da Carteira 360°"}</span>
+                      <span>{isPromoting ? "Cadastrando..." : "Cadastrar como Cliente"}</span>
                     </Button>
                   </div>
                 )}

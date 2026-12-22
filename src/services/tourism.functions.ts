@@ -784,6 +784,7 @@ export const requestTravelQuote = createServerFn({ method: "POST" })
   .validator(
     z.object({
       store_id: z.string().uuid().optional(),
+      location_id: z.string().uuid().optional().nullable(),
       origin_city: z.string().min(1, "Origem obrigatória"),
       origin_iata: z.string().optional(),
       destination_city: z.string().min(1, "Destino obrigatório"),
@@ -821,7 +822,9 @@ export const requestTravelQuote = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }): Promise<{ success: boolean; id: string; protocol: string }> => {
     const supabase = getServerClient();
-    const protocol = `COT-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+    const protoRand = new Uint32Array(1);
+    globalThis.crypto.getRandomValues(protoRand);
+    const protocol = `COT-${new Date().getFullYear()}-${10000 + (protoRand[0] % 90000)}`;
     const normalizedRooms =
       Array.isArray(data.room_occupancies) && data.room_occupancies.length > 0
         ? data.room_occupancies
@@ -833,6 +836,7 @@ export const requestTravelQuote = createServerFn({ method: "POST" })
 
     const quoteInsertPayload: Record<string, any> = {
       store_id: data.store_id || null,
+      location_id: data.location_id || null,
       protocol_number: protocol,
       origin_city: data.origin_city,
       origin_iata: data.origin_iata || null,
@@ -1197,6 +1201,7 @@ export const createAgencyTravelQuoteSchema = z.object({
  source: z.string().min(1).max(80).default("workspace"),
  metadata: z.record(z.unknown()).optional().default({}),
  quote_amount_cents: z.number().int().nonnegative().optional().nullable(),
+ location_id: z.string().uuid().optional().nullable(),
  status: z.enum(["new", "analyzing", "quoted", "won", "lost"]).default("new"),
 });
 
@@ -1285,6 +1290,7 @@ export const createAgencyTravelQuote = createServerFn({ method: "POST" })
  .from("travel_quotes")
  .insert({
  store_id: storeId,
+ location_id: data.location_id || null,
  protocol_number: protocolNumber,
  quote_session_id: quoteSessionId,
  lead_id: data.lead_id || null,
@@ -1918,13 +1924,16 @@ export const createCarRentalBooking = createServerFn({ method: "POST" })
     }
     const supabase = getServerClient();
 
-    const voucherCode = `LOC-CAR-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
+    const voucherRand = new Uint8Array(3);
+    globalThis.crypto.getRandomValues(voucherRand);
+    const voucherHex = Array.from(voucherRand, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+    const voucherCode = `LOC-CAR-${voucherHex}`;
 
     const { data, error } = await supabase.from("tourism_inquiries").insert({
       profile_id: identity.id,
       customer_name: input.driverName.trim(),
       customer_phone: input.driverPhone.trim(),
-      customer_email: identity.email || "cliente@waesy.com",
+      customer_email: identity.email || null,
       desired_date: new Date().toISOString().split("T")[0],
       guests_count: 1,
       total_price_cents: 0,

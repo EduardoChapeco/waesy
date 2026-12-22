@@ -62,7 +62,7 @@ export function CrmDashboardView({
     const total = customers.length;
     const active = customers.filter((c) => c?.status === "active").length;
     const activationRate = total > 0 ? Math.round((active / total) * 100) : 0;
-    const totalLtvCents = customers.reduce((acc, c) => acc + Number(c?.total_spent_cents || 0), 0);
+    const totalLtvCents = customers.reduce((acc, c) => acc + Number(c?.ltvCents ?? c?.total_spent_cents ?? 0), 0);
     const avgTicketCents = total > 0 ? Math.round(totalLtvCents / total) : 0;
 
     return {
@@ -128,8 +128,8 @@ export function CrmDashboardView({
 
   const topCustomers = useMemo(() => {
     return [...customers]
-      .filter((c) => Number(c?.total_spent_cents || 0) > 0)
-      .sort((a, b) => Number(b?.total_spent_cents || 0) - Number(a?.total_spent_cents || 0))
+      .filter((c) => Number(c?.ltvCents ?? c?.total_spent_cents ?? 0) > 0)
+      .sort((a, b) => Number(b?.ltvCents ?? b?.total_spent_cents ?? 0) - Number(a?.ltvCents ?? a?.total_spent_cents ?? 0))
       .slice(0, 5);
   }, [customers]);
 
@@ -213,7 +213,7 @@ export function CrmDashboardView({
                 <Kanban className="size-4" />
               </span>
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-foreground">Saúde do Funil Comercial</h2>
+                <h2 className="text-sm font-semibold text-foreground">Resumo do Funil</h2>
                 <p className="text-xs text-muted-foreground">
                   Pipeline aberto: {formatMoney(funnel.openPipelineCents)}
                 </p>
@@ -376,7 +376,7 @@ export function CrmDashboardView({
             <p className="text-xs text-muted-foreground">Ranking real baseado em compras acumuladas</p>
           </div>
           <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1">
-            <Link to="/workspace/clientes">
+            <Link to="/workspace/clientes" search={{ novo: undefined, search: undefined, status: undefined }}>
               <span>Carteira Completa</span>
               <ArrowUpRight className="size-3.5" />
             </Link>
@@ -398,14 +398,14 @@ export function CrmDashboardView({
               >
                 <div className="min-w-0">
                   <p className="text-xs font-semibold text-foreground truncate">
-                    {customer.full_name || `${clientLabel} sem nome`}
+                    {customer.fullName || customer.name || customer.full_name || `${clientLabel} sem nome`}
                   </p>
                   <p className="text-xs text-muted-foreground truncate">
                     {customer.phone || customer.email || "Sem contato"}
                   </p>
                 </div>
                 <span className="text-xs font-mono font-bold tabular-nums text-foreground shrink-0">
-                  {formatMoney(customer.total_spent_cents || 0)}
+                  {formatMoney(Number(customer.ltvCents ?? customer.total_spent_cents ?? 0))}
                 </span>
               </Link>
             ))}

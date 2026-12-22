@@ -183,10 +183,10 @@ export const createOffPayrollAwardReceiptFn = createServerFn({ method: "POST" })
 
     const nowIso = new Date().toISOString();
     const compactMonth = data.competenceMonth.replace("-", "");
-    const randomCode = Math.random().toString(36).slice(2, 6).toUpperCase();
+    const nodeCrypto = await import("node:crypto");
+    const randomCode = nodeCrypto.randomBytes(3).toString("hex").slice(0, 4).toUpperCase();
     const receiptCode = `REC-PREM-${compactMonth}-${randomCode}`;
     const sortedIds = [...data.sheetIds].sort().join(",");
-    const nodeCrypto = await import("node:crypto");
     const receiptHash = nodeCrypto
       .createHash("sha256")
       .update(`${storeId}|${receiptCode}|${data.beneficiaryName}|${netPaidCents}|${sortedIds}|${nowIso}`)

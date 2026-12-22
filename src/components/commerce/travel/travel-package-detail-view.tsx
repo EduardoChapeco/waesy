@@ -347,7 +347,12 @@ export function TravelPackageDetailView({
  <div className={cn("w-full bg-background text-foreground flex flex-col relative select-none", isInteractivePreview ? "min-h-0" : "min-h-dvh")}>
  {/* ── 1. Barra Superior de Abas (Estilo App Nativo de Viagem) ── */}
  <header className="relative md:static z-20 bg-background md:bg-card border-b border-border md:rounded-lg mb-3">
- <div className={cn("flex flex-wrap items-center justify-between gap-2 py-2 max-w-4xl mx-auto w-full", effectiveCompact ? "px-3" : "px-4")}>
+ <div
+   className={cn(
+     "flex justify-between gap-2 py-2 max-w-4xl mx-auto w-full",
+     effectiveCompact ? "flex-col items-stretch px-3" : "flex-wrap items-center px-4",
+   )}
+ >
  <div className="flex items-center gap-2 min-w-0 flex-1">
  <span className="text-xs font-bold uppercase tracking-wider bg-muted text-primary border border-border px-2 py-1 rounded-full shrink-0">
  Pacote Oficial
@@ -358,13 +363,14 @@ export function TravelPackageDetailView({
  </span>
  </div>
 
-        <div className="flex items-center gap-2 shrink-0 flex-wrap">
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-muted/50 border border-border">
+        <div className={cn("flex items-center gap-2 shrink-0 flex-wrap", effectiveCompact && "justify-between")}>
+          <div className={cn("flex items-center gap-1 p-1 rounded-lg bg-muted/50 border border-border", effectiveCompact && "w-full")}>
             <button
               type="button"
               onClick={() => setLayoutMode("editorial")}
               className={cn(
-                "h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 text-xs font-bold rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "px-3 text-xs font-bold rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                effectiveCompact ? "h-9 min-h-9 flex-1" : "h-11 min-h-11 sm:h-8 sm:min-h-0",
                 layoutMode === "editorial" ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -374,7 +380,8 @@ export function TravelPackageDetailView({
               type="button"
               onClick={() => setLayoutMode("classic")}
               className={cn(
-                "h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 text-xs font-bold rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "px-3 text-xs font-bold rounded-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                effectiveCompact ? "h-9 min-h-9 flex-1" : "h-11 min-h-11 sm:h-8 sm:min-h-0",
                 layoutMode === "classic" ? "bg-background text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -449,10 +456,11 @@ export function TravelPackageDetailView({
  </header>
 
  {layoutMode === "editorial" ? (
-   <div className={cn("mx-auto w-full pb-12", effectiveCompact ? "px-2" : "max-w-5xl px-2 sm:px-4")}>
+   <div className={cn("mx-auto w-full", isInteractivePreview ? "pb-6" : "pb-12", effectiveCompact ? "px-2" : "max-w-5xl px-2 sm:px-4")}>
      <ProposalWebShowcase
        proposal={packageEditorialProposal}
        compactPreview={effectiveCompact}
+       isStudioPreview={isInteractivePreview}
        ctaLabel={isPriceOnQuote ? "Solicitar Orçamento" : "Reservar Pacote"}
        onAcceptClick={handleBooking}
        whatsappHref={
@@ -562,7 +570,7 @@ export function TravelPackageDetailView({
        </span>
      </div>
 
-     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+     <div className={cn("grid grid-cols-1 gap-2", !effectiveCompact && "sm:grid-cols-2")}>
        {inclusions.map((item, idx) => (
          <div
            key={idx}
@@ -597,7 +605,7 @@ export function TravelPackageDetailView({
  <span className="text-xs font-mono text-muted-foreground">{exclusions.length} itens</span>
  </div>
 
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+ <div className={cn("grid grid-cols-1 gap-2", !effectiveCompact && "sm:grid-cols-2")}>
  {exclusions.map((item, idx) => (
  <div
  key={idx}
@@ -626,7 +634,7 @@ export function TravelPackageDetailView({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className={cn("grid grid-cols-1 gap-2", !effectiveCompact && "sm:grid-cols-2")}>
             {departureOptions.map((opt, i) => {
               const cfg = DEPARTURE_STATUS_CONFIG[opt.status] || DEPARTURE_STATUS_CONFIG.confirmed;
               const depDate = opt.departure_date ? new Date(opt.departure_date + "T00:00:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" }) : "";
@@ -691,7 +699,7 @@ export function TravelPackageDetailView({
       )}
 
  {/* Informações de Como Chegar & Clima */}
- <section className="px-4 sm:px-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+ <section className={cn("px-4 grid grid-cols-1 gap-4", !effectiveCompact && "sm:px-6 sm:grid-cols-2")}>
  {/* Card de Como Chegar */}
  <div className="bg-card rounded-lg p-4 sm:p-5 border border-border/70 space-y-2">
  <div className="flex items-center gap-2 text-foreground">
@@ -729,7 +737,7 @@ export function TravelPackageDetailView({
  </h3>
  <span className="text-xs text-muted-foreground font-mono">{gallery.length} fotos</span>
  </div>
- <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-lg overflow-hidden border border-border/50">
+ <div className={cn("grid grid-cols-2 gap-2 rounded-lg overflow-hidden border border-border/50", !effectiveCompact && "sm:grid-cols-3")}>
  {gallery.slice(0, 6).map((imgUrl: string, i: number) => (
  <div key={i} className="aspect-square bg-muted/40 relative overflow-hidden group">
  <img
@@ -774,7 +782,7 @@ export function TravelPackageDetailView({
  </div>
 
  {/* 3 Estatísticas do Pacote */}
- <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 text-center divide-y sm:divide-y-0 sm:divide-x divide-border/60 gap-2 sm:gap-0">
+ <div className={cn("flex-1 grid grid-cols-1 text-center divide-y gap-2", !effectiveCompact && "sm:grid-cols-3 sm:divide-y-0 sm:divide-x sm:gap-0", "divide-border/60")}>
  <div className="flex flex-col">
  <span className="font-bold text-sm sm:text-base text-foreground">
  {resort.duration_text || "—"}
@@ -844,7 +852,7 @@ export function TravelPackageDetailView({
    {(Array.isArray(resort.photos) && resort.photos.length > 0 ? resort.photos : gallery).length} fotos
  </span>
  </div>
- <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-lg overflow-hidden border border-border/50">
+ <div className={cn("grid grid-cols-2 gap-2 rounded-lg overflow-hidden border border-border/50", !effectiveCompact && "sm:grid-cols-3")}>
  {(Array.isArray(resort.photos) && resort.photos.length > 0 ? resort.photos : gallery).slice(0, 6).map((imgUrl: string, i: number) => (
  <div key={i} className="aspect-square bg-muted/40 overflow-hidden group">
  <img
@@ -968,7 +976,7 @@ export function TravelPackageDetailView({
  <p className="text-xs text-muted-foreground">Curadoria gastronômica e pontos de interesse</p>
  </div>
 
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+ <div className={cn("grid grid-cols-1 gap-3", !effectiveCompact && "sm:grid-cols-2")}>
  {recommendations.map((rec, i) => (
  <div key={rec.id || i} className="p-2 rounded-lg bg-card border border-border/60 flex items-center gap-3">
  <div className="size-14 rounded-lg overflow-hidden shrink-0 bg-muted">
@@ -1302,7 +1310,7 @@ export function TravelPackageDetailView({
  <Car className="size-3.5 text-primary" />
  <span>Horários do Transfer Bilateral (In / Out)</span>
  </div>
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-muted-foreground pt-1">
+ <div className={cn("grid grid-cols-1 gap-2 text-xs text-muted-foreground pt-1", !effectiveCompact && "sm:grid-cols-2")}>
  {flightDetails.transfer_pickup_time && (
  <div>
  <span className="font-medium text-foreground">Transfer Ida:</span> {flightDetails.transfer_pickup_time}
@@ -1318,7 +1326,7 @@ export function TravelPackageDetailView({
  )}
 
  {(flightDetails.baggage_included !== false || flightDetails.transfer_included === true) && (
- <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-border/40 text-xs">
+ <div className={cn("grid grid-cols-1 gap-2 pt-1 border-t border-border/40 text-xs", !effectiveCompact && "sm:grid-cols-2")}>
  {flightDetails.baggage_included !== false && (
  <div className="flex items-center gap-2 text-muted-foreground">
  <Luggage className="size-3.5 text-primary" />
@@ -1373,7 +1381,8 @@ export function TravelPackageDetailView({
                   tabIndex={0}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedDepartureId(selectedDepartureId === optId ? null : optId); } }}
                   className={cn(
-                    "flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-lg border gap-2 transition-colors cursor-pointer text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    "flex flex-col justify-between p-3 rounded-lg border gap-2 transition-colors cursor-pointer text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                    !effectiveCompact && "sm:flex-row sm:items-center",
  isSelected
  ? "border-primary ring-2 ring-primary/25 bg-primary/5"
  : "bg-muted/20 border-border/50 hover:border-primary/40 hover:bg-muted/30"

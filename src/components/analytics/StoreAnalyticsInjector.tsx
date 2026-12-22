@@ -206,6 +206,15 @@ export function StoreAnalyticsInjector({
           window.dataLayer!.push(args);
         };
       }
+      let hasMarketingConsent = false;
+      try {
+        hasMarketingConsent =
+          window.localStorage?.getItem("waesy_cookie_consent") === "accepted" ||
+          document.cookie.split(";").some((c) => c.trim().startsWith("waesy_cookie_consent=accepted"));
+      } catch {
+        hasMarketingConsent = false;
+      }
+      const consentState = hasMarketingConsent ? "granted" : "denied";
       const configScript = document.createElement("script");
       configScript.id = configScriptId;
       configScript.textContent = `
@@ -213,10 +222,10 @@ export function StoreAnalyticsInjector({
         function gtag(){window.dataLayer.push(arguments);}
         window.gtag = window.gtag || gtag;
         gtag('consent', 'default', {
-          ad_user_data: 'granted',
-          ad_personalization: 'granted',
-          ad_storage: 'granted',
-          analytics_storage: 'granted'
+          ad_user_data: '${consentState}',
+          ad_personalization: '${consentState}',
+          ad_storage: '${consentState}',
+          analytics_storage: '${consentState}'
         });
         gtag('js', new Date());
         ${allGoogleTags.map((id) => `gtag('config', ${JSON.stringify(id)});`).join("\n        ")}

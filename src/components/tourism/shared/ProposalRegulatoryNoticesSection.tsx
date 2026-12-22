@@ -20,6 +20,7 @@ export interface ProposalRegulatoryNoticesSectionProps {
   stayDays?: number;
   paxCount?: number;
   departureDate?: string | null;
+  hasLodging?: boolean;
   overrides?: RegulatoryOverrideMap | null;
   customNote?: string | null;
   onToggleCourtesy?: (reqId: string) => void;
@@ -57,6 +58,7 @@ export function ProposalRegulatoryNoticesSection({
   stayDays = 7,
   paxCount = 2,
   departureDate,
+  hasLodging = true,
   overrides,
   customNote,
   onToggleCourtesy,
@@ -146,7 +148,11 @@ export function ProposalRegulatoryNoticesSection({
     );
   }
 
-  if (!unified.report.matchedDestination || unified.requirements.length === 0) {
+  const visibleRequirements = hasLodging
+    ? unified.requirements
+    : unified.requirements.filter((req) => req.paymentTiming !== "hotel_checkin");
+
+  if (!unified.report.matchedDestination || visibleRequirements.length === 0) {
     return null;
   }
 
@@ -157,8 +163,8 @@ export function ProposalRegulatoryNoticesSection({
     cat === "resort_fee" ||
     cat === "park_admission";
 
-  const documentRequirements = unified.requirements.filter((req) => !isLocalFeeCategory(req.category));
-  const localFeeRequirements = unified.requirements.filter((req) => isLocalFeeCategory(req.category));
+  const documentRequirements = visibleRequirements.filter((req) => !isLocalFeeCategory(req.category));
+  const localFeeRequirements = visibleRequirements.filter((req) => isLocalFeeCategory(req.category));
 
   const renderRequirementCard = (
     req: UnifiedTripRequirement,

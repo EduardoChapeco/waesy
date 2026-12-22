@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import { ServiceSearchDialog } from "@/components/admin/services/service-search-dialog";
 import type { OnDemandMarketplaceService } from "@/lib/data/services-catalog";
-import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,7 +25,6 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
-import { StatTile } from "@/design-system/components";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import {
   listWorkspaceBookingServices,
@@ -43,6 +41,8 @@ import {
   saveServiceCollaboratorSplits,
 } from "@/services/services-erp.functions";
 import { listSupplies } from "@/services/gastronomy-supplies.functions";
+import { listWorkspaceProductsForCombo } from "@/services/service-packages.functions";
+import { listContractTemplates } from "@/services/contracts.functions";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { ServiceBulkActionsBar } from "@/components/workspace/agenda/service-bulk-actions-bar";
@@ -102,6 +102,19 @@ function ServicesIndexPage() {
     queryKey: ["store-supplies-for-services"],
     queryFn: () => listSupplies({}).catch(() => []),
   });
+
+  const { data: storeProducts = [] } = useQuery({
+    queryKey: ["store-products-for-services"],
+    queryFn: () => listWorkspaceProductsForCombo().catch(() => []),
+    staleTime: 60_000,
+  });
+
+  const { data: contractTemplatesRes } = useQuery({
+    queryKey: ["contract-templates-for-services"],
+    queryFn: () => listContractTemplates({ data: {} }).catch(() => ({ templates: [] })),
+    staleTime: 120_000,
+  });
+  const contractTemplates = (contractTemplatesRes as any)?.templates || [];
 
   const { data: resourcesRes } = useQuery({
     queryKey: ["admin-booking-resources"],
@@ -205,15 +218,45 @@ function ServicesIndexPage() {
           description: form.description.trim() || null,
           duration_minutes: Number(form.duration_minutes),
           price_cents: Math.max(0, Math.round(Number(form.price_cents || 0))),
+          compare_at_cents: form.compare_at_cents && form.compare_at_cents > 0 ? form.compare_at_cents : null,
+          requires_deposit: Boolean(form.requires_deposit),
+          deposit_cents: form.deposit_cents && form.deposit_cents > 0 ? form.deposit_cents : null,
+          deposit_percent: form.deposit_percent ?? null,
           category: form.category || "geral",
           gender_target: form.gender_target || "todos",
           modality: form.modality,
           image_url: form.image_url || null,
+          gallery_urls: form.gallery_urls || [],
+          video_url: form.video_url.trim() || null,
           status: form.status,
           included_items: form.included_items,
+          tags: form.tags || [],
           buffer_minutes_before: Number(form.buffer_minutes_before || 0),
           buffer_minutes_after: Number(form.buffer_minutes_after || 0),
           allows_overbooking: Boolean(form.allows_overbooking),
+          travel_fee_cents: Number(form.travel_fee_cents || 0),
+          travel_fee_per_km_cents: Number(form.travel_fee_per_km_cents || 0),
+          travel_radius_km: form.travel_radius_km ?? null,
+          home_service_notes: form.home_service_notes.trim() || null,
+          warranty_enabled: Boolean(form.warranty_enabled),
+          warranty_days: form.warranty_days ?? null,
+          warranty_terms: form.warranty_terms.trim() || null,
+          insurance_included: Boolean(form.insurance_included),
+          insurance_details: form.insurance_details.trim() || null,
+          contract_template_id: form.contract_template_id || null,
+          requires_contract_signature: Boolean(form.requires_contract_signature),
+          consent_required: Boolean(form.consent_required),
+          addons: form.addons || [],
+          linked_product_ids: form.linked_product_ids || [],
+          is_composite: Boolean(form.is_composite || materials.length > 0),
+          pre_service_checklist: form.pre_service_checklist || [],
+          post_service_checklist: form.post_service_checklist || [],
+          return_cycle_days: form.return_cycle_days ?? null,
+          publish_to_storefront: Boolean(form.publish_to_storefront),
+          publish_to_marketplace: Boolean(form.publish_to_marketplace),
+          publish_to_app: Boolean(form.publish_to_app),
+          seo_title: form.seo_title.trim() || null,
+          seo_description: form.seo_description.trim() || null,
           guidelines: form.guidelines.trim() || null,
           cancellation_policy: form.cancellation_policy.trim() || null,
           resource_ids: form.resource_ids,
@@ -229,6 +272,7 @@ function ServicesIndexPage() {
               materials: materials.map((m) => ({
                 supply_id: m.supply_id || undefined,
                 product_id: m.product_id || undefined,
+                recipe_id: (m as any).recipe_id || undefined,
                 quantity: m.quantity,
                 unit_measure: m.unit,
                 tolerance_extra: 0,
@@ -394,15 +438,45 @@ function ServicesIndexPage() {
       description: service.description || "",
       duration_minutes: service.duration_minutes || 30,
       price_cents: Number(service.price_cents || 0),
+      compare_at_cents: service.compare_at_cents ? Number(service.compare_at_cents) : null,
+      requires_deposit: Boolean(service.requires_deposit),
+      deposit_cents: service.deposit_cents ? Number(service.deposit_cents) : null,
+      deposit_percent: service.deposit_percent != null ? Number(service.deposit_percent) : null,
       category: service.category || "geral",
       gender_target: service.gender_target || "todos",
       modality: (service.modality || "in_store") as "in_store" | "at_home" | "online",
       image_url: service.image_url || null,
+      gallery_urls: Array.isArray(service.gallery_urls) ? service.gallery_urls : [],
+      video_url: service.video_url || "",
       status: (service.status || "active") as "active" | "archived",
       included_items: Array.isArray(service.included_items) ? service.included_items : [],
+      tags: Array.isArray(service.tags) ? service.tags : [],
       buffer_minutes_before: Number(service.buffer_minutes_before || 0),
       buffer_minutes_after: Number(service.buffer_minutes_after || 0),
       allows_overbooking: Boolean(service.allows_overbooking),
+      travel_fee_cents: Number(service.travel_fee_cents || 0),
+      travel_fee_per_km_cents: Number(service.travel_fee_per_km_cents || 0),
+      travel_radius_km: service.travel_radius_km != null ? Number(service.travel_radius_km) : null,
+      home_service_notes: service.home_service_notes || "",
+      warranty_enabled: Boolean(service.warranty_enabled),
+      warranty_days: service.warranty_days != null ? Number(service.warranty_days) : null,
+      warranty_terms: service.warranty_terms || "",
+      insurance_included: Boolean(service.insurance_included),
+      insurance_details: service.insurance_details || "",
+      contract_template_id: service.contract_template_id || null,
+      requires_contract_signature: Boolean(service.requires_contract_signature),
+      consent_required: Boolean(service.consent_required),
+      addons: Array.isArray(service.addons) ? service.addons : [],
+      linked_product_ids: Array.isArray(service.linked_product_ids) ? service.linked_product_ids : [],
+      is_composite: Boolean(service.is_composite),
+      pre_service_checklist: Array.isArray(service.pre_service_checklist) ? service.pre_service_checklist : [],
+      post_service_checklist: Array.isArray(service.post_service_checklist) ? service.post_service_checklist : [],
+      return_cycle_days: service.return_cycle_days != null ? Number(service.return_cycle_days) : null,
+      publish_to_storefront: service.publish_to_storefront !== false,
+      publish_to_marketplace: Boolean(service.publish_to_marketplace),
+      publish_to_app: service.publish_to_app !== false,
+      seo_title: service.seo_title || "",
+      seo_description: service.seo_description || "",
       guidelines: service.guidelines || "",
       cancellation_policy: service.cancellation_policy || "",
       resource_ids: Array.isArray(service.resource_ids) ? service.resource_ids : [],
@@ -420,10 +494,11 @@ function ServicesIndexPage() {
             id: c.id,
             supply_id: c.supply_id || undefined,
             product_id: c.product_id || undefined,
-            name: c.supplies?.name || c.products?.title || "Insumo",
+            recipe_id: c.recipe_id || undefined,
+            name: c.supplies?.name || c.recipes?.name || c.products?.title || "Insumo",
             quantity: Number(c.quantity || 1),
-            unit: c.unit_measure || c.supplies?.unit || "un",
-            cost_cents: Number(c.cost_cents || c.supplies?.cost_cents_per_unit || 0),
+            unit: c.unit_measure || c.supplies?.unit || c.recipes?.yield_unit || "un",
+            cost_cents: Number(c.cost_cents || c.supplies?.cost_cents_per_unit || c.recipes?.cost_cents_per_yield_unit || 0),
           })),
         );
       }
@@ -579,10 +654,22 @@ function ServicesIndexPage() {
 
       {activeView === "dashboard" ? (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <StatTile label="Total de Serviços" value={counts.total} />
-          <StatTile label="Ativos na Vitrine" value={counts.active} />
-          <StatTile label="Ticket Médio" value={formatMoney(counts.avgPrice)} />
-          <StatTile label="Duração Média" value={`${counts.avgDuration} min`} />
+          <div className="rounded-xl border border-border/60 bg-card p-4 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground block">Total de Serviços</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-foreground">{counts.total}</span>
+          </div>
+          <div className="rounded-xl border border-border/60 bg-card p-4 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground block">Ativos na Vitrine</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-foreground">{counts.active}</span>
+          </div>
+          <div className="rounded-xl border border-border/60 bg-card p-4 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground block">Ticket Médio</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-foreground">{formatMoney(counts.avgPrice)}</span>
+          </div>
+          <div className="rounded-xl border border-border/60 bg-card p-4 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground block">Duração Média</span>
+            <span className="text-2xl font-bold font-mono tabular-nums text-foreground">{`${counts.avgDuration} min`}</span>
+          </div>
         </div>
       ) : null}
 
@@ -961,6 +1048,8 @@ function ServicesIndexPage() {
         onMaterialsChange={setMaterials}
         resources={resources}
         storeSupplies={storeSupplies as any[]}
+        storeProducts={storeProducts as any[]}
+        contractTemplates={contractTemplates as any[]}
         isSaving={saveMutation.isPending}
         onSave={() => saveMutation.mutate()}
       />

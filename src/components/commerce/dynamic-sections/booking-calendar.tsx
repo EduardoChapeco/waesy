@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { format, addDays } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import { ptBR } from "date-fns/locale/pt-BR";
 import { Calendar as CalendarIcon, Clock, Loader2, CheckCircle2 } from "lucide-react";
 import { listBookingServices, getAvailableSlots, createAppointment } from "@/services/booking.functions";
 import { Button } from "@/components/ui/button";

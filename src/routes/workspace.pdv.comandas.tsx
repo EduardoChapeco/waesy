@@ -24,6 +24,8 @@ import { useState, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { FiscalActionCluster } from "@/components/workspace/FiscalActionCluster";
 import TableReservationsPage from "@/components/reservations/table-reservations-manager";
+import { SalonComandasBoard } from "@/components/booking/salon-comandas-board";
+import { isFoodDeliveryNiche, isServicesLikeNiche } from "@/lib/niches/niche-semantics";
 
 export const Route = createFileRoute("/workspace/pdv/comandas")({
  staleTime: 60_000,
@@ -40,8 +42,20 @@ export const Route = createFileRoute("/workspace/pdv/comandas")({
  return { tables: null, store: null };
  }
  },
- component: PdvComandasPage,
+ component: PdvComandasRouteDispatcher,
 });
+
+function PdvComandasRouteDispatcher() {
+  const { store } = ((Route.useLoaderData?.() as any) || {});
+  if (store && isServicesLikeNiche(store) && !isFoodDeliveryNiche(store)) {
+    return (
+      <div className="flex flex-col min-h-dvh bg-background text-foreground pb-20 w-full px-0 sm:px-4 md:px-6 space-y-6">
+        <SalonComandasBoard />
+      </div>
+    );
+  }
+  return <PdvComandasPage />;
+}
 
 type TableStatus = "free" | "occupied" | "awaiting_payment" | "delayed" | "reserved";
 
@@ -96,8 +110,9 @@ function PdvComandasPage() {
   const { data: reservations = [] } = useQuery({
     queryKey: ["salon-reservations-comandas"],
     queryFn: () => listStoreReservations({ data: { filter: "upcoming" } }),
-    refetchInterval: 30000,
-    refetchOnWindowFocus: true,
+    refetchIntervalInBackground: false,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: false,
   });
  const [selectedTable, setSelectedTable] = useState<any | null>(null);
  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
@@ -142,8 +157,9 @@ function PdvComandasPage() {
  queryKey: ["salon-tables-overview"],
  queryFn: () => getSalonTablesOverview(),
  initialData,
- refetchInterval: 15000,
- refetchOnWindowFocus: true,
+ refetchIntervalInBackground: false,
+ refetchInterval: 20_000,
+ refetchOnWindowFocus: false,
  });
 
  const { tables = [], summary, store_info, activeComandas = [] } = salonData || {};

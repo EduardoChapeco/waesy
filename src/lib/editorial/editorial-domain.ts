@@ -817,3 +817,384 @@ export function composeDeterministicBrandDnaCopy(params: {
     hashtags: uniqueHashtags,
   };
 }
+
+// ============================================================================
+// MATRIZ CANÔNICA DE FORMATOS, DIMENSÕES REAIS, SAFE ZONES E IMPRESSÃO
+// ============================================================================
+
+export type EditorialFormatId =
+  | "ig_feed_4_5"
+  | "ig_feed_1_1"
+  | "ig_story_9_16"
+  | "ig_reels_9_16"
+  | "wa_status_9_16"
+  | "wa_card_16_9"
+  | "app_card_16_9"
+  | "app_card_4_5"
+  | "google_post_4_3"
+  | "email_600"
+  | "print_a4"
+  | "print_a5"
+  | "print_flyer_10x15"
+  | "sticker_round"
+  | "sticker_square";
+
+export type EditorialFormatCategory = "instagram" | "whatsapp" | "app" | "google" | "email" | "print";
+
+export type PrintSubstrateId =
+  | "couche_matte"
+  | "couche_gloss"
+  | "offset_natural"
+  | "kraft"
+  | "vinyl_white"
+  | "vinyl_clear";
+
+export type PrintCutShape = "rect" | "rounded" | "circle";
+
+export interface EditorialFormatSpec {
+  id: EditorialFormatId;
+  label: string;
+  shortLabel: string;
+  category: EditorialFormatCategory;
+  ratioLabel: string;
+  /** Largura lógica real do arquivo/arte em pixels (sem compressão) */
+  widthPx: number;
+  /** Altura lógica real do arquivo/arte em pixels (sem compressão) */
+  heightPx: number;
+  /** Dimensões físicas em mm (quando aplicável a impressão) */
+  widthMm?: number;
+  heightMm?: number;
+  /** Sangria recomendada em pixels na escala lógica (ex: 3mm @ 300dpi ≈ 35px) */
+  bleedPx?: number;
+  /** Margens internas de safe zone em % */
+  safeTopPct?: number;
+  safeBottomPct?: number;
+  safeSidePct?: number;
+  /** Forma padrão de corte para adesivos/impressos */
+  defaultCutShape?: PrintCutShape;
+  /** Compatibilidade com CreativeArtboardRenderer / SocialTemplates */
+  studioRatio: "9:16" | "4:5" | "1:1" | "16:9";
+}
+
+export const EDITORIAL_FORMAT_SPECS: EditorialFormatSpec[] = [
+  {
+    id: "ig_feed_4_5",
+    label: "Instagram Feed (4:5)",
+    shortLabel: "Feed 4:5",
+    category: "instagram",
+    ratioLabel: "4:5",
+    widthPx: 1080,
+    heightPx: 1350,
+    safeTopPct: 5,
+    safeBottomPct: 5,
+    safeSidePct: 5,
+    studioRatio: "4:5",
+  },
+  {
+    id: "ig_feed_1_1",
+    label: "Instagram Feed (1:1)",
+    shortLabel: "Feed 1:1",
+    category: "instagram",
+    ratioLabel: "1:1",
+    widthPx: 1080,
+    heightPx: 1080,
+    safeTopPct: 5,
+    safeBottomPct: 5,
+    safeSidePct: 5,
+    studioRatio: "1:1",
+  },
+  {
+    id: "ig_story_9_16",
+    label: "Instagram Stories (9:16)",
+    shortLabel: "Stories 9:16",
+    category: "instagram",
+    ratioLabel: "9:16",
+    widthPx: 1080,
+    heightPx: 1920,
+    safeTopPct: 14,
+    safeBottomPct: 18,
+    safeSidePct: 6,
+    studioRatio: "9:16",
+  },
+  {
+    id: "ig_reels_9_16",
+    label: "Instagram Reels (9:16)",
+    shortLabel: "Reels 9:16",
+    category: "instagram",
+    ratioLabel: "9:16",
+    widthPx: 1080,
+    heightPx: 1920,
+    safeTopPct: 12,
+    safeBottomPct: 24,
+    safeSidePct: 14,
+    studioRatio: "9:16",
+  },
+  {
+    id: "wa_status_9_16",
+    label: "WhatsApp Status (9:16)",
+    shortLabel: "Status 9:16",
+    category: "whatsapp",
+    ratioLabel: "9:16",
+    widthPx: 1080,
+    heightPx: 1920,
+    safeTopPct: 12,
+    safeBottomPct: 18,
+    safeSidePct: 6,
+    studioRatio: "9:16",
+  },
+  {
+    id: "wa_card_16_9",
+    label: "WhatsApp Campanha (16:9)",
+    shortLabel: "Card 16:9",
+    category: "whatsapp",
+    ratioLabel: "16:9",
+    widthPx: 1280,
+    heightPx: 720,
+    safeTopPct: 6,
+    safeBottomPct: 6,
+    safeSidePct: 5,
+    studioRatio: "16:9",
+  },
+  {
+    id: "app_card_16_9",
+    label: "App Vitrine Banner (16:9)",
+    shortLabel: "Banner 16:9",
+    category: "app",
+    ratioLabel: "16:9",
+    widthPx: 1280,
+    heightPx: 720,
+    safeTopPct: 6,
+    safeBottomPct: 6,
+    safeSidePct: 5,
+    studioRatio: "16:9",
+  },
+  {
+    id: "app_card_4_5",
+    label: "App Vitrine Card (4:5)",
+    shortLabel: "Card 4:5",
+    category: "app",
+    ratioLabel: "4:5",
+    widthPx: 1080,
+    heightPx: 1350,
+    safeTopPct: 5,
+    safeBottomPct: 5,
+    safeSidePct: 5,
+    studioRatio: "4:5",
+  },
+  {
+    id: "google_post_4_3",
+    label: "Google Perfil (4:3)",
+    shortLabel: "Google 4:3",
+    category: "google",
+    ratioLabel: "4:3",
+    widthPx: 1200,
+    heightPx: 900,
+    safeTopPct: 6,
+    safeBottomPct: 6,
+    safeSidePct: 6,
+    studioRatio: "16:9",
+  },
+  {
+    id: "email_600",
+    label: "E-mail Header (600px)",
+    shortLabel: "E-mail 600px",
+    category: "email",
+    ratioLabel: "2:1",
+    widthPx: 1200,
+    heightPx: 600,
+    safeTopPct: 6,
+    safeBottomPct: 6,
+    safeSidePct: 5,
+    studioRatio: "16:9",
+  },
+  {
+    id: "print_a4",
+    label: "Cartaz / Folheto A4",
+    shortLabel: "A4",
+    category: "print",
+    ratioLabel: "A4",
+    widthPx: 1240,
+    heightPx: 1754,
+    widthMm: 210,
+    heightMm: 297,
+    bleedPx: 24,
+    safeTopPct: 6,
+    safeBottomPct: 6,
+    safeSidePct: 6,
+    defaultCutShape: "rect",
+    studioRatio: "4:5",
+  },
+  {
+    id: "print_a5",
+    label: "Panfleto A5",
+    shortLabel: "A5",
+    category: "print",
+    ratioLabel: "A5",
+    widthPx: 874,
+    heightPx: 1240,
+    widthMm: 148,
+    heightMm: 210,
+    bleedPx: 20,
+    safeTopPct: 6,
+    safeBottomPct: 6,
+    safeSidePct: 6,
+    defaultCutShape: "rect",
+    studioRatio: "4:5",
+  },
+  {
+    id: "print_flyer_10x15",
+    label: "Flyer 10×15 cm",
+    shortLabel: "10×15",
+    category: "print",
+    ratioLabel: "2:3",
+    widthPx: 900,
+    heightPx: 1350,
+    widthMm: 100,
+    heightMm: 150,
+    bleedPx: 22,
+    safeTopPct: 6,
+    safeBottomPct: 6,
+    safeSidePct: 6,
+    defaultCutShape: "rect",
+    studioRatio: "4:5",
+  },
+  {
+    id: "sticker_round",
+    label: "Adesivo Redondo 5×5 cm",
+    shortLabel: "Adesivo ○",
+    category: "print",
+    ratioLabel: "1:1",
+    widthPx: 1080,
+    heightPx: 1080,
+    widthMm: 50,
+    heightMm: 50,
+    bleedPx: 30,
+    safeTopPct: 12,
+    safeBottomPct: 12,
+    safeSidePct: 12,
+    defaultCutShape: "circle",
+    studioRatio: "1:1",
+  },
+  {
+    id: "sticker_square",
+    label: "Adesivo Arredondado 7×7 cm",
+    shortLabel: "Adesivo □",
+    category: "print",
+    ratioLabel: "1:1",
+    widthPx: 1080,
+    heightPx: 1080,
+    widthMm: 70,
+    heightMm: 70,
+    bleedPx: 28,
+    safeTopPct: 10,
+    safeBottomPct: 10,
+    safeSidePct: 10,
+    defaultCutShape: "rounded",
+    studioRatio: "1:1",
+  },
+];
+
+export const EDITORIAL_FORMAT_MAP: Record<EditorialFormatId, EditorialFormatSpec> =
+  Object.fromEntries(EDITORIAL_FORMAT_SPECS.map((f) => [f.id, f])) as Record<
+    EditorialFormatId,
+    EditorialFormatSpec
+  >;
+
+export interface PrintSubstrateMeta {
+  id: PrintSubstrateId;
+  label: string;
+  finish: string;
+  grammage: string;
+  isAdhesive: boolean;
+  isTransparent?: boolean;
+  hasGlossSheen?: boolean;
+}
+
+export const PRINT_SUBSTRATES: PrintSubstrateMeta[] = [
+  {
+    id: "couche_matte",
+    label: "Couchê Fosco",
+    finish: "Acabamento aveludado sem reflexo",
+    grammage: "250g/m²",
+    isAdhesive: false,
+  },
+  {
+    id: "couche_gloss",
+    label: "Couchê Brilho",
+    finish: "Reflexo acetinado de alto contraste",
+    grammage: "170g/m²",
+    isAdhesive: false,
+    hasGlossSheen: true,
+  },
+  {
+    id: "offset_natural",
+    label: "Offset Natural",
+    finish: "Fibra porosa macia para escrita",
+    grammage: "120g/m²",
+    isAdhesive: false,
+  },
+  {
+    id: "kraft",
+    label: "Papel Kraft",
+    finish: "Fibra artesanal natural marrom",
+    grammage: "200g/m²",
+    isAdhesive: false,
+  },
+  {
+    id: "vinyl_white",
+    label: "Adesivo Vinil Branco",
+    finish: "Impermeável com brilho suave e liner",
+    grammage: "130µm",
+    isAdhesive: true,
+    hasGlossSheen: true,
+  },
+  {
+    id: "vinyl_clear",
+    label: "Adesivo Transparente",
+    finish: "Película cristal sobre superfície",
+    grammage: "100µm",
+    isAdhesive: true,
+    isTransparent: true,
+    hasGlossSheen: true,
+  },
+];
+
+export const PRINT_SUBSTRATE_MAP: Record<PrintSubstrateId, PrintSubstrateMeta> =
+  Object.fromEntries(PRINT_SUBSTRATES.map((s) => [s.id, s])) as Record<
+    PrintSubstrateId,
+    PrintSubstrateMeta
+  >;
+
+export function getEditorialFormatSpec(formatId: EditorialFormatId): EditorialFormatSpec {
+  return EDITORIAL_FORMAT_MAP[formatId] ?? EDITORIAL_FORMAT_SPECS[0];
+}
+
+export function getFormatsForCategory(category: EditorialFormatCategory): EditorialFormatSpec[] {
+  return EDITORIAL_FORMAT_SPECS.filter((f) => f.category === category);
+}
+
+export function resolveDefaultFormatForChannels(
+  channels: EditorialDestinationChannel[],
+  postType?: EditorialPostType,
+): EditorialFormatId {
+  if (channels.includes("instagram_reels")) return "ig_reels_9_16";
+  if (channels.includes("instagram_stories")) return "ig_story_9_16";
+  if (channels.includes("instagram_feed")) {
+    return postType === "story" ? "ig_story_9_16" : "ig_feed_4_5";
+  }
+  if (channels.includes("whatsapp_status") && !channels.includes("whatsapp_campaign")) {
+    return "wa_status_9_16";
+  }
+  if (channels.includes("whatsapp_campaign")) return "wa_card_16_9";
+  if (channels.includes("app_vitrine")) return "app_card_16_9";
+  if (channels.includes("google_business")) return "google_post_4_3";
+  if (channels.includes("email_marketing")) return "email_600";
+  return postType === "story" ? "ig_story_9_16" : "ig_feed_4_5";
+}
+
+export function formatDimensionsLabel(spec: EditorialFormatSpec): string {
+  if (spec.widthMm && spec.heightMm) {
+    return `${spec.widthMm}×${spec.heightMm} mm · ${spec.widthPx}×${spec.heightPx} px`;
+  }
+  return `${spec.widthPx}×${spec.heightPx} px`;
+}

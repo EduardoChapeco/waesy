@@ -33,6 +33,13 @@ export const formatBRL = formatCurrency;
 export function formatDate(date: string | Date | null | undefined): string {
   if (!date) return "";
   try {
+    if (typeof date === "string") {
+      const trimmed = date.trim();
+      const dateOnlyMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s]00:00:00(?:\.0+)?(?:Z|[+-]00:00)?$)/i);
+      if (dateOnlyMatch) {
+        return `${dateOnlyMatch[3]}/${dateOnlyMatch[2]}/${dateOnlyMatch[1]}`;
+      }
+    }
     const d = typeof date === "string" ? new Date(date) : date;
     if (isNaN(d.getTime())) return String(date);
     return new Intl.DateTimeFormat("pt-BR", {

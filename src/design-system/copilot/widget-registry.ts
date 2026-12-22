@@ -13,6 +13,7 @@ import {
   InlineKpiDashboardBlock,
   ComparisonMatrixBlock,
   MediaGalleryBlock,
+  TravelGenuiArtifactRenderer,
 } from "@/components/chat/visual-blocks";
 import { ArtifactChart } from "@/components/chat/artifacts/ArtifactChart";
 
@@ -61,6 +62,23 @@ class WidgetRegistryService {
     );
     this.register("media-gallery", (props: any) =>
       React.createElement(MediaGalleryBlock, { data: props?.data ?? props }),
+    );
+    this.register("travel-genui", (props: any) =>
+      React.createElement(TravelGenuiArtifactRenderer, {
+        artifact: props?.artifact ?? props?.data ?? props,
+        actions: props?.actions,
+      }),
+    );
+    this.register("circuit-map", (props: any) =>
+      React.createElement(TravelGenuiArtifactRenderer, {
+        artifact: {
+          artifactType: "copilot_visual_response",
+          schemaVersion: 1,
+          blocks: [props?.block ?? props],
+          placesById: props?.placesById ?? {},
+        },
+        actions: props?.actions,
+      }),
     );
   }
 

@@ -1,20 +1,54 @@
+import { lazy, Suspense, useState } from "react";
 import {
+  Camera,
+  Calendar,
   CheckCircle2,
   Clock,
   Compass,
   ExternalLink,
+  LayoutGrid,
+  List,
   MapPin,
   Sparkles,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ProposalItineraryMediaGrid } from "@/components/tourism/proposals/templates/blocks/UI";
 import { TravelerAgencyCurationAndMapSection } from "@/components/turismo/traveler-reaccommodation-and-curation";
 import { InteractiveDestinationMapPanel } from "@/components/tourism/traveler/interactive-destination-map-panel";
 import {
+  TravelGenuiArtifactRenderer,
+  TravelGenuiBlockSkeleton,
+} from "@/components/chat/visual-blocks/TravelGenuiBlocks";
+import { buildDestinationGenuiGuideFn } from "@/services/canonical-places.functions";
+import {
+  addItemToUserItineraryFn,
+  getOrInitUserItineraryFn,
+  setUserItineraryItemStatusFn,
+  type UserItineraryDTO,
+} from "@/services/user-itinerary.functions";
+import type {
+  HydratedCanonicalPlaceDTO,
+  HydratedUIArtifact,
+} from "@/lib/ai/genui-travel-schema";
+import {
   formatPortalDateBr,
   type NormalizedPortalTip,
 } from "@/lib/tourism/traveler-portal-normalization";
+
+const LazyCanonicalPlaceDetailSheet = lazy(() =>
+  import("@/components/tourism/traveler/CanonicalPlaceDetailSheet").then((m) => ({
+    default: m.CanonicalPlaceDetailSheet,
+  })),
+);
+
+const LazyLiveItineraryPlannerBoard = lazy(() =>
+  import("@/components/tourism/traveler/LiveItineraryPlannerBoard").then((m) => ({
+    default: m.LiveItineraryPlannerBoard,
+  })),
+);
 
 interface TravelerItineraryTabProps {
   trip: any;
@@ -23,6 +57,7 @@ interface TravelerItineraryTabProps {
   portalTips: NormalizedPortalTip[];
   roadStops: any[];
   itineraryDays: any[];
+  onRegisterMemory?: (locationName: string, dayIndex?: number) => void;
 }
 
 export function TravelerItineraryTab({
@@ -32,10 +67,138 @@ export function TravelerItineraryTab({
   portalTips,
   roadStops,
   itineraryDays,
+  onRegisterMemory,
 }: TravelerItineraryTabProps) {
   const tours = Array.isArray(trip?.tours) ? trip.tours : [];
   const includes = Array.isArray(trip?.includes) ? trip.includes : [];
   const excludes = Array.isArray(trip?.excludes) ? trip.excludes : [];
+
+  const [genuiArtifact, setGenuiArtifact] = useState<HydratedUIArtifact | null>(null);
+  const [genuiLoading, setGenuiLoading] = useState(false);
+  const [genuiStageLabel, setGenuiStageLabel] = useState<string>("");
+  const [userItinerary, setUserItinerary] = useState<UserItineraryDTO | null>(null);
+  const [isInitializingPlanner, setIsInitializingPlanner] = useState(false);
+  const [selectedPlace, setSelectedPlace] = useState<HydratedCanonicalPlaceDTO | null>(null);
+  const [selectedPlaceId, setSelectedPlaceId] = useState<string | null>(null);
+  const [itineraryViewMode, setItineraryViewMode] = useState<"table" | "cards">("table");
+
+  const handleLoadGenuiGuide = async (forceResearch = false) => {
+    if (!destination) return;
+    setGenuiLoading(true);
+    setGenuiStageLabel("Consultando base canônica de locais verificados...");
+    try {
+      const res = await buildDestinationGenuiGuideFn({
+        data: {
+          destinationName: destination,
+          profileType: "traditional_balanced",
+          storeId: trip?.store_id || null,
+          forceResearch,
+        },
+      });
+      setGenuiArtifact(res.artifact);
+      if (res.source === "template_cache") {
+        toast.success("Guia visual carregado do cache canônico.");
+      } else if (res.createdPlaces > 0) {
+        toast.success(`Guia montado com ${res.createdPlaces} novo(s) local(is) verificado(s).`);
+      } else if (res.artifact.blocks.length <= 1) {
+        toast.info("Nenhum ponto adicional retornado no momento — tente novamente com a IA ativa.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível gerar o guia visual agora.");
+    } finally {
+      setGenuiLoading(false);
+      setGenuiStageLabel("");
+    }
+  };
+
+  const handleInitPlanner = async (): Promise<UserItineraryDTO | null> => {
+    if (!destination) return null;
+    setIsInitializingPlanner(true);
+    try {
+      const seedIds = genuiArtifact
+        ? Object.values(genuiArtifact.placesById)
+            .filter((p) => p.entity_type !== "city")
+            .slice(0, 9)
+            .map((p) => p.id)
+        : [];
+      const created = await getOrInitUserItineraryFn({
+        data: {
+          destinationName: destination,
+          tourismTripId: trip?.id || null,
+          storeId: trip?.store_id || null,
+          startDate: trip?.travel_start_date || null,
+          endDate: trip?.travel_end_date || null,
+          suggestedDays: Math.max(1, itineraryDays.length || 3),
+          seedPlaceIds: seedIds,
+        },
+      });
+      setUserItinerary(created);
+      toast.success("Roteiro pessoal pronto para personalização dia a dia.");
+      return created;
+    } catch (err: any) {
+      toast.error(err?.message || "Faça login para salvar e personalizar seu roteiro.");
+      return null;
+    } finally {
+      setIsInitializingPlanner(false);
+    }
+  };
+
+  const handleAddPlaceFromGuide = async (place: HydratedCanonicalPlaceDTO) => {
+    let activeItin = userItinerary;
+    if (!activeItin) {
+      activeItin = await handleInitPlanner();
+      if (!activeItin) return;
+    }
+    try {
+      const updated = await addItemToUserItineraryFn({
+        data: {
+          itineraryId: activeItin.id,
+          placeId: place.id,
+          dayId: activeItin.days[0]?.id || null,
+          timeSlot: "afternoon",
+          origin: "user_added",
+        },
+      });
+      if (updated) {
+        setUserItinerary(updated);
+        toast.success(`${place.name} adicionado ao seu roteiro.`);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao adicionar local.");
+    }
+  };
+
+  const handleHidePlaceFromGuide = async (place: HydratedCanonicalPlaceDTO) => {
+    if (!userItinerary) {
+      toast.info("Abra 'Montar meu roteiro' para ocultar itens da sua lista pessoal.");
+      return;
+    }
+    const found = userItinerary.items.find((i) => i.place_id === place.id);
+    if (!found) {
+      toast.info("Este local não está no seu roteiro ativo.");
+      return;
+    }
+    try {
+      const updated = await setUserItineraryItemStatusFn({
+        data: { itineraryId: userItinerary.id, itemId: found.id, status: "hidden" },
+      });
+      if (updated) {
+        setUserItinerary(updated);
+        toast("Local ocultado do seu roteiro.", {
+          action: {
+            label: "Desfazer",
+            onClick: () => {
+              setUserItineraryItemStatusFn({
+                data: { itineraryId: userItinerary.id, itemId: found.id, status: "active" },
+              }).then((r) => r && setUserItinerary(r));
+            },
+          },
+        });
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao ocultar local.");
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -72,6 +235,100 @@ export function TravelerItineraryTab({
           </a>
         </Button>
       </section>
+
+      {/* 1.5. GUIA VISUAL CANÔNICO (GENUI) + PLANEJADOR VIVO DIA A DIA */}
+      {destination && (
+        <section className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                <Sparkles className="size-4 text-primary shrink-0" />
+                <span>Guia Visual & Roteiro Personalizável</span>
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Descubra circuitos com mapa, clássicos e achados culturais. Personalize dia a dia e exporte para a agenda.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={genuiLoading}
+                onClick={() => handleLoadGenuiGuide(Boolean(genuiArtifact))}
+                className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2"
+              >
+                <Sparkles className="size-4 text-primary" />
+                <span>
+                  {genuiLoading
+                    ? "Gerando..."
+                    : genuiArtifact
+                      ? "Atualizar guia"
+                      : "Gerar guia visual"}
+                </span>
+              </Button>
+              <Button
+                type="button"
+                disabled={isInitializingPlanner}
+                onClick={handleInitPlanner}
+                className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold gap-2"
+              >
+                <Calendar className="size-4" />
+                <span>
+                  {isInitializingPlanner
+                    ? "Abrindo..."
+                    : userItinerary
+                      ? "Editar meu roteiro"
+                      : "Montar meu roteiro"}
+                </span>
+              </Button>
+            </div>
+          </div>
+
+          {genuiLoading && (
+            <div className="space-y-4">
+              {genuiStageLabel && (
+                <p className="text-xs text-muted-foreground">{genuiStageLabel}</p>
+              )}
+              <TravelGenuiBlockSkeleton component="hero_mosaic" />
+              <TravelGenuiBlockSkeleton component="interactive_circuit_map" />
+              <TravelGenuiBlockSkeleton component="place_card_grid_2col" />
+            </div>
+          )}
+
+          {!genuiLoading && genuiArtifact && (
+            <TravelGenuiArtifactRenderer
+              artifact={genuiArtifact}
+              actions={{
+                selectedPlaceId,
+                onSelectPlaceId: setSelectedPlaceId,
+                onOpenPlace: (place) => {
+                  setSelectedPlaceId(place.id);
+                  setSelectedPlace(place);
+                },
+                onAddPlaceToItinerary: handleAddPlaceFromGuide,
+                onHidePlace: handleHidePlaceFromGuide,
+              }}
+            />
+          )}
+
+          {userItinerary && (
+            <div className="pt-5 border-t border-border">
+              <Suspense fallback={<Skeleton className="w-full h-56 rounded-2xl" />}>
+                <LazyLiveItineraryPlannerBoard
+                  itinerary={userItinerary}
+                  destinationName={destination}
+                  tripCode={trip?.trip_number || trip?.id || "viagem"}
+                  onChange={setUserItinerary}
+                  onOpenPlace={(place) => {
+                    setSelectedPlaceId(place.id);
+                    setSelectedPlace(place);
+                  }}
+                />
+              </Suspense>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 2. DICAS PRÁTICAS DO DESTINO (NORMALIZADAS STRING/OBJETO) */}
       {portalTips.length > 0 && (
@@ -114,34 +371,71 @@ export function TravelerItineraryTab({
             Passeios & Experiências do Pacote ({tours.length})
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            {tours.map((t: any, idx: number) => (
-              <div key={t.id || idx} className="p-4 rounded-xl bg-muted/40 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-foreground break-words">
-                    {t.title || t.name || `Passeio #${idx + 1}`}
-                  </span>
-                  <Badge variant="secondary" className="text-2xs shrink-0">
-                    {t.included === false ? "Opcional" : "Incluso"}
-                  </Badge>
+            {tours.map((t: any, idx: number) => {
+              const incList: string[] = Array.isArray(t.inclusions)
+                ? t.inclusions
+                : Array.isArray(t.included)
+                  ? t.included
+                  : [];
+              const tipList: string[] = Array.isArray(t.recommendations)
+                ? t.recommendations
+                : Array.isArray(t.what_to_bring)
+                  ? t.what_to_bring
+                  : [];
+              return (
+                <div key={t.id || idx} className="p-4 rounded-xl bg-muted/40 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-foreground break-words">
+                      {t.title || t.name || `Passeio #${idx + 1}`}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {t.confirmation_code && (
+                        <Badge variant="outline" className="text-2xs font-mono">
+                          #{t.confirmation_code}
+                        </Badge>
+                      )}
+                      <Badge variant="secondary" className="text-2xs">
+                        {t.included === false ? "Opcional" : "Incluso"}
+                      </Badge>
+                    </div>
+                  </div>
+                  {(t.tour_date || t.date || t.pickup_time || t.start_time || t.end_time || t.duration) && (
+                    <p className="text-muted-foreground font-mono">
+                      {[
+                        t.tour_date || t.date ? formatPortalDateBr(t.tour_date || t.date) : null,
+                        t.pickup_time ? `Busca ${t.pickup_time}` : null,
+                        t.start_time ? `Início ${t.start_time}` : null,
+                        t.end_time ? `Fim ${t.end_time}` : null,
+                        t.duration,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  )}
+                  {(t.meeting_point || t.address || t.location || t.city) && (
+                    <p className="text-muted-foreground break-words">
+                      Local: <strong className="text-foreground">{[t.meeting_point, t.address || t.location, t.city].filter(Boolean).join(" — ")}</strong>
+                    </p>
+                  )}
+                  {(t.supplier || t.contact_name || t.contact_phone) && (
+                    <p className="text-muted-foreground break-words">
+                      Contato: {[t.supplier, t.contact_name, t.contact_phone].filter(Boolean).join(" · ")}
+                    </p>
+                  )}
+                  {(t.full_itinerary || t.description || t.notes) && (
+                    <p className="text-muted-foreground leading-relaxed whitespace-pre-line break-words">
+                      {t.full_itinerary || t.description || t.notes}
+                    </p>
+                  )}
+                  {incList.length > 0 && (
+                    <p className="text-muted-foreground">Incluso: {incList.join(" · ")}</p>
+                  )}
+                  {tipList.length > 0 && (
+                    <p className="text-muted-foreground">O que levar: {tipList.join(" · ")}</p>
+                  )}
                 </div>
-                {(t.tour_date || t.date || t.duration || t.location || t.meeting_point) && (
-                  <p className="text-muted-foreground font-mono">
-                    {[
-                      t.tour_date || t.date ? formatPortalDateBr(t.tour_date || t.date) : null,
-                      t.duration,
-                      t.location || t.meeting_point,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                )}
-                {(t.description || t.notes) && (
-                  <p className="text-muted-foreground leading-relaxed whitespace-pre-line break-words">
-                    {t.description || t.notes}
-                  </p>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -249,7 +543,7 @@ export function TravelerItineraryTab({
         </section>
       )}
 
-      {/* 6. ROTEIRO DIA A DIA EDITORIAL */}
+      {/* 6. ROTEIRO DIA A DIA (TABELA AVANÇADA & EDITORIAL) */}
       {itineraryDays.length === 0 ? (
         <section className="rounded-2xl border border-dashed border-border bg-muted/20 p-8 text-center space-y-1 text-xs">
           <p className="text-sm font-semibold text-foreground">
@@ -261,7 +555,111 @@ export function TravelerItineraryTab({
         </section>
       ) : (
         <div className="space-y-4">
-          {itineraryDays.map((day: any) => (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-foreground">
+                Linha do Tempo do Roteiro ({itineraryDays.length} dia{itineraryDays.length === 1 ? "" : "s"})
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Alterne entre a tabela cronológica completa e a visualização editorial com fotos.
+              </p>
+            </div>
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-muted/60 shrink-0">
+              <button
+                type="button"
+                aria-label="Visualização em tabela"
+                onClick={() => setItineraryViewMode("table")}
+                className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  itineraryViewMode === "table"
+                    ? "bg-background text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <List className="size-3.5" />
+                <span>Tabela</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Visualização editorial"
+                onClick={() => setItineraryViewMode("cards")}
+                className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  itineraryViewMode === "cards"
+                    ? "bg-background text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <LayoutGrid className="size-3.5" />
+                <span>Editorial</span>
+              </button>
+            </div>
+          </div>
+
+          {itineraryViewMode === "table" ? (
+            <div className="overflow-x-auto scroll-area-table rounded-lg border border-border bg-card">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-muted/40 border-b border-border text-muted-foreground uppercase tracking-wider">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold whitespace-nowrap">Dia</th>
+                    <th className="px-4 py-3 font-semibold whitespace-nowrap">Data</th>
+                    <th className="px-4 py-3 font-semibold">Atividade / Título</th>
+                    <th className="px-4 py-3 font-semibold whitespace-nowrap">Local</th>
+                    <th className="px-4 py-3 font-semibold">Resumo & Refeições</th>
+                    {onRegisterMemory && <th className="px-4 py-3 font-semibold text-right whitespace-nowrap">Ação</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {itineraryDays.map((day: any) => (
+                    <tr key={day.dayIndex} className="hover:bg-muted/20 align-top">
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <Badge variant="outline" className="text-xs font-mono font-bold">
+                          Dia {day.dayIndex}
+                        </Badge>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap font-mono text-muted-foreground">
+                        {day.dateFormatted || "—"}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-foreground min-w-44">
+                        {day.title}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                        {day.location || "—"}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground max-w-md space-y-1">
+                        {day.summary && (
+                          <p className="whitespace-pre-line break-words leading-relaxed">{day.summary}</p>
+                        )}
+                        {Array.isArray(day.meals) && day.meals.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-1">
+                            {day.meals.map((meal: string, mIdx: number) => (
+                              <Badge key={mIdx} variant="secondary" className="text-2xs">
+                                {meal}
+                              </Badge>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      {onRegisterMemory && (
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => onRegisterMemory(day.location || day.title || destination, day.dayIndex)}
+                            className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-1"
+                          >
+                            <Camera className="size-3.5 text-primary" />
+                            <span>Memória</span>
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {itineraryDays.map((day: any) => (
             <section
               key={day.dayIndex}
               className="rounded-2xl border border-border bg-card p-5 sm:p-6 space-y-4"
@@ -280,9 +678,23 @@ export function TravelerItineraryTab({
                     </Badge>
                   )}
                 </div>
-                <Badge variant="outline" className="text-xs font-mono">
-                  {day.dateFormatted}
-                </Badge>
+                <div className="flex items-center gap-2">
+                  <Badge variant="outline" className="text-xs font-mono">
+                    {day.dateFormatted}
+                  </Badge>
+                  {onRegisterMemory && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onRegisterMemory(day.location || day.title || destination, day.dayIndex)}
+                      className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    >
+                      <Camera className="size-3.5 text-primary" />
+                      <span>Registrar Memória</span>
+                    </Button>
+                  )}
+                </div>
               </div>
 
               {day.summary && (
@@ -350,40 +762,54 @@ export function TravelerItineraryTab({
                           </div>
                         </div>
 
-                        {actLocQuery && (
-                          <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                          {onRegisterMemory && (
                             <Button
-                              asChild
-                              variant="outline"
+                              type="button"
+                              variant="ghost"
                               size="sm"
-                              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2"
+                              onClick={() => onRegisterMemory(actLocation || act.title || day.location || destination, day.dayIndex)}
+                              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-1 cursor-pointer"
                             >
-                              <a
-                                href={`https://www.google.com/maps/search/?api=1&query=${actLocQuery}`}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                <ExternalLink className="size-3.5 text-primary" />
-                                <span>Maps</span>
-                              </a>
+                              <Camera className="size-3.5 text-primary" />
+                              <span>Memória</span>
                             </Button>
-                            <Button
-                              asChild
-                              variant="outline"
-                              size="sm"
-                              className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2"
-                            >
-                              <a
-                                href={`https://waze.com/ul?q=${actLocQuery}`}
-                                target="_blank"
-                                rel="noreferrer"
+                          )}
+                          {actLocQuery && (
+                            <>
+                              <Button
+                                asChild
+                                variant="outline"
+                                size="sm"
+                                className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2"
                               >
-                                <Compass className="size-3.5 text-primary" />
-                                <span>Waze</span>
-                              </a>
-                            </Button>
-                          </div>
-                        )}
+                                <a
+                                  href={`https://www.google.com/maps/search/?api=1&query=${actLocQuery}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <ExternalLink className="size-3.5 text-primary" />
+                                  <span>Maps</span>
+                                </a>
+                              </Button>
+                              <Button
+                                asChild
+                                variant="outline"
+                                size="sm"
+                                className="h-11 min-h-11 px-3 rounded-xl text-xs font-semibold gap-2"
+                              >
+                                <a
+                                  href={`https://waze.com/ul?q=${actLocQuery}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <Compass className="size-3.5 text-primary" />
+                                  <span>Waze</span>
+                                </a>
+                              </Button>
+                            </>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -391,6 +817,8 @@ export function TravelerItineraryTab({
               )}
             </section>
           ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -426,6 +854,20 @@ export function TravelerItineraryTab({
           </div>
         </section>
       )}
+
+      <Suspense fallback={null}>
+        <LazyCanonicalPlaceDetailSheet
+          place={selectedPlace}
+          open={Boolean(selectedPlace)}
+          onClose={() => setSelectedPlace(null)}
+          onAddToItinerary={handleAddPlaceFromGuide}
+          onHidePlace={handleHidePlaceFromGuide}
+          onSelectNearby={(p) => {
+            setSelectedPlaceId(p.id);
+            setSelectedPlace(p);
+          }}
+        />
+      </Suspense>
     </div>
   );
 }

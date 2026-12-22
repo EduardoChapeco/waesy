@@ -17,6 +17,10 @@
     "/offline.html",
     "/llms.txt",
     "/llms-full.txt",
-    "/.well-known/*"
+    "/.well-known/*",
+    "/sitemap.xml",
+    "/ads.txt",
+    "/manifest.webmanifest",
+    "/browserconfig.xml"
   ]
 }

@@ -15,6 +15,11 @@ import { doesLeadBelongToStage, partitionLeadsIntoKanbanColumns } from "@/lib/ni
 import { StateMachineEntity, getAllowedTransitions, getStatusMeta } from "@/lib/state-machines";
 import { cn } from "@/lib/utils";
 import { ArrowRight, Clock, User, Phone, DollarSign, Bell, Share2, EyeOff } from "lucide-react";
+import {
+  normalizeTaskCardCover,
+  resolveCardColorPreset,
+  type TaskCardCover,
+} from "@/lib/tasks/card-appearance";
 
 export interface NicheKanbanCardData {
   id: string;
@@ -29,6 +34,7 @@ export interface NicheKanbanCardData {
   tags?: string[];
   followUpAt?: string | null;
   source?: string | null;
+  cardCover?: TaskCardCover | null;
   custom_fields?: Record<string, any> | null;
   metadata?: Record<string, any>;
 }
@@ -120,6 +126,15 @@ export function NicheKanbanBoard({
           : null;
 
         const effectiveSource = item.source || item.metadata?.source || item.metadata?.channel;
+        const resolvedCover = normalizeTaskCardCover(
+          item.cardCover || item.custom_fields?.card_cover || item.metadata?.card_cover,
+        );
+        const coverPreset = resolvedCover?.colorToken
+          ? resolveCardColorPreset(resolvedCover.colorToken)
+          : null;
+        const isFullColor = Boolean(
+          resolvedCover && resolvedCover.mode === "full" && resolvedCover.kind === "color" && coverPreset,
+        );
 
         return (
           <div
@@ -140,10 +155,27 @@ export function NicheKanbanBoard({
             }}
             onClick={() => onCardClick?.(item)}
             className={cn(
-              "group relative flex flex-col gap-2 p-4 rounded-2xl bg-card transition-colors duration-150 cursor-grab active:cursor-grabbing select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "group relative flex flex-col rounded-2xl border transition-colors duration-150 cursor-grab active:cursor-grabbing select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              isFullColor && coverPreset
+                ? cn(coverPreset.fullCardClass, coverPreset.fullBorderClass)
+                : "bg-card border-border/60 hover:border-border",
               item.status === "lost" && "opacity-70"
             )}
           >
+            {resolvedCover && resolvedCover.kind === "image" && resolvedCover.imageUrl && (
+              <div className="w-full aspect-video bg-muted overflow-hidden border-b border-border/40">
+                <img
+                  src={resolvedCover.imageUrl}
+                  alt={item.title}
+                  loading="lazy"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            )}
+            {resolvedCover && resolvedCover.mode === "header" && resolvedCover.kind === "color" && coverPreset && (
+              <div className={cn("h-2 w-full", coverPreset.headerBarClass)} />
+            )}
+            <div className="flex flex-col gap-2 p-4">
             {/* Linha Superior: Título, Valor e Ocultar */}
             <div className="flex items-start justify-between gap-2">
               <h4 className="text-xs font-semibold text-foreground line-clamp-2 leading-snug flex-1 min-w-0">
@@ -151,7 +183,7 @@ export function NicheKanbanBoard({
               </h4>
               <div className="flex items-center gap-1 shrink-0">
                 {item.value !== undefined && item.value > 0 && (
-                  <span className="shrink-0 text-xs font-mono tabular-nums font-bold text-emerald-600 dark:text-emerald-400">
+                  <span className="shrink-0 text-xs font-mono tabular-nums font-bold text-success">
                     {new Intl.NumberFormat("pt-BR", {
                       style: "currency",
                       currency: "BRL",
@@ -218,9 +250,9 @@ export function NicheKanbanBoard({
                 className={cn(
                   "text-3xs font-mono font-bold px-2 py-1 rounded-md inline-flex items-center gap-2",
                   reminderMeta.isOverdue
-                    ? "bg-rose-500/10 text-rose-600 border border-rose-500/30"
+                    ? "bg-destructive/10 text-destructive border border-destructive/30"
                     : reminderMeta.isToday
-                      ? "bg-warning/10 text-warning border border-warning/30"
+                      ? "bg-warning/15 text-warning-strong border border-warning/30"
                       : "bg-muted text-muted-foreground border border-border/60",
                 )}
               >
@@ -264,6 +296,7 @@ export function NicheKanbanBoard({
                 </div>
               </div>
             )}
+            </div>
           </div>
         );
       },

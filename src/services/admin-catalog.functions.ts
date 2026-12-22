@@ -201,6 +201,7 @@ export async function _listAdminProducts(options?: { limit?: number; cursor?: st
  `
  id, title, slug, status, price_cents, compare_at_cents, brand, is_physical, is_published_to_marketplace,
  product_types (id, name),
+ product_categories (category_id, categories (id, name, slug)),
  product_media (url, alt, sort_order),
  product_variants (id, sku, price_override_cents, stock_on_hand, allow_backorder, backorder_lead_time_days, requires_payment_for_backorder, attributes)
  `,
@@ -2414,10 +2415,12 @@ export const replicateCatalogToStores = createServerFn({ method: "POST" })
  throw new Error("Nenhuma loja de destino válida encontrada dentro da mesma organização.");
  }
 
- // Fetch products to replicate
+ // Fetch products to replicate with variants, media, categories & option_groups
  let prodQuery = db
  .from("products")
- .select("id, title, slug, description, price_cents, compare_at_cents, status")
+ .select(
+   "id, title, slug, description, short_description, price_cents, compare_at_cents, cost_cents, status, is_physical, preparation_time_minutes, attributes, product_variants(sku, display_name, status, price_override_cents, cost_cents, allow_backorder, barcode, ean, attributes), product_media(url, media_type, alt, sort_order), product_categories(category_id), product_option_groups(option_group_id, sort_order)",
+ )
  .eq("store_id", store_id);
 
  if (input.product_ids && input.product_ids.length > 0) {
@@ -2427,52 +2430,246 @@ export const replicateCatalogToStores = createServerFn({ method: "POST" })
  const { data: sourceProducts, error: prodErr } = await prodQuery;
  if (prodErr) throw prodErr;
 
+ // Pre-load categories and option_groups from source store if requested
+ const [sourceCatsRes, sourceOptGroupsRes] = await Promise.all([
+   input.replicate_categories
+     ? db
+         .from("categories")
+         .select("id, name, slug, description, sort_order")
+         .eq("store_id", store_id)
+     : Promise.resolve({ data: [] as any[] }),
+   input.replicate_option_groups
+     ? db
+         .from("option_groups")
+         .select("id, internal_name, display_name, description, selection_type, min_selections, max_selections, is_required, option_values(label, description, image_url, price_modifier_cents, max_quantity, max_quantity_per_item, sku_reference, is_default, is_active, sort_order)")
+         .eq("store_id", store_id)
+     : Promise.resolve({ data: [] as any[] }),
+ ]);
+
+ const sourceCategories = (sourceCatsRes?.data || []) as any[];
+ const sourceOptionGroups = (sourceOptGroupsRes?.data || []) as any[];
+
  let replicatedCount = 0;
+ let replicatedCategoriesCount = 0;
+ let replicatedOptionGroupsCount = 0;
 
  for (const target of targetStores) {
- for (const prod of (sourceProducts as any[]) || []) {
- // Check if product with same slug exists in target store
- const { data: existingProd } = await db
- .from("products")
- .select("id")
- .eq("store_id", target.id)
- .eq("slug", prod.slug)
- .maybeSingle();
+   // 1. Replicate Categories and build sourceCatId -> targetCatId map
+   const catIdMap = new Map<string, string>();
+   if (input.replicate_categories && sourceCategories.length > 0) {
+     for (const cat of sourceCategories) {
+       const { data: existingCat } = await db
+         .from("categories")
+         .select("id")
+         .eq("store_id", target.id)
+         .eq("slug", cat.slug)
+         .maybeSingle();
 
- if (existingProd) {
- // Update existing product
- await db
- .from("products")
- .update({
- title: prod.title || prod.name,
- description: prod.description,
- price_cents: prod.price_cents,
- compare_at_cents: prod.compare_at_cents ?? prod.compare_at_price_cents,
- status: prod.status,
- updated_at: new Date().toISOString(),
- } as any)
- .eq("id", existingProd.id);
- } else {
- // Insert product in target store
- await db.from("products").insert({
- organization_id: sourceStore.organization_id,
- store_id: target.id,
- title: prod.title || prod.name,
- slug: prod.slug,
- description: prod.description,
- price_cents: prod.price_cents,
- compare_at_cents: prod.compare_at_cents ?? prod.compare_at_price_cents,
- status: prod.status,
- } as any);
- }
- replicatedCount++;
- }
+       if (existingCat?.id) {
+         catIdMap.set(cat.id, existingCat.id);
+       } else {
+         const { data: newCat } = await db
+           .from("categories")
+           .insert({
+             store_id: target.id,
+             name: cat.name,
+             slug: cat.slug,
+             description: cat.description || null,
+             sort_order: cat.sort_order ?? 0,
+           } as any)
+           .select("id")
+           .single();
+         if (newCat?.id) {
+           catIdMap.set(cat.id, newCat.id);
+           replicatedCategoriesCount++;
+         }
+       }
+     }
+   }
+
+   // 2. Replicate Option Groups + Option Values and build sourceGroupId -> targetGroupId map
+   const optGroupIdMap = new Map<string, string>();
+   if (input.replicate_option_groups && sourceOptionGroups.length > 0) {
+     for (const og of sourceOptionGroups) {
+       const { data: existingOg } = await db
+         .from("option_groups")
+         .select("id")
+         .eq("store_id", target.id)
+         .eq("internal_name", og.internal_name)
+         .maybeSingle();
+
+       let targetGroupId = existingOg?.id as string | undefined;
+       if (!targetGroupId) {
+         const { data: newOg } = await db
+           .from("option_groups")
+           .insert({
+             store_id: target.id,
+             internal_name: og.internal_name,
+             display_name: og.display_name,
+             description: og.description || null,
+             selection_type: og.selection_type || "multiple",
+             min_selections: og.min_selections ?? 0,
+             max_selections: og.max_selections ?? 1,
+             is_required: Boolean(og.is_required),
+           } as any)
+           .select("id")
+           .single();
+         targetGroupId = newOg?.id;
+         if (targetGroupId) {
+           replicatedOptionGroupsCount++;
+           const values = Array.isArray(og.option_values) ? og.option_values : [];
+           if (values.length > 0) {
+             await db.from("option_values").insert(
+               values.map((val: any) => ({
+                 group_id: targetGroupId,
+                 label: val.label,
+                 description: val.description || null,
+                 image_url: val.image_url || null,
+                 price_modifier_cents: val.price_modifier_cents ?? 0,
+                 max_quantity: val.max_quantity ?? 1,
+                 max_quantity_per_item: val.max_quantity_per_item ?? 1,
+                 sku_reference: val.sku_reference || null,
+                 is_default: Boolean(val.is_default),
+                 is_active: val.is_active !== false,
+                 sort_order: val.sort_order ?? 0,
+               })),
+             );
+           }
+         }
+       }
+       if (targetGroupId) {
+         optGroupIdMap.set(og.id, targetGroupId);
+       }
+     }
+   }
+
+   // 3. Replicate Products + Variants + Media + Category & OptionGroup Links
+   for (const prod of (sourceProducts as any[]) || []) {
+     const { data: existingProd } = await db
+       .from("products")
+       .select("id")
+       .eq("store_id", target.id)
+       .eq("slug", prod.slug)
+       .maybeSingle();
+
+     let targetProdId = existingProd?.id as string | undefined;
+
+     if (targetProdId) {
+       await db
+         .from("products")
+         .update({
+           title: prod.title || prod.name,
+           description: prod.description,
+           short_description: prod.short_description || null,
+           price_cents: prod.price_cents,
+           compare_at_cents: prod.compare_at_cents ?? prod.compare_at_price_cents,
+           cost_cents: prod.cost_cents ?? null,
+           status: prod.status,
+           preparation_time_minutes: prod.preparation_time_minutes ?? null,
+           attributes: prod.attributes || {},
+           updated_at: new Date().toISOString(),
+         } as any)
+         .eq("id", targetProdId);
+     } else {
+       const { data: insertedProd } = await db
+         .from("products")
+         .insert({
+           organization_id: sourceStore.organization_id,
+           store_id: target.id,
+           title: prod.title || prod.name,
+           slug: prod.slug,
+           description: prod.description,
+           short_description: prod.short_description || null,
+           price_cents: prod.price_cents,
+           compare_at_cents: prod.compare_at_cents ?? prod.compare_at_price_cents,
+           cost_cents: prod.cost_cents ?? null,
+           status: prod.status,
+           is_physical: prod.is_physical !== false,
+           preparation_time_minutes: prod.preparation_time_minutes ?? null,
+           attributes: prod.attributes || {},
+         } as any)
+         .select("id")
+         .single();
+       targetProdId = insertedProd?.id;
+
+       // Replicate variants on newly created product
+       const variants = Array.isArray(prod.product_variants) ? prod.product_variants : [];
+       if (targetProdId && variants.length > 0) {
+         await db.from("product_variants").insert(
+           variants.map((v: any) => ({
+             product_id: targetProdId,
+             sku: v.sku || null,
+             display_name: v.display_name || null,
+             status: v.status || "active",
+             price_override_cents: v.price_override_cents ?? null,
+             cost_cents: v.cost_cents ?? null,
+             stock_on_hand: 0,
+             allow_backorder: Boolean(v.allow_backorder),
+             barcode: v.barcode || null,
+             ean: v.ean || null,
+             attributes: v.attributes || {},
+           })),
+         );
+       }
+
+       // Replicate media on newly created product
+       const media = Array.isArray(prod.product_media) ? prod.product_media : [];
+       if (targetProdId && media.length > 0) {
+         await db.from("product_media").insert(
+           media.map((m: any) => ({
+             product_id: targetProdId,
+             url: m.url,
+             media_type: m.media_type || "image",
+             alt: m.alt || null,
+             sort_order: m.sort_order ?? 0,
+           })),
+         );
+       }
+     }
+
+     // Link categories
+     if (targetProdId && input.replicate_categories && Array.isArray(prod.product_categories)) {
+       for (const pc of prod.product_categories) {
+         const mappedCatId = catIdMap.get(pc.category_id);
+         if (mappedCatId) {
+           await db
+             .from("product_categories")
+             .upsert({ product_id: targetProdId, category_id: mappedCatId }, { onConflict: "product_id,category_id" })
+             .then(() => {}, () => {});
+         }
+       }
+     }
+
+     // Link option groups
+     if (targetProdId && input.replicate_option_groups && Array.isArray(prod.product_option_groups)) {
+       for (const pog of prod.product_option_groups) {
+         const mappedGroupId = optGroupIdMap.get(pog.option_group_id);
+         if (mappedGroupId) {
+           await db
+             .from("product_option_groups")
+             .upsert(
+               {
+                 product_id: targetProdId,
+                 option_group_id: mappedGroupId,
+                 sort_order: pog.sort_order ?? 0,
+               },
+               { onConflict: "product_id,option_group_id" },
+             )
+             .then(() => {}, () => {});
+         }
+       }
+     }
+
+     replicatedCount++;
+   }
  }
 
  return {
  success: true,
  batch_id: `batch_${Date.now()}`,
  replicated_products_count: replicatedCount,
+ replicated_categories_count: replicatedCategoriesCount,
+ replicated_option_groups_count: replicatedOptionGroupsCount,
  target_stores_count: targetStores.length,
  timestamp: new Date().toISOString(),
  };
@@ -2484,102 +2681,7 @@ export const replicateCatalogToStores = createServerFn({ method: "POST" })
  }
  });
 
-export const listStoreComplementGroups = createServerFn({ method: "GET" }).handler(async () => {
- const identity = await getServerIdentity().catch(() => null);
- const targetStoreId = identity?.store_id || null;
- if (!targetStoreId) return [];
-
- const db = getServerClient();
- const { data, error } = await db
- .from("store_complement_groups")
- .select("*")
- .eq("store_id", targetStoreId)
- .order("created_at", { ascending: true });
-
- if (error) {
- console.error("[admin-catalog] Erro ao listar grupos de complementos:", error);
- return [];
- }
- return data || [];
-});
-
-export const saveStoreComplementGroup = createServerFn({ method: "POST" })
- .validator(
- z.object({
- id: z.string().uuid().optional(),
- title: z.string().min(1, "Título obrigatório"),
- description: z.string().optional().nullable(),
- min_selection: z.number().int().nonnegative().default(0),
- max_selection: z.number().int().positive().default(1),
- is_required: z.boolean().default(false),
- options: z.array(
- z.object({
- id: z.string().optional(),
- name: z.string().min(1),
- price_cents: z.number().int().nonnegative().default(0),
- is_active: z.boolean().default(true),
- }),
- ),
- is_active: z.boolean().default(true),
- }),
- )
- .handler(async ({ data }) => {
- const identity = await getServerIdentity();
- if (!identity?.store_id) throw new Error("Não autenticado em loja");
-
- const db = getServerClient();
- const payload = {
- store_id: identity.store_id,
- title: data.title,
- description: data.description,
- min_selection: data.min_selection,
- max_selection: data.max_selection,
- is_required: data.is_required,
- options: data.options.map((opt, idx) => ({
- ...opt,
- id: opt.id || `opt_${Date.now()}_${idx}`,
- })),
- is_active: data.is_active,
- updated_at: new Date().toISOString(),
- };
-
- if (data.id) {
- const { data: updated, error } = await db
- .from("store_complement_groups")
- .update(payload)
- .eq("id", data.id)
- .eq("store_id", identity.store_id)
- .select()
- .single();
- if (error) throw new Error(error.message);
- return updated;
- } else {
- const { data: created, error } = await db
- .from("store_complement_groups")
- .insert(payload)
- .select()
- .single();
- if (error) throw new Error(error.message);
- return created;
- }
- });
-
-export const deleteStoreComplementGroup = createServerFn({ method: "POST" })
- .validator(z.object({ id: z.string().uuid() }))
- .handler(async ({ data }) => {
- const identity = await getServerIdentity();
- if (!identity?.store_id) throw new Error("Não autenticado");
-
- const db = getServerClient();
- const { error } = await db
- .from("store_complement_groups")
- .delete()
- .eq("id", data.id)
- .eq("store_id", identity.store_id);
-
- if (error) throw new Error(error.message);
- return { success: true };
- });
+// Legado `store_complement_groups` consolidado na SSOT `option_groups` / `option_values` (listOptionGroups, upsertOptionGroup, deleteOptionGroup).
 
 export const batchCreateCatalogMenu = createServerFn({ method: "POST" })
  .validator(

@@ -20,9 +20,21 @@ import {
 import { resolveBrandedAppNicheTaxonomy } from "@/lib/branded-app-niche-taxonomy";
 import {
   buildDefaultSectionsForTemplate,
+  buildDefaultSectionsForVerticalPreset,
   buildDefaultTabsForTemplate,
+  buildDefaultTabsForVerticalPreset,
+  type BrandedAppPresetKey,
 } from "@/lib/branded-app-defaults";
-export { buildDefaultSectionsForTemplate, buildDefaultTabsForTemplate };
+import {
+  getOnboardingPresetPalette,
+  resolveVerticalPresetForOnboarding,
+} from "@/lib/onboarding/niche-onboarding-defaults";
+export {
+  buildDefaultSectionsForTemplate,
+  buildDefaultSectionsForVerticalPreset,
+  buildDefaultTabsForTemplate,
+  buildDefaultTabsForVerticalPreset,
+};
 import {
   BRANDED_APP_LAYOUT_MODE_LIST,
   BRANDED_APP_SECTION_TYPE_LIST,
@@ -280,32 +292,55 @@ export async function provisionDefaultBrandedAppForStore(params: {
   storeName: string;
   storeSlug: string;
   nicheOrCategory?: string | null;
+  verticalOrigin?: string | null;
   logoUrl?: string | null;
   bannerUrl?: string | null;
   templateId?: BrandedAppTemplateId;
+  presetId?: BrandedAppPresetKey;
   isAppEnabled?: boolean;
   tagline?: string | null;
   nicheFeatures?: BrandedAppNicheFeatures;
 }) {
   const db = getServerClient();
   const templateId = params.templateId || resolveBrandedAppTemplateForNiche(params.nicheOrCategory);
+  const resolvedPreset: BrandedAppPresetKey =
+    params.presetId ||
+    resolveVerticalPresetForOnboarding({
+      vertical: params.verticalOrigin,
+      category: params.nicheOrCategory,
+      niche: params.nicheOrCategory,
+      templateId,
+    });
+  const presetPalette = getOnboardingPresetPalette(resolvedPreset);
+  const isDedicatedVerticalPreset =
+    resolvedPreset === "wowbook_salons" ||
+    resolvedPreset === "auto_workshop" ||
+    resolvedPreset === "real_estate";
+  const isTourismTemplate = templateId === "tourism_cvc";
   const nicheFeatures: BrandedAppNicheFeatures = {
-    enablePackages: true,
-    enableFlights: true,
-    enableHotels: true,
-    enableBus: true,
-    enableCars: true,
-    enableApiQuoter: templateId === "tourism_cvc",
-    enableCorporateTravel: templateId === "tourism_cvc",
+    enablePackages: isTourismTemplate,
+    enableFlights: isTourismTemplate,
+    enableHotels: isTourismTemplate,
+    enableBus: isTourismTemplate,
+    enableCars: isTourismTemplate,
+    enableApiQuoter: isTourismTemplate,
+    enableCorporateTravel: isTourismTemplate,
     enableDelivery: templateId === "delivery_ifood",
     enablePickup: true,
     enableTicketing: templateId === "events_sympla",
     enableClientPortal: true,
     enableInstallPrompt: true,
     ...(params.nicheFeatures || {}),
+    // Blindagem: nunca habilitar recursos exclusivos de turismo em apps de outros nichos
+    ...(isTourismTemplate
+      ? {}
+      : {
+          enableApiQuoter: false,
+          enableCorporateTravel: false,
+        }),
   };
 
-  const defaultTabs = buildDefaultTabsForTemplate(templateId, nicheFeatures);
+  const defaultTabs = buildDefaultTabsForVerticalPreset(resolvedPreset, nicheFeatures);
   const shortName = params.storeName.trim().slice(0, 24) || "App";
 
   const [{ data: existingPwa }, { data: dnaRow }, { data: kitRow }] = await Promise.all([
@@ -319,11 +354,12 @@ export async function provisionDefaultBrandedAppForStore(params: {
   const resolvedCoverUrl = params.bannerUrl || brandSummary?.coverUrl || null;
   const hydratedBrandSettings = {
     provisionedBy: "auto_onboarding",
-    secondary_color: brandSummary?.secondaryColor || null,
-    accent_color: brandSummary?.accentColor || null,
+    vertical_preset_id: resolvedPreset,
+    secondary_color: brandSummary?.secondaryColor || presetPalette.secondary,
+    accent_color: brandSummary?.accentColor || presetPalette.accent,
     typography: {
-      heading: brandSummary?.headingFont || "Inter",
-      body: brandSummary?.bodyFont || "Inter",
+      heading: brandSummary?.headingFont || presetPalette.headingFont,
+      body: brandSummary?.bodyFont || presetPalette.bodyFont,
     },
     tagline: params.tagline?.trim() || null,
   };
@@ -333,8 +369,8 @@ export async function provisionDefaultBrandedAppForStore(params: {
       store_id: params.storeId,
       app_name: params.storeName.trim().slice(0, 90) || "Meu App Oficial",
       short_name: shortName,
-      theme_color: brandSummary?.primaryColor || TOKEN_HEX.neutral900,
-      background_color: brandSummary?.backgroundColor || TOKEN_HEX.white,
+      theme_color: brandSummary?.primaryColor || presetPalette.primary,
+      background_color: brandSummary?.backgroundColor || presetPalette.background || TOKEN_HEX.white,
       icon_192_url: resolvedLogoUrl,
       icon_512_url: resolvedLogoUrl,
       maskable_icon_512_url: resolvedLogoUrl,
@@ -387,15 +423,19 @@ export async function provisionDefaultBrandedAppForStore(params: {
       news_portal: "tpl_editorial_magazine_pro",
       ecommerce_retail: "tpl_waesy_super_vitrine",
     };
-    const matchedNativeTemplate = BRANDED_APP_NATIVE_TEMPLATES.find(
-      (t) => t.id === nativeTemplateIdMap[templateId],
-    );
-    const rawSections = matchedNativeTemplate
-      ? materializeTemplateSectionsForApp(matchedNativeTemplate, {
-          storeId: params.storeId,
-          tabId: "home",
-        })
-      : buildDefaultSectionsForTemplate(params.storeId, templateId, nicheFeatures);
+    const matchedNativeTemplate = isDedicatedVerticalPreset
+      ? undefined
+      : BRANDED_APP_NATIVE_TEMPLATES.find(
+          (t) => t.id === nativeTemplateIdMap[templateId],
+        );
+    const rawSections = isDedicatedVerticalPreset
+      ? buildDefaultSectionsForVerticalPreset(params.storeId, resolvedPreset, nicheFeatures)
+      : matchedNativeTemplate
+        ? materializeTemplateSectionsForApp(matchedNativeTemplate, {
+            storeId: params.storeId,
+            tabId: "home",
+          })
+        : buildDefaultSectionsForTemplate(params.storeId, templateId, nicheFeatures);
     const defaultSections = rawSections.map((sec, idx) => {
       if (idx === 0) {
         return {
@@ -404,7 +444,9 @@ export async function provisionDefaultBrandedAppForStore(params: {
           config: {
             ...(sec.config || {}),
             ...(resolvedCoverUrl ? { imageUrl: resolvedCoverUrl, bannerUrl: resolvedCoverUrl } : {}),
-            ...(brandSummary?.primaryColor ? { primaryColor: brandSummary.primaryColor } : {}),
+            ...(brandSummary?.primaryColor
+              ? { primaryColor: brandSummary.primaryColor }
+              : { primaryColor: presetPalette.primary }),
           },
         };
       }
@@ -551,6 +593,7 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
           product_media(url, alt, sort_order),
           product_variants(id, sku, price_override_cents, stock_on_hand, attributes),
           product_collections(collection_id),
+          product_categories(category_id),
           product_option_groups(
             sort_order,
             option_groups(
@@ -616,7 +659,7 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
       db
         .from("posts")
         .select("*")
-        .eq("store_id", storeId)
+        .eq("author_store_id", storeId)
         .order("created_at", { ascending: false })
         .limit(20),
       db
@@ -878,14 +921,17 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
       const variants = Array.isArray(p.product_variants) ? p.product_variants : [];
       const mediaUrls = media.map((m: any) => m.url).filter(Boolean);
       const collectionIds = (p.product_collections || []).map((pc: any) => pc.collection_id).filter(Boolean);
+      const categoryIds = (p.product_categories || []).map((pc: any) => pc.category_id).filter(Boolean);
+      const attrs = (p.attributes && typeof p.attributes === "object" ? p.attributes : {}) as Record<string, any>;
 
       return {
         id: p.id,
         title: p.title,
         slug: p.slug,
         description: p.description,
-        category_id: p.category_id || null,
-        is_featured: Boolean(p.is_featured),
+        category_id: categoryIds[0] || attrs.category_id || null,
+        categoryIds,
+        is_featured: Boolean(attrs.is_featured || attrs.featured),
         collectionIds,
         priceCents: p.price_cents,
         price_cents: p.price_cents,
@@ -902,7 +948,135 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
     });
 
     const { loadPublicCmsCollectionsInternal } = await import("@/services/cms-collections.functions");
-    const cmsCollections = await loadPublicCmsCollectionsInternal(getServerClient(), storeId);
+    const adminDb = getServerClient();
+    const [cmsCollections, unitsQueryRes, overridesRes, franchiseNetworkRes] = await Promise.all([
+      loadPublicCmsCollectionsInternal(adminDb, storeId),
+      adminDb
+        .from("store_locations")
+        .select("*")
+        .eq("store_id", storeId)
+        .eq("is_active", true)
+        .order("is_primary", { ascending: false })
+        .order("created_at", { ascending: true })
+        .then((r) => r, () => ({ data: [] as any[] })),
+      adminDb
+        .from("location_product_overrides")
+        .select("location_id, product_id, is_available, paused_until, price_override_cents, prep_time_minutes")
+        .eq("store_id", storeId)
+        .is("variant_id", null)
+        .then((r) => r, () => ({ data: [] as any[] })),
+      adminDb
+        .from("franchise_networks")
+        .select("id, name, slug")
+        .or(`master_catalog_store_id.eq.${storeId},app_slug.eq.${storeRow.slug}`)
+        .eq("is_active", true)
+        .maybeSingle()
+        .then((r) => r, () => ({ data: null as any })),
+    ]);
+
+    const appUnits: any[] = ((unitsQueryRes?.data || []) as any[])
+      .filter((u) => u.expose_in_brand_app !== false)
+      .map((u) => {
+        const pauseUntilMs = u.emergency_pause_until ? new Date(u.emergency_pause_until).getTime() : 0;
+        const effectiveStatus =
+          u.operational_status === "inactive" || u.operational_status === "closed"
+            ? u.operational_status
+            : u.operational_status === "paused" || pauseUntilMs > Date.now()
+              ? "paused"
+              : "online";
+        return {
+          id: String(u.id),
+          label: String(u.label || storeRow.name),
+          slug: String(u.slug || u.id),
+          is_primary: Boolean(u.is_primary),
+          store_id: storeId,
+          store_slug: storeRow.slug,
+          is_franchise: false,
+          city: u.city || storeRow.city || null,
+          state: u.state || storeRow.state || null,
+          street: u.street || null,
+          number: u.number || null,
+          neighborhood: u.neighborhood || null,
+          logo_url: u.logo_url || resolvedLogo,
+          cover_url: u.cover_url || resolvedBanner,
+          description: u.description || storeRow.description || null,
+          whatsapp_number: u.whatsapp_number || settings.whatsapp_phone || storeRow.phone || null,
+          min_order_cents: typeof u.min_order_cents === "number" ? u.min_order_cents : 0,
+          operational_status: effectiveStatus,
+          accepts_delivery: u.accepts_delivery !== false,
+          accepts_pickup: u.accepts_pickup !== false,
+          inventory_location_id: u.inventory_location_id || null,
+          working_hours: u.working_hours || null,
+        };
+      });
+
+    // Se a loja for a rede Franqueadora, inclui franqueados expostos no App da Rede
+    if (franchiseNetworkRes?.data?.id) {
+      const { data: fUnits } = await adminDb
+        .from("franchise_units")
+        .select("id, unit_code, brand_label, territory_city, territory_state, status, store_id, stores(id, name, slug, logo_url, banner_url, phone, city, state, settings)")
+        .eq("network_id", franchiseNetworkRes.data.id)
+        .eq("status", "active")
+        .eq("expose_in_network_app", true)
+        .then((r) => r, () => ({ data: [] as any[] }));
+
+      for (const fu of (fUnits || []) as any[]) {
+        const fs = Array.isArray(fu.stores) ? fu.stores[0] : fu.stores;
+        if (!fs || fs.id === storeId) continue;
+        const pauseUntil = fs.settings?.emergency_pause_until;
+        const isPaused = Boolean(pauseUntil && new Date(pauseUntil).getTime() > Date.now());
+        appUnits.push({
+          id: `franchise:${fu.id}`,
+          label: String(fu.brand_label || fs.name || fu.unit_code),
+          slug: String(fs.slug || fu.unit_code),
+          is_primary: false,
+          store_id: fs.id,
+          store_slug: fs.slug,
+          is_franchise: true,
+          city: fu.territory_city || fs.city || null,
+          state: fu.territory_state || fs.state || null,
+          logo_url: fs.logo_url || resolvedLogo,
+          cover_url: fs.banner_url || resolvedBanner,
+          whatsapp_number: fs.phone || null,
+          min_order_cents: 0,
+          operational_status: isPaused ? "paused" : "online",
+          accepts_delivery: true,
+          accepts_pickup: true,
+          inventory_location_id: null,
+        });
+      }
+    }
+
+    // Mapa de overrides de produto por location_id
+    const unitOverrides: Record<string, Record<string, any>> = {};
+    for (const ov of (overridesRes?.data || []) as any[]) {
+      if (!unitOverrides[ov.location_id]) unitOverrides[ov.location_id] = {};
+      unitOverrides[ov.location_id][ov.product_id] = {
+        is_available: ov.is_available !== false,
+        paused_until: ov.paused_until || null,
+        price_override_cents: typeof ov.price_override_cents === "number" ? ov.price_override_cents : null,
+        prep_time_minutes: typeof ov.prep_time_minutes === "number" ? ov.prep_time_minutes : null,
+      };
+    }
+
+    // Mapa de saldo de estoque por inventory_location_id -> product_id
+    const invLocIds = Array.from(
+      new Set(appUnits.map((u) => u.inventory_location_id).filter(Boolean)),
+    ) as string[];
+    const unitInventories: Record<string, Record<string, number>> = {};
+    if (invLocIds.length > 0) {
+      const { data: invRows } = await adminDb
+        .from("product_location_inventories")
+        .select("location_id, product_id, stock_qty")
+        .eq("store_id", storeId)
+        .in("location_id", invLocIds)
+        .then((r) => r, () => ({ data: [] as any[] }));
+      for (const row of (invRows || []) as any[]) {
+        if (!unitInventories[row.location_id]) unitInventories[row.location_id] = {};
+        unitInventories[row.location_id][row.product_id] =
+          (unitInventories[row.location_id][row.product_id] || 0) + Number(row.stock_qty || 0);
+      }
+    }
 
     return {
       store: {
@@ -1016,6 +1190,9 @@ export const getPublicBrandedAppBySlugFn = createServerFn({ method: "GET" })
           : [100000, 250000, 500000],
         allow_custom_amount: Boolean(g.allow_custom_amount),
       })),
+      units: appUnits,
+      unitOverrides,
+      unitInventories,
     };
   });
 
@@ -1721,6 +1898,11 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
             ) || null;
           const matchedChk = matchedDep ? storeChecklistList.filter((c: any) => c.departure_id === matchedDep.id) : [];
           const publicToken = t.portal_content?.public_token || null;
+          const releasedIdSet = new Set<string>(
+            Array.isArray(t.portal_content?.released_voucher_ids)
+              ? t.portal_content.released_voucher_ids.map((vid: any) => String(vid))
+              : [],
+          );
           const allVouchers = [
             ...(Array.isArray(t.tourism_vouchers) ? t.tourism_vouchers : []),
             ...(Array.isArray(t.travel_vouchers)
@@ -1730,9 +1912,13 @@ export const getClientStorePortalSummaryFn = createServerFn({ method: "GET" })
                   voucher_code: sv.voucher_number,
                   title: sv.title,
                   status: sv.status,
+                  is_released_to_client: sv.is_released_to_client === true,
                 }))
               : []),
-          ];
+          ].filter(
+            (v: any) =>
+              v?.is_released_to_client === true || releasedIdSet.has(String(v?.id || "")),
+          );
           return {
             id: String(t.id),
             title: t.title || t.destination_city || "Viagem",
@@ -2604,7 +2790,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
       db.from("brand_kits").select("*").eq("store_id", storeId).maybeSingle(),
       db
         .from("products")
-        .select("id, title, slug, description, price_cents, compare_at_cents, product_media(url, sort_order)", { count: "exact" })
+        .select("id, title, slug, description, price_cents, compare_at_cents, attributes, product_media(url, sort_order), product_categories(category_id), product_collections(collection_id)", { count: "exact" })
         .eq("store_id", storeId)
         .in("status", ["published", "active"])
         .order("created_at", { ascending: false })
@@ -2679,7 +2865,7 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
         db
           .from("posts")
           .select("*")
-          .eq("store_id", storeId)
+          .eq("author_store_id", storeId)
           .order("created_at", { ascending: false })
           .limit(10),
       ).catch(() => ({ data: [] })),
@@ -2849,19 +3035,24 @@ export const getWorkspaceBrandedAppSetupFn = createServerFn({ method: "GET" })
       const media = Array.isArray(p.product_media)
         ? [...p.product_media].sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0))
         : [];
+      const categoryIds = (p.product_categories || []).map((pc: any) => pc.category_id).filter(Boolean);
+      const collectionIds = (p.product_collections || []).map((pc: any) => pc.collection_id).filter(Boolean);
+      const attrs = (p.attributes && typeof p.attributes === "object" ? p.attributes : {}) as Record<string, any>;
       return {
         id: p.id,
         title: p.title,
         slug: p.slug,
         description: p.description,
-        category_id: p.category_id || null,
-        is_featured: Boolean(p.is_featured),
+        category_id: categoryIds[0] || attrs.category_id || null,
+        categoryIds,
+        collectionIds,
+        is_featured: Boolean(attrs.is_featured || attrs.featured),
         priceCents: p.price_cents,
         price_cents: p.price_cents,
         compareAtCents: p.compare_at_cents,
         compare_at_cents: p.compare_at_cents,
-        coverUrl: media[0]?.url || null,
-        image_url: media[0]?.url || null,
+        coverUrl: media[0]?.url || attrs.cover_url || null,
+        image_url: media[0]?.url || attrs.cover_url || null,
       };
     });
 
@@ -3151,49 +3342,38 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
     const nextCacheVersion = Number(existingPwa?.cache_version || 0) + 1;
     const startUrl = `/app/${storeRow?.slug || storeId}?source=pwa`;
 
-    const { data: savedPwa, error: pwaErr } = await db
-      .from("store_pwa_configs")
-      .upsert(
-        {
-          store_id: storeId,
-          app_name: data.appName,
-          short_name: data.shortName,
-          description: data.description ?? null,
-          template_id: data.templateId,
-          is_app_enabled: data.isAppEnabled,
-          is_published: data.isPublished,
-          theme_color: data.themeColor,
-          background_color: data.backgroundColor,
-          logo_square_url: data.logoSquareUrl ?? null,
-          icon_192_url: data.icon192Url ?? null,
-          icon_512_url: data.icon512Url ?? null,
-          maskable_icon_512_url: data.maskableIcon512Url ?? null,
-          cover_url: data.coverUrl ?? null,
-          splash_image_url: data.splashImageUrl ?? null,
-          entry_animation: data.entryAnimation,
-          display_mode: data.displayMode,
-          orientation: data.orientation,
-          start_url: startUrl,
-          custom_domain: data.customDomain ?? null,
-          custom_domain_status: data.customDomainStatus ?? null,
-          omni_page_id: data.omniPageId ?? null,
-          allow_customer_self_signup: data.allowCustomerSelfSignup ?? true,
-          city_targeting_enabled: data.cityTargetingEnabled ?? false,
-          navigation_tabs: data.navigationTabs as any,
-          niche_features: data.nicheFeatures as any,
-          settings: data.settings as any,
-          cache_version: nextCacheVersion,
-          published_at: data.isPublished ? new Date().toISOString() : null,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "store_id" },
-      )
-      .select()
-      .single();
-
-    if (pwaErr) {
-      throw new Error("Erro ao salvar configurações do App: " + pwaErr.message);
-    }
+    const pwaPayload = {
+      store_id: storeId,
+      app_name: data.appName,
+      short_name: data.shortName,
+      description: data.description ?? null,
+      template_id: data.templateId,
+      is_app_enabled: data.isAppEnabled,
+      is_published: data.isPublished,
+      theme_color: data.themeColor,
+      background_color: data.backgroundColor,
+      logo_square_url: data.logoSquareUrl ?? null,
+      icon_192_url: data.icon192Url ?? null,
+      icon_512_url: data.icon512Url ?? null,
+      maskable_icon_512_url: data.maskableIcon512Url ?? null,
+      cover_url: data.coverUrl ?? null,
+      splash_image_url: data.splashImageUrl ?? null,
+      entry_animation: data.entryAnimation,
+      display_mode: data.displayMode,
+      orientation: data.orientation,
+      start_url: startUrl,
+      custom_domain: data.customDomain ?? null,
+      custom_domain_status: data.customDomainStatus ?? null,
+      omni_page_id: data.omniPageId ?? null,
+      allow_customer_self_signup: data.allowCustomerSelfSignup ?? true,
+      city_targeting_enabled: data.cityTargetingEnabled ?? false,
+      navigation_tabs: data.navigationTabs as any,
+      niche_features: data.nicheFeatures as any,
+      settings: data.settings as any,
+      cache_version: nextCacheVersion,
+      published_at: data.isPublished ? new Date().toISOString() : null,
+      updated_at: new Date().toISOString(),
+    };
 
     // Sincroniza logo, capa, domínio e opt-in do Marketplace Waesy na tabela stores
     const storeUpdates: Record<string, any> = { updated_at: new Date().toISOString() };
@@ -3218,7 +3398,84 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
       storeUpdates.publish_to_marketplace = data.publishToMarketplace;
     }
 
-    await db.from("stores").update(storeUpdates).eq("id", storeId);
+    // V08 (O17): Caminho canônico transacional via RPC SQL atômica com Compare-And-Swap (CAS)
+    let savedPwa: any = null;
+    let savedSections: BrandedAppSectionDTO[] = [];
+    let resolvedCacheVersion = nextCacheVersion;
+    let usedAtomicRpc = false;
+
+    if (typeof (db as any).rpc === "function") {
+      const rpcRes = await (db as any).rpc("branded_app_publish_atomic", {
+        p_store_id: storeId,
+        p_expected_cache_version:
+          typeof data.expectedCacheVersion === "number" ? data.expectedCacheVersion : null,
+        p_pwa_payload: pwaPayload,
+        p_store_updates: storeUpdates,
+        p_sections: Array.isArray(data.sections)
+          ? data.sections.map((sec, idx) => ({
+              id: sec.id || null,
+              section_type: sec.section_type,
+              section_order: sec.section_order ?? idx,
+              title: sec.title ?? null,
+              is_active: sec.is_active,
+              layout_mode: sec.layout_mode,
+              source_type: sec.source_type,
+              source_id: sec.source_id ?? null,
+              tab_id: sec.tab_id || "home",
+              city_filter: sec.city_filter ?? null,
+              items_limit: sec.items_limit || 12,
+              config: sec.config || {},
+            }))
+          : null,
+      });
+
+      if (!rpcRes?.error && rpcRes?.data) {
+        const rpcData = rpcRes.data as Record<string, any>;
+        if (rpcData.ok === false && rpcData.error_code === "REVISION_CONFLICT") {
+          throw new Error(
+            `Conflito de revisão: o aplicativo foi atualizado por outra sessão (versão atual ${rpcData.current_version}, esperada ${data.expectedCacheVersion}). Recarregue antes de salvar.`,
+          );
+        }
+        usedAtomicRpc = true;
+        savedPwa = rpcData.app_config;
+        resolvedCacheVersion = Number(rpcData.cache_version ?? nextCacheVersion);
+        savedSections = Array.isArray(rpcData.sections)
+          ? rpcData.sections.map(normalizeSectionRow)
+          : [];
+      } else if (rpcRes?.error) {
+        const errCode = String(rpcRes.error.code || "");
+        const errMsg = String(rpcRes.error.message || "");
+        if (errMsg.includes("REVISION_CONFLICT")) {
+          throw new Error(
+            `Conflito de revisão: o aplicativo foi atualizado por outra sessão. Recarregue antes de salvar.`,
+          );
+        }
+        // Só recua para caminho legado se a RPC ainda não existir no ambiente (PGRST202 / 42883)
+        const isMissingFunction =
+          errCode === "PGRST202" || errCode === "42883" || /branded_app_publish_atomic/i.test(errMsg);
+        if (!isMissingFunction) {
+          throw new Error("Erro ao publicar configurações do App atomicamente: " + errMsg);
+        }
+      }
+    }
+
+    if (!usedAtomicRpc) {
+      const { data: pwaRow, error: pwaErr } = await db
+        .from("store_pwa_configs")
+        .upsert(pwaPayload, { onConflict: "store_id" })
+        .select()
+        .single();
+
+      if (pwaErr) {
+        throw new Error("Erro ao salvar configurações do App: " + pwaErr.message);
+      }
+      savedPwa = pwaRow;
+
+      const { error: storeUpdateErr } = await db.from("stores").update(storeUpdates).eq("id", storeId);
+      if (storeUpdateErr) {
+        throw new Error("Erro ao sincronizar dados da loja no App: " + storeUpdateErr.message);
+      }
+    }
 
     // Sincronia bidirecional opcional com Brand Kit / Brand DNA
     if (data.syncBrandKit) {
@@ -3271,9 +3528,8 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
       }
     }
 
-    // Sincroniza seções de forma atômica se fornecidas
-    let savedSections: BrandedAppSectionDTO[] = [];
-    if (Array.isArray(data.sections)) {
+    // Sincroniza seções no caminho legado apenas quando a RPC atômica não foi executada
+    if (!usedAtomicRpc && Array.isArray(data.sections)) {
       const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
       const keepIds = data.sections
         .map((s) => s.id)
@@ -3350,7 +3606,7 @@ export const saveBrandedAppConfigAndSectionsFn = createServerFn({ method: "POST"
       status: "ok" as const,
       appConfig: savedPwa,
       sections: savedSections,
-      cacheVersion: nextCacheVersion,
+      cacheVersion: resolvedCacheVersion,
     };
   });
 
@@ -3408,7 +3664,7 @@ export const listReusableVitrineTemplatesFn = createServerFn({ method: "GET" })
         const { data: sectionsData } = await db
           .from("marketplace_sections")
           .select(
-            "id, surface_id, type, title, subtitle, data_source, layout_variant, item_limit, sort_order, is_active",
+            "id, surface_id, type, title, subtitle, data_source, layout_variant, item_limit, sort_order, is_active, config",
           )
           .in("surface_id", surfaceIds)
           .eq("is_active", true)
@@ -3424,13 +3680,15 @@ export const listReusableVitrineTemplatesFn = createServerFn({ method: "GET" })
         }
 
         for (const surf of surfaceRows) {
+          const surfaceSections = sectionsBySurface.get(String(surf.id)) || [];
+          if (surfaceSections.length === 0) continue;
           vitrineTemplates.push(
             convertMarketplaceSurfaceToVitrineTemplate({
               id: String(surf.id),
               slug: String(surf.slug || surf.id),
               title: String(surf.title || "Vitrine"),
               description: surf.description || null,
-              sections: sectionsBySurface.get(String(surf.id)) || [],
+              sections: surfaceSections,
             }),
           );
         }

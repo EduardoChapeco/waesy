@@ -1542,14 +1542,14 @@ export const UniversalBlockInspector: React.FC<UniversalBlockInspectorProps> = (
                     <Label className="text-2xs text-muted-foreground">
                       Opacidade ({styling.opacity ?? 100}%)
                     </Label>
-                    <Input
-                      type="number"
+                    <NumericField
                       min={10}
                       max={100}
+                      fallbackValue={100}
                       value={styling.opacity ?? 100}
-                      onChange={(e) =>
+                      onChange={(val) =>
                         onUpdateStyling({
-                          opacity: Math.max(10, Math.min(100, Number(e.target.value) || 100)),
+                          opacity: val,
                         })
                       }
                       className="h-11 min-h-11 text-xs rounded-lg"
@@ -1779,17 +1779,14 @@ export const UniversalBlockInspector: React.FC<UniversalBlockInspectorProps> = (
                         <Label className="text-2xs text-muted-foreground">
                           Opacidade da Mídia ({styling.mediaOpacity ?? 100}%)
                         </Label>
-                        <Input
-                          type="number"
+                        <NumericField
                           min={30}
                           max={100}
+                          fallbackValue={100}
                           value={styling.mediaOpacity ?? 100}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             onUpdateStyling({
-                              mediaOpacity: Math.max(
-                                30,
-                                Math.min(100, Number(e.target.value) || 100),
-                              ),
+                              mediaOpacity: val,
                             })
                           }
                           className="h-11 min-h-11 text-xs rounded-lg"

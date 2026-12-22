@@ -6,6 +6,7 @@ import { getAdNetworkTreasuryMetrics, listAllNetworkCampaignsAdmin, getGlobalAdN
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { PasswordField } from "@/components/ui/password-field";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
@@ -99,32 +100,36 @@ function AdminAdsNetworkPage() {
     queryKey: ["admin-ads-metrics"],
     queryFn: () => getAdNetworkTreasuryMetrics(),
     initialData: initialMetrics,
+    refetchIntervalInBackground: false,
     refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 
   const { data: campaigns = [] } = useQuery({
     queryKey: ["admin-ads-campaigns", statusFilter],
     queryFn: () => listAllNetworkCampaignsAdmin({ data: { status: statusFilter, limit: 50 } }),
     initialData: initialCampaigns,
+    refetchIntervalInBackground: false,
     refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 
   const { data: globalConfig } = useQuery({
     queryKey: ["admin-global-ad-config"],
     queryFn: () => getGlobalAdNetworkConfig(),
     initialData: initialConfig,
+    refetchIntervalInBackground: false,
     refetchInterval: 120_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 
   const { data: ledgerEntries = [] } = useQuery({
     queryKey: ["admin-ad-ledger", selectedCampaignForLedger],
     queryFn: () => listAdLedgerEntries({ data: { campaignId: selectedCampaignForLedger || undefined, limit: 100 } }),
     enabled: activeViewTab === "ledger" || !!selectedCampaignForLedger,
+    refetchIntervalInBackground: false,
     refetchInterval: 60_000,
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
   });
 
   const toggleCampaignMutation = useMutation({
@@ -213,7 +218,7 @@ function AdminAdsNetworkPage() {
   });
 
   return (
-    <div className="w-full max-w-7xl mx-auto space-y-6 pb-24 px-0 sm:px-6 animate-in fade-in duration-200">
+    <div className="w-full space-y-6 pb-24 px-0 sm:px-6 animate-in fade-in duration-200">
       {/* ── 1. Header do Command Center ── */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border/40 px-4 sm:px-0 pt-2">
         <div>
@@ -784,8 +789,7 @@ function AdminAdsNetworkPage() {
                 </div>
                 <div className="space-y-1">
                   <span className="text-2xs text-muted-foreground font-medium">Meta App Secret:</span>
-                  <Input
-                    type="password"
+                  <PasswordField
                     placeholder={(globalConfig as any)?.meta_app_secret_configured ? "App Secret salvo no cofre" : "App Secret"}
                     value={metaAppSecretInput}
                     onChange={(e) => setMetaAppSecretInput(e.target.value)}
@@ -797,8 +801,7 @@ function AdminAdsNetworkPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <span className="text-2xs text-muted-foreground font-medium">Meta Access Token (System User):</span>
-                  <Input
-                    type="password"
+                  <PasswordField
                     placeholder={globalConfig?.meta_access_token_masked || "EAAB..."}
                     value={metaTokenInput}
                     onChange={(e) => setMetaTokenInput(e.target.value)}
@@ -807,8 +810,7 @@ function AdminAdsNetworkPage() {
                 </div>
                 <div className="space-y-1">
                   <span className="text-2xs text-muted-foreground font-medium">Webhook Verify Token:</span>
-                  <Input
-                    type="password"
+                  <PasswordField
                     placeholder={globalConfig?.meta_webhook_verify_token_configured ? "Verify Token salvo" : "Token Webhook"}
                     value={metaVerifyTokenInput}
                     onChange={(e) => setMetaVerifyTokenInput(e.target.value)}
@@ -866,8 +868,7 @@ function AdminAdsNetworkPage() {
                 </div>
                 <div className="space-y-1">
                   <span className="text-2xs text-muted-foreground font-medium">Google OAuth Client Secret:</span>
-                  <Input
-                    type="password"
+                  <PasswordField
                     placeholder={(globalConfig as any)?.google_client_secret_configured ? "Client Secret salvo" : "GOCSPX-..."}
                     value={googleClientSecretInput}
                     onChange={(e) => setGoogleClientSecretInput(e.target.value)}
@@ -879,8 +880,7 @@ function AdminAdsNetworkPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <span className="text-2xs text-muted-foreground font-medium">Developer Token:</span>
-                  <Input
-                    type="password"
+                  <PasswordField
                     placeholder={globalConfig?.google_developer_token_masked || "Dev Token"}
                     value={googleDevTokenInput}
                     onChange={(e) => setGoogleDevTokenInput(e.target.value)}

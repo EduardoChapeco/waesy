@@ -587,13 +587,13 @@ function LiveCountdownHero({
   onTriggerDefault: () => void;
 }) {
   const cfg = section.config || {};
+  const endRaw = cfg.endsAt || section.config?.visibility?.ends_at;
+  const targetMs = endRaw ? Date.parse(String(endRaw)) : Number.NaN;
+  const hasValidFutureDeadline = !Number.isNaN(targetMs) && targetMs > Date.now();
+
   const computeRemaining = () => {
-    const endRaw = cfg.endsAt || section.config?.visibility?.ends_at;
-    let targetMs = endRaw ? Date.parse(String(endRaw)) : Number.NaN;
-    if (Number.isNaN(targetMs) || targetMs <= Date.now()) {
-      const endOfDay = new Date();
-      endOfDay.setHours(23, 59, 59, 999);
-      targetMs = endOfDay.getTime();
+    if (!hasValidFutureDeadline) {
+      return { days: 0, hours: 0, minutes: 0, seconds: 0, expired: true };
     }
     const diffSec = Math.max(0, Math.floor((targetMs - Date.now()) / 1000));
     return {
@@ -601,17 +601,24 @@ function LiveCountdownHero({
       hours: Math.floor((diffSec % 86400) / 3600),
       minutes: Math.floor((diffSec % 3600) / 60),
       seconds: diffSec % 60,
+      expired: diffSec <= 0,
     };
   };
 
   const [remaining, setRemaining] = useState(computeRemaining);
 
   useEffect(() => {
+    if (!hasValidFutureDeadline) return;
     const id = setInterval(() => {
       setRemaining(computeRemaining());
     }, 1000);
     return () => clearInterval(id);
-  }, [cfg.endsAt, section.config?.visibility?.ends_at]);
+  }, [cfg.endsAt, section.config?.visibility?.ends_at, hasValidFutureDeadline]);
+
+  // Anti-Fake (B.33): nunca fabrica contagem regressiva artificial quando endsAt está ausente ou expirado
+  if (!hasValidFutureDeadline || remaining.expired) {
+    return null;
+  }
 
   const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -716,7 +723,16 @@ function TourismQuoteHeroView({
   const quickDestinations =
     cards.length > 0
       ? cards.map((c) => c.title).filter(Boolean).slice(0, 6)
-      : ["Nordeste", "Gramado", "Cruzeiros", "Resorts", "Europa", "Orlando"];
+      : Array.from(
+          new Set(
+            [
+              ...(bundle.tourismItems || []).map((t: any) => t?.destination || t?.city || t?.location),
+              ...(bundle.classifieds || []).map((c: any) => c?.city),
+            ]
+              .map((v) => (typeof v === "string" ? v.trim() : ""))
+              .filter(Boolean),
+          ),
+        ).slice(0, 6);
 
   const submitQuote = (dest?: string) => {
     const clean = (dest ?? destinationInput).trim();

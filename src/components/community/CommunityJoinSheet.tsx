@@ -80,7 +80,7 @@ export function CommunityJoinSheet({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-full max-w-sm sm:max-w-md p-0 overflow-hidden rounded-3xl border border-border bg-card text-foreground shadow-overlay z-50 pt-safe-modal">
+      <DialogContent className="w-full max-w-sm sm:max-w-md max-h-overlay-max p-0 overflow-y-auto scrollbar-waesy rounded-3xl border border-border bg-card text-foreground shadow-overlay z-50 pt-safe-modal">
         <DialogHeader className="sr-only">
           <DialogTitle>Participar da Comunidade {community.name}</DialogTitle>
         </DialogHeader>

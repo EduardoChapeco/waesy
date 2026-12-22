@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert, ShieldCheck, AlertTriangle, Clock, RefreshCw, FileText, CheckCircle2, DollarSign, Calendar, Users, Info, ChevronRight, Lock } from "lucide-react";
@@ -15,11 +15,12 @@ import { HrSubmoduleNavigation } from "@/components/hr/HrSubmoduleNavigation";
 import { PageHeader } from "@/components/commerce/page-header";
 
 export const Route = createFileRoute("/workspace/rh/compliance")({
-  head: () => ({ meta: [{ title: "Compliance Trabalhista & Riscos DP | Gestão RH Waesy" }] }),
+  head: () => ({ meta: [{ title: "Conformidade Trabalhista | Equipe & RH Waesy" }] }),
   component: WorkspaceRHCompliancePage,
 });
 
 function WorkspaceRHCompliancePage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -32,7 +33,7 @@ function WorkspaceRHCompliancePage() {
 
   const handleRefresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["labor-compliance-analysis"] });
-    toast.success("Auditoria trabalhista recalculada com telemetria atualizada.");
+    toast.success("Conformidade recalculada com os registros atuais.");
   };
 
   const filteredItems = useMemo(() => {
@@ -50,19 +51,22 @@ function WorkspaceRHCompliancePage() {
     });
   }, [report?.items, filterCategory, searchQuery]);
 
-  const scoreColor = useMemo(() => {
-    const s = report?.complianceScore ?? 100;
-    if (s >= 80) return "text-emerald-500 border-emerald-500/20 bg-emerald-500/10";
-    if (s >= 50) return "text-warning border-warning/20 bg-warning/10";
-    return "text-destructive border-destructive/20 bg-destructive/10";
-  }, [report?.complianceScore]);
+  const hasScore = typeof report?.complianceScore === "number";
+  const scoreDisplay = hasScore ? `${report!.complianceScore}%` : "—";
+  const scoreStatusText = !hasScore
+    ? "Sem registros avaliados"
+    : report!.complianceScore! >= 80
+      ? "Sem pendências críticas"
+      : report!.complianceScore! >= 50
+        ? "Requer atenção"
+        : "Risco elevado";
 
   const CATEGORY_LABELS: Record<string, string> = {
-    vacation: "Férias & Prazos",
-    aso: "Exames ASO (NR-7)",
-    overtime: "Jornada & Ponto",
-    cash_advances: "Vales & Caixa Interno",
-    documentation: "Dossiê GED",
+    vacation: "Férias",
+    aso: "Exames ASO",
+    overtime: "Jornada e Ponto",
+    cash_advances: "Vales e Adiantamentos",
+    documentation: "Documentos",
   };
 
   return (
@@ -73,51 +77,48 @@ function WorkspaceRHCompliancePage() {
         openIssuesCount={report?.items?.length}
       />
 
-      {/* ── Cabeçalho Unificado ── */}
-      <PageHeader
-        title="Compliance Trabalhista & DP"
-        description="Mapeamento preventivo de riscos CLT, contingências fiscais, ASO e prazos regulatórios."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-semibold text-xs gap-2 cursor-pointer border-border/70 focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Link to="/workspace/rh/ponto">
-                <Clock className="size-3.5 text-primary" />
-                <span>Espelho de Ponto</span>
-              </Link>
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleRefresh}
-              disabled={isRefetching}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-bold text-xs gap-2 cursor-pointer bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <RefreshCw className={`size-3.5 ${isRefetching ? "animate-spin motion-reduce:animate-none" : ""}`} />
-              <span>Re-auditar Conformidade</span>
-            </Button>
-          </div>
-        }
+      {/* ── Barra Canônica Unificada ── */}
+      <WorkspaceCanonicalToolbar
+        title="Conformidade Trabalhista"
+        tabs={[
+          { id: "all", label: "Todos", icon: ShieldAlert, count: report?.items?.length || 0 },
+          { id: "vacation", label: "Férias", icon: Calendar, count: report?.items?.filter((i) => i.category === "vacation").length || 0 },
+          { id: "cash_advances", label: "Vales", icon: DollarSign, count: report?.items?.filter((i) => i.category === "cash_advances").length || 0 },
+          { id: "overtime", label: "Ponto", icon: Clock, count: report?.items?.filter((i) => i.category === "overtime").length || 0 },
+        ]}
+        activeTab={filterCategory}
+        onTabChange={(id) => setFilterCategory(id)}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Buscar colaborador, regra ou alerta..."
+        onMetricsClick={() => setIsDashboardOpen(true)}
+        secondaryActions={[
+          {
+            label: "Espelho de Ponto",
+            icon: Clock,
+            onClick: () => void navigate({ to: "/workspace/rh/ponto" }),
+          },
+        ]}
+        primaryAction={{
+          label: isRefetching ? "Atualizando..." : "Atualizar Auditoria",
+          icon: RefreshCw,
+          onClick: handleRefresh,
+        }}
       />
 
       {/* ── KPIs de Conformidade Trabalhista ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-bold uppercase tracking-wider">Score Geral</span>
-            <span className="size-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+            <span className="text-xs font-bold uppercase tracking-wider">Índice Geral</span>
+            <span className="size-8 rounded-xl bg-success/10 text-success flex items-center justify-center shrink-0">
               <ShieldCheck className="size-4" />
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
-            {report?.complianceScore ?? 100}%
+            {scoreDisplay}
           </div>
-          <p className="text-xs text-muted-foreground">Índice de conformidade legal</p>
+          <p className="text-xs text-muted-foreground">{scoreStatusText}</p>
         </div>
 
         <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
@@ -130,7 +131,7 @@ function WorkspaceRHCompliancePage() {
           <div className="text-2xl sm:text-3xl font-bold text-destructive tracking-tight tabular-nums">
             {report?.criticalAlertsCount ?? 0}
           </div>
-          <p className="text-xs text-muted-foreground">Ação imediata requerida</p>
+          <p className="text-xs text-muted-foreground">Ação imediata</p>
         </div>
 
         <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
@@ -143,12 +144,12 @@ function WorkspaceRHCompliancePage() {
           <div className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight tabular-nums">
             {report?.warningsCount ?? 0}
           </div>
-          <p className="text-xs text-muted-foreground">Monitoramento preventivo</p>
+          <p className="text-xs text-muted-foreground">Acompanhamento</p>
         </div>
 
         <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-bold uppercase tracking-wider">Exposição Mapeada</span>
+            <span className="text-xs font-bold uppercase tracking-wider">Risco Estimado</span>
             <span className="size-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
               <DollarSign className="size-4" />
             </span>
@@ -156,67 +157,36 @@ function WorkspaceRHCompliancePage() {
           <div className="text-2xl sm:text-3xl font-bold text-foreground tracking-tight font-mono tabular-nums">
             {formatMoney(report?.totalRiskExposureCents ?? 0)}
           </div>
-          <p className="text-xs text-muted-foreground">Passivo contingente estimado</p>
+          <p className="text-xs text-muted-foreground">Estimativa referencial</p>
         </div>
       </div>
 
-      {/* ── 1. Barra Canônica de Operação Silenciosa ── */}
-      <WorkspaceCanonicalToolbar
-        tabs={[
-          { id: "all", label: "Todos os Riscos", icon: ShieldAlert, count: report?.items?.length || 0 },
-          { id: "vacation", label: "Férias", icon: Calendar, count: report?.items?.filter((i) => i.category === "vacation").length || 0 },
-          { id: "cash_advances", label: "Vales & Caixa", icon: DollarSign, count: report?.items?.filter((i) => i.category === "cash_advances").length || 0 },
-          { id: "overtime", label: "Jornada & Ponto", icon: Clock, count: report?.items?.filter((i) => i.category === "overtime").length || 0 },
-        ]}
-        activeTab={filterCategory}
-        onTabChange={(id) => setFilterCategory(id)}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder="Buscar por colaborador, artigo ou irregularidade..."
-        onMetricsClick={() => setIsDashboardOpen(true)}
-        primaryAction={{ label: "Re-auditar com IA", onClick: handleRefresh }}
-      />
-
-      {/* ── 2. Banner de Governança Interna Zero-Vazamento (AGENTS.md B.24 / B.31) ── */}
-      <div className="p-4 rounded-lg border border-border bg-card/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Lock className="size-4 text-primary" />
-            <span className="text-xs font-bold uppercase tracking-wider text-foreground">
-              Auditoria Restrita ao DP & Diretoria
-            </span>
-            <Badge variant="outline" className={`text-xs font-bold ${scoreColor}`}>
-              Conformidade Geral: {report?.complianceScore ?? 100}%
-            </Badge>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Mapeamento de riscos preventivos CLT, contingências fiscais e alertas de prazos. Dados operacionais confidenciais, não visíveis ao colaborador civil.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <Link
-            to="/workspace/rh/ponto"
-            className="text-xs font-semibold text-primary hover:underline flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
-          >
-            <span>Ver Espelho de Ponto</span>
-            <ChevronRight className="size-3.5" />
-          </Link>
-        </div>
-      </div>
-
-      {/* ── 3. Lista de Apontamentos & Ações Mitigatórias ── */}
+      {/* ── 2. Lista de Apontamentos ── */}
       {isLoading ? (
         <div className="p-12 rounded-2xl border border-border/70 bg-card text-center text-xs text-muted-foreground">
-          Calculando conformidade legal e cruzando telemetria de ponto, caixa e admissões...
+          Verificando registros de férias, ponto e vales...
         </div>
       ) : filteredItems.length === 0 ? (
-        <div className="p-12 text-center rounded-2xl border border-border/70 bg-card space-y-2">
-          <ShieldCheck className="size-8 mx-auto text-emerald-500" />
-          <h3 className="text-sm font-bold text-foreground">Nenhuma Irregularidade Detectada</h3>
+        <div className="p-12 text-center rounded-2xl border border-border/70 bg-card space-y-3">
+          <ShieldCheck className="size-8 mx-auto text-muted-foreground" />
+          <h3 className="text-sm font-bold text-foreground">
+            {hasScore ? "Nenhuma pendência encontrada" : "Nenhum colaborador para avaliar"}
+          </h3>
           <p className="text-xs text-muted-foreground max-w-md mx-auto">
-            Todos os colaboradores com registros analisados estão em conformidade com as regras de férias, jornadas de ponto e adiantamentos vinculados.
+            {hasScore
+              ? "Os registros analisados de férias, ponto e vales não apresentam pendências."
+              : "Cadastre colaboradores e registros de ponto ou vales para acompanhar a conformidade trabalhista."}
           </p>
+          {!hasScore && (
+            <Button
+              asChild
+              variant="outline"
+              size="sm"
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-semibold"
+            >
+              <Link to="/workspace/rh">Cadastrar Colaboradores</Link>
+            </Button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -248,7 +218,7 @@ function WorkspaceRHCompliancePage() {
 
                 {item.internalRiskEstimateCents > 0 && (
                   <div className="text-xs">
-                    <span className="text-muted-foreground">Exposição Estimada: </span>
+                    <span className="text-muted-foreground">Risco Estimado: </span>
                     <span className="font-bold text-foreground font-mono">
                       {formatMoney(item.internalRiskEstimateCents)}
                     </span>
@@ -266,7 +236,7 @@ function WorkspaceRHCompliancePage() {
                   <span className="font-semibold text-foreground">{item.legalReference}</span>
                 </div>
                 <div>
-                  <span className="text-muted-foreground block text-xs">Ação Recomendada pelo DP:</span>
+                  <span className="text-muted-foreground block text-xs">Ação Recomendada:</span>
                   <span className="font-semibold text-primary">{item.actionRecommended}</span>
                 </div>
               </div>
@@ -279,32 +249,35 @@ function WorkspaceRHCompliancePage() {
       <WorkspaceDashboardSheet
         isOpen={isDashboardOpen}
         onClose={() => setIsDashboardOpen(false)}
-        title="Auditoria de DP & Compliance"
-        description="Métricas consolidadas de conformidade trabalhista e contingências mapeadas."
+        title="Resumo de Conformidade"
+        description="Indicadores consolidados de conformidade trabalhista."
         metrics={[
           {
-            label: "Score de Conformidade",
-            value: `${report?.complianceScore ?? 100}%`,
-            subtext: report?.complianceScore && report.complianceScore >= 80 ? "Conforme" : "Atenção",
-            trend: { value: report?.complianceScore && report.complianceScore >= 80 ? "Conforme" : "Atenção", direction: report?.complianceScore && report.complianceScore >= 80 ? "up" : "down" },
+            label: "Índice de Conformidade",
+            value: scoreDisplay,
+            subtext: scoreStatusText,
+            trend: {
+              value: !hasScore ? "Sem dados" : report!.complianceScore! >= 80 ? "Estável" : "Atenção",
+              direction: !hasScore ? "neutral" : report!.complianceScore! >= 80 ? "up" : "down",
+            },
           },
           {
             label: "Alertas Críticos",
             value: String(report?.criticalAlertsCount ?? 0),
-            subtext: "Ação imediata requerida",
+            subtext: "Ação imediata",
             trend: { value: "Ação imediata", direction: (report?.criticalAlertsCount ?? 0) > 0 ? "down" : "neutral" },
           },
           {
             label: "Alertas Moderados",
             value: String(report?.warningsCount ?? 0),
-            subtext: "Monitoramento",
-            trend: { value: "Estável", direction: "neutral" },
+            subtext: "Acompanhamento",
+            trend: { value: "Monitorar", direction: "neutral" },
           },
           {
-            label: "Exposição Financeira Mapeada",
+            label: "Risco Estimado",
             value: formatMoney(report?.totalRiskExposureCents ?? 0),
-            subtext: "Passivo contingente",
-            trend: { value: "Risco mapeado", direction: (report?.totalRiskExposureCents ?? 0) > 0 ? "down" : "neutral" },
+            subtext: "Estimativa referencial",
+            trend: { value: "Referencial", direction: (report?.totalRiskExposureCents ?? 0) > 0 ? "down" : "neutral" },
           },
         ]}
       />

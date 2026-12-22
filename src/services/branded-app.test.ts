@@ -2324,6 +2324,7 @@ describe("Branded App, Catálogo Padronizado, Omni Blueprints & PWA Sync E2E", (
           lastInIds = vals;
           return q;
         },
+        order: () => q,
         or: () => q,
         insert: () => q,
         update: (payload: any) => {

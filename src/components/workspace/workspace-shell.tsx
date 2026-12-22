@@ -773,10 +773,8 @@ export function WorkspaceShell({
                             return;
                           }
                           setSelectedPillarId(pillar.id);
-                          if (!isSubSidebarOpen) {
-                            setIsSubSidebarOpen(true);
-                          }
-                          if (!isRouteInPillar && pillar.defaultPath) {
+                          setIsSubSidebarOpen(true);
+                          if (pillar.items.length === 1 && !isRouteInPillar && pillar.defaultPath) {
                             const defaultItem = pillar.items.find((i) => i.path === pillar.defaultPath);
                             if (defaultItem?.externalNewTab && typeof window !== "undefined") {
                               window.open(pillar.defaultPath, "_blank", "noopener,noreferrer");
@@ -1181,10 +1179,10 @@ export function WorkspaceShell({
               <Search className="size-4 shrink-0" />
             </button>
             <div className="shrink-0">
-              <NotificationBell />
+              <NotificationBell storeId={activeStoreId} userId={session?.id} />
             </div>
 
-            {/* Atalho Isolado para App Oficial da Empresa */}
+            {/* Atalho Global Limpo para o App Oficial da Empresa (sem duplicar ações da página) */}
             {(() => {
               const storeData = activeStore?.store || activeStore;
               const storeSlug = storeData?.slug || storeData?.store_slug;
@@ -1215,42 +1213,7 @@ export function WorkspaceShell({
                       <ExternalLink className="size-3 text-muted-foreground ml-1" />
                     </Link>
                   </Button>
-                  <Button
-                    asChild
-                    size="sm"
-                    variant="ghost"
-                    className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 text-muted-foreground hover:text-foreground hover:bg-rail-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                  >
-                    <Link
-                      to="/workspace/configuracoes/pwa"
-                      search={{ tab: undefined }}
-                    >
-                      <Sliders className="size-3.5 text-muted-foreground" />
-                      <span>Editar App</span>
-                    </Link>
-                  </Button>
                 </div>
-              );
-            })()}
-
-            {/* Ação Operacional Primária Contextual por Nicho */}
-            {(() => {
-              const storeData = activeStore?.store || activeStore;
-              const opAction = getStoreHeaderOperationalAction(storeData);
-              const OpIcon = opAction.icon;
-
-              return (
-                <Button
-                  asChild
-                  size="sm"
-                  variant="ghost"
-                  className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-2 hidden waesy-expanded-flex text-muted-foreground hover:text-foreground hover:bg-rail-hover focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  <Link to={opAction.path as any}>
-                    <OpIcon className="size-3.5 text-muted-foreground" />
-                    <span>{opAction.label}</span>
-                  </Link>
-                </Button>
               );
             })()}
 

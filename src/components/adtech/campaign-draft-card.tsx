@@ -96,8 +96,8 @@ export function CampaignDraftCard({
 
   if (isApproved) {
     return (
-      <div className="p-6 rounded-lg border border-emerald-500/30 bg-emerald-500/5 text-center space-y-3 animate-in fade-in">
-        <div className="size-12 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+      <div className="p-6 rounded-lg border border-primary/30 bg-primary/5 text-center space-y-3 animate-in fade-in">
+        <div className="size-12 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
           <CheckCircle2 className="size-6" />
         </div>
         <h4 className="text-sm font-bold text-foreground line-clamp-1">Proposta salva como pausada</h4>
@@ -379,7 +379,7 @@ export function CampaignDraftCard({
               type="button"
               onClick={handleApprove}
               disabled={isSubmitting}
-              className="w-full sm:flex-1 h-11 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-foreground font-bold gap-2 cursor-pointer active:scale-95  transition-transform duration-200"
+              className="w-full sm:flex-1 h-11 min-h-11 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-bold gap-2 cursor-pointer transition-colors duration-200 focus-visible:ring-2"
             >
               {isSubmitting ? (
                 <>

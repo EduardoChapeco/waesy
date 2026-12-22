@@ -1,7 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, SupabaseUnconfiguredError } from "@/lib/supabase";
-import { getSSRClient, getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import {
+  getSSRClient,
+  getServerIdentity,
+  assertStoreAccess,
+  assertLocationAccess,
+  getAllowedLocationIds,
+  assertWorkspaceModulePermission,
+} from "@/lib/server-access";
 import { requireAdmin } from "@/lib/server-access";
 import { emitOrderNFeAutomated } from "@/services/fiscal-nfe.functions";
 import { sendWhatsAppNotification } from "@/services/integrations.functions";
@@ -9,6 +16,8 @@ import { withDataPayload } from "@/services/cart-helpers";
 import { recordLedgerEntryCore } from "@/services/immutable-ledger.functions";
 import { DEFAULT_CANONICAL_TABLES } from "@/services/reservations.functions";
 import { pushOrderUpdateToOriginMarketplace } from "@/lib/marketplace-vault.server";
+import { generatePIN4, generateDeliveryToken } from "@/lib/tokens";
+import { deductSuppliesForOrder } from "@/services/gastronomy-supplies.functions";
 
 // ---------------------------------------------------------------------------
 // Order status enum (shared between validator and domain logic)
@@ -72,7 +81,7 @@ export function calculateOrderFinancialSplit(
 
 export async function _listOrders(
   store_id: string,
-  options?: { limit?: number; cursor?: string | null }
+  options?: { limit?: number; cursor?: string | null; locationId?: string | null; allowedLocationIds?: string[] | null }
 ) {
  const db = getServerClient();
  const safeLimit = Math.min(Math.max(options?.limit || 50, 1), 100);
@@ -81,14 +90,20 @@ export async function _listOrders(
   .from("orders")
   .select(
   `
-  id, order_number, public_token, status, total_cents, subtotal_cents, shipping_cents, customer_snapshot, created_at, shipping_method,
-  shipping_address, channel_origin, origin_channel, cost_breakdown, prep_started_at, ready_at, table_identifier, notes, custom_fields,
-  order_items ( id, product_title, variant_sku, qty, unit_price_cents, total_cents, item_type, item_id, selected_options, variant_attributes )
+  id, order_number, public_token, status, total_cents, subtotal_cents, shipping_cents, customer_id, customer_snapshot, created_at, shipping_method,
+  shipping_address, channel_origin, origin_channel, location_id, driver_id, cost_breakdown, prep_started_at, ready_at, shipped_at, delivered_at, prep_time_sla_minutes, delivery_time_sla_minutes, table_identifier, notes, custom_fields,
+  order_items ( id, variant_id, product_title, variant_sku, qty, unit_price_cents, total_cents, item_type, item_id, selected_options, variant_attributes, notes )
   `,
   )
   .eq("store_id", store_id)
   .order("created_at", { ascending: false })
   .limit(safeLimit);
+
+ if (options?.locationId) {
+   query = query.eq("location_id", options.locationId);
+ } else if (options?.allowedLocationIds && options.allowedLocationIds.length > 0) {
+   query = query.in("location_id", options.allowedLocationIds);
+ }
 
  if (options?.cursor) {
    query = query.lt("created_at", options.cursor);
@@ -108,9 +123,9 @@ export async function _getOrderById(orderId: string, store_id: string) {
  .select(
  `
  id, order_number, public_token, status, total_cents, subtotal_cents, shipping_cents, discount_cents,
- customer_snapshot, created_at, shipping_method, shipping_address, channel_origin, origin_channel, cost_breakdown, notes, custom_fields,
- shipped_at, delivered_at,
- order_items ( id, product_title, variant_sku, qty, unit_price_cents, total_cents, item_type, item_id, selected_options, variant_attributes ),
+ customer_id, customer_snapshot, created_at, shipping_method, shipping_address, channel_origin, origin_channel, location_id, driver_id, cost_breakdown, notes, custom_fields,
+ prep_started_at, ready_at, shipped_at, delivered_at, prep_time_sla_minutes, delivery_time_sla_minutes, table_identifier,
+ order_items ( id, variant_id, product_title, variant_sku, qty, unit_price_cents, total_cents, item_type, item_id, selected_options, variant_attributes, notes ),
  shipments ( id, tracking_code, carrier_name, tracking_url, status, shipped_at, delivered_at )
  `,
  )
@@ -177,6 +192,7 @@ export async function _updateOrderStatus(
  try {
  await db.from("notifications").insert({
  user_id: order.customer_id,
+ store_id: order.store_id || store_id || null,
  type: "order_cancelled",
  title: "Pedido Cancelado",
  message: `Seu pedido #${order.public_token.substring(0, 8)} foi cancelado e eventuais estornos foram processados.`,
@@ -188,7 +204,14 @@ export async function _updateOrderStatus(
  }
  }
 
- // Sincroniza cancelamento com marketplace de origem (iFood / Mercado Livre) em background
+ // Sincroniza cancelamento com KDS e marketplace de origem (iFood / Mercado Livre) em background
+ await db
+   .from("kds_orders")
+   .update({ status: "cancelled", updated_at: new Date().toISOString() })
+   .eq("order_id", orderId)
+   .eq("store_id", store_id)
+   .then(() => {}, () => {});
+
  void pushOrderUpdateToOriginMarketplace({
    storeId: store_id,
    orderId,
@@ -269,6 +292,33 @@ export async function _updateOrderStatus(
     }
    });
  }
+ if (status === "paid" || status === "processing" || status === "kitchen_prep") {
+   // Dedução BOM de insumos (idempotente; await evita cancelamento prematuro no Cloudflare Worker)
+   try {
+     await deductSuppliesForOrder({ data: { orderId } });
+   } catch (bomErr) {
+     console.warn("[order.functions] Aviso dedução BOM de insumos:", bomErr);
+   }
+ }
+
+ // Sincronização bidirecional com kds_orders (preservando estações KDS)
+ const kdsStatusMap: Record<string, string> = {
+   processing: "preparing",
+   kitchen_prep: "preparing",
+   ready_for_pickup: "ready",
+   delivered: "completed",
+   completed: "completed",
+   cancelled: "cancelled",
+ };
+ if (kdsStatusMap[status]) {
+   await db
+     .from("kds_orders")
+     .update({ status: kdsStatusMap[status], updated_at: new Date().toISOString() })
+     .eq("order_id", orderId)
+     .eq("store_id", store_id)
+     .then(() => {}, () => {});
+ }
+
  if (status === "processing") {
   updatePayload.prep_started_at = new Date().toISOString();
   // Disparo em background da emissão automatizada de NF-e na separação (idempotente - checa duplicidade)
@@ -368,6 +418,7 @@ export async function _updateOrderStatus(
  try {
  await db.from("notifications").insert({
  user_id: order.customer_id,
+ store_id: order.store_id || store_id || null,
  type: `order_${status}`,
  title: titlesMap[status],
  message: msgsMap[status],
@@ -452,15 +503,24 @@ export async function _updateOrderStatus(
 // ---------------------------------------------------------------------------
 
 export const listOrders = createServerFn({ method: "GET" })
-  .validator((input?: { limit?: number; cursor?: string | null }) => input || {})
+  .validator((input?: { limit?: number; cursor?: string | null; locationId?: string | null }) => input || {})
   .handler(async ({ data }) => {
     try {
-      const { limit, cursor } = data || {};
+      const { limit, cursor, locationId } = data || {};
       const identity = await getServerIdentity();
-      assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+      assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "operations", "kitchen", "cook", "waiter", "logistics"]);
       if (!identity.store_id) return [];
+      if (locationId) {
+        assertLocationAccess(identity, locationId);
+      }
+      const allowedLocationIds = getAllowedLocationIds(identity);
 
-      const result = await _listOrders(identity.store_id, { limit, cursor });
+      const result = await _listOrders(identity.store_id, {
+        limit,
+        cursor,
+        locationId: locationId || null,
+        allowedLocationIds,
+      });
       return result || [];
     } catch (e: unknown) {
       if (e instanceof SupabaseUnconfiguredError) throw e;
@@ -474,10 +534,13 @@ export const getOrderById = createServerFn({ method: "GET" })
  .handler(async ({ data: { orderId } }) => {
  try {
  const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+ assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "operations", "kitchen", "cook", "waiter", "logistics"]);
  if (!identity.store_id) throw new Error("Contexto de loja inválido");
 
  const data = await _getOrderById(orderId, identity.store_id);
+ if ((data as any)?.location_id) {
+   assertLocationAccess(identity, (data as any).location_id);
+ }
  return data;
  } catch (e: unknown) {
  if (e instanceof SupabaseUnconfiguredError) throw e;
@@ -498,8 +561,25 @@ export const updateOrderStatus = createServerFn({ method: "POST" })
  .handler(async ({ data: { orderId, status } }) => {
  try {
  const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+ assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "operations", "kitchen", "cook", "logistics"]);
  if (!identity.store_id) throw new Error("Contexto de loja inválido");
+ const permAction =
+   status === "cancelled"
+     ? "cancel_order"
+     : status === "refunded"
+       ? "refund_order"
+       : "update_status";
+ await assertWorkspaceModulePermission(identity, "pedidos_operacoes", permAction);
+ const db = getServerClient();
+ const { data: existingOrder } = await db
+   .from("orders")
+   .select("location_id")
+   .eq("id", orderId)
+   .eq("store_id", identity.store_id)
+   .maybeSingle();
+ if (existingOrder?.location_id) {
+   assertLocationAccess(identity, existingOrder.location_id);
+ }
 
  return await _updateOrderStatus(orderId, status, identity.store_id);
  } catch (e: unknown) {
@@ -508,7 +588,7 @@ export const updateOrderStatus = createServerFn({ method: "POST" })
  "[order.functions] updateOrderStatus:",
  e instanceof Error ? e.message : String(e),
  );
- throw new Error("Erro ao atualizar pedido.");
+ throw new Error(e instanceof Error ? e.message : "Erro ao atualizar pedido.");
  }
  });
 
@@ -2546,6 +2626,451 @@ export const reorderCustomerOrder = createServerFn({ method: "POST" })
         (e instanceof Error ? e.message : String(e)) || "Erro ao processar recompra.",
       );
     }
+  });
+
+// ---------------------------------------------------------------------------
+// Onda 5: Extensão de SLA, Cancelamento Parcial Atômico & Recorrência Real
+// ---------------------------------------------------------------------------
+
+export const extendOrderPrepTime = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      orderId: z.string().uuid(),
+      extraMinutes: z.number().int().min(5).max(120),
+      reason: z.string().max(240).optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "operations", "kitchen", "cook"]);
+    await assertWorkspaceModulePermission(identity, "pedidos_operacoes", "extend_sla");
+    const db = getServerClient();
+
+    const { data: order, error: fetchErr } = await db
+      .from("orders")
+      .select("id, status, location_id, prep_time_sla_minutes, delivery_time_sla_minutes")
+      .eq("id", data.orderId)
+      .eq("store_id", identity.store_id)
+      .single();
+
+    if (fetchErr || !order) {
+      throw new Error("Pedido não encontrado para esta loja.");
+    }
+    if ((order as any).location_id) {
+      assertLocationAccess(identity, (order as any).location_id);
+    }
+
+    const nextPrepSla = Number(order.prep_time_sla_minutes || 20) + data.extraMinutes;
+    const nextDeliverySla = Number(order.delivery_time_sla_minutes || 45) + data.extraMinutes;
+    const nowIso = new Date().toISOString();
+
+    const { error: updErr } = await db
+      .from("orders")
+      .update({
+        prep_time_sla_minutes: nextPrepSla,
+        delivery_time_sla_minutes: nextDeliverySla,
+        updated_at: nowIso,
+      })
+      .eq("id", data.orderId)
+      .eq("store_id", identity.store_id);
+
+    if (updErr) {
+      throw new Error(`Falha ao estender tempo de preparo: ${updErr.message}`);
+    }
+
+    await db
+      .from("order_events")
+      .insert({
+        order_id: data.orderId,
+        store_id: identity.store_id,
+        actor_id: identity.id,
+        actor_type: "staff",
+        event_type: "prep_time_extended",
+        from_status: order.status,
+        to_status: order.status,
+        note: data.reason || `Tempo de preparo estendido em +${data.extraMinutes} min`,
+        metadata: {
+          extra_minutes: data.extraMinutes,
+          new_prep_time_sla_minutes: nextPrepSla,
+        },
+      })
+      .then(() => {}, () => {});
+
+    void pushOrderUpdateToOriginMarketplace({
+      storeId: identity.store_id,
+      orderId: data.orderId,
+      targetStatus: order.status,
+      extraPrepMinutes: data.extraMinutes,
+    }).catch((err) => console.warn("[order.functions] Falha push SLA marketplace:", err));
+
+    return {
+      success: true,
+      orderId: data.orderId,
+      prepTimeSlaMinutes: nextPrepSla,
+      deliveryTimeSlaMinutes: nextDeliverySla,
+    };
+  });
+
+export const partialCancelOrderItems = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      orderId: z.string().uuid(),
+      orderItemIds: z.array(z.string().uuid()).min(1, "Selecione ao menos um item em falta"),
+      reason: z.string().min(2).max(240).default("Item em falta no estoque"),
+      pauseOutOfStockProducts: z.boolean().optional().default(false),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "operations"]);
+    await assertWorkspaceModulePermission(identity, "pedidos_operacoes", "partial_cancel");
+    const db = getServerClient();
+
+    const { data: orderMeta } = await db
+      .from("orders")
+      .select("id, status, location_id")
+      .eq("id", data.orderId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+    if (!orderMeta) {
+      throw new Error("Pedido não encontrado para esta loja.");
+    }
+    if (orderMeta.location_id) {
+      assertLocationAccess(identity, orderMeta.location_id);
+    }
+
+    let productIdsToPause: string[] = [];
+    if (data.pauseOutOfStockProducts) {
+      const { data: itemRows } = await db
+        .from("order_items")
+        .select("item_id, variant_id, product_variants(product_id)")
+        .eq("order_id", data.orderId)
+        .in("id", data.orderItemIds);
+
+      productIdsToPause = Array.from(
+        new Set(
+          ((itemRows || []) as any[])
+            .map((r) => {
+              const pv = Array.isArray(r.product_variants) ? r.product_variants[0] : r.product_variants;
+              return pv?.product_id || r.item_id || null;
+            })
+            .filter(Boolean),
+        ),
+      );
+    }
+
+    const { data: rpcResult, error: rpcErr } = await db.rpc("partial_cancel_order_items", {
+      p_order_id: data.orderId,
+      p_store_id: identity.store_id,
+      p_order_item_ids: data.orderItemIds,
+      p_reason: data.reason,
+      p_actor_id: identity.id,
+    });
+
+    if (rpcErr) {
+      throw new Error(`Falha ao cancelar itens em falta: ${rpcErr.message}`);
+    }
+
+    if (data.pauseOutOfStockProducts && productIdsToPause.length > 0) {
+      const nowIso = new Date().toISOString();
+      if (orderMeta.location_id) {
+        const overrideRows = productIdsToPause.map((pid) => ({
+          store_id: identity.store_id,
+          location_id: orderMeta.location_id,
+          product_id: pid,
+          variant_id: null,
+          is_available: false,
+          updated_at: nowIso,
+        }));
+        await db
+          .from("location_product_overrides")
+          .upsert(overrideRows)
+          .then(() => {}, () => {});
+      } else {
+        await db
+          .from("products")
+          .update({ status: "out_of_stock", updated_at: nowIso })
+          .eq("store_id", identity.store_id)
+          .in("id", productIdsToPause)
+          .then(() => {}, () => {});
+      }
+    }
+
+    void pushOrderUpdateToOriginMarketplace({
+      storeId: identity.store_id,
+      orderId: data.orderId,
+      targetStatus: (rpcResult as any)?.status || orderMeta.status,
+      cancellationReason: data.reason,
+      removedItemsNote: `${data.orderItemIds.length} item(ns) removido(s): ${data.reason}`,
+    }).catch((err) => console.warn("[order.functions] Falha push cancelamento parcial:", err));
+
+    return {
+      success: true,
+      result: rpcResult,
+      pausedProductsCount: productIdsToPause.length,
+    };
+  });
+
+export const dispatchOrderFulfillment = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      orderId: z.string().uuid(),
+      mode: z.enum(["waesy_go", "own_fleet", "customer_pickup"]),
+      driverId: z.string().uuid().optional().nullable(),
+      driverName: z.string().max(120).optional().nullable(),
+      courierPhone: z.string().max(40).optional().nullable(),
+      deliveryFeeCents: z.number().int().min(0).optional().nullable(),
+      neighborhood: z.string().max(120).optional().nullable(),
+      notes: z.string().max(300).optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "operations", "logistics"]);
+    await assertWorkspaceModulePermission(identity, "pedidos_operacoes", "dispatch_courier");
+    const db = getServerClient();
+
+    const { data: order, error: fetchErr } = await db
+      .from("orders")
+      .select("id, status, location_id, total_cents, shipping_cents, shipping_address, custom_fields")
+      .eq("id", data.orderId)
+      .eq("store_id", identity.store_id)
+      .single();
+
+    if (fetchErr || !order) {
+      throw new Error("Pedido não encontrado para despacho.");
+    }
+    if ((order as any).location_id) {
+      assertLocationAccess(identity, (order as any).location_id);
+    }
+
+    const nowIso = new Date().toISOString();
+    const targetStatus = data.mode === "customer_pickup" ? "ready_for_pickup" : "shipped";
+    const resolvedCourierName =
+      data.driverName?.trim() || (data.mode === "waesy_go" ? "Entregador Waesy Go" : "Frota Própria");
+    const resolvedCourierPhone = data.courierPhone?.trim() || null;
+
+    let deliveryToken: string | null = null;
+    let pinCode: string | null = null;
+    let magicLinkUrl: string | null = null;
+    let resolvedFeeCents = Number(data.deliveryFeeCents ?? (order as any).shipping_cents ?? 0);
+
+    // Superconjunto de Despacho: resolve taxas por bairro + gera Magic Link + PIN 4 dígitos + delivery_runs (GPS/Prova)
+    if (data.mode !== "customer_pickup") {
+      if (data.deliveryFeeCents == null) {
+        const { data: delSettings } = await db
+          .from("company_delivery_settings")
+          .select("fixed_delivery_fee_cents, free_delivery_above_cents, neighborhoods_rates")
+          .eq("store_id", identity.store_id)
+          .maybeSingle()
+          .then((r) => r, () => ({ data: null as any }));
+        if (delSettings) {
+          const orderTotal = Number((order as any).total_cents || 0);
+          const freeAbove = delSettings.free_delivery_above_cents;
+          if (freeAbove != null && orderTotal >= Number(freeAbove)) {
+            resolvedFeeCents = 0;
+          } else {
+            const targetNeighborhood = String(
+              data.neighborhood || (order as any).shipping_address?.neighborhood || "",
+            )
+              .trim()
+              .toLowerCase();
+            const rates = Array.isArray(delSettings.neighborhoods_rates) ? delSettings.neighborhoods_rates : [];
+            const matchedRate = targetNeighborhood
+              ? rates.find(
+                  (r: any) =>
+                    r?.active !== false &&
+                    String(r?.neighborhood || "").trim().toLowerCase() === targetNeighborhood,
+                )
+              : null;
+            if (matchedRate && typeof matchedRate.fee_cents === "number") {
+              resolvedFeeCents = matchedRate.fee_cents;
+            } else if (resolvedFeeCents === 0 && typeof delSettings.fixed_delivery_fee_cents === "number") {
+              resolvedFeeCents = delSettings.fixed_delivery_fee_cents;
+            }
+          }
+        }
+      }
+
+      pinCode = generatePIN4();
+      deliveryToken = generateDeliveryToken();
+      magicLinkUrl = `/entrega/${deliveryToken}`;
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+      await Promise.all([
+        db
+          .from("delivery_magic_links")
+          .insert({
+            store_id: identity.store_id,
+            fulfillment_id: data.orderId,
+            token: deliveryToken,
+            courier_name: resolvedCourierName,
+            courier_phone: resolvedCourierPhone,
+            expires_at: expiresAt,
+            created_by: identity.id,
+          })
+          .then(() => {}, () => {}),
+        db
+          .from("delivery_runs")
+          .insert({
+            order_id: data.orderId,
+            store_id: identity.store_id,
+            magic_token: deliveryToken,
+            pin_code: pinCode,
+            status: "link_generated",
+            courier_id: data.driverId || null,
+            courier_name: resolvedCourierName,
+            courier_phone: resolvedCourierPhone,
+            delivery_fee_cents: resolvedFeeCents,
+          })
+          .then(() => {}, () => {}),
+      ]);
+    }
+
+    const nextCustomFields = {
+      ...(((order as any).custom_fields as Record<string, any>) || {}),
+      dispatch_mode: data.mode,
+      dispatched_at: nowIso,
+      driver_name: data.mode === "customer_pickup" ? undefined : resolvedCourierName,
+      ...(resolvedCourierPhone ? { courier_phone: resolvedCourierPhone } : {}),
+      ...(deliveryToken ? { delivery_token: deliveryToken, magic_link_url: magicLinkUrl } : {}),
+      ...(pinCode ? { delivery_pin: pinCode } : {}),
+      delivery_fee_cents: resolvedFeeCents,
+    };
+
+    const updatePayload: Record<string, any> = {
+      status: targetStatus,
+      custom_fields: nextCustomFields,
+      updated_at: nowIso,
+    };
+    if (data.mode === "customer_pickup") {
+      updatePayload.ready_at = nowIso;
+    } else {
+      updatePayload.shipped_at = nowIso;
+      if (data.driverId) {
+        updatePayload.driver_id = data.driverId;
+      }
+    }
+
+    const { error: updErr } = await db
+      .from("orders")
+      .update(updatePayload)
+      .eq("id", data.orderId)
+      .eq("store_id", identity.store_id);
+
+    if (updErr) {
+      throw new Error(`Falha ao despachar pedido: ${updErr.message}`);
+    }
+
+    await db
+      .from("order_events")
+      .insert({
+        order_id: data.orderId,
+        store_id: identity.store_id,
+        actor_id: identity.id,
+        actor_type: "staff",
+        event_type: "order_dispatched",
+        from_status: order.status,
+        to_status: targetStatus,
+        note:
+          data.notes ||
+          (data.mode === "customer_pickup"
+            ? "Liberado para retirada no balcão"
+            : data.mode === "waesy_go"
+              ? `Despachado via Waesy Go (PIN ${pinCode})`
+              : `Despachado via frota própria (${resolvedCourierName} • PIN ${pinCode})`),
+        metadata: {
+          mode: data.mode,
+          location_id: (order as any).location_id || null,
+          driver_id: data.driverId || null,
+          driver_name: resolvedCourierName,
+          courier_phone: resolvedCourierPhone,
+          delivery_token: deliveryToken,
+          magic_link_url: magicLinkUrl,
+          pin_code: pinCode,
+          delivery_fee_cents: resolvedFeeCents,
+        },
+      })
+      .then(() => {}, () => {});
+
+    void pushOrderUpdateToOriginMarketplace({
+      storeId: identity.store_id,
+      orderId: data.orderId,
+      targetStatus,
+      carrierName:
+        data.mode === "waesy_go"
+          ? "Waesy Go"
+          : data.mode === "customer_pickup"
+            ? "Retirada no Local"
+            : resolvedCourierName,
+    }).catch((err) => console.warn("[order.functions] Falha push despacho marketplace:", err));
+
+    return {
+      success: true,
+      orderId: data.orderId,
+      status: targetStatus,
+      mode: data.mode,
+      deliveryToken,
+      magicLinkUrl,
+      pinCode,
+      deliveryFeeCents: resolvedFeeCents,
+    };
+  });
+
+export const getCustomerOrderRecurrence = createServerFn({ method: "GET" })
+  .validator(
+    z.object({
+      customerId: z.string().uuid().optional().nullable(),
+      customerPhone: z.string().max(40).optional().nullable(),
+      customerEmail: z.string().max(180).optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+    const db = getServerClient();
+
+    if (!data.customerId && !data.customerPhone && !data.customerEmail) {
+      return { totalOrders: 1, completedOrders: 0, cancelledOrders: 0, lifetimeSpentCents: 0 };
+    }
+
+    let query = db
+      .from("orders")
+      .select("id, status, total_cents")
+      .eq("store_id", identity.store_id)
+      .limit(200);
+
+    if (data.customerId) {
+      query = query.eq("customer_id", data.customerId);
+    } else if (data.customerEmail) {
+      query = query.contains("customer_snapshot", { email: data.customerEmail });
+    } else if (data.customerPhone) {
+      query = query.contains("customer_snapshot", { phone: data.customerPhone });
+    }
+
+    const { data: rows } = await query.then((r) => r, () => ({ data: [] as any[] }));
+    const list = rows || [];
+    let completedOrders = 0;
+    let cancelledOrders = 0;
+    let lifetimeSpentCents = 0;
+
+    for (const o of list) {
+      if (o.status === "cancelled" || o.status === "payment_failed") {
+        cancelledOrders++;
+      } else {
+        if (["paid", "completed", "delivered", "shipped"].includes(o.status)) {
+          completedOrders++;
+          lifetimeSpentCents += Number(o.total_cents || 0);
+        }
+      }
+    }
+
+    return {
+      totalOrders: Math.max(1, list.length),
+      completedOrders,
+      cancelledOrders,
+      lifetimeSpentCents,
+    };
   });
 
 // Re-exports canônicos de gestão do Workspace para compatibilidade (EARS-DRY-01)

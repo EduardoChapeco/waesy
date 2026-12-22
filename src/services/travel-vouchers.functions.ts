@@ -77,13 +77,35 @@ export const listTravelVouchers = createServerFn({ method: 'GET' })
       tq = tq.eq('voucher_type', type);
     }
 
-    const [{ data: rows, error }, { data: tripVoucherRows }] = await Promise.all([
-      q,
-      tq,
-    ]);
+    const { data: tripVoucherRows } = await tq;
+    const rowsResult = await q;
+    const rows = rowsResult.data;
+    const error = rowsResult.error;
     if (error) throw new Error('Erro ao listar vouchers: ' + error.message);
 
-    const legacyVouchers = (rows || []) as TravelVoucherDTO[];
+    // Mapa de vouchers liberados via espelho portal_content.released_voucher_ids
+    const relatedTripIds = Array.from(
+      new Set([...(rows || []), ...(tripVoucherRows || [])].map((r: any) => r.trip_id).filter(Boolean)),
+    );
+    const releasedMirrorSet = new Set<string>();
+    if (relatedTripIds.length > 0) {
+      const { data: tripPortalRows } = await db
+        .from('tourism_trips')
+        .select('id, portal_content')
+        .in('id', relatedTripIds)
+        .eq('store_id', storeId);
+      for (const tr of tripPortalRows || []) {
+        const list = (tr as any)?.portal_content?.released_voucher_ids;
+        if (Array.isArray(list)) {
+          for (const vid of list) releasedMirrorSet.add(String(vid));
+        }
+      }
+    }
+
+    const legacyVouchers = (rows || []).map((lv: any) => ({
+      ...lv,
+      is_released_to_client: Boolean(lv.is_released_to_client || releasedMirrorSet.has(String(lv.id))),
+    })) as TravelVoucherDTO[];
     const seenTripVoucherIds = new Set(
       legacyVouchers.map((v: any) => v.tourism_voucher_id).filter(Boolean),
     );
@@ -118,6 +140,7 @@ export const listTravelVouchers = createServerFn({ method: 'GET' })
           itinerary_data: Array.isArray(tv.itinerary) ? tv.itinerary : [],
           observations: tv.observations || null,
           status: 'issued',
+          is_released_to_client: Boolean(tv.is_released_to_client || releasedMirrorSet.has(String(tv.id))),
           public_token: tv.public_token || null,
           source_table: 'tourism_vouchers',
           created_at: tv.created_at,
@@ -582,12 +605,65 @@ export const releaseTripVouchersToTraveler = createServerFn({ method: 'POST' })
       throw new Error("Erro ao liberar vouchers para o viajante: " + relErr.message);
     }
 
-    // Mantém tourism_vouchers sincronizado sem quebrar caso não haja registro espelho
+    // Marca coluna dedicada is_released_to_client (graceful caso migration ainda não aplicada)
     await db
+      .from('travel_vouchers')
+      .update({
+        is_released_to_client: true,
+        released_to_client_at: nowIso,
+        released_by: identity.id,
+      })
+      .eq('trip_id', data.tripId)
+      .eq('store_id', storeId)
+      .then(() => undefined, () => undefined);
+
+    const { data: releasedTourismVouchers } = await db
       .from('tourism_vouchers')
       .update({ updated_at: nowIso })
       .eq('trip_id', data.tripId)
-      .eq('store_id', storeId);
+      .eq('store_id', storeId)
+      .select('id');
+
+    await db
+      .from('tourism_vouchers')
+      .update({
+        is_released_to_client: true,
+        released_to_client_at: nowIso,
+        released_by: identity.id,
+      })
+      .eq('trip_id', data.tripId)
+      .eq('store_id', storeId)
+      .then(() => undefined, () => undefined);
+
+    // Sincroniza espelho em portal_content.released_voucher_ids (garante efeito imediato no portal do cliente)
+    const allReleasedIds = [
+      ...(releasedVouchers || []).map((v: any) => String(v.id)),
+      ...(releasedTourismVouchers || []).map((v: any) => String(v.id)),
+    ];
+    if (allReleasedIds.length > 0) {
+      const { data: tripPcRow } = await db
+        .from('tourism_trips')
+        .select('portal_content')
+        .eq('id', data.tripId)
+        .eq('store_id', storeId)
+        .maybeSingle();
+      const prevPc =
+        tripPcRow?.portal_content && typeof tripPcRow.portal_content === 'object'
+          ? { ...(tripPcRow.portal_content as Record<string, any>) }
+          : {};
+      const mergedIds = new Set<string>([
+        ...(Array.isArray(prevPc.released_voucher_ids)
+          ? prevPc.released_voucher_ids.map((id: any) => String(id))
+          : []),
+        ...allReleasedIds,
+      ]);
+      prevPc.released_voucher_ids = Array.from(mergedIds);
+      await db
+        .from('tourism_trips')
+        .update({ portal_content: prevPc })
+        .eq('id', data.tripId)
+        .eq('store_id', storeId);
+    }
 
     // Registra evento canônico na timeline
     await db.from('travel_timeline_events').insert({
@@ -1270,4 +1346,620 @@ export const createAndLinkTripForVoucher = createServerFn({ method: 'POST' })
       public_token: publicToken,
     };
   });
+
+export const CreateExtraTourVoucherSchema = z.object({
+  tripId: z.string().uuid(),
+  storeId: z.string().uuid().optional(),
+  title: z.string().min(2).max(200),
+  tours: z
+    .array(
+      z.object({
+        title: z.string().min(1),
+        date: z.string().optional().nullable(),
+        start_time: z.string().optional().nullable(),
+        pickup_time: z.string().optional().nullable(),
+        end_time: z.string().optional().nullable(),
+        duration: z.string().optional().nullable(),
+        location: z.string().optional().nullable(),
+        address: z.string().optional().nullable(),
+        city: z.string().optional().nullable(),
+        meeting_point: z.string().optional().nullable(),
+        supplier: z.string().optional().nullable(),
+        contact_name: z.string().optional().nullable(),
+        contact_phone: z.string().optional().nullable(),
+        confirmation_code: z.string().optional().nullable(),
+        description: z.string().optional().nullable(),
+        full_itinerary: z.string().optional().nullable(),
+        included: z.array(z.string()).optional().nullable(),
+        inclusions: z.array(z.string()).optional().nullable(),
+        what_to_bring: z.array(z.string()).optional().nullable(),
+        recommendations: z.array(z.string()).optional().nullable(),
+        assigned_room_numbers: z.array(z.string()).optional().nullable(),
+        assigned_passenger_names: z.array(z.string()).optional().nullable(),
+        observations: z.string().optional().nullable(),
+      }),
+    )
+    .min(1),
+  itinerary: z.array(z.record(z.string(), z.any())).optional().default([]),
+  passengers: z.array(z.record(z.string(), z.any())).optional().default([]),
+  emergencyContacts: z
+    .array(
+      z.object({
+        name: z.string(),
+        category: z.string().optional().nullable(),
+        phone: z.string().optional().nullable(),
+        whatsapp: z.boolean().optional(),
+        is24h: z.boolean().optional(),
+      }),
+    )
+    .optional()
+    .default([]),
+  observations: z.string().optional().nullable(),
+  attachedDocument: z
+    .object({
+      title: z.string().min(1),
+      fileUrl: z.string().optional().nullable(),
+    })
+    .optional()
+    .nullable(),
+});
+
+/**
+ * Emite um Voucher Extra de Passeio / Experiência vinculado a uma viagem existente,
+ * preservando integralmente voos, hotéis e o voucher principal, enquanto adiciona o
+ * passeio e seus contatos ao dossiê e ao Portal do Viajante.
+ */
+export const createExtraTourVoucherForTrip = createServerFn({ method: 'POST' })
+  .validator(CreateExtraTourVoucherSchema)
+  .handler(async ({ data }): Promise<{
+    success: boolean;
+    voucherId: string;
+    voucherCode: string;
+    publicToken: string;
+    voucherUrl: string;
+  }> => {
+    const identity = await getServerIdentity();
+    const storeId = data.storeId || identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity, undefined, storeId);
+
+    const db = getServerClient();
+    const { data: trip, error: tripErr } = await db
+      .from('tourism_trips')
+      .select('id, store_id, client_name, client_document, destination_city, tours, portal_content')
+      .eq('id', data.tripId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+
+    if (tripErr || !trip) {
+      throw new Error('Viagem não encontrada ou acesso negado.');
+    }
+
+    const randomSuffix = randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+    const voucherCode = `VCH-PAS-${randomSuffix}-${Date.now().toString().slice(-4)}`;
+    const publicToken = `vch_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const qrHash = createHash('sha256')
+      .update(`${storeId}_${voucherCode}_${Date.now()}`)
+      .digest('hex');
+
+    const normalizedTours = data.tours.map((t) => ({
+      ...t,
+      inclusions: t.inclusions?.length ? t.inclusions : t.included || [],
+      included: t.included?.length ? t.included : t.inclusions || [],
+      recommendations: t.recommendations?.length ? t.recommendations : t.what_to_bring || [],
+      what_to_bring: t.what_to_bring?.length ? t.what_to_bring : t.recommendations || [],
+    }));
+
+    const leadPaxName =
+      (data.passengers?.[0]?.name as string | undefined)?.trim() ||
+      trip.client_name ||
+      'Viajante';
+
+    const travelVoucherPayload = {
+      store_id: storeId,
+      trip_id: trip.id,
+      voucher_number: voucherCode,
+      voucher_type: 'tour',
+      title: data.title.trim(),
+      passenger_name: leadPaxName,
+      passenger_document: trip.client_document || null,
+      qr_code_hash: qrHash,
+      tours_data: normalizedTours,
+      itinerary_data: data.itinerary || [],
+      passengers_data: data.passengers || [],
+      observations: data.observations || null,
+      status: 'issued',
+    };
+
+    await writeWithMissingColumnFallback(travelVoucherPayload, (payload) =>
+      db.from('travel_vouchers').insert(payload).select('id').single(),
+    );
+
+    const tourismVoucherPayload = {
+      store_id: storeId,
+      trip_id: trip.id,
+      public_token: publicToken,
+      voucher_code: voucherCode,
+      voucher_type: 'tour',
+      template: 'a4-boarding',
+      destination: data.title.trim() || trip.destination_city || 'Experiência & Passeio',
+      passengers: data.passengers || [],
+      flights: [],
+      hotels: [],
+      transfers: [],
+      tours: normalizedTours,
+      itinerary: data.itinerary || [],
+      emergency_contacts: data.emergencyContacts || [],
+      notes: data.observations || null,
+      status: 'issued',
+      insurance: {
+        studio_config: {
+          ...DEFAULT_STUDIO_CONFIG,
+          voucher_title: data.title.trim(),
+        },
+      },
+    };
+
+    const { result: tvRes } = await writeWithMissingColumnFallback(tourismVoucherPayload, (payload) =>
+      db.from('tourism_vouchers').insert(payload).select('id, public_token').single(),
+    );
+
+    if (tvRes.error || !tvRes.data) {
+      throw new Error('Erro ao emitir voucher extra de passeio: ' + (tvRes.error?.message || 'falha desconhecida'));
+    }
+
+    // Mescla não-destrutiva em tourism_trips.tours e portal_content.local_contacts
+    const existingTours = Array.isArray(trip.tours) ? trip.tours : [];
+    const seenKeys = new Set(
+      existingTours.map((t: any) => `${String(t?.title || t?.name || '').trim().toLowerCase()}::${String(t?.date || '')}`),
+    );
+    const mergedTours = [...existingTours];
+    for (const nt of normalizedTours) {
+      const k = `${nt.title.trim().toLowerCase()}::${String(nt.date || '')}`;
+      if (!seenKeys.has(k)) {
+        seenKeys.add(k);
+        mergedTours.push({
+          ...nt,
+          voucher_code: voucherCode,
+          voucher_token: publicToken,
+        });
+      }
+    }
+
+    const portalContent =
+      trip.portal_content && typeof trip.portal_content === 'object' ? { ...(trip.portal_content as Record<string, any>) } : {};
+    const existingContacts = Array.isArray(portalContent.local_contacts) ? portalContent.local_contacts : [];
+    const nextContacts = [...existingContacts];
+    for (const nt of normalizedTours) {
+      if (nt.contact_phone) {
+        nextContacts.push({
+          name: nt.contact_name || nt.supplier || nt.title,
+          role: 'Receptivo / Passeio',
+          phone: nt.contact_phone,
+          whatsapp: true,
+        });
+      }
+    }
+    for (const ec of data.emergencyContacts || []) {
+      if (ec.phone) {
+        nextContacts.push({
+          name: ec.name,
+          role: ec.category || 'Apoio do Passeio',
+          phone: ec.phone,
+          whatsapp: Boolean(ec.whatsapp),
+        });
+      }
+    }
+
+    await db
+      .from('tourism_trips')
+      .update({
+        tours: mergedTours,
+        portal_content: {
+          ...portalContent,
+          local_contacts: nextContacts,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', trip.id)
+      .eq('store_id', storeId);
+
+    if (data.attachedDocument?.fileUrl) {
+      await db.from('travel_trip_official_documents').insert({
+        store_id: storeId,
+        trip_id: trip.id,
+        doc_category: 'operator_confirmation',
+        reservation_code: voucherCode,
+        title: data.attachedDocument.title,
+        original_pdf_url: data.attachedDocument.fileUrl,
+        is_visible_to_client: true,
+      });
+    }
+
+    const { recordTripVersionAndTelemetry } = await import('@/lib/travel/trip-audit-recorder.server');
+    await recordTripVersionAndTelemetry({
+      supabase: db,
+      tripId: trip.id,
+      storeId,
+      actorId: identity.id,
+      actorName: identity.fullName || 'Equipe',
+      source: 'extra_tour_voucher',
+      summary: `Voucher extra de passeio emitido: ${data.title.trim()} (${voucherCode})`,
+      explicitChanges: [
+        {
+          field: `vouchers.${voucherCode}`,
+          label: 'Voucher Extra de Passeio',
+          before: '—',
+          after: normalizedTours.map((t) => t.title).join(', '),
+        },
+      ],
+    });
+
+    return {
+      success: true,
+      voucherId: tvRes.data.id,
+      voucherCode,
+      publicToken: tvRes.data.public_token || publicToken,
+      voucherUrl: `/voucher/${tvRes.data.public_token || publicToken}`,
+    };
+  });
+
+export const ReplaceTripReaccommodationSchema = z.object({
+  tripId: z.string().uuid(),
+  storeId: z.string().uuid().optional(),
+  replaceFlights: z.boolean().default(true),
+  replaceHotels: z.boolean().default(false),
+  replaceTransfers: z.boolean().default(false),
+  replaceTours: z.boolean().default(false),
+  targetVoucherId: z.string().uuid().optional().nullable(),
+  flights: z.array(z.record(z.string(), z.any())).optional().default([]),
+  hotels: z.array(z.record(z.string(), z.any())).optional().default([]),
+  transfers: z.array(z.record(z.string(), z.any())).optional().default([]),
+  tours: z.array(z.record(z.string(), z.any())).optional().default([]),
+  passengers: z.array(z.record(z.string(), z.any())).optional().default([]),
+  reasonNote: z.string().optional().nullable(),
+  attachedDocument: z
+    .object({
+      title: z.string().min(1),
+      fileUrl: z.string().optional().nullable(),
+    })
+    .optional()
+    .nullable(),
+});
+
+/**
+ * Aplica reacomodação ou substituição seletiva (voos, hotéis, transfers ou voucher alvo)
+ * preservando passageiros, financeiro, contratos e vouchers extras de passeios.
+ */
+export const applyReaccommodationToTrip = createServerFn({ method: 'POST' })
+  .validator(ReplaceTripReaccommodationSchema)
+  .handler(async ({ data }): Promise<{
+    success: boolean;
+    tripId: string;
+    voucherToken: string;
+    voucherUrl: string;
+  }> => {
+    const identity = await getServerIdentity();
+    const storeId = data.storeId || identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity, undefined, storeId);
+
+    const db = getServerClient();
+    const { data: trip, error: tripErr } = await db
+      .from('tourism_trips')
+      .select('id, store_id, notes, flights, hotels, transfers, tours')
+      .eq('id', data.tripId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+
+    if (tripErr || !trip) {
+      throw new Error('Viagem não encontrada ou acesso negado.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const tripPatch: Record<string, any> = { updated_at: nowIso };
+    const voucherPatch: Record<string, any> = { updated_at: nowIso };
+
+    if (data.replaceFlights) {
+      tripPatch.flights = data.flights;
+      voucherPatch.flights = data.flights;
+    }
+    if (data.replaceHotels) {
+      tripPatch.hotels = data.hotels;
+      voucherPatch.hotels = data.hotels;
+    }
+    if (data.replaceTransfers) {
+      tripPatch.transfers = data.transfers;
+      voucherPatch.transfers = data.transfers;
+    }
+    if (data.replaceTours) {
+      tripPatch.tours = data.tours;
+      voucherPatch.tours = data.tours;
+    }
+    if (data.reasonNote?.trim()) {
+      const existingNotes = trip.notes ? `${trip.notes}\n\n` : '';
+      tripPatch.notes = `${existingNotes}[Reacomodação ${nowIso.slice(0, 10)}] ${data.reasonNote.trim()}`;
+    }
+
+    const { error: updTripErr } = await db
+      .from('tourism_trips')
+      .update(tripPatch)
+      .eq('id', trip.id)
+      .eq('store_id', storeId);
+
+    if (updTripErr) {
+      throw new Error('Erro ao substituir dados na viagem: ' + updTripErr.message);
+    }
+
+    let voucherToken = '';
+    if (data.targetVoucherId) {
+      const targetPatch = { ...voucherPatch };
+      if (data.passengers.length > 0) targetPatch.passengers = data.passengers;
+      const { data: updatedVoucher } = await db
+        .from('tourism_vouchers')
+        .update(targetPatch)
+        .eq('id', data.targetVoucherId)
+        .eq('trip_id', trip.id)
+        .eq('store_id', storeId)
+        .select('public_token')
+        .maybeSingle();
+      voucherToken = updatedVoucher?.public_token || '';
+    } else {
+      const { data: mainVouchers } = await db
+        .from('tourism_vouchers')
+        .update(voucherPatch)
+        .eq('trip_id', trip.id)
+        .eq('store_id', storeId)
+        .neq('voucher_type', 'tour')
+        .neq('voucher_type', 'activity')
+        .select('public_token');
+      voucherToken = mainVouchers?.[0]?.public_token || '';
+    }
+
+    // Sincronizar localizadores aéreos atualizados em travel_trip_confirmation_items
+    if (data.replaceFlights && data.flights.length > 0) {
+      const seenLocators = new Set<string>();
+      const flightLocators: Array<{ providerName: string; locatorCode: string }> = [];
+      for (const fl of data.flights) {
+        for (const cand of [fl?.airline_locator, fl?.gds_locator, fl?.locator]) {
+          const code = typeof cand === 'string' ? cand.trim().toUpperCase() : '';
+          if (code.length >= 5 && !seenLocators.has(code)) {
+            seenLocators.add(code);
+            flightLocators.push({
+              providerName: String(fl?.airline || fl?.airline_name || 'Cia Aérea'),
+              locatorCode: code,
+            });
+          }
+        }
+      }
+      if (flightLocators.length > 0) {
+        await db
+          .from('trip_confirmation_items')
+          .delete()
+          .eq('trip_id', trip.id)
+          .eq('store_id', storeId)
+          .eq('item_type', 'flight');
+
+        await db.from('trip_confirmation_items').insert(
+          flightLocators.map((loc) => ({
+            store_id: storeId,
+            trip_id: trip.id,
+            item_type: 'flight',
+            provider_name: loc.providerName,
+            locator_code: loc.locatorCode,
+            status: 'confirmed',
+          })),
+        );
+      }
+    }
+
+    if (data.attachedDocument?.fileUrl) {
+      await db.from('travel_trip_official_documents').insert({
+        store_id: storeId,
+        trip_id: trip.id,
+        doc_category: 'operator_confirmation',
+        title: data.attachedDocument.title,
+        original_pdf_url: data.attachedDocument.fileUrl,
+        is_visible_to_client: true,
+      });
+    }
+
+    const { recordTripVersionAndTelemetry } = await import('@/lib/travel/trip-audit-recorder.server');
+    await recordTripVersionAndTelemetry({
+      supabase: db,
+      tripId: trip.id,
+      storeId,
+      actorId: identity.id,
+      actorName: identity.fullName || 'Equipe',
+      source: 'reaccommodation',
+      summary: data.reasonNote?.trim() || 'Reacomodação / substituição aplicada via OCR',
+      beforeSnapshot: trip,
+      afterSnapshot: tripPatch,
+    });
+
+    return {
+      success: true,
+      tripId: trip.id,
+      voucherToken,
+      voucherUrl: voucherToken ? `/voucher/${voucherToken}` : '',
+    };
+  });
+
+/**
+ * Exclui um voucher obsoleto ou substituído da viagem (tourism_vouchers + travel_vouchers).
+ */
+export const deleteTripVoucherById = createServerFn({ method: 'POST' })
+  .validator(z.object({ tripId: z.string().uuid(), voucherId: z.string().uuid(), storeId: z.string().uuid().optional() }))
+  .handler(async ({ data }): Promise<{ success: boolean }> => {
+    const identity = await getServerIdentity();
+    const storeId = data.storeId || identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity, undefined, storeId);
+
+    const db = getServerClient();
+    const { data: tv } = await db
+      .from('tourism_vouchers')
+      .select('id, voucher_code')
+      .eq('id', data.voucherId)
+      .eq('trip_id', data.tripId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+
+    if (!tv) throw new Error('Voucher não encontrado.');
+
+    const { error: delErr } = await db
+      .from('tourism_vouchers')
+      .delete()
+      .eq('id', tv.id)
+      .eq('store_id', storeId);
+
+    if (delErr) throw new Error('Erro ao excluir voucher: ' + delErr.message);
+
+    if (tv.voucher_code) {
+      await db
+        .from('travel_vouchers')
+        .delete()
+        .eq('trip_id', data.tripId)
+        .eq('store_id', storeId)
+        .eq('voucher_number', tv.voucher_code);
+    }
+
+    const { recordTripVersionAndTelemetry } = await import('@/lib/travel/trip-audit-recorder.server');
+    await recordTripVersionAndTelemetry({
+      supabase: db,
+      tripId: data.tripId,
+      storeId,
+      actorId: identity.id,
+      actorName: identity.fullName || 'Equipe',
+      source: 'voucher_delete',
+      summary: `Voucher removido: ${tv.voucher_code || tv.id}`,
+      explicitChanges: [
+        {
+          field: `vouchers.${tv.voucher_code || tv.id}`,
+          label: 'Exclusão de Voucher',
+          before: tv.voucher_code || tv.id,
+          after: 'Removido',
+        },
+      ],
+    });
+
+    return { success: true };
+  });
+
+export const toggleVoucherClientReleaseFn = createServerFn({ method: 'POST' })
+  .validator(
+    z.object({
+      voucherId: z.string().uuid(),
+      sourceTable: z.enum(['tourism_vouchers', 'travel_vouchers']).default('travel_vouchers'),
+      tripId: z.string().uuid().optional().nullable(),
+      released: z.boolean(),
+      storeId: z.string().uuid().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    const storeId = data.storeId || identity.store_id;
+    if (!storeId) throw new Error('Loja não selecionada.');
+    assertStoreAccess(identity, undefined, storeId);
+
+    const db = getServerClient();
+    const nowIso = new Date().toISOString();
+
+    let resolvedTripId = data.tripId || null;
+    let pairedCode: string | null = null;
+    const selectCols = data.sourceTable === 'tourism_vouchers' ? 'id, trip_id, voucher_code' : 'id, trip_id, voucher_number';
+    const { data: row, error: lookupErr } = await db
+      .from(data.sourceTable)
+      .select(selectCols)
+      .eq('id', data.voucherId)
+      .eq('store_id', storeId)
+      .maybeSingle();
+    if (lookupErr) throw new Error('Erro ao consultar voucher: ' + lookupErr.message);
+    if (!row) throw new Error('Voucher não encontrado.');
+    if (!resolvedTripId && (row as any).trip_id) resolvedTripId = (row as any).trip_id;
+    pairedCode = (row as any).voucher_code || (row as any).voucher_number || null;
+
+    // Atualiza coluna dedicada (tolera apenas coluna ausente pré-migration 42703)
+    const { error: updErr } = await db
+      .from(data.sourceTable)
+      .update({
+        is_released_to_client: data.released,
+        released_to_client_at: data.released ? nowIso : null,
+        released_by: data.released ? identity.id : null,
+      })
+      .eq('id', data.voucherId)
+      .eq('store_id', storeId);
+    if (updErr && updErr.code !== '42703' && !String(updErr.message || '').includes('does not exist')) {
+      throw new Error('Erro ao atualizar liberação do voucher: ' + updErr.message);
+    }
+
+    // Sincroniza registro espelho na outra tabela (evita dessincronia de trava)
+    const syncedIds = new Set<string>([data.voucherId]);
+    if (resolvedTripId && pairedCode) {
+      const otherTable = data.sourceTable === 'tourism_vouchers' ? 'travel_vouchers' : 'tourism_vouchers';
+      const codeCol = otherTable === 'tourism_vouchers' ? 'voucher_code' : 'voucher_number';
+      const { data: pairedRows } = await db
+        .from(otherTable)
+        .select('id')
+        .eq('trip_id', resolvedTripId)
+        .eq('store_id', storeId)
+        .eq(codeCol, pairedCode);
+      for (const pr of pairedRows || []) {
+        syncedIds.add(String(pr.id));
+        await db
+          .from(otherTable)
+          .update({
+            is_released_to_client: data.released,
+            released_to_client_at: data.released ? nowIso : null,
+            released_by: data.released ? identity.id : null,
+          })
+          .eq('id', pr.id)
+          .eq('store_id', storeId)
+          .then(() => undefined, () => undefined);
+      }
+    }
+
+    // Sincroniza espelho em portal_content.released_voucher_ids (garante funcionamento imediato)
+    if (resolvedTripId) {
+      const { data: tripRow } = await db
+        .from('tourism_trips')
+        .select('id, portal_content')
+        .eq('id', resolvedTripId)
+        .eq('store_id', storeId)
+        .maybeSingle();
+      if (tripRow) {
+        const pc =
+          tripRow.portal_content && typeof tripRow.portal_content === 'object'
+            ? { ...(tripRow.portal_content as Record<string, any>) }
+            : {};
+        const currentIds = new Set<string>(
+          Array.isArray(pc.released_voucher_ids)
+            ? pc.released_voucher_ids.map((id: any) => String(id))
+            : [],
+        );
+        for (const sid of syncedIds) {
+          if (data.released) {
+            currentIds.add(sid);
+          } else {
+            currentIds.delete(sid);
+          }
+        }
+        pc.released_voucher_ids = Array.from(currentIds);
+        const { error: pcErr } = await db
+          .from('tourism_trips')
+          .update({ portal_content: pc })
+          .eq('id', resolvedTripId)
+          .eq('store_id', storeId);
+        if (pcErr) throw new Error('Erro ao sincronizar liberação no portal: ' + pcErr.message);
+      }
+    }
+
+    return {
+      success: true,
+      voucherId: data.voucherId,
+      isReleasedToClient: data.released,
+      releasedAt: data.released ? nowIso : null,
+    };
+  });
+
 

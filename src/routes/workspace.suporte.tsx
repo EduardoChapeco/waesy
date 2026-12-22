@@ -22,6 +22,11 @@ import {
   Star,
   Inbox,
   AlertTriangle,
+  SlidersHorizontal,
+  BarChart3,
+  Mail,
+  Package,
+  BookOpen,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -48,15 +53,18 @@ import {
   computePausableSlaState,
   computeDualSlaState,
   listCustomerSuccessOnboardingSheet,
+  listSupportInboundInquiries,
   type SupportTicketItem,
   type SupportMessageItem,
   type SupportMacroItem,
+  type SupportInboundInquiryDTO,
   type TicketCategory,
   type TicketChannel,
   type TicketPriority,
   type TicketStatus,
   type CustomerSuccessSheetRowDTO,
 } from "@/services/support-tickets.functions";
+import { listStoreRmaRequests } from "@/services/rma.functions";
 import {
   HELPDESK_CATEGORY_LABELS,
   HELPDESK_CHANNEL_LABELS,
@@ -72,9 +80,19 @@ import {
 import { CustomerSuccessOnboardingSheet } from "@/components/support/CustomerSuccessOnboardingSheet";
 import { HelpdeskTriPaneWorkspace } from "@/components/support/HelpdeskTriPaneWorkspace";
 import { SupportMacrosAndSupervisionSheet } from "@/components/support/support-macros-and-supervision-sheet";
+import { SupportSubmoduleNavigation } from "@/components/support/SupportSubmoduleNavigation";
+import { SupportKpiStrip, SupportDashboardPanel } from "@/components/support/SupportDashboardPanel";
+import {
+  SupportInboundFormsPanel,
+  SupportRmaPanel,
+  SupportKnowledgePanel,
+} from "@/components/support/SupportKbAndFormsPanels";
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { WorkspaceDashboardSheet } from "@/components/workspace/workspace-dashboard-sheet";
+import { FullViewportKanban, type KanbanColumnDefinition } from "@/components/workspace/kanban/full-viewport-kanban";
+import { KanbanColumnCustomizerModal } from "@/components/workspace/kanban/kanban-column-customizer-modal";
+import { listKanbanStages, type KanbanStageDTO } from "@/services/kanban-config.functions";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/workspace/suporte")({
@@ -91,10 +109,11 @@ export const Route = createFileRoute("/workspace/suporte")({
         getIdentity(),
       ]);
       const storeId = store?.id || "";
-      const [tickets, sheetRows, macros] = await Promise.all([
+      const [tickets, sheetRows, macros, kanbanStages] = await Promise.all([
         storeId ? listSupportTickets({ data: { store_id: storeId } }) : [],
         storeId ? listCustomerSuccessOnboardingSheet({ data: { store_id: storeId } }) : [],
         storeId ? listSupportMacros({ data: { store_id: storeId } }) : [],
+        storeId ? listKanbanStages({ data: { storeId, module: "support_tickets" } }) : [],
       ]);
       return {
         store,
@@ -103,6 +122,7 @@ export const Route = createFileRoute("/workspace/suporte")({
         initialTickets: (tickets || []) as SupportTicketItem[],
         initialSheetRows: (sheetRows || []) as CustomerSuccessSheetRowDTO[],
         initialMacros: (macros || []) as SupportMacroItem[],
+        initialKanbanStages: (kanbanStages || []) as KanbanStageDTO[],
         loadError: null as string | null,
       };
     } catch (err: any) {
@@ -114,6 +134,7 @@ export const Route = createFileRoute("/workspace/suporte")({
         initialTickets: [] as SupportTicketItem[],
         initialSheetRows: [] as CustomerSuccessSheetRowDTO[],
         initialMacros: [] as SupportMacroItem[],
+        initialKanbanStages: [] as KanbanStageDTO[],
         loadError: err?.message || "Não foi possível carregar os chamados de Suporte e Helpdesk.",
       };
     }
@@ -129,6 +150,7 @@ function WorkspaceSupportPage() {
     initialTickets,
     initialSheetRows,
     initialMacros,
+    initialKanbanStages = [],
     loadError,
   } = (Route.useLoaderData as any)() || {};
   const router = useRouter();
@@ -143,8 +165,18 @@ function WorkspaceSupportPage() {
   const [tickets, setTickets] = useState<SupportTicketItem[]>(initialTickets || []);
   const [sheetRows, setSheetRows] = useState<CustomerSuccessSheetRowDTO[]>(initialSheetRows || []);
   const [macros, setMacros] = useState<SupportMacroItem[]>(initialMacros || []);
+  const [supportStages, setSupportStages] = useState<KanbanStageDTO[]>(initialKanbanStages || []);
+  const [isCustomizerOpen, setIsCustomizerOpen] = useState(false);
   const [macrosSheetOpen, setMacrosSheetOpen] = useState(false);
-  const [operationMode, setOperationMode] = useState<"inbox_tri_pane" | "pepinos_kanban" | "cs_sheet">("inbox_tri_pane");
+  const [operationMode, setOperationMode] = useState<
+    "inbox_tri_pane" | "pepinos_kanban" | "cs_sheet" | "dashboard" | "forms" | "rma" | "kb"
+  >("inbox_tri_pane");
+  const [inquiries, setInquiries] = useState<SupportInboundInquiryDTO[]>([]);
+  const [inquiriesLoading, setInquiriesLoading] = useState(false);
+  const [inquiriesError, setInquiriesError] = useState<string | null>(null);
+  const [rmaRows, setRmaRows] = useState<any[]>([]);
+  const [rmaLoading, setRmaLoading] = useState(false);
+  const [rmaError, setRmaError] = useState<string | null>(null);
   const [roleFilter, setRoleFilter] = useState<"all" | SacFunctionRoleKey>("all");
   const [activeTab, setActiveTab] = useState<"all" | "open" | "in_progress" | "waiting_customer" | "resolved">("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -192,6 +224,44 @@ function WorkspaceSupportPage() {
     }
   };
 
+  const reloadInquiries = async () => {
+    if (!storeId) return;
+    setInquiriesLoading(true);
+    setInquiriesError(null);
+    try {
+      const rows = await listSupportInboundInquiries({ data: { store_id: storeId } });
+      setInquiries(rows || []);
+    } catch (err: any) {
+      setInquiriesError(err?.message || "Erro ao carregar solicitações de formulário.");
+    } finally {
+      setInquiriesLoading(false);
+    }
+  };
+
+  const reloadRmas = async () => {
+    if (!storeId) return;
+    setRmaLoading(true);
+    setRmaError(null);
+    try {
+      const rows = await listStoreRmaRequests({ data: { storeId } });
+      setRmaRows(rows || []);
+    } catch (err: any) {
+      setRmaError(err?.message || "Erro ao carregar trocas e devoluções.");
+    } finally {
+      setRmaLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!storeId) return;
+    if (operationMode === "forms" || operationMode === "dashboard") {
+      void reloadInquiries();
+    }
+    if (operationMode === "rma" || operationMode === "dashboard") {
+      void reloadRmas();
+    }
+  }, [operationMode, storeId]);
+
   useEffect(() => {
     const deepTicketId = routeSearch?.ticketId;
     if (deepTicketId && storeId && selectedTicketId !== deepTicketId) {
@@ -234,6 +304,8 @@ function WorkspaceSupportPage() {
   const handleOpenTicketDetails = async (ticketId: string) => {
     try {
       setSelectedTicketId(ticketId);
+      setActiveTicket(null);
+      setThreadMessages([]);
       const data = await getSupportTicketDetails({ data: { ticket_id: ticketId, store_id: storeId } });
       setActiveTicket(data.ticket);
       setThreadMessages(data.messages);
@@ -416,32 +488,70 @@ function WorkspaceSupportPage() {
 
   return (
     <div className="flex flex-col gap-4 min-h-96 w-full px-0 sm:px-4 md:px-0">
-      {/* ── 0. Barra Silenciosa de Alternância de Modo (Inbox Tri-Painel / Kanban SAC / Planilha CS) ── */}
+      <SupportSubmoduleNavigation
+        activeModule="tickets"
+        openTicketsCount={metricsSummary.openCount + metricsSummary.inProgressCount}
+        criticalSlaCount={metricsSummary.criticalSlaCount}
+      />
+
+      <SupportKpiStrip
+        tickets={tickets}
+        onFilterCritical={() => {
+          setOperationMode("pepinos_kanban");
+          setActiveTab("open");
+        }}
+      />
+
+      {/* ── 0. Barra Silenciosa de Alternância de Modo ── */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/60">
-        <SegmentedControl
-          size="sm"
-          value={operationMode}
-          onChange={(id) => setOperationMode(id as any)}
-          options={[
-            {
-              id: "inbox_tri_pane",
-              label: "Inbox Helpdesk",
-              icon: <Inbox className="size-3.5" />,
-              badge: tickets.length > 0 ? String(tickets.length) : undefined,
-            },
-            {
-              id: "pepinos_kanban",
-              label: "Kanban SAC",
-              icon: <Kanban className="size-3.5" />,
-            },
-            {
-              id: "cs_sheet",
-              label: "Modo Planilha",
-              icon: <Table2 className="size-3.5" />,
-              badge: sheetRows.length > 0 ? String(sheetRows.length) : undefined,
-            },
-          ]}
-        />
+        <div className="overflow-x-auto scrollbar-none max-w-full"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
+          <SegmentedControl
+            size="sm"
+            value={operationMode}
+            onChange={(id) => setOperationMode(id as any)}
+            options={[
+              {
+                id: "inbox_tri_pane",
+                label: "Inbox",
+                icon: <Inbox className="size-3.5" />,
+                badge: tickets.length > 0 ? String(tickets.length) : undefined,
+              },
+              {
+                id: "pepinos_kanban",
+                label: "Kanban SAC",
+                icon: <Kanban className="size-3.5" />,
+              },
+              {
+                id: "cs_sheet",
+                label: "Planilha CS",
+                icon: <Table2 className="size-3.5" />,
+                badge: sheetRows.length > 0 ? String(sheetRows.length) : undefined,
+              },
+              {
+                id: "dashboard",
+                label: "Dashboard",
+                icon: <BarChart3 className="size-3.5" />,
+              },
+              {
+                id: "forms",
+                label: "Formulários",
+                icon: <Mail className="size-3.5" />,
+                badge: inquiries.length > 0 ? String(inquiries.length) : undefined,
+              },
+              {
+                id: "rma",
+                label: "Trocas & RMA",
+                icon: <Package className="size-3.5" />,
+                badge: rmaRows.length > 0 ? String(rmaRows.length) : undefined,
+              },
+              {
+                id: "kb",
+                label: "Base & FAQ",
+                icon: <BookOpen className="size-3.5" />,
+              },
+            ]}
+          />
+        </div>
 
         <div className="flex items-center gap-2">
           <Button
@@ -451,7 +561,7 @@ function WorkspaceSupportPage() {
             onClick={() => setMacrosSheetOpen(true)}
             className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
           >
-            <AlertTriangle className="size-4 text-primary" />
+            <SlidersHorizontal className="size-4 text-primary" />
             <span>Macros & Supervisão</span>
           </Button>
           <Button
@@ -464,7 +574,7 @@ function WorkspaceSupportPage() {
             <ShieldCheck className="size-4 text-primary" />
             <span>Métricas de Prazo</span>
             {metricsSummary.criticalSlaCount > 0 && (
-              <span className="px-1 rounded bg-destructive/15 text-destructive font-mono text-2xs">
+              <span className="px-2 py-1 rounded bg-destructive/15 text-destructive font-mono text-xs">
                 {metricsSummary.criticalSlaCount}
               </span>
             )}
@@ -494,6 +604,44 @@ function WorkspaceSupportPage() {
           onNewTicketClick={() => setNewModalOpen(true)}
         />
       )}
+
+      {/* ── 1B. Dashboard Consolidado ── */}
+      {operationMode === "dashboard" && (
+        <SupportDashboardPanel
+          tickets={tickets}
+          formsCount={inquiries.length}
+          rmaCount={rmaRows.length}
+        />
+      )}
+
+      {/* ── 1C. Solicitações de Formulários ── */}
+      {operationMode === "forms" && (
+        <SupportInboundFormsPanel
+          storeId={storeId}
+          inquiries={inquiries}
+          loading={inquiriesLoading}
+          error={inquiriesError}
+          onRefresh={() => void reloadInquiries()}
+          onTicketCreated={(ticketId) => {
+            void reloadTickets();
+            setOperationMode("pepinos_kanban");
+            void handleOpenTicketDetails(ticketId);
+          }}
+        />
+      )}
+
+      {/* ── 1D. Trocas & Devoluções (RMA) ── */}
+      {operationMode === "rma" && (
+        <SupportRmaPanel
+          rmaRows={rmaRows}
+          loading={rmaLoading}
+          error={rmaError}
+          onRefresh={() => void reloadRmas()}
+        />
+      )}
+
+      {/* ── 1E. Base de Conhecimento & FAQ ── */}
+      {operationMode === "kb" && <SupportKnowledgePanel storeId={storeId} />}
 
       {/* ── 2A. Planilha Viva CS ── */}
       {operationMode === "cs_sheet" && (
@@ -554,115 +702,151 @@ function WorkspaceSupportPage() {
             onMetricsClick={() => setIsDashboardOpen(true)}
           />
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-            {([
-              { key: "open" as TicketStatus, title: "Abertos", badge: "bg-warning/15 text-warning-strong" },
-              { key: "in_progress" as TicketStatus, title: "Em Atendimento", badge: "bg-info/15 text-info" },
-              { key: "waiting_customer" as TicketStatus, title: "Aguardando Cliente", badge: "bg-muted text-muted-foreground" },
-              { key: "resolved" as TicketStatus, title: "Resolvidos", badge: "bg-success/15 text-success" },
-            ]).map((col, colIdx) => {
-              const knownTicketStatuses = new Set(["open", "in_progress", "waiting_customer", "resolved", "closed"]);
+          {(() => {
+            const defaultSupportCols: { key: TicketStatus; title: string; color: string }[] = [
+              { key: "open", title: "Abertos", color: "var(--warning)" },
+              { key: "in_progress", title: "Em Atendimento", color: "var(--info)" },
+              { key: "waiting_customer", title: "Aguardando Cliente", color: "var(--muted-foreground)" },
+              { key: "resolved", title: "Resolvidos", color: "var(--success)" },
+            ];
+            const activeStageCols =
+              supportStages.length > 0
+                ? supportStages
+                    .filter((s) => s.is_visible !== false)
+                    .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+                    .map((s) => ({
+                      key: (s.stage_key === "archived" ? "closed" : s.stage_key) as TicketStatus,
+                      title: s.title,
+                      color: s.color || "var(--primary)",
+                    }))
+                : defaultSupportCols;
+            const knownTicketStatuses = new Set(activeStageCols.map((c) => c.key));
+
+            const kanbanColumns: KanbanColumnDefinition<SupportTicketItem>[] = activeStageCols.map((col, colIdx) => {
               const colItems = filteredTickets.filter((t) =>
                 col.key === "resolved"
-                  ? t.status === "resolved" || t.status === "closed"
+                  ? t.status === "resolved" || (t.status === "closed" && !knownTicketStatuses.has("closed"))
                   : t.status === col.key || (colIdx === 0 && !knownTicketStatuses.has(t.status)),
               );
-              return (
-                <div key={col.key} className="rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col min-h-80 overflow-hidden">
-                  <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
-                    <span className="text-xs font-semibold text-foreground">{col.title}</span>
-                    <span className={cn("px-2 py-0 h-5 inline-flex items-center rounded-md font-mono text-2xs font-semibold tabular-nums", col.badge)}>
-                      {colItems.length}
-                    </span>
+              return {
+                id: col.key,
+                title: col.title,
+                color: col.color,
+                items: colItems,
+                emptyState: (
+                  <div className="py-8 text-center text-xs text-muted-foreground">
+                    Sem chamados nesta coluna.
                   </div>
-
-                  <div className="p-3 space-y-2 flex-1">
-                    {colItems.map((t) => {
-                      const sla = computeDualSlaState(t);
-                      return (
-                        <div
-                          key={t.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => void handleOpenTicketDetails(t.id)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              void handleOpenTicketDetails(t.id);
-                            }
-                          }}
-                          className="p-3 rounded-xl border border-border/70 bg-card hover:border-border transition-colors cursor-pointer space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-2xs font-bold text-primary">
-                              {t.ticket_code || `#${t.ticket_number}`}
-                            </span>
-                            <Badge variant="outline" className={cn("text-3xs font-mono", sla.resolution.toneClass)}>
-                              {sla.resolution.label}
-                            </Badge>
-                          </div>
-
-                          <p className="text-xs font-semibold text-foreground line-clamp-2">{t.subject}</p>
-
-                          {(t.customer_name || t.trace_hash) && (
-                            <CustomerIdentityTagPill
-                              name={t.customer_name || "Cliente"}
-                              avatarUrl={t.customer_avatar_url || null}
-                              traceHash={t.trace_hash || null}
-                              subtitle={t.entity_trace_hash || null}
-                            />
-                          )}
-
-                          <div className="flex items-center justify-between gap-1 pt-2 border-t border-border/50">
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              onClick={(e) => void handleQuickCreateTaskFromTicket(t, e)}
-                              className="px-2 text-2xs gap-1"
-                            >
-                              <ListTodo className="size-3 text-primary" />
-                              <span>+ Tarefa</span>
-                            </Button>
-
-                            {t.status === "open" && (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={(e) => void handleQuickMoveTicketStatus(t, "in_progress", e)}
-                                className="px-2 text-2xs text-info border-info/30 hover:bg-info/10 gap-1"
-                              >
-                                <span>Assumir</span>
-                                <ArrowRight className="size-3" />
-                              </Button>
-                            )}
-                            {(t.status === "in_progress" || t.status === "waiting_customer") && (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={(e) => void handleQuickMoveTicketStatus(t, "resolved", e)}
-                                className="px-2 text-2xs text-success border-success/30 hover:bg-success/10 gap-1"
-                              >
-                                <CheckCircle2 className="size-3" />
-                                <span>Resolver</span>
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {colItems.length === 0 && (
-                      <div className="py-8 text-center text-xs text-muted-foreground">
-                        Sem chamados nesta coluna.
+                ),
+                renderItem: (t) => {
+                  const sla = computeDualSlaState(t);
+                  return (
+                    <div
+                      key={t.id}
+                      role="button"
+                      tabIndex={0}
+                      draggable
+                      onDragStart={(e) => {
+                        e.dataTransfer.setData("text/waesy-kanban-id", t.id);
+                        e.dataTransfer.setData("text/plain", t.id);
+                        e.dataTransfer.effectAllowed = "move";
+                      }}
+                      onClick={() => void handleOpenTicketDetails(t.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          void handleOpenTicketDetails(t.id);
+                        }
+                      }}
+                      className="p-3 rounded-xl border border-border/70 bg-card hover:border-border transition-colors cursor-grab active:cursor-grabbing space-y-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-xs font-bold text-primary">
+                          {t.ticket_code || `#${t.ticket_number}`}
+                        </span>
+                        <Badge variant="outline" className={cn("text-xs font-mono", sla.resolution.toneClass)}>
+                          {sla.resolution.label}
+                        </Badge>
                       </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+
+                      <p className="text-xs font-semibold text-foreground line-clamp-2">{t.subject}</p>
+
+                      {(t.customer_name || t.trace_hash) && (
+                        <CustomerIdentityTagPill
+                          name={t.customer_name || "Cliente"}
+                          avatarUrl={t.customer_avatar_url || null}
+                          traceHash={t.trace_hash || null}
+                          subtitle={t.entity_trace_hash || null}
+                        />
+                      )}
+
+                      <div className="flex items-center justify-between gap-1 pt-2 border-t border-border/50">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={(e) => void handleQuickCreateTaskFromTicket(t, e)}
+                          className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs gap-1"
+                        >
+                          <ListTodo className="size-3 text-primary" />
+                          <span>+ Tarefa</span>
+                        </Button>
+
+                        {t.status === "open" && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={(e) => void handleQuickMoveTicketStatus(t, "in_progress", e)}
+                            className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs text-info border-info/30 hover:bg-info/10 gap-1"
+                          >
+                            <span>Assumir</span>
+                            <ArrowRight className="size-3" />
+                          </Button>
+                        )}
+                        {(t.status === "in_progress" || t.status === "waiting_customer") && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={(e) => void handleQuickMoveTicketStatus(t, "resolved", e)}
+                            className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs text-success border-success/30 hover:bg-success/10 gap-1"
+                          >
+                            <CheckCircle2 className="size-3" />
+                            <span>Resolver</span>
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                },
+              };
+            });
+
+            return (
+              <FullViewportKanban
+                columns={kanbanColumns}
+                onDropItem={(ticketId, targetStatus) => {
+                  const found = tickets.find((item) => item.id === ticketId);
+                  if (!found || found.status === targetStatus) return;
+                  void updateSupportTicketStatus({
+                    data: { ticket_id: found.id, status: targetStatus as TicketStatus },
+                  })
+                    .then(() => {
+                      setTickets((prev) =>
+                        prev.map((item) =>
+                          item.id === found.id ? { ...item, status: targetStatus as TicketStatus } : item,
+                        ),
+                      );
+                      toast.success("Status do chamado atualizado");
+                    })
+                    .catch((err: any) => {
+                      toast.error(err?.message || "Não foi possível mover chamado");
+                    });
+                }}
+              />
+            );
+          })()}
         </div>
       )}
 
@@ -672,6 +856,7 @@ function WorkspaceSupportPage() {
         onOpenChange={setIsDashboardOpen}
         title="Métricas de Suporte"
         description="Filas, prazos de resposta e resolução e avaliação de atendimento."
+        contextualModule="suporte"
         metrics={[
           {
             id: "open",
@@ -1008,7 +1193,7 @@ function WorkspaceSupportPage() {
                         : "bg-muted/40 text-foreground border-border/60 mr-auto",
                   )}
                 >
-                  <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground font-mono">
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground font-mono">
                     <span className="inline-flex items-center gap-1">
                       {isInternal && <Lock className="size-3 text-warning-strong" />}
                       <span>{isInternal ? "Nota Interna (Equipe)" : m.is_staff_reply ? "Atendimento" : "Cliente"}</span>
@@ -1127,6 +1312,16 @@ function WorkspaceSupportPage() {
         activeTicket={activeTicket}
         onTicketUpdated={reloadTickets}
       />
+      {storeId && (
+        <KanbanColumnCustomizerModal
+          open={isCustomizerOpen}
+          onOpenChange={setIsCustomizerOpen}
+          storeId={storeId}
+          module="support_tickets"
+          currentStages={supportStages}
+          onStagesUpdated={(saved: any) => setSupportStages(saved)}
+        />
+      )}
     </div>
   );
 }

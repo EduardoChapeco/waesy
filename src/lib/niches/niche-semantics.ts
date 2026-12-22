@@ -863,11 +863,11 @@ export const NICHE_SEMANTICS_REGISTRY: Record<string, NicheSemantics> = {
  beauty_salon: {
  nicheId: "beauty_salon",
  name: "Salão de Beleza & Cabelo",
- itemSingular: "Procedimento / Serviço",
- itemPlural: "Serviços & Homecare",
- catalogTitle: "Serviços & Homecare",
- newItemAction: "Novo Serviço / Homecare",
- editItemAction: "Editar Procedimento",
+ itemSingular: "Produto Homecare",
+ itemPlural: "Produtos Homecare",
+ catalogTitle: "Produtos Homecare",
+ newItemAction: "Novo Produto Homecare",
+ editItemAction: "Editar Produto Homecare",
  categoriesLabel: "Categorias de Beleza",
  newCategoryAction: "Nova Categoria",
  modifiersLabel: "Protocolos & Adicionais",
@@ -875,7 +875,7 @@ export const NICHE_SEMANTICS_REGISTRY: Record<string, NicheSemantics> = {
  ordersLabel: "Comandas & Atendimentos",
  kdsLabel: "Agenda do Dia",
  customerLabel: "Clientes",
- stockLabel: "Insumos & Homecare",
+ stockLabel: "Estoque & Insumos",
  searchItemPlaceholder: "Buscar corte, coloração, escova ou produto...",
  emptyCatalogText: "Nenhum serviço de beleza cadastrado ainda.",
  priceLabel: "Valor do Serviço",
@@ -1446,8 +1446,15 @@ export function enrichNicheSemantics(
  const qrCardCallout = base.qrCardCallout || (
  nicheId === "gastronomy" ? "Escaneie para ver o cardápio e pedir" :
  nicheId === "tourism" ? "Escaneie para ver nossos pacotes e roteiros" :
+ nicheId === "beauty_salon" ? "Escaneie para agendar seu horário" :
+ nicheId === "barbershop" ? "Escaneie para agendar seu corte" :
+ nicheId === "aesthetics_clinic" ? "Escaneie para ver protocolos e agendar" :
+ nicheId === "healthcare" || nicheId === "dental" || nicheId === "psychology" ? "Escaneie para agendar sua consulta" :
+ nicheId === "vet_petshop" ? "Escaneie para agendar ou ver loja pet" :
+ nicheId === "automotive" ? "Escaneie para serviços automotivos" :
  nicheId === "services" ? "Escaneie para ver serviços e agendar" :
- nicheId === "legal" ? "Escaneie para consultar serviços jurídicos" :
+ nicheId === "legal" || nicheId === "law_firm" ? "Escaneie para falar com o escritório" :
+ nicheId === "accounting" ? "Escaneie para acessar a contabilidade" :
  nicheId === "real_estate" ? "Escaneie para ver imóveis disponíveis" :
  nicheId === "jobs" ? "Escaneie para ver vagas abertas" :
  nicheId === "events" ? "Escaneie para ver atrações e ingressos" :
@@ -1457,21 +1464,35 @@ export function enrichNicheSemantics(
  );
 
  const directLinkLabel = base.directLinkLabel || (
- nicheId === "gastronomy" ? "Link Direto do Cardápio" :
- nicheId === "tourism" ? "Link Direto dos Roteiros & Pacotes" :
- nicheId === "services" ? "Link Direto dos Serviços" :
- nicheId === "legal" ? "Link do Escritório" :
+ nicheId === "gastronomy" ? "Link do Cardápio" :
+ nicheId === "tourism" ? "Link de Roteiros" :
+ nicheId === "beauty_salon" || nicheId === "barbershop" || nicheId === "aesthetics_clinic" ? "Link de Agendamento" :
+ nicheId === "healthcare" || nicheId === "dental" || nicheId === "psychology" ? "Link de Consultas" :
+ nicheId === "vet_petshop" ? "Link Pet & Vet" :
+ nicheId === "automotive" ? "Link da Oficina" :
+ nicheId === "services" ? "Link dos Serviços" :
+ nicheId === "legal" || nicheId === "law_firm" ? "Link do Escritório" :
+ nicheId === "accounting" ? "Link da Contabilidade" :
  nicheId === "real_estate" ? "Link dos Imóveis" :
- nicheId === "jobs" ? "Link do Mural de Vagas" :
+ nicheId === "jobs" ? "Link de Vagas" :
  nicheId === "events" ? "Link dos Ingressos" :
- "Link Direto do Catálogo"
+ nicheId === "education" ? "Link dos Cursos" :
+ "Link do Catálogo"
  );
 
  const qrDownloadFilename = base.qrDownloadFilename || (
  nicheId === "gastronomy" ? "cardapio" :
  nicheId === "tourism" ? "roteiros" :
+ nicheId === "beauty_salon" ? "agenda-salao" :
+ nicheId === "barbershop" ? "agenda-barbearia" :
+ nicheId === "aesthetics_clinic" ? "clinica" :
+ nicheId === "healthcare" || nicheId === "dental" || nicheId === "psychology" ? "consultas" :
+ nicheId === "vet_petshop" ? "pet" :
+ nicheId === "automotive" ? "oficina" :
  nicheId === "services" ? "servicos" :
  nicheId === "events" ? "ingressos" :
+ nicheId === "legal" || nicheId === "law_firm" ? "escritorio" :
+ nicheId === "accounting" ? "contabilidade" :
  "catalogo"
  );
 
@@ -1482,13 +1503,16 @@ export function enrichNicheSemantics(
  if (nicheId === "tourism") {
  return `Olá! Conheça os roteiros e pacotes exclusivos de ${storeName}:\n${storeUrl}`;
  }
- if (nicheId === "services") {
- return `Olá! Conheça nossos serviços e agende seu horário em ${storeName}:\n${storeUrl}`;
+ if (["beauty_salon", "barbershop", "aesthetics_clinic", "services"].includes(nicheId)) {
+ return `Olá! Confira os serviços e agende seu horário em ${storeName}:\n${storeUrl}`;
+ }
+ if (["healthcare", "dental", "psychology"].includes(nicheId)) {
+ return `Olá! Agende sua consulta com ${storeName}:\n${storeUrl}`;
  }
  if (nicheId === "events") {
  return `Olá! Garanta seus ingressos e confira as atrações de ${storeName}:\n${storeUrl}`;
  }
- return `Olá! Conheça nosso catálogo oficial de produtos em ${storeName}:\n${storeUrl}`;
+ return `Olá! Conheça ${storeName}:\n${storeUrl}`;
  });
 
  const departmentLabels = base.departmentLabels || (

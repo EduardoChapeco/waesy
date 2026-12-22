@@ -645,25 +645,24 @@ export function convertMarketplaceSurfaceToVitrineTemplate(
     .filter((s) => s.is_active !== false)
     .sort((a, b) => Number(a.sort_order ?? 0) - Number(b.sort_order ?? 0));
 
-  const blueprints: TemplateSectionBlueprint[] =
-    activeSections.length > 0
-      ? activeSections.map((sec) => {
-          const nativeType = mapMarketplaceSectionTypeToNative(sec.type);
-          return makeBlueprint(nativeType, {
-            title: sec.title || undefined,
-            layout_mode: mapMarketplaceLayoutVariant(sec.layout_variant),
-            source_type: mapMarketplaceDataSource(sec.data_source),
-            items_limit: Math.min(36, Math.max(4, Number(sec.item_limit || 12))),
-            config: {
-              ...(sec.subtitle ? { subtitle: sec.subtitle } : {}),
-              preset_key: `vitrine:${surface.slug}:${sec.id}`,
-            },
-          });
-        })
-      : [
-          makeBlueprint("metamorphic_banner", { title: surface.title }),
-          makeBlueprint("product_rail", { title: "Destaques da Vitrine" }),
-        ];
+  const blueprints: TemplateSectionBlueprint[] = activeSections.map((sec) => {
+    const nativeType = mapMarketplaceSectionTypeToNative(sec.type);
+    const secConfig =
+      sec && typeof (sec as any).config === "object" && (sec as any).config !== null
+        ? ((sec as any).config as Record<string, any>)
+        : {};
+    return makeBlueprint(nativeType, {
+      title: sec.title || undefined,
+      layout_mode: mapMarketplaceLayoutVariant(sec.layout_variant),
+      source_type: mapMarketplaceDataSource(sec.data_source),
+      items_limit: Math.min(36, Math.max(4, Number(sec.item_limit || 12))),
+      config: {
+        ...secConfig,
+        ...(sec.subtitle ? { subtitle: sec.subtitle } : {}),
+        preset_key: `vitrine:${surface.slug}:${sec.id}`,
+      },
+    });
+  });
 
   return {
     id: `vitrine_surface_${surface.id}`,

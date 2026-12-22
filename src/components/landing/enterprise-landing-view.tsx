@@ -564,7 +564,7 @@ export function EnterpriseLandingView({ initialSettings }: EnterpriseLandingView
             <div className="pt-4 border-t border-border/40 flex items-center justify-between">
               <span className="text-xs text-muted-foreground">Canais & Conectividade</span>
               <Button asChild variant="ghost" size="sm" className="text-xs font-bold gap-1 text-emerald-600">
-                <Link to="/workspace/configuracoes/integracoes">
+                <Link to="/workspace/configuracoes/integracoes" search={{ tab: undefined }}>
                   <span>Ver Integrações</span>
                   <ChevronRight className="size-3.5" />
                 </Link>

@@ -504,6 +504,7 @@ function WorkspaceNewJobPage() {
               {!isLinkedInConnected && (
                 <Link
                   to="/workspace/configuracoes/integracoes"
+                    search={{ tab: undefined }}
                   className="text-xs font-semibold text-primary hover:underline flex items-center gap-1"
                 >
                   <span>Conectar Página nas Configurações</span>

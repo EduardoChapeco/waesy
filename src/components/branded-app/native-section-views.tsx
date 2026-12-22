@@ -201,6 +201,7 @@ export function renderNativeAppSectionView({
 
   // ── 4. VIDEO SECTION ──
   if (type === "video_section") {
+    if (!mediaUrl) return null;
     return (
       <section
         aria-label={section.title || "Vídeo"}
@@ -213,20 +214,13 @@ export function renderNativeAppSectionView({
             {section.title}
           </h2>
         )}
-        {mediaUrl && isVideoMediaUrl(mediaUrl) ? (
+        {isVideoMediaUrl(mediaUrl) ? (
           <div className="aspect-video w-full rounded-xl overflow-hidden bg-muted">
             <video src={mediaUrl} controls playsInline className="size-full object-cover" />
           </div>
-        ) : mediaUrl ? (
+        ) : (
           <div className="aspect-video w-full rounded-xl overflow-hidden bg-muted">
             <img src={mediaUrl} alt={section.title || "Capa"} className="size-full object-cover" />
-          </div>
-        ) : (
-          <div className="aspect-video w-full rounded-xl bg-muted/60 flex flex-col items-center justify-center p-4 text-center gap-2">
-            <PlayCircle className="size-8 text-primary" weight="duotone" />
-            <p className="text-xs text-muted-foreground">
-              {cfg.subtitle || "Envie um vídeo MP4/WebM no inspetor lateral para exibir aqui."}
-            </p>
           </div>
         )}
       </section>
@@ -386,16 +380,10 @@ export function renderNativeAppSectionView({
   });
   if (showcaseView !== null) return showcaseView;
 
-  // ── 7. TIMELINE DE ROTEIRO (travel_itinerary_timeline) ──
+  // ── 7. TIMELINE DE ROTEIRO (travel_itinerary_timeline — zero roteiro sintético) ──
   if (type === "travel_itinerary_timeline") {
-    const timelineSteps =
-      cards.length > 0
-        ? cards
-        : [
-            { id: "it-1", tag: "Passo 1", title: "Escolha seu destino e datas", subtitle: "Conte o estilo da viagem pelo app ou WhatsApp." },
-            { id: "it-2", tag: "Passo 2", title: "Curadoria personalizada", subtitle: "Montamos voos, hospedagens e roteiros sob medida." },
-            { id: "it-3", tag: "Passo 3", title: "Embarque tranquilo", subtitle: "Receba seus vouchers e checklist na Minha Área." },
-          ];
+    if (cards.length === 0) return null;
+    const timelineSteps = cards;
 
     return (
       <section
@@ -467,9 +455,17 @@ export function renderNativeAppSectionView({
       <section aria-label={section.title || "Stories"} data-native-widget="stories_ring" className="space-y-2">
         <div className="flex items-center gap-3 overflow-x-auto scroll-area-carousel no-scrollbar pb-1">
           {stories.slice(0, 12).map((st: any, idx: number) => (
-            <div
+            <button
               key={st.id || idx}
-              className="flex flex-col items-center gap-1 shrink-0 w-18"
+              type="button"
+              onClick={() => {
+                if (typeof st.link_url === "string" && /^https?:\/\//i.test(st.link_url)) {
+                  window.open(st.link_url, "_blank", "noopener,noreferrer");
+                } else {
+                  triggerDefaultAction();
+                }
+              }}
+              className="flex flex-col items-center gap-1 shrink-0 w-18 min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
             >
               <div className="size-14 rounded-full border-2 border-primary p-1 overflow-hidden bg-muted">
                 {st.media_url ? (
@@ -487,7 +483,7 @@ export function renderNativeAppSectionView({
               <span className="text-xs text-muted-foreground truncate w-full text-center">
                 {st.caption || "Story"}
               </span>
-            </div>
+            </button>
           ))}
         </div>
       </section>
@@ -548,16 +544,8 @@ function NativeFaqSection({
   surfaceBox: string;
 }) {
   const [openIdx, setOpenIdx] = useState<number | null>(0);
-  const faqItems =
-    cards.length > 0
-      ? cards
-      : [
-          {
-            id: "faq-default",
-            title: "Como posso falar com o atendimento?",
-            subtitle: "Use a aba Empresa ou o botão de atendimento direto no aplicativo.",
-          },
-        ];
+  if (cards.length === 0) return null;
+  const faqItems = cards;
 
   return (
     <section

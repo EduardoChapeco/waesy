@@ -1,8 +1,10 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import {
+  Camera,
   Compass,
   CreditCard,
+  MoreHorizontal,
   PhoneCall,
   ShieldCheck,
   ShieldAlert,
@@ -11,6 +13,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   LifeBuoy,
+  Sparkles,
   X,
   Ticket,
   RefreshCw,
@@ -36,6 +39,7 @@ import {
   toggleTravelerBoardingChecklistItemFn,
   sendTripSupportMessageFn,
   replyTripSupportTicketFn,
+  respondToTicketProposalFn,
   askTripCopilotAiFn,
 } from "@/services/travel-lifecycle.functions";
 import { uploadTravelerTripAttachment } from "@/services/storage.functions";
@@ -87,6 +91,10 @@ import {
   TravelerGroupTab,
 } from "@/components/tourism/traveler/portal/TravelerCommunityAndCopilotTabs";
 import { TravelerEmergencyAndSupportTab } from "@/components/tourism/traveler/portal/TravelerEmergencyAndSupportTab";
+import { TravelerHomeChatView } from "@/components/tourism/traveler/portal/TravelerHomeChatView";
+import { TravelerMoreMenuTab } from "@/components/tourism/traveler/portal/TravelerMoreMenuTab";
+import { TravelerStagesAndAgendaTab } from "@/components/tourism/traveler/portal/TravelerStagesAndAgendaTab";
+import { TravelerMemoriesFeedTab } from "@/components/tourism/traveler/portal/TravelerMemoriesFeedTab";
 
 export const Route = createFileRoute("/viajante/viagem/$id")({
   validateSearch: (search: Record<string, unknown>): { token?: string } => ({
@@ -259,6 +267,7 @@ function TripPortalLoadedView({
   const [chatMessage, setChatMessage] = useState("");
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [memoryPrefill, setMemoryPrefill] = useState<{ location: string; day?: number } | null>(null);
   const [replyingTicketId, setReplyingTicketId] = useState<string | null>(null);
   const [isAskingCopilot, setIsAskingCopilot] = useState(false);
 
@@ -431,7 +440,7 @@ function TripPortalLoadedView({
         "Seguro Viagem ativo",
       ],
     }),
-    [trip, primaryHotel, agency, passengers, normalizedFlights, travelStartBr, travelEndBr, id]
+    [trip, primaryHotel, agency, passengers, normalizedFlights, confirmationItems, travelStartBr, travelEndBr, id]
   );
 
   // Ficha Canônica de Anamnese & Acessibilidade PCD (Zero-Trust Anti-Fraude)
@@ -770,8 +779,19 @@ function TripPortalLoadedView({
       content: string;
       citations?: string[];
       actions?: Array<{ label: string; actionKey: string }>;
+      artifact?: any;
     }>
   >(() => {
+    const persisted = Array.isArray(dossier?.copilotMessages) ? dossier.copilotMessages : [];
+    if (persisted.length > 0) {
+      return persisted.map((m: any) => ({
+        role: m.role === "user" ? "user" : "assistant",
+        content: String(m.content || ""),
+        citations: Array.isArray(m.citations) ? m.citations : undefined,
+        actions: Array.isArray(m.actions) ? m.actions : undefined,
+        artifact: m.artifact || null,
+      }));
+    }
     const initial = answerTripCopilotGroundedQuestion("resumo geral", tripContext);
     return [
       {
@@ -783,7 +803,7 @@ function TripPortalLoadedView({
     ];
   });
 
-  const handleAskCopilot = async (questionText?: string) => {
+  const handleAskCopilot = async (questionText?: string, inputMode: "text" | "audio" | "shortcut" = "text") => {
     const q = (questionText ?? copilotInput).trim();
     if (!q || isAskingCopilot) return;
     if (!questionText) setCopilotInput("");
@@ -791,12 +811,21 @@ function TripPortalLoadedView({
     setIsAskingCopilot(true);
     try {
       const aiRes = await askTripCopilotAiFn({
-        data: { tripId: trip.id, question: q, portalToken: portalToken || null },
+        data: { tripId: trip.id, question: q, inputMode, portalToken: portalToken || null },
       }).catch(() => null);
-      if (aiRes?.usedAi && aiRes.answer) {
+      if (aiRes?.usedAi && (aiRes.answer || (aiRes as any)?.artifact)) {
         setCopilotMessages((prev) => [
           ...prev,
-          { role: "assistant", content: aiRes.answer, citations: ["Dossiê Oficial da Viagem · IA"] },
+          {
+            role: "assistant",
+            content:
+              aiRes.answer ||
+              "Preparei uma experiência visual interativa para a sua viagem.",
+            citations: (aiRes as any)?.artifact
+              ? ["Dossiê Oficial da Viagem · GenUI Canônico"]
+              : ["Dossiê Oficial da Viagem · IA"],
+            artifact: (aiRes as any)?.artifact || null,
+          },
         ]);
       } else {
         const reply = answerTripCopilotGroundedQuestion(q, tripContext);
@@ -987,6 +1016,11 @@ function TripPortalLoadedView({
       });
       if (fresh?.supportTickets) {
         setSupportTicketsState(fresh.supportTickets);
+      }
+      if (Array.isArray(fresh?.incidents)) {
+        setIncidentsState(fresh.incidents);
+      }
+      if (fresh?.supportTickets || fresh?.incidents) {
         toast.success("Mensagens atualizadas!");
       }
     } catch {
@@ -1023,15 +1057,65 @@ function TripPortalLoadedView({
     }
   };
 
-  const primaryVoucherHref =
-    Array.isArray(vouchers) && vouchers[0]?.public_token
-      ? `/voucher/${vouchers[0].public_token}`
-      : null;
+  const handleRespondProposal = async (
+    ticketId: string,
+    messageId: string,
+    decision: "accepted" | "declined",
+  ) => {
+    try {
+      const res = await respondToTicketProposalFn({
+        data: {
+          tripId: trip.id,
+          ticketId,
+          messageId,
+          decision,
+          portalToken: portalToken || null,
+        },
+      });
+      setSupportTicketsState((prev) =>
+        prev.map((tk) =>
+          tk.id === ticketId
+            ? {
+                ...tk,
+                messages: [
+                  ...(tk.messages || []).map((m: any) =>
+                    m.id === messageId
+                      ? { ...m, client_decision: decision, client_decision_at: res.decidedAt }
+                      : m,
+                  ),
+                  ...(res.auditMessage ? [res.auditMessage] : []),
+                ],
+              }
+            : tk,
+        ),
+      );
+      toast.success(decision === "accepted" ? "OK registrado! A agência foi notificada." : "Pedido de ajuste enviado.");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao registrar sua decisão.");
+    }
+  };
 
+  const primaryVoucherHref = (() => {
+    if (!Array.isArray(vouchers)) return null;
+    const releasedFirst = vouchers.find((v: any) => v?.is_released_to_client && v?.public_token);
+    return releasedFirst ? `/voucher/${releasedFirst.public_token}` : null;
+  })();
+
+  const openSupportCount =
+    supportTicketsState.filter((t: any) => t?.status !== "resolved" && t?.status !== "closed").length +
+    (Array.isArray(incidents)
+      ? incidents.filter((i: any) => i?.status !== "resolved" && i?.status !== "closed").length
+      : 0);
+
+  const pendingVouchersCount = Number(dossier?.pendingVouchersCount || 0);
   const visibility = (trip as any).portal_content?.visibility || {};
   const pendingProceduresCount = proceduresState.filter(
     (p) => p.enabled !== false && p.status !== "concluido" && p.status !== "visto_emitido",
   ).length;
+  const pendingChecklistCount = boardingChecklistState.filter((c) => !c.is_completed).length;
+  const meetingsCount = Array.isArray((trip as any).portal_content?.trip_meetings)
+    ? (trip as any).portal_content.trip_meetings.length
+    : 0;
   const isGroupTrip = Boolean(
     trip?.guide_name ||
       trip?.whatsapp_group_url ||
@@ -1041,87 +1125,83 @@ function TripPortalLoadedView({
       (Array.isArray(passengers) && passengers.length >= 6),
   );
 
-  // Navegação coesa e adaptada ao tipo de viagem (Nacional vs Internacional) — sem abas amontoadas
+  // Navegação v2 limpa e minimalista (Home AI-First, Infos, Etapas & Agenda, Roteiro, Memórias, Financeiro, Suporte, Mais)
   const navTabs: PortalNavTabItem[] = [
-    { id: "resumo", label: "Minha Viagem", icon: FileText },
+    { id: "resumo", label: "Início & IA", icon: Sparkles },
+    { id: "infos", label: "Infos", icon: FileText },
     ...(!visibility.hide_pre_boarding || !visibility.hide_visas
       ? [
           {
-            id: "pre_embarque" as const,
-            label: travelScope === "international" ? "Vistos & Embarque" : "Embarque & Mala",
-            icon: travelScope === "international" ? ShieldCheck : Calendar,
-            badgeCount: pendingProceduresCount,
-          },
-        ]
-      : []),
-    ...(!visibility.hide_vouchers
-      ? [
-          {
-            id: "vouchers" as const,
-            label: "Vouchers",
-            icon: Ticket,
-            badgeCount: Array.isArray(vouchers) ? vouchers.length : 0,
+            id: "etapas" as const,
+            label: "Etapas & Agenda",
+            icon: Calendar,
+            badgeCount: pendingProceduresCount + pendingChecklistCount,
           },
         ]
       : []),
     ...(!visibility.hide_itinerary
-      ? [{ id: "roteiro" as const, label: "Destino & Roteiro", icon: Compass }]
+      ? [{ id: "roteiro" as const, label: "Roteiro", icon: Compass }]
+      : []),
+    ...(!visibility.hide_memories_feed
+      ? [{ id: "memorias" as const, label: "Memórias", icon: Camera }]
       : []),
     ...(!visibility.hide_financial &&
     (installments.length > 0 || Boolean(trip.financial_details) || totalTripCents > 0)
       ? [{ id: "financeiro" as const, label: "Financeiro", icon: CreditCard }]
       : []),
-    { id: "politicas", label: "Políticas", icon: ShieldAlert },
-    ...(!visibility.hide_group_album && isGroupTrip
-      ? [{ id: "grupo" as const, label: "Grupo", icon: Users }]
-      : []),
     ...(!visibility.hide_support
       ? [
           {
             id: "emergencia" as const,
-            label: "Suporte 24h",
+            label: "Suporte",
             icon: PhoneCall,
-            badgeCount: supportTicketsState.length + (Array.isArray(incidents) ? incidents.length : 0),
+            badgeCount: openSupportCount,
           },
         ]
       : []),
+    { id: "mais", label: "Mais", icon: MoreHorizontal },
   ];
+
+  const isHomeAiFirst = activeTab === "resumo";
 
   return (
     <div className="min-h-dvh bg-background text-foreground flex flex-col items-center pb-24 pb-safe">
-      {/* 1. HERO EDITORIAL DE ALTA FIDELIDADE */}
-      <TravelerTripHero
-        destination={tripContext.destination}
-        hotelName={primaryHotel?.name || null}
-        roomDescription={primaryHotel?.roomType ? `Quarto — ${primaryHotel.roomType}` : null}
-        reservationCode={tripContext.reservationCode}
-        operatorName={tripContext.operatorName}
-        agencyName={agency?.name || tripContext.operatorName}
-        agencyLogoUrl={agency?.logo_url || null}
-        coverUrl={heroCoverUrl}
-        travelStartBr={travelStartBr}
-        travelEndBr={travelEndBr}
-        nightsCount={nightsCount}
-        passengersCount={Math.max(1, Array.isArray(passengers) ? passengers.length : 1)}
-        leadPassengerName={leadPayerName}
-        primaryPnr={normalizedFlights.primaryPnr}
-        primaryVoucherHref={primaryVoucherHref}
-        statusBadge={statusBadge}
-        travelScope={travelScope}
-        countdown={tripCountdown}
-        primaryHotel={primaryHotel}
-        flightsCount={normalizedFlights.items.length}
-        onDownloadCalendar={handleDownloadCalendar}
-        onOpenSupport={() => setSupportModalOpen(true)}
-        onOpenVouchersTab={() => setActiveTab("vouchers")}
-      />
+      {/* 1 & 2. HERO + NAVEGAÇÃO STICKY (nas abas secundárias; na Home o Hero+Dock+Chat dominam) */}
+      {!isHomeAiFirst && (
+        <>
+          <TravelerTripHero
+            destination={tripContext.destination}
+            hotelName={primaryHotel?.name || null}
+            roomDescription={primaryHotel?.roomType ? `Quarto — ${primaryHotel.roomType}` : null}
+            reservationCode={tripContext.reservationCode}
+            operatorName={tripContext.operatorName}
+            agencyName={agency?.name || tripContext.operatorName}
+            agencyLogoUrl={agency?.logo_url || null}
+            coverUrl={heroCoverUrl}
+            travelStartBr={travelStartBr}
+            travelEndBr={travelEndBr}
+            nightsCount={nightsCount}
+            passengersCount={Math.max(1, Array.isArray(passengers) ? passengers.length : 1)}
+            leadPassengerName={leadPayerName}
+            primaryPnr={normalizedFlights.primaryPnr}
+            primaryVoucherHref={primaryVoucherHref}
+            statusBadge={statusBadge}
+            travelScope={travelScope}
+            countdown={tripCountdown}
+            primaryHotel={primaryHotel}
+            flightsCount={normalizedFlights.items.length}
+            onDownloadCalendar={handleDownloadCalendar}
+            onOpenSupport={() => setSupportModalOpen(true)}
+            onOpenVouchersTab={() => setActiveTab("vouchers")}
+          />
 
-      {/* 2. NAVEGAÇÃO STICKY SEM CORTES */}
-      <TravelerPortalNav
-        tabs={navTabs}
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-      />
+          <TravelerPortalNav
+            tabs={navTabs}
+            activeTab={activeTab}
+            onSelectTab={setActiveTab}
+          />
+        </>
+      )}
 
       {/* Alerta de Reacomodação de Voo Pendente */}
       {flightChanges && flightChanges.length > 0 && (
@@ -1138,18 +1218,63 @@ function TripPortalLoadedView({
       )}
 
       {/* 3. CONTEÚDO MODULAR DAS ABAS */}
-      <main className="max-w-6xl w-full px-4 sm:px-6 py-6 sm:py-8">
+      <main className="max-w-6xl w-full px-3 sm:px-6 py-4 sm:py-8">
         <div className="space-y-6">
+          {activeTab === "resumo" && (
+            <TravelerHomeChatView
+              trip={trip}
+              destination={tripContext.destination}
+              agencyName={agency?.name || tripContext.operatorName}
+              agencyLogoUrl={agency?.logo_url || null}
+              coverUrl={heroCoverUrl}
+              reservationCode={tripContext.reservationCode}
+              statusBadge={statusBadge}
+              travelStartBr={travelStartBr}
+              travelEndBr={travelEndBr}
+              nightsCount={nightsCount}
+              passengersCount={Math.max(1, Array.isArray(passengers) ? passengers.length : 1)}
+              travelScope={travelScope}
+              countdown={tripCountdown}
+              flights={normalizedFlights.items}
+              primaryHotel={primaryHotel}
+              pendingTasksCount={pendingProceduresCount + pendingChecklistCount}
+              pendingProceduresCount={pendingProceduresCount}
+              releasedVouchersCount={Array.isArray(vouchers) ? vouchers.length : 0}
+              pendingVouchersCount={pendingVouchersCount}
+              primaryVoucherHref={primaryVoucherHref}
+              meetingsCount={meetingsCount}
+              unreadSupportCount={openSupportCount}
+              copilotMessages={copilotMessages}
+              copilotInput={copilotInput}
+              isAskingCopilot={isAskingCopilot}
+              onCopilotInputChange={setCopilotInput}
+              onAskCopilot={handleAskCopilot}
+              onNavigateTab={setActiveTab}
+              onOpenSupportModal={() => setSupportModalOpen(true)}
+              onDownloadCalendar={handleDownloadCalendar}
+              showFinancial={
+                !visibility.hide_financial &&
+                (installments.length > 0 || Boolean(trip.financial_details) || totalTripCents > 0)
+              }
+              showItinerary={!visibility.hide_itinerary}
+              showSupport={!visibility.hide_support}
+              showMemories={!visibility.hide_memories_feed}
+              showVouchers={!visibility.hide_vouchers}
+              showPreBoarding={!visibility.hide_pre_boarding || !visibility.hide_visas}
+            />
+          )}
+
           {activeTab === "vouchers" && (
             <TravelerVouchersTab
               vouchers={vouchers}
+              pendingVouchersCount={pendingVouchersCount}
               reservationCode={tripContext.reservationCode}
               primaryPnr={normalizedFlights.primaryPnr}
               primaryHotel={primaryHotel}
             />
           )}
 
-          {activeTab === "resumo" && (
+          {activeTab === "infos" && (
             <TravelerOverviewTab
               trip={trip}
               agencyName={agency?.name || tripContext.operatorName}
@@ -1164,11 +1289,15 @@ function TripPortalLoadedView({
               leadAnamnesis={leadAnamnesis}
               onOpenPolicyModal={setActivePolicyModal}
               onRequestExtraService={openAgencyWhatsApp}
+              onAskAboutItem={(q) => {
+                setActiveTab("resumo");
+                void handleAskCopilot(q, "shortcut");
+              }}
             />
           )}
 
-          {(activeTab === "pre_embarque" || activeTab === "vistos") && (
-            <TravelerBoardingAndPackingTab
+          {(activeTab === "etapas" || activeTab === "pre_embarque" || activeTab === "vistos") && (
+            <TravelerStagesAndAgendaTab
               trip={trip}
               agencyName={agency?.name || tripContext.operatorName}
               emergencyPhone24h={tripContext.emergencyPhone24h}
@@ -1188,10 +1317,46 @@ function TripPortalLoadedView({
               boardingChecklist={boardingChecklistState}
               visas={dossier?.visas || []}
               procedures={proceduresState}
+              boletos={installments}
               uploadingProcId={uploadingProcId}
               hideVisas={Boolean(visibility.hide_visas)}
               onToggleChecklistItem={handleToggleChecklistItem}
               onUploadProcedureFile={handleUploadProcedureFile}
+              onDownloadCalendar={handleDownloadCalendar}
+            />
+          )}
+
+          {activeTab === "memorias" && (
+            <TravelerMemoriesFeedTab
+              trip={trip}
+              destination={tripContext.destination}
+              portalToken={portalToken}
+              passengersCount={Math.max(1, Array.isArray(passengers) ? passengers.length : 1)}
+              firstPickupTime={roadStops[0]?.time || trip?.transfers?.[0]?.pickup_time || null}
+              isGroupTrip={isGroupTrip && !visibility.hide_group_album}
+              groupAlbumItems={groupAlbumItems}
+              isUploadingGroupMedia={isUploadingGroupMedia}
+              onUploadGroupMemory={handleUploadGroupMemory}
+              initialPosts={Array.isArray(dossier?.memoryPosts) ? dossier.memoryPosts : []}
+              prefillLocation={memoryPrefill?.location || null}
+              prefillDay={memoryPrefill?.day || null}
+            />
+          )}
+
+          {activeTab === "mais" && (
+            <TravelerMoreMenuTab
+              trip={trip}
+              destination={tripContext.destination}
+              contract={dossier?.contract || null}
+              totalTripCents={totalTripCents}
+              portalToken={portalToken}
+              releasedVouchersCount={Array.isArray(vouchers) ? vouchers.length : 0}
+              pendingVouchersCount={pendingVouchersCount}
+              showContracts={!visibility.hide_contracts}
+              showReaccommodation={!visibility.hide_reaccommodation}
+              showCancelRequest={!visibility.hide_cancel_request}
+              onNavigateTab={setActiveTab}
+              onTicketCreated={(tk) => setSupportTicketsState((prev) => [tk, ...prev])}
             />
           )}
 
@@ -1203,6 +1368,10 @@ function TripPortalLoadedView({
               portalTips={portalTips}
               roadStops={roadStops}
               itineraryDays={itineraryDays}
+              onRegisterMemory={(loc, dayIdx) => {
+                setMemoryPrefill({ location: loc, day: dayIdx });
+                setActiveTab("memorias");
+              }}
             />
           )}
 
@@ -1278,6 +1447,7 @@ function TripPortalLoadedView({
                   setReplyDrafts((prev) => ({ ...prev, [ticketId]: val }))
                 }
                 onReplyTicket={handleReplyTicket}
+                onRespondProposal={handleRespondProposal}
                 onOpenEmergencyModal={() => setSupportModalOpen(true)}
               />
               <TravelerCopilotTab
@@ -1293,10 +1463,22 @@ function TripPortalLoadedView({
         </div>
       </main>
 
+      {/* Pílula discreta de retorno à Home / Chat IA quando em aba secundária */}
+      {!isHomeAiFirst && (
+        <button
+          type="button"
+          onClick={() => setActiveTab("resumo")}
+          className="fixed bottom-4 right-4 z-30 h-11 min-h-11 px-4 rounded-full bg-primary text-primary-foreground text-xs font-bold inline-flex items-center gap-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring mb-safe"
+        >
+          <Sparkles className="size-4" />
+          <span>Perguntar à IA</span>
+        </button>
+      )}
+
       {/* Modal de Abertura de Chamado Emergencial */}
       {supportModalOpen && (
-        <div className="fixed inset-0 z-50 bg-overlay flex items-center justify-center p-4">
-          <div className="bg-card text-card-foreground border border-border rounded-lg max-w-lg w-full p-6 space-y-4">
+        <div className="fixed inset-0 z-50 bg-overlay flex items-center justify-center p-4 pt-safe-modal">
+          <div className="bg-card text-card-foreground border border-border rounded-lg max-w-lg w-full max-h-dvh overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between border-b border-border pb-3">
               <h3 className="font-bold text-base text-foreground flex items-center gap-2">
                 <LifeBuoy className="size-5 text-warning-strong" />

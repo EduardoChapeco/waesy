@@ -23,6 +23,8 @@ export {
   assertStoreAccess,
   assertOwnerAccess,
   assertManagerAccess,
+  assertLocationAccess,
+  getAllowedLocationIds,
   STAFF_ROLES,
   OWNER_ROLES,
   MANAGER_ROLES,
@@ -50,6 +52,42 @@ export async function requireStoreManagerIdentity(
     extraRoles.length > 0 ? [...MANAGER_ROLES, ...extraRoles] : MANAGER_ROLES,
   );
   return identity;
+}
+
+/**
+ * Aplica a matriz granular `workspace_role_permissions` do banco para uma ação
+ * específica de módulo (ex.: `pedidos_operacoes.cancel_order`).
+ * Owners e platform_admins têm acesso irrestrito; quando não houver regra
+ * explícita gravada como `false`, mantém o comportamento padrão do papel.
+ */
+export async function assertWorkspaceModulePermission(
+  identity: ServerIdentity,
+  moduleKey: string,
+  actionKey: string,
+): Promise<void> {
+  if (!identity?.id || !identity.store_id) return;
+  const { isPlatformAdminIdentity } = await import("@/lib/identity-core");
+  if (isPlatformAdminIdentity(identity)) return;
+  const role = String(identity.role || "").toLowerCase();
+  if (["owner", "store_owner", "proprietario", "platform_admin", "master"].includes(role)) {
+    return;
+  }
+  const { getServerClient } = await import("@/lib/supabase");
+  const db = getServerClient();
+  const { data: row } = await db
+    .from("workspace_role_permissions")
+    .select("module_permissions")
+    .eq("store_id", identity.store_id)
+    .eq("role_key", role)
+    .maybeSingle()
+    .then((r) => r, () => ({ data: null }));
+
+  const perms = (row as any)?.module_permissions as Record<string, Record<string, boolean>> | undefined;
+  if (perms && perms[moduleKey] && perms[moduleKey][actionKey] === false) {
+    throw new Error(
+      `Permissão negada: o perfil "${role}" não possui autorização para ${moduleKey}.${actionKey}.`,
+    );
+  }
 }
 
 /** Resolve o tenant ativo sem criar aresta estática para tenant.server. */

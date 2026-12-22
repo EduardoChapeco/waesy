@@ -101,12 +101,13 @@ export function WorkspaceQuickChatDock({
         },
       }),
     enabled: !isOnFullChatRoute && Boolean(activeStoreId),
-    staleTime: 15_000,
+    staleTime: 30_000,
+    refetchIntervalInBackground: false,
     refetchInterval: isOnFullChatRoute
       ? false
       : isChatStripOpen || activeConversation
-        ? 15_000
-        : 45_000,
+        ? 45_000
+        : 120_000,
   });
 
   const { data: internalChannels } = useQuery({
@@ -205,7 +206,8 @@ export function WorkspaceQuickChatDock({
       }));
     },
     enabled: !isOnFullChatRoute && Boolean(activeConversation),
-    refetchInterval: !isOnFullChatRoute && activeConversation ? 8_000 : false,
+    refetchIntervalInBackground: false,
+    refetchInterval: !isOnFullChatRoute && activeConversation ? 20_000 : false,
   });
 
   useEffect(() => {
@@ -320,10 +322,10 @@ export function WorkspaceQuickChatDock({
     <TooltipProvider delayDuration={120}>
       <div
         data-testid="workspace-quick-chat-dock"
-        className="hidden waesy-expanded-flex absolute bottom-4 left-3 top-16 z-40 pointer-events-none items-end gap-2"
+        className="hidden waesy-expanded-flex absolute bottom-4 right-5 top-16 z-30 pointer-events-none flex-row-reverse items-end gap-2"
       >
         {/* Coluna 3: Tira Vertical Fina + Botões Squircle (Copilot & Chat) */}
-        <div className="flex flex-col items-start justify-end h-full min-h-0 gap-2 pointer-events-none">
+        <div className="flex flex-col items-end justify-end h-full min-h-0 gap-2 pointer-events-none">
           {/* Tira vertical fina com fotos squircle das conversas/atendimentos */}
           {isChatStripOpen && (
             <div

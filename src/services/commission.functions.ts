@@ -95,7 +95,12 @@ export const payCommission = createServerFn({ method: "POST" })
       created_by: identity.id,
     });
     if (finErr) {
-      console.error("[commission.functions] Falha ao registrar despesa financeira da comissão:", finErr);
+      await supabase
+        .from("commissions")
+        .update({ status: "pending", paid_at: null })
+        .eq("id", commissionId)
+        .eq("store_id", identity.store_id);
+      throw new Error(`Falha ao lançar despesa no caixa/financeiro: ${finErr.message}`);
     }
   }
 
@@ -148,7 +153,7 @@ export const payAllPendingCommissionsForSeller = createServerFn({ method: "POST"
 
     // ── Ledger Criptográfico SHA-256 — Lote de Comissões Quitadas ──
     if (totalSettledCents > 0) {
-      await supabase.from("financial_transactions").insert({
+      const { error: finErr } = await supabase.from("financial_transactions").insert({
         store_id: identity.store_id,
         type: "expense_other",
         amount_cents: -totalSettledCents,
@@ -157,6 +162,18 @@ export const payAllPendingCommissionsForSeller = createServerFn({ method: "POST"
         reference_date: new Date().toISOString().slice(0, 10),
         created_by: identity.id,
       });
+
+      if (finErr) {
+        const updatedIds = (updated || []).map((item: any) => item.id).filter(Boolean);
+        if (updatedIds.length > 0) {
+          await supabase
+            .from("commissions")
+            .update({ status: "pending", paid_at: null })
+            .in("id", updatedIds)
+            .eq("store_id", identity.store_id);
+        }
+        throw new Error(`Falha ao lançar despesa em lote no financeiro: ${finErr.message}`);
+      }
 
       try {
         await recordLedgerEntryCore({

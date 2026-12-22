@@ -598,11 +598,67 @@ export function GlobalButtonsThemeEditor({
     { value: "underline", label: "Linha" },
   ];
 
+  const getPreviewStyle = (cfg: AppButtonStyleConfig, isPrimary: boolean): React.CSSProperties => {
+    const isUnderline = cfg.shape === "underline";
+    const radius =
+      cfg.shape === "square"
+        ? "0px"
+        : cfg.shape === "pill"
+          ? "9999px"
+          : cfg.shape === "underline"
+            ? "0px"
+            : "10px";
+    return {
+      backgroundColor: isUnderline ? "transparent" : cfg.backgroundColor || (isPrimary ? theme.primaryColor : "transparent"),
+      color: cfg.textColor || (isPrimary ? TOKEN_HEX.white : theme.primaryColor),
+      borderRadius: radius,
+      borderWidth: isUnderline ? "0px" : `${cfg.borderWidthPx ?? (isPrimary ? 0 : 1)}px`,
+      borderBottomWidth: isUnderline ? `${Math.max(2, cfg.borderWidthPx || 2)}px` : undefined,
+      borderStyle: "solid",
+      borderColor: cfg.borderColor || theme.primaryColor,
+      textTransform: cfg.uppercase ? "uppercase" : "none",
+    };
+  };
+
   return (
     <div data-testid="global-buttons-theme-editor" className="space-y-4">
-      <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+      {/* Prévia ao vivo dos dois botões (ref. images 20) */}
+      <div className="grid grid-cols-2 gap-2 p-3 rounded-xl border border-border/70 bg-muted/30">
         <button
           type="button"
+          onClick={() => setRole("primary")}
+          aria-label="Selecionar estilo do botão primário"
+          aria-pressed={role === "primary"}
+          /* design-lint-ignore DL-05 reason:"Live preview of user-configured primary button style" expiry:"2030-01-01" */
+          style={getPreviewStyle(theme.buttons.primary, true)}
+          className={cn(
+            "h-11 px-3 text-xs font-bold truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            role === "primary" && "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
+          )}
+        >
+          Primário
+        </button>
+        <button
+          type="button"
+          onClick={() => setRole("secondary")}
+          aria-label="Selecionar estilo do botão secundário"
+          aria-pressed={role === "secondary"}
+          /* design-lint-ignore DL-05 reason:"Live preview of user-configured secondary button style" expiry:"2030-01-01" */
+          style={getPreviewStyle(theme.buttons.secondary, false)}
+          className={cn(
+            "h-11 px-3 text-xs font-bold truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            role === "secondary" && "ring-2 ring-primary/40 ring-offset-1 ring-offset-background",
+          )}
+        >
+          Secundário
+        </button>
+      </div>
+
+      <div role="tablist" aria-label="Tipo de botão" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={role === "primary"}
           onClick={() => setRole("primary")}
           className={cn(
             "h-11 min-h-11 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -613,6 +669,8 @@ export function GlobalButtonsThemeEditor({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={role === "secondary"}
           onClick={() => setRole("secondary")}
           className={cn(
             "h-11 min-h-11 rounded-lg text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -631,6 +689,7 @@ export function GlobalButtonsThemeEditor({
             <button
               key={s.value}
               type="button"
+              aria-pressed={current.shape === s.value}
               onClick={() => updateCurrent({ shape: s.value })}
               className={cn(
                 "h-11 min-h-11 px-3 rounded-lg border text-xs font-semibold cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -656,7 +715,7 @@ export function GlobalButtonsThemeEditor({
             type="color"
             value={current.backgroundColor || theme.primaryColor}
             onChange={(e) => updateCurrent({ backgroundColor: e.target.value })}
-            className="h-9 w-full rounded-lg border border-border bg-background p-1 cursor-pointer"
+            className="h-11 min-h-11 w-full rounded-lg border border-border bg-background p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
         <div className="space-y-1">
@@ -668,7 +727,7 @@ export function GlobalButtonsThemeEditor({
             type="color"
             value={current.textColor || TOKEN_HEX.white}
             onChange={(e) => updateCurrent({ textColor: e.target.value })}
-            className="h-11 min-h-11 w-full rounded-lg border border-border bg-background p-1 cursor-pointer"
+            className="h-11 min-h-11 w-full rounded-lg border border-border bg-background p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
       </div>
@@ -685,19 +744,35 @@ export function GlobalButtonsThemeEditor({
         />
       </div>
 
-      <div className="space-y-1">
-        <Label htmlFor={`btn-border-w-${role}`} className="text-xs font-semibold">
-          Espessura da borda: {current.borderWidthPx}px
-        </Label>
-        <input
-          id={`btn-border-w-${role}`}
-          type="range"
-          min={0}
-          max={4}
-          value={current.borderWidthPx}
-          onChange={(e) => updateCurrent({ borderWidthPx: Number(e.target.value) })}
-          className="w-full accent-primary cursor-pointer"
-        />
+      <div className="space-y-2">
+        <div className="space-y-1">
+          <Label htmlFor={`btn-border-w-${role}`} className="text-xs font-semibold">
+            Espessura da borda: {current.borderWidthPx}px
+          </Label>
+          <input
+            id={`btn-border-w-${role}`}
+            type="range"
+            min={0}
+            max={4}
+            value={current.borderWidthPx}
+            onChange={(e) => updateCurrent({ borderWidthPx: Number(e.target.value) })}
+            className="w-full accent-primary cursor-pointer"
+          />
+        </div>
+        {current.borderWidthPx > 0 && (
+          <div className="space-y-1">
+            <Label htmlFor={`btn-border-c-${role}`} className="text-xs font-semibold">
+              Cor da borda
+            </Label>
+            <input
+              id={`btn-border-c-${role}`}
+              type="color"
+              value={current.borderColor || theme.primaryColor}
+              onChange={(e) => updateCurrent({ borderColor: e.target.value })}
+              className="h-11 min-h-11 w-full rounded-lg border border-border bg-background p-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+        )}
       </div>
     </div>
   );

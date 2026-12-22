@@ -51,7 +51,7 @@ function WorkspaceAnunciosNovoErrorComponent({ error }: { error: any }) {
       )}
       <div className="pt-2 flex items-center justify-center gap-3">
         <Button asChild variant="outline" size="sm" className="rounded-lg text-xs h-11 min-h-11 px-5 font-semibold">
-          <Link to="/workspace/marketing/anuncios">Voltar às Campanhas</Link>
+          <Link to="/workspace/marketing/anuncios" search={{ tab: undefined }}>Voltar às Campanhas</Link>
         </Button>
       </div>
     </div>
@@ -223,6 +223,7 @@ function NovoAnuncioPage() {
  target_radius_km: radiusKm,
  daily_budget_cents: dailyCents,
  total_budget_cents: totalCents,
+ idempotency_key: `novo_${title.trim().slice(0, 24)}_${totalCents}_${dailyCents}_${Math.floor(Date.now() / 60000)}`,
  },
  });
 
@@ -241,7 +242,7 @@ function NovoAnuncioPage() {
  <div className="flex items-center justify-between pb-4 border-b border-border/40">
  <div className="flex items-center gap-3">
  <Button asChild variant="ghost" size="icon" className="rounded-lg size-11 min-size-11">
- <Link to="/workspace/marketing/anuncios">
+ <Link to="/workspace/marketing/anuncios" search={{ tab: undefined }}>
  <ArrowLeft className="size-4" />
  </Link>
  </Button>
@@ -559,7 +560,7 @@ function NovoAnuncioPage() {
  {/* Card de Projeções de Impacto */}
  <div className="bg-card rounded-lg p-5 space-y-4 border border-border/40">
  <div className="flex items-center gap-2">
- <TrendingUp className="size-4 text-emerald-500" />
+ <TrendingUp className="size-4 text-primary" />
  <h3 className="text-xs font-bold text-foreground">Estimativa de Performance</h3>
  </div>
 
@@ -659,7 +660,7 @@ function NovoAnuncioPage() {
  >
  {objective === "whatsapp_leads" && (
  <>
- <MessageCircle className="size-4 text-emerald-500" />
+ <MessageCircle className="size-4 text-primary" />
  <span>Conversar no WhatsApp</span>
  </>
  )}

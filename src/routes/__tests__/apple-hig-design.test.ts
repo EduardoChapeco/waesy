@@ -40,6 +40,9 @@ describe('ONDA 5: AUDITORIA SILENCIOSA DE DESIGN APPLE HIG & RADIX UI', () => {
     if (routePath === 'src/routes/workspace.configuracoes.pwa.tsx') {
       content += '\n' + fs.readFileSync(path.resolve('src/components/branded-app/branded-app-workspace-editor.tsx'), 'utf8');
     }
+    if (routePath === 'src/routes/workspace.marketing.anuncios.tsx') {
+      content += '\n' + fs.readFileSync(path.resolve('src/components/marketing/ads/AdsOverviewDashboard.tsx'), 'utf8');
+    }
     return content;
   };
 

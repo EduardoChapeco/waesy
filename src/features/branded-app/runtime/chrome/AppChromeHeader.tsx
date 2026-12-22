@@ -66,8 +66,23 @@ export function AppChromeHeader({
 
   const selectionClass = isSelected ? "ring-2 ring-primary ring-inset" : "";
 
-  const renderUtilityActions = (onDarkSurface = false) => (
+  const renderUtilityActions = (onDarkSurface = false, includeSearchIcon = false) => (
     <div className="flex items-center gap-2 shrink-0">
+      {includeSearchIcon && chrome.showSearchTrigger && (
+        <button
+          type="button"
+          aria-label="Buscar no aplicativo"
+          onClick={() => !builderMode && onOpenSearch?.()}
+          className={cn(
+            "size-11 min-h-11 min-w-11 rounded-full flex items-center justify-center cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            onDarkSurface
+              ? "bg-background/25 text-background hover:bg-background/35"
+              : "bg-muted/70 text-foreground hover:bg-muted",
+          )}
+        >
+          <MagnifyingGlass className="size-5" weight="bold" aria-hidden="true" />
+        </button>
+      )}
       {chrome.showNotificationsAction && (
         <button
           type="button"
@@ -158,7 +173,7 @@ export function AppChromeHeader({
         <h1 className="text-base font-bold text-foreground truncate text-center flex-1">
           {chrome.headlineText || storeName}
         </h1>
-        {renderUtilityActions(false)}
+        {renderUtilityActions(false, true)}
       </header>
     );
   }
@@ -279,7 +294,10 @@ export function AppChromeHeader({
                 <button
                   type="button"
                   onClick={() =>
-                    !builderMode && chrome.primaryCtaAction && onAction?.(chrome.primaryCtaAction)
+                    !builderMode &&
+                    onAction?.(
+                      chrome.primaryCtaAction || { type: "open_sheet", sheetId: "search" },
+                    )
                   }
                   className="h-11 min-h-11 px-5 rounded-full bg-primary text-primary-foreground text-xs font-bold cursor-pointer hover:opacity-95 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
@@ -290,9 +308,14 @@ export function AppChromeHeader({
           </div>
 
           <div className="space-y-1">
+            {chrome.showGreeting && greetingText && (
+              <p className="text-xs italic text-muted-foreground leading-snug">
+                {greetingText}
+              </p>
+            )}
             {chrome.showStoreName && (
               <h1 className="text-xl font-extrabold tracking-tight text-foreground break-words">
-                {storeName}
+                {chrome.headlineText || storeName}
               </h1>
             )}
             {chrome.taglineText && (
@@ -301,6 +324,17 @@ export function AppChromeHeader({
               </p>
             )}
           </div>
+
+          {chrome.showSearchTrigger && (
+            <button
+              type="button"
+              onClick={() => !builderMode && onOpenSearch?.()}
+              className="w-full h-11 min-h-11 px-4 rounded-full bg-muted/70 border border-border/60 flex items-center gap-3 text-sm text-muted-foreground hover:bg-muted cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <MagnifyingGlass className="size-4 shrink-0" weight="bold" aria-hidden="true" />
+              <span className="truncate">{chrome.searchPlaceholder}</span>
+            </button>
+          )}
         </div>
       </header>
     );
@@ -341,6 +375,9 @@ export function AppChromeHeader({
           </div>
 
           <div className="space-y-2 pb-2">
+            {chrome.showGreeting && greetingText && (
+              <p className="text-xs italic opacity-90 leading-snug">{greetingText}</p>
+            )}
             {chrome.showStoreName && (
               <h1 className="text-2xl font-black tracking-tight leading-tight break-words">
                 {chrome.headlineText || storeName}
@@ -356,13 +393,26 @@ export function AppChromeHeader({
                 <button
                   type="button"
                   onClick={() =>
-                    !builderMode && chrome.primaryCtaAction && onAction?.(chrome.primaryCtaAction)
+                    !builderMode &&
+                    onAction?.(
+                      chrome.primaryCtaAction || { type: "open_sheet", sheetId: "search" },
+                    )
                   }
                   className="h-11 min-h-11 px-5 rounded-full bg-primary text-primary-foreground text-sm font-bold cursor-pointer hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {chrome.primaryCtaLabel}
                 </button>
               </div>
+            )}
+            {chrome.showSearchTrigger && (
+              <button
+                type="button"
+                onClick={() => !builderMode && onOpenSearch?.()}
+                className="w-full h-11 min-h-11 mt-2 px-4 rounded-full bg-background/90 text-foreground flex items-center gap-3 text-sm hover:bg-background cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <MagnifyingGlass className="size-4 shrink-0" weight="bold" aria-hidden="true" />
+                <span className="truncate">{chrome.searchPlaceholder}</span>
+              </button>
             )}
           </div>
         </div>
@@ -394,8 +444,11 @@ export function AppChromeHeader({
               {storeCity || "Edição Oficial"}
             </span>
           )}
-          {renderUtilityActions(false)}
+          {renderUtilityActions(false, true)}
         </div>
+        {chrome.showGreeting && greetingText && (
+          <p className="text-xs italic text-muted-foreground leading-snug">{greetingText}</p>
+        )}
         {chrome.showStoreName && (
           <h1 className="text-2xl font-serif font-bold tracking-tight text-foreground break-words">
             {chrome.headlineText || storeName}
@@ -405,6 +458,20 @@ export function AppChromeHeader({
           <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed break-words">
             {chrome.taglineText}
           </p>
+        )}
+        {chrome.primaryCtaLabel && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() =>
+                !builderMode &&
+                onAction?.(chrome.primaryCtaAction || { type: "open_sheet", sheetId: "search" })
+              }
+              className="h-11 min-h-11 px-5 rounded-full bg-primary text-primary-foreground text-xs font-bold cursor-pointer hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {chrome.primaryCtaLabel}
+            </button>
+          </div>
         )}
       </header>
     );
@@ -434,14 +501,16 @@ export function AppChromeHeader({
         )}
         <div className="min-w-0">
           {chrome.showStoreName && (
-            <h1 className="text-sm font-extrabold text-foreground truncate">{storeName}</h1>
+            <h1 className="text-sm font-extrabold text-foreground truncate">
+              {chrome.headlineText || storeName}
+            </h1>
           )}
           {chrome.showLocation && storeCity && (
             <p className="text-xs text-muted-foreground truncate">{storeCity}</p>
           )}
         </div>
       </div>
-      {renderUtilityActions(false)}
+      {renderUtilityActions(false, true)}
     </header>
   );
 }

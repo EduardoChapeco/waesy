@@ -3115,11 +3115,11 @@ function cleanAddressSegment(text: string): string {
                     store_id: store.id,
                     ordered_section_ids: orderIds,
                   },
-                }).catch(() => {});
+                });
               }
               toast.success("Seções sincronizadas com sucesso!");
             } catch (err: any) {
-              console.warn("Aviso ao sincronizar seções:", err);
+              toast.error(err?.message || "Erro ao sincronizar ordem das seções.");
             }
           }}
         />

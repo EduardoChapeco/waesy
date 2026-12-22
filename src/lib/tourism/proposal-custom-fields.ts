@@ -62,6 +62,8 @@ const PROPOSAL_DISPLAY_HIDDEN_ROUTING_KEYS = new Set<string>([
   "flexible_dates",
   "rooms_count",
   "room_distribution",
+  "pets",
+  "pets_count",
   "interest_type",
   "canal_origem",
   "canal_de_origem",

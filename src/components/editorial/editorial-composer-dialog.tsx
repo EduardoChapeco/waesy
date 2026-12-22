@@ -41,8 +41,11 @@ import {
   EDITORIAL_DESTINATIONS,
   EDITORIAL_KANBAN_COLUMNS,
   EDITORIAL_STATUS_META,
+  getEditorialFormatSpec,
+  resolveDefaultFormatForChannels,
   slugifyCampaignParam,
   type EditorialDestinationChannel,
+  type EditorialFormatId,
   type EditorialMediaItem,
   type EditorialPostType,
   type EditorialStage,
@@ -62,9 +65,11 @@ import {
   type EditorialWorkspaceContextDTO,
 } from "@/services/editorial.functions";
 import { getSignedUploadUrl } from "@/services/storage.functions";
+import { uploadClassifiedMedia } from "@/lib/classifieds/upload-classified-media";
 import { DEFAULT_BRAND_PROFILE } from "@/lib/builder/studio-machine-constants";
 import type { EscamasCarouselProject } from "@/types/studio-machine";
 import { EditorialChannelPreview } from "./editorial-channel-preview";
+import { EditorialArtPanel, EditorialTemplatesPanel } from "./editorial-studio-dock";
 import { cn, formatDateKeyLocal } from "@/lib/utils";
 
 const LazyTravelPromoFlyerModal = lazy(() =>
@@ -76,6 +81,18 @@ const LazyTravelPromoFlyerModal = lazy(() =>
 const LazyCarouselStudioEditor = lazy(() =>
   import("@/components/studio/carousel-studio-editor").then((m) => ({
     default: m.CarouselStudioEditor,
+  })),
+);
+
+const LazyVideoStudioEditor = lazy(() =>
+  import("@/components/studio/video-studio-editor").then((m) => ({
+    default: m.VideoStudioEditor,
+  })),
+);
+
+const LazyStudioCanvas = lazy(() =>
+  import("@/components/studio/studio-canvas").then((m) => ({
+    default: m.StudioCanvas,
   })),
 );
 
@@ -97,7 +114,7 @@ interface EditorialComposerDialogProps {
   onSaved: (post: ScheduledPost, isEdit: boolean) => void;
 }
 
-type EditorTabId = "content" | "media" | "campaign" | "approval";
+type EditorTabId = "content" | "media" | "templates" | "art" | "campaign" | "approval";
 
 function parseHashtagsInput(raw: string): string[] {
   return Array.from(
@@ -172,6 +189,9 @@ export function EditorialComposerDialog({
   const [isSyncingWa, setIsSyncingWa] = useState(false);
   const [isReviewing, setIsReviewing] = useState(false);
   const [isFlyerOpen, setIsFlyerOpen] = useState(false);
+  const [isVideoStudioOpen, setIsVideoStudioOpen] = useState(false);
+  const [isLayersCanvasOpen, setIsLayersCanvasOpen] = useState(false);
+  const [activeFormatId, setActiveFormatId] = useState<EditorialFormatId>("ig_feed_4_5");
   const [carouselProjectDraft, setCarouselProjectDraft] = useState<EscamasCarouselProject | null>(
     null,
   );
@@ -193,12 +213,14 @@ export function EditorialComposerDialog({
       setCaption(editingPost.content || "");
       setFirstComment(editingPost.first_comment || "");
       setHashtagsRaw((editingPost.hashtags || []).map((h) => `#${h.replace(/^#/, "")}`).join(" "));
-      setPostType(editingPost.type || "story");
-      setChannels(
+      const nextPostType = editingPost.type || "story";
+      const nextChannels =
         editingPost.channels && editingPost.channels.length > 0
           ? editingPost.channels
-          : ["instagram_feed"],
-      );
+          : (["instagram_feed"] as EditorialDestinationChannel[]);
+      setPostType(nextPostType);
+      setChannels(nextChannels);
+      setActiveFormatId(resolveDefaultFormatForChannels(nextChannels, nextPostType));
       setEditorialStage(editingPost.editorial_stage || "scheduled");
       setStatus(editingPost.status || "scheduled");
       const d = new Date(editingPost.scheduled_for);
@@ -248,8 +270,13 @@ export function EditorialComposerDialog({
       setCaption("");
       setFirstComment("");
       setHashtagsRaw("");
-      setPostType(seasonal ? seasonal.suggestedType : "story");
-      setChannels(seasonal ? seasonal.suggestedChannels : ["instagram_feed", "whatsapp_campaign"]);
+      const nextPostType = seasonal ? seasonal.suggestedType : "story";
+      const nextChannels = seasonal
+        ? seasonal.suggestedChannels
+        : (["instagram_feed", "whatsapp_campaign"] as EditorialDestinationChannel[]);
+      setPostType(nextPostType);
+      setChannels(nextChannels);
+      setActiveFormatId(resolveDefaultFormatForChannels(nextChannels, nextPostType));
       const initStage = prefill?.stage || "scheduled";
       setEditorialStage(initStage);
       setStatus(
@@ -300,11 +327,17 @@ export function EditorialComposerDialog({
 
   const toggleChannel = (ch: EditorialDestinationChannel) => {
     setChannels((prev) => {
+      let next: EditorialDestinationChannel[];
       if (prev.includes(ch)) {
         if (prev.length === 1) return prev;
-        return prev.filter((item) => item !== ch);
+        next = prev.filter((item) => item !== ch);
+      } else {
+        next = [...prev, ch];
       }
-      return [...prev, ch];
+      if (getEditorialFormatSpec(activeFormatId).category !== "print") {
+        setActiveFormatId(resolveDefaultFormatForChannels(next, postType));
+      }
+      return next;
     });
   };
 
@@ -693,7 +726,7 @@ export function EditorialComposerDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-5xl max-h-dvh overflow-hidden flex flex-col p-0 pt-safe-modal">
+        <DialogContent className="sm:max-w-7xl w-full h-dvh max-h-dvh overflow-hidden flex flex-col p-0 pt-safe-modal">
           <DialogHeader className="px-5 pt-5 pb-3 border-b border-border/60 shrink-0">
             <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
               <div className="flex items-center gap-2 min-w-0">
@@ -727,10 +760,10 @@ export function EditorialComposerDialog({
 
           <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col">
             <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
-              {/* Painel Esquerdo: Editor */}
+              {/* Painel Esquerdo: Editor & Engines */}
               <div
                 className={cn(
-                  "lg:col-span-7 overflow-y-auto p-5 space-y-5 border-r border-border/60",
+                  "lg:col-span-5 overflow-y-auto p-5 space-y-5 border-r border-border/60",
                   showMobilePreview && "hidden lg:block",
                 )}
               >
@@ -768,7 +801,9 @@ export function EditorialComposerDialog({
                     [
                       { id: "content", label: "Conteúdo" },
                       { id: "media", label: `Mídia (${mediaItems.length})` },
-                      { id: "campaign", label: "Campanha & Pipe" },
+                      { id: "templates", label: "Templates" },
+                      { id: "art", label: "Arte" },
+                      { id: "campaign", label: "Campanha" },
                       { id: "approval", label: "Aprovação" },
                     ] as Array<{ id: EditorTabId; label: string }>
                   ).map((t) => (
@@ -852,7 +887,12 @@ export function EditorialComposerDialog({
                                 key={key}
                                 type="button"
                                 variant={postType === key ? "secondary" : "outline"}
-                                onClick={() => setPostType(key)}
+                                onClick={() => {
+                                  setPostType(key);
+                                  if (getEditorialFormatSpec(activeFormatId).category !== "print") {
+                                    setActiveFormatId(resolveDefaultFormatForChannels(channels, key));
+                                  }
+                                }}
                                 className={cn(
                                   "h-11 px-3 rounded-lg justify-start gap-2 text-xs font-semibold",
                                   postType === key && "border-primary bg-primary/10 text-primary",
@@ -1021,13 +1061,31 @@ export function EditorialComposerDialog({
                           <ImagePlus className="size-4 text-primary" />
                           <span>Criar Flyer</span>
                         </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => setIsLayersCanvasOpen(true)}
+                          className="h-11 px-3 rounded-lg text-xs font-semibold gap-2"
+                        >
+                          <Palette className="size-4 text-primary" />
+                          <span>Camadas</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => setIsVideoStudioOpen(true)}
+                          className="h-11 px-3 rounded-lg text-xs font-semibold gap-2"
+                        >
+                          <Film className="size-4 text-primary" />
+                          <span>Vídeo / Reels</span>
+                        </Button>
                         <Button asChild variant="outline" className="h-11 px-3 rounded-lg text-xs font-semibold gap-2">
                           <Link
                             to="/workspace/estudio"
                             search={{ projectId: undefined, productId: undefined, mode: "graphic" }}
                           >
                             <Palette className="size-4 text-primary" />
-                            <span>Abrir Estúdio</span>
+                            <span>Estúdio Completo</span>
                           </Link>
                         </Button>
                       </div>
@@ -1540,13 +1598,47 @@ export function EditorialComposerDialog({
                     )}
                   </div>
                 )}
+
+                {/* ABA: TEMPLATES & ENGINES */}
+                {activeTab === "templates" && (
+                  <EditorialTemplatesPanel
+                    storeName={workspaceContext?.store?.name || "Empresa"}
+                    storeNiche={storeNiche}
+                    title={title}
+                    caption={caption}
+                    imageUrl={mediaItems[0]?.url || null}
+                    formatSpec={getEditorialFormatSpec(activeFormatId)}
+                    onAttachRenderedImage={(url, source) => {
+                      appendMediaItem(url, source, "image");
+                    }}
+                    onOpenFlyerPro={() => setIsFlyerOpen(true)}
+                    onOpenLayersCanvas={() => setIsLayersCanvasOpen(true)}
+                    onOpenCarouselStudio={() => openCarouselStudio()}
+                    onOpenVideoStudio={() => setIsVideoStudioOpen(true)}
+                  />
+                )}
+
+                {/* ABA: ARTE & TEMAS */}
+                {activeTab === "art" && (
+                  <EditorialArtPanel
+                    storeName={workspaceContext?.store?.name || "Empresa"}
+                    title={title}
+                    caption={caption}
+                    utmUrl={generatedUtmUrl || undefined}
+                    imageUrl={mediaItems[0]?.url || null}
+                    formatSpec={getEditorialFormatSpec(activeFormatId)}
+                    onAttachRenderedImage={(url, source) => {
+                      appendMediaItem(url, source, "image");
+                    }}
+                  />
+                )}
               </div>
 
-              {/* Painel Direito: Preview Fiel ao Vivo */}
+              {/* Painel Direito: Palco Real em Proporção Exata */}
               <div
                 className={cn(
-                  "lg:col-span-5 overflow-y-auto p-5 bg-muted/20",
-                  !showMobilePreview && "hidden lg:block",
+                  "lg:col-span-7 flex flex-col min-h-0 overflow-hidden p-5 bg-muted/20",
+                  !showMobilePreview && "hidden lg:flex",
                 )}
               >
                 <EditorialChannelPreview
@@ -1557,9 +1649,12 @@ export function EditorialComposerDialog({
                   firstComment={firstComment}
                   hashtags={parseHashtagsInput(hashtagsRaw)}
                   channels={channels}
+                  postType={postType}
                   mediaItems={mediaItems}
                   utmUrl={generatedUtmUrl || undefined}
                   scheduledLabel={dateStr && timeStr ? `${dateStr} · ${timeStr}` : undefined}
+                  activeFormatId={activeFormatId}
+                  onFormatChange={setActiveFormatId}
                 />
               </div>
             </div>
@@ -1640,6 +1735,73 @@ export function EditorialComposerDialog({
             }}
           />
         </Suspense>
+      )}
+
+      {/* Estúdio de Vídeo / Reels carregado sob demanda */}
+      {isVideoStudioOpen && (
+        <Suspense fallback={null}>
+          <LazyVideoStudioEditor
+            isOpen={isVideoStudioOpen}
+            onClose={() => setIsVideoStudioOpen(false)}
+            initialTitle={title || "Vídeo Editorial"}
+            initialAspect={
+              getEditorialFormatSpec(activeFormatId).widthPx >=
+              getEditorialFormatSpec(activeFormatId).heightPx
+                ? "16:9"
+                : "9:16"
+            }
+            onExportToStore={(videoUrl) => {
+              appendMediaItem(videoUrl, "studio", "video");
+              setIsVideoStudioOpen(false);
+              toast.success("Vídeo anexado à publicação.");
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Editor de Camadas & Elementos (StudioCanvas) carregado sob demanda */}
+      {isLayersCanvasOpen && (
+        <Dialog open={isLayersCanvasOpen} onOpenChange={setIsLayersCanvasOpen}>
+          <DialogContent className="sm:max-w-6xl h-dvh max-h-dvh flex flex-col p-4 pt-safe-modal">
+            <DialogHeader className="shrink-0">
+              <DialogTitle className="text-base font-bold">Camadas & Elementos</DialogTitle>
+              <DialogDescription className="text-xs">
+                Edite camadas, stickers, formas e QR Code em proporção real.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex-1 min-h-0 overflow-auto">
+              <Suspense fallback={null}>
+                <LazyStudioCanvas
+                  exportLabel="Anexar à Publicação"
+                  aspectRatio={
+                    getEditorialFormatSpec(activeFormatId).studioRatio === "4:5"
+                      ? "1:1"
+                      : getEditorialFormatSpec(activeFormatId).studioRatio
+                  }
+                  onExportToHero={async (imageUrl) => {
+                    try {
+                      let finalUrl = imageUrl;
+                      if (imageUrl.startsWith("data:")) {
+                        const res = await fetch(imageUrl);
+                        const blob = await res.blob();
+                        const file = new File([blob], `camadas-${Date.now()}.png`, {
+                          type: blob.type || "image/png",
+                        });
+                        finalUrl = await uploadClassifiedMedia(file);
+                      }
+                      appendMediaItem(finalUrl, "studio", "image");
+                      setIsLayersCanvasOpen(false);
+                      toast.success("Arte de camadas anexada à publicação.");
+                    } catch (err) {
+                      console.error("[EditorialComposer] Failed to upload canvas art:", err);
+                      toast.error("Não foi possível salvar a arte de camadas.");
+                    }
+                  }}
+                />
+              </Suspense>
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
     </>
   );

@@ -28,7 +28,13 @@ export type McpModuleType =
   | "vitality"
   | "attendance"
   | "tasks"
-  | "email";
+  | "email"
+  | "corporate_email"
+  | "builder"
+  | "editorial_studio"
+  | "forms"
+  | "sponsors"
+  | "affiliates";
 
 export interface McpExecutionContext {
   supabase: any;

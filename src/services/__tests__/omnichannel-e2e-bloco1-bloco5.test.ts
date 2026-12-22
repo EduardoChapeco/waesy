@@ -139,6 +139,10 @@ function createFilterAwareMockDb(seed: Partial<Record<string, any[]>> = {}, rpcH
 
     const api: any = {
       select: () => api,
+      range: (from: number, to: number) => {
+        maxRows = to >= from ? to + 1 : 0;
+        return api;
+      },
       insert: (p: any) => {
         action = "insert";
         payload = p;

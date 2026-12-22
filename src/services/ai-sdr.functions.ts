@@ -626,15 +626,38 @@ Orientação Estratégica: Adapte sutilmente sua abordagem ao estágio (${person
     const lastUserMessageText =
       [...sanitizedMessages].reverse().find((m) => m.role === "user")?.content || itemTitle;
 
-    const operationalBrief = targetStoreId
-      ? await buildOperationalStoreAiBrief({
-          db,
-          storeId: targetStoreId,
-          queryText: lastUserMessageText,
-          includeRag: true,
-          maxRagChunks: 4,
-        }).catch(() => null)
-      : null;
+    const [operationalBrief, sdrUnitsRes] = await Promise.all([
+      targetStoreId
+        ? buildOperationalStoreAiBrief({
+            db,
+            storeId: targetStoreId,
+            queryText: lastUserMessageText,
+            includeRag: true,
+            maxRagChunks: 4,
+          }).catch(() => null)
+        : Promise.resolve(null),
+      targetStoreId
+        ? db
+            .from("store_locations")
+            .select("id, label, city, state, address, operational_status")
+            .eq("store_id", targetStoreId)
+            .eq("is_active", true)
+            .order("is_primary", { ascending: false })
+            .limit(10)
+            .then((r) => r, () => ({ data: [] as any[] }))
+        : Promise.resolve({ data: [] as any[] }),
+    ]);
+
+    const activeSdrUnits = Array.isArray(sdrUnitsRes?.data) ? sdrUnitsRes.data : [];
+    const sdrUnitsBlock =
+      activeSdrUnits.length > 1
+        ? `\n=== UNIDADES / LOJAS ATIVAS DA MARCA (${activeSdrUnits.length}) ===\n${activeSdrUnits
+            .map(
+              (u: any) =>
+                `- ${u.label} (${[u.city, u.state].filter(Boolean).join("/") || "unidade"} • ${(u.operational_status || "open") === "open" ? "aberta" : u.operational_status})`,
+            )
+            .join("\n")}\nSe o comprador mencionar retirada ou entrega local, confirme qual unidade prefere.\n`
+        : "";
 
     const systemPrompt = `Você é o Especialista de Vendas e Negociação (SDR) da Waesy Platform.
 Sua missão é atender potenciais compradores com empatia, rigor comercial, simpatia e técnica consultiva de fechamento.
@@ -645,7 +668,7 @@ Preço de Tabela: ${basePriceCents > 0 ? `R$ ${(basePriceCents / 100).toFixed(2)
 Nicho Comercial: ${itemNiche}
 Descrição do Item: ${(itemDescription || "").slice(0, 1000)}
 Logística: ${isPickupOnly ? "Apenas retirada no local pelo comprador" : "Envio ou retirada no local"}
-${tourismDirectives}
+${tourismDirectives}${sdrUnitsBlock}
 
 === REGRAS PÉTREAS DE NEGOCIAÇÃO (INVIOLÁVEIS) ===
 1. FRETE E LOGÍSTICA:
@@ -735,13 +758,38 @@ ${complementaryProducts.length > 0
       workingHoursSummary: operationalBrief?.workingHoursText || undefined,
     });
 
+    // 4.5. Se a pergunta for de turismo/destino/roteiro, tenta enriquecer com resumo canônico WhatsApp-safe
+    let travelWhatsAppSummary: string | null = null;
+    if (
+      itemCity &&
+      /\b(o que fazer|roteiro|passeio|praia|turismo|atra[cç][aã]o|dica)\b/i.test(lastUserMessageText)
+    ) {
+      try {
+        const { buildTravelGenuiWhatsAppSummary } = await import(
+          "@/services/canonical-places.functions"
+        );
+        travelWhatsAppSummary = await buildTravelGenuiWhatsAppSummary(db, {
+          destinationName: itemCity,
+          maxBullets: 4,
+        });
+      } catch {
+        travelWhatsAppSummary = null;
+      }
+    }
+
     // 5. Log assíncrono da sessão (fire-and-forget)
     if (messages.length >= 1) {
       logSDRSession(classifiedId || null, targetStoreId, userId, sessionId, sanitizedMessages, replyContent, productId || null)
         .catch((e) => console.error("[sdr] log error:", e));
     }
 
-    return { success: true, reply: replyContent, storeId: targetStoreId, structuredPayload };
+    return {
+      success: true,
+      reply: replyContent,
+      storeId: targetStoreId,
+      structuredPayload,
+      ...(travelWhatsAppSummary ? { travelWhatsAppSummary } : {}),
+    };
   });
 
 // ─── [ESCALADA] Transição para Atendente Humano no Chat Unificado ─────────────────

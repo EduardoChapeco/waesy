@@ -168,7 +168,7 @@ export function useProductEditor(
       selling_unit: "un",
       stock: 10,
       show_stock_publicly: false,
-      is_physical: true,
+      is_physical: !isTourismStore,
       weight_kg: 0.5,
       width_cm: 15,
       height_cm: 10,
@@ -343,138 +343,164 @@ export function useProductEditor(
     toast.success(`Dimensão "${dim}" adicionada!`);
   };
 
+  const deriveEffectiveTravelPriceCents = (rawPriceCents: number): number => {
+    const base = Number(rawPriceCents || 0);
+    if (base > 0 || !isTravelPackageMode) return base;
+    const rates = (travelData as any)?.room_rates;
+    if (!rates || typeof rates !== "object") return 0;
+    const candidates = [
+      rates.double_cents,
+      rates.triple_cents,
+      rates.quad_cents,
+      rates.single_cents,
+      rates.child_cents,
+    ]
+      .map((v) => Number(v || 0))
+      .filter((v) => Number.isFinite(v) && v > 0);
+    return candidates.length > 0 ? Math.min(...candidates) : 0;
+  };
+
+  const buildProductPayload = (data: any, forcedStatus?: "draft") => {
+    const generatedSlug = data.slug?.trim() || slugify(data.title || "rascunho");
+    const variantsPayload = variantsMatrix.length > 0
+      ? variantsMatrix.map((v, idx) => ({
+          sku: String(v.sku || `${generatedSlug}-var-${idx + 1}`),
+          attributes: (v.attributes || {}) as Record<string, unknown>,
+          stock: Number(v.stock ?? 10),
+          price_override_cents: v.price_override_cents != null && Number(v.price_override_cents) > 0 ? Number(v.price_override_cents) : null,
+          wholesale_price_cents: v.wholesale_price_cents != null && Number(v.wholesale_price_cents) > 0 ? Number(v.wholesale_price_cents) : null,
+          image_url: v.image_url || null,
+        }))
+      : [{ sku: String(data.sku || `${generatedSlug}-default`), attributes: {}, stock: Number(data.stock || 10), price_override_cents: null, image_url: images[0] || null }];
+
+    const matrixPricing = calculateMatrixPricingAndStock(
+      Number(data.price_cents || 0),
+      Number(data.stock || 0),
+      variantsMatrix
+    );
+
+    const variantImages = variantsMatrix
+      .map((v) => v.image_url?.trim())
+      .filter((url): url is string => Boolean(url));
+    const uniqueVariantImages = Array.from(new Set(variantImages));
+    const effectiveMediaUrls = images.length > 0 ? images : uniqueVariantImages;
+
+    const travelVisMode = isTravelPackageMode ? (travelData as any)?.visibility_mode : null;
+    const isPrivateTravel = travelVisMode === "private" || travelVisMode === "private_draft";
+    const effectiveStatus = forcedStatus
+      ? "draft"
+      : isPrivateTravel
+        ? "draft"
+        : data.status || "published";
+    const effectivePublishedToMarketplace =
+      travelVisMode === "unlisted" || isPrivateTravel
+        ? false
+        : (data as any).is_published_to_marketplace !== false;
+    const effectiveVisibilityChannel =
+      travelVisMode === "unlisted"
+        ? "unlisted"
+        : isPrivateTravel
+          ? "private_draft"
+          : data.visibility_channel || "marketplace_and_store";
+
+    const commercialRules = {
+      payment_mode: data.payment_mode || "inherit",
+      allow_pix: isTravelPackageMode && travelData.payment_conditions?.accepts_pix !== undefined
+        ? travelData.payment_conditions.accepts_pix
+        : (data.allow_pix ?? true),
+      allow_credit_card: isTravelPackageMode && travelData.payment_conditions?.accepts_credit_card !== undefined
+        ? travelData.payment_conditions.accepts_credit_card
+        : (data.allow_credit_card ?? true),
+      allow_cash_on_delivery: data.allow_cash_on_delivery ?? true,
+      max_installments: isTravelPackageMode && travelData.payment_conditions?.installments_max
+        ? Number(travelData.payment_conditions.installments_max)
+        : Math.max(1, Number(data.max_installments || 1)),
+      allow_delivery: data.allow_delivery ?? true,
+      allow_takeaway: data.allow_takeaway ?? true,
+      allow_dine_in: data.allow_dine_in ?? false,
+      visibility_channel: effectiveVisibilityChannel,
+      allow_coupons: data.allow_coupons ?? true,
+      offer_valid_from: data.offer_valid_from || null,
+      offer_valid_until: data.offer_valid_until || null,
+      channels: {
+        ifood: Boolean(data.channel_ifood),
+        mercadolivre: Boolean(data.channel_mercadolivre),
+        google_merchant: Boolean(data.channel_google_merchant),
+        meta_instagram: Boolean(data.channel_meta_instagram),
+      },
+      webmcp_ai_discoverable: data.webmcp_ai_discoverable ?? true,
+    };
+
+    const resolvedBasePriceCents = deriveEffectiveTravelPriceCents(Number(data.price_cents || 0));
+    const effectiveEntryPriceCents =
+      variantsMatrix.length > 0 && matrixPricing.minPriceCents > 0
+        ? Math.min(resolvedBasePriceCents || matrixPricing.minPriceCents, matrixPricing.minPriceCents)
+        : resolvedBasePriceCents;
+
+    return {
+      title: data.title.trim(),
+      slug: generatedSlug,
+      description: data.description || null,
+      short_description: data.short_description || null,
+      meta_title: data.seo_title || null,
+      meta_description: data.seo_description || null,
+      status: effectiveStatus,
+      brand: data.brand || null,
+      ean: foodSpecs.barcodeEan?.trim() || (data as any).ean || null,
+      price_cents: effectiveEntryPriceCents,
+      compare_at_cents: data.compare_at_cents && data.compare_at_cents > 0 ? data.compare_at_cents : null,
+      cost_cents: data.cost_cents && data.cost_cents > 0 ? data.cost_cents : null,
+      type_id: data.type_id || null,
+      is_physical: isTravelPackageMode ? false : data.is_physical,
+      weight_kg: isTravelPackageMode ? null : data.weight_kg ? Number(data.weight_kg) : null,
+      width_cm: isTravelPackageMode ? null : data.width_cm ? Number(data.width_cm) : null,
+      height_cm: isTravelPackageMode ? null : data.height_cm ? Number(data.height_cm) : null,
+      length_cm: isTravelPackageMode ? null : data.length_cm ? Number(data.length_cm) : null,
+      preparation_time_days: data.preparation_time_days ? Number(data.preparation_time_days) : null,
+      preparation_time_minutes: foodSpecs.preparationTimeMinutes ? Number(foodSpecs.preparationTimeMinutes) : null,
+      show_stock_publicly: data.show_stock_publicly ?? false,
+      is_published_to_marketplace: effectivePublishedToMarketplace,
+      media_urls: effectiveMediaUrls,
+      category_ids: data.category_id ? [data.category_id] : [],
+      option_group_ids: selectedOptionGroupIds.length > 0 ? selectedOptionGroupIds : undefined,
+      variants: variantsPayload,
+      attributes: {
+        template_style: isGroceryMode ? "conveniencia" : isTravelPackageMode ? "editorial" : "standard",
+        showcase_mode: showcaseMode,
+        ...(isTravelPackageMode ? { travel: travelData } : {}),
+        bill_of_materials: bomItems,
+        bom_items: bomItems,
+        is_published_to_marketplace: effectivePublishedToMarketplace,
+        food_specs: foodSpecs,
+        fiscal: fiscalData,
+        commercial_rules: commercialRules,
+        ...nicheAttributes,
+        logistics: logisticsData,
+        weight_kg: isTravelPackageMode ? null : data.weight_kg ? Number(data.weight_kg) : null,
+        dimensions: isTravelPackageMode
+          ? null
+          : `${Number(data.length_cm) || 0} x ${Number(data.width_cm) || 0} x ${Number(data.height_cm) || 0} cm`,
+      },
+    };
+  };
+
   const onSubmit = async (data: any) => {
-    if ((!data.title.trim())) {
+    if (!data.title.trim()) {
       toast.error("O nome do produto é obrigatório.");
       return;
     }
-    if (data.price_cents <= 0) {
-      toast.error("Informe um preço de venda maior que zero.");
+    const effectivePrice = deriveEffectiveTravelPriceCents(Number(data.price_cents || 0));
+    if (effectivePrice <= 0) {
+      toast.error(
+        isTravelPackageMode
+          ? "Informe um preço base ou ao menos uma tarifa de quarto maior que zero."
+          : "Informe um preço de venda maior que zero.",
+      );
       return;
     }
     setIsSubmitting(true);
     try {
-      const generatedSlug = data.slug.trim() || slugify(data.title);
-      const variantsPayload = variantsMatrix.length > 0
-        ? variantsMatrix.map((v, idx) => ({
-            sku: String(v.sku || `${generatedSlug}-var-${idx + 1}`),
-            attributes: (v.attributes || {}) as Record<string, unknown>,
-            stock: Number(v.stock ?? 10),
-            price_override_cents: v.price_override_cents != null && Number(v.price_override_cents) > 0 ? Number(v.price_override_cents) : null,
-            wholesale_price_cents: v.wholesale_price_cents != null && Number(v.wholesale_price_cents) > 0 ? Number(v.wholesale_price_cents) : null,
-            image_url: v.image_url || null,
-          }))
-        : [{ sku: String(data.sku || `${generatedSlug}-default`), attributes: {}, stock: Number(data.stock || 10), price_override_cents: null, image_url: images[0] || null }];
-
-      const matrixPricing = calculateMatrixPricingAndStock(
-        Number(data.price_cents || 0),
-        Number(data.stock || 0),
-        variantsMatrix
-      );
-      const effectiveMinPrice = matrixPricing.minPriceCents;
-
-      const variantImages = variantsMatrix
-        .map((v) => v.image_url?.trim())
-        .filter((url): url is string => Boolean(url));
-      const uniqueVariantImages = Array.from(new Set(variantImages));
-      const effectiveMediaUrls = images.length > 0 ? images : uniqueVariantImages;
-
-      const travelVisMode = isTravelPackageMode ? (travelData as any)?.visibility_mode : null;
-      const isPrivateTravel = travelVisMode === "private" || travelVisMode === "private_draft";
-      const effectiveStatus = isPrivateTravel
-        ? "draft"
-        : data.status || "published";
-      const effectivePublishedToMarketplace =
-        travelVisMode === "unlisted" || isPrivateTravel
-          ? false
-          : (data as any).is_published_to_marketplace !== false;
-      const effectiveVisibilityChannel =
-        travelVisMode === "unlisted"
-          ? "unlisted"
-          : isPrivateTravel
-            ? "private_draft"
-            : data.visibility_channel || "marketplace_and_store";
-
-      const commercialRules = {
-        payment_mode: data.payment_mode || "inherit",
-        allow_pix: isTravelPackageMode && travelData.payment_conditions?.accepts_pix !== undefined
-          ? travelData.payment_conditions.accepts_pix
-          : (data.allow_pix ?? true),
-        allow_credit_card: isTravelPackageMode && travelData.payment_conditions?.accepts_credit_card !== undefined
-          ? travelData.payment_conditions.accepts_credit_card
-          : (data.allow_credit_card ?? true),
-        allow_cash_on_delivery: data.allow_cash_on_delivery ?? true,
-        max_installments: isTravelPackageMode && travelData.payment_conditions?.installments_max
-          ? Number(travelData.payment_conditions.installments_max)
-          : Number(data.max_installments || 12),
-        allow_delivery: data.allow_delivery ?? true,
-        allow_takeaway: data.allow_takeaway ?? true,
-        allow_dine_in: data.allow_dine_in ?? false,
-        visibility_channel: effectiveVisibilityChannel,
-        allow_coupons: data.allow_coupons ?? true,
-        offer_valid_from: data.offer_valid_from || null,
-        offer_valid_until: data.offer_valid_until || null,
-        channels: {
-          ifood: Boolean(data.channel_ifood),
-          mercadolivre: Boolean(data.channel_mercadolivre),
-          google_merchant: Boolean(data.channel_google_merchant),
-          meta_instagram: Boolean(data.channel_meta_instagram),
-        },
-        webmcp_ai_discoverable: data.webmcp_ai_discoverable ?? true,
-      };
-
-      const effectiveEntryPriceCents =
-        variantsMatrix.length > 0 && matrixStats.minPrice !== null && matrixStats.minPrice > 0
-          ? Math.min(Number(data.price_cents || 0), matrixStats.minPrice) || matrixStats.minPrice
-          : Number(data.price_cents || 0);
-
-      await createProduct({
-        data: {
-                    title: data.title.trim(),
-          slug: generatedSlug,
-          description: data.description || null,
-          short_description: data.short_description || null,
-          meta_title: data.seo_title || null,
-          meta_description: data.seo_description || null,
-          status: effectiveStatus,
-          brand: data.brand || null,
-          ean: foodSpecs.barcodeEan?.trim() || data.ean || null,
-          price_cents: effectiveEntryPriceCents,
-          compare_at_cents: data.compare_at_cents > 0 ? data.compare_at_cents : null,
-          cost_cents: data.cost_cents > 0 ? data.cost_cents : null,
-          type_id: data.type_id || null,
-          is_physical: isTravelPackageMode ? false : data.is_physical,
-          weight_kg: isTravelPackageMode ? null : data.weight_kg ? Number(data.weight_kg) : null,
-          width_cm: isTravelPackageMode ? null : data.width_cm ? Number(data.width_cm) : null,
-          height_cm: isTravelPackageMode ? null : data.height_cm ? Number(data.height_cm) : null,
-          length_cm: isTravelPackageMode ? null : data.length_cm ? Number(data.length_cm) : null,
-          preparation_time_days: data.preparation_time_days ? Number(data.preparation_time_days) : null,
-          preparation_time_minutes: foodSpecs.preparationTimeMinutes ? Number(foodSpecs.preparationTimeMinutes) : null,
-          show_stock_publicly: data.show_stock_publicly ?? false,
-          is_published_to_marketplace: effectivePublishedToMarketplace,
-          media_urls: effectiveMediaUrls,
-          category_ids: data.category_id ? [data.category_id] : [],
-          option_group_ids: selectedOptionGroupIds.length > 0 ? selectedOptionGroupIds : undefined,
-          variants: variantsPayload,
-          attributes: {
-            template_style: isGroceryMode ? "conveniencia" : isTravelPackageMode ? "editorial" : "standard",
-            showcase_mode: showcaseMode,
-            ...(isTravelPackageMode ? { travel: travelData } : {}),
-            bill_of_materials: bomItems,
-            bom_items: bomItems,
-            is_published_to_marketplace: effectivePublishedToMarketplace,
-            food_specs: foodSpecs,
-            fiscal: fiscalData,
-            commercial_rules: commercialRules,
-            ...nicheAttributes,
-            logistics: logisticsData,
-            weight_kg: isTravelPackageMode ? null : data.weight_kg ? Number(data.weight_kg) : null,
-            dimensions: isTravelPackageMode
-              ? null
-              : `${Number(data.length_cm) || 0} x ${Number(data.width_cm) || 0} x ${Number(data.height_cm) || 0} cm`,
-          },
-        },
-      });
+      await createProduct({ data: buildProductPayload(data) });
       toast.success(`${nicheCtx.entityName} cadastrado com sucesso!`);
       void notifyOnboardingProgressUpdated(store?.id);
       navigate({ to: "/workspace/catalogo/produtos" });
@@ -487,116 +513,13 @@ export function useProductEditor(
 
   const onSaveDraft = async () => {
     const data = form.getValues();
-    if (Boolean(data.title?.trim()) === false) {
+    if (!data.title?.trim()) {
       toast.error("Informe ao menos o nome para salvar o rascunho.");
       return;
     }
     setIsSubmitting(true);
     try {
-      const generatedSlug = data.slug?.trim() || slugify(data.title || "rascunho");
-      const variantsPayload = variantsMatrix.length > 0
-        ? variantsMatrix.map((v, idx) => ({
-            sku: String(v.sku || `${generatedSlug}-var-${idx + 1}`),
-            attributes: (v.attributes || {}) as Record<string, unknown>,
-            stock: Number(v.stock ?? 10),
-            price_override_cents: v.price_override_cents != null && Number(v.price_override_cents) > 0 ? Number(v.price_override_cents) : null,
-            wholesale_price_cents: v.wholesale_price_cents != null && Number(v.wholesale_price_cents) > 0 ? Number(v.wholesale_price_cents) : null,
-            image_url: v.image_url || null,
-          }))
-        : [{ sku: String(data.sku || `${generatedSlug}-default`), attributes: {}, stock: Number(data.stock || 10), price_override_cents: null, image_url: images[0] || null }];
-
-      const matrixPricing = calculateMatrixPricingAndStock(
-        Number(data.price_cents || 0),
-        Number(data.stock || 0),
-        variantsMatrix
-      );
-      const effectiveMinPrice = matrixPricing.minPriceCents;
-
-      const variantImages = variantsMatrix
-        .map((v) => v.image_url?.trim())
-        .filter((url): url is string => Boolean(url));
-      const uniqueVariantImages = Array.from(new Set(variantImages));
-      const effectiveMediaUrls = images.length > 0 ? images : uniqueVariantImages;
-
-      const commercialRules = {
-        payment_mode: data.payment_mode || "inherit",
-        allow_pix: isTravelPackageMode && travelData.payment_conditions?.accepts_pix !== undefined
-          ? travelData.payment_conditions.accepts_pix
-          : (data.allow_pix ?? true),
-        allow_credit_card: isTravelPackageMode && travelData.payment_conditions?.accepts_credit_card !== undefined
-          ? travelData.payment_conditions.accepts_credit_card
-          : (data.allow_credit_card ?? true),
-        allow_cash_on_delivery: data.allow_cash_on_delivery ?? true,
-        max_installments: isTravelPackageMode && travelData.payment_conditions?.installments_max
-          ? Number(travelData.payment_conditions.installments_max)
-          : Number(data.max_installments || 12),
-        allow_delivery: data.allow_delivery ?? true,
-        allow_takeaway: data.allow_takeaway ?? true,
-        allow_dine_in: data.allow_dine_in ?? false,
-        visibility_channel: data.visibility_channel || "marketplace_and_store",
-        allow_coupons: data.allow_coupons ?? true,
-        offer_valid_from: data.offer_valid_from || null,
-        offer_valid_until: data.offer_valid_until || null,
-        channels: {
-          ifood: Boolean(data.channel_ifood),
-          mercadolivre: Boolean(data.channel_mercadolivre),
-          google_merchant: Boolean(data.channel_google_merchant),
-          meta_instagram: Boolean(data.channel_meta_instagram),
-        },
-        webmcp_ai_discoverable: data.webmcp_ai_discoverable ?? true,
-      };
-
-      const effectiveDraftEntryPriceCents =
-        variantsMatrix.length > 0 && matrixStats.minPrice !== null && matrixStats.minPrice > 0
-          ? Math.min(Number(data.price_cents || 0), matrixStats.minPrice) || matrixStats.minPrice
-          : Number(data.price_cents || 0);
-
-      await createProduct({
-        data: {
-                    title: data.title.trim(),
-          slug: generatedSlug,
-          description: data.description || null,
-          short_description: data.short_description || null,
-          meta_title: data.seo_title || null,
-          meta_description: data.seo_description || null,
-          status: "draft",
-          brand: data.brand || null,
-          ean: foodSpecs.barcodeEan?.trim() || (data as any).ean || null,
-          price_cents: effectiveDraftEntryPriceCents,
-          compare_at_cents: data.compare_at_cents && data.compare_at_cents > 0 ? data.compare_at_cents : null,
-          cost_cents: data.cost_cents && data.cost_cents > 0 ? data.cost_cents : null,
-          type_id: data.type_id || null,
-          is_physical: isTravelPackageMode ? false : data.is_physical,
-          weight_kg: isTravelPackageMode ? null : data.weight_kg ? Number(data.weight_kg) : null,
-          width_cm: isTravelPackageMode ? null : data.width_cm ? Number(data.width_cm) : null,
-          height_cm: isTravelPackageMode ? null : data.height_cm ? Number(data.height_cm) : null,
-          length_cm: isTravelPackageMode ? null : data.length_cm ? Number(data.length_cm) : null,
-          preparation_time_days: data.preparation_time_days ? Number(data.preparation_time_days) : null,
-          preparation_time_minutes: foodSpecs.preparationTimeMinutes ? Number(foodSpecs.preparationTimeMinutes) : null,
-          show_stock_publicly: data.show_stock_publicly ?? false,
-          is_published_to_marketplace: (data as any).is_published_to_marketplace !== false,
-          media_urls: effectiveMediaUrls,
-          category_ids: data.category_id ? [data.category_id] : [],
-          option_group_ids: selectedOptionGroupIds.length > 0 ? selectedOptionGroupIds : undefined,
-          variants: variantsPayload,
-          attributes: {
-            template_style: isGroceryMode ? "conveniencia" : isTravelPackageMode ? "editorial" : "standard",
-            showcase_mode: showcaseMode,
-            ...(isTravelPackageMode ? { travel: travelData } : {}),
-            bill_of_materials: bomItems,
-            is_published_to_marketplace: (data as any).is_published_to_marketplace !== false,
-            food_specs: foodSpecs,
-            fiscal: fiscalData,
-            commercial_rules: commercialRules,
-            ...nicheAttributes,
-            logistics: logisticsData,
-            weight_kg: isTravelPackageMode ? null : data.weight_kg ? Number(data.weight_kg) : null,
-            dimensions: isTravelPackageMode
-              ? null
-              : `${Number(data.length_cm) || 0} x ${Number(data.width_cm) || 0} x ${Number(data.height_cm) || 0} cm`,
-          },
-        },
-      });
+      await createProduct({ data: buildProductPayload(data, "draft") });
       toast.success(`Rascunho de ${nicheCtx.entityName} salvo com sucesso!`);
       navigate({ to: "/workspace/catalogo/produtos" });
     } catch (err: unknown) {

@@ -1,5 +1,6 @@
 import { createFileRoute, useNavigate, Link, isRedirect, useRouter } from "@tanstack/react-router";
 import { useState, useMemo, useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ShoppingCart, Search, CreditCard, Banknote, QrCode, MonitorPause, X, Plus, Minus, Receipt, Percent, Utensils, Printer, Barcode, CheckCircle2, Maximize2, Minimize2, ExternalLink, Keyboard, User, Coffee, ShoppingBag, Clock, ArrowUpRight, ArrowDownLeft, Trash2, Layers, Image as ImageIcon, Share2, Loader2, ChefHat, Armchair, Users, FileText, Smartphone, BarChart3 } from "lucide-react";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
@@ -54,6 +55,7 @@ import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ManagerOverrideDialog } from "@/components/admin/pos/manager-override-dialog";
 import { ProductModifiersModal, type SelectedModifier } from "@/components/pos/product-modifiers-modal";
 import { PdvSettingsSheet } from "@/components/pos/pdv-settings-and-tables-sheet";
@@ -65,12 +67,29 @@ import { getNicheSemantics, isFoodDeliveryNiche } from "@/lib/niches/niche-seman
 import { resolveStorePaymentPolicy } from "@/lib/pricing/payment-policy";
 import { BarcodeScannerModal, useUSBScanner } from "@/components/scanner/barcode-scanner-modal";
 import { calcWeightedItemPriceCents, parseWeighableEan13 } from "@/lib/pos/weighable-barcode";
+import { listStoreUnitsOverviewFn } from "@/services/multi-store.functions";
+import { normalizeStoreUnitsList } from "@/lib/multi-store-units";
+import { parseReaisToCents } from "@/lib/money";
 
 function QuickOpenRegisterInlineCard() {
  const router = useRouter();
  const [initialAmountStr, setInitialAmountStr] = useState("100,00");
  const [notes, setNotes] = useState("");
+ const [selectedUnitId, setSelectedUnitId] = useState<string>("");
  const [isOpening, setIsOpening] = useState(false);
+
+ const { data: storeUnits = [] } = useQuery({
+   queryKey: ["pdv-open-register-units"],
+   queryFn: async () => normalizeStoreUnitsList(await listStoreUnitsOverviewFn().catch(() => ({ units: [] }))),
+   staleTime: 120_000,
+ });
+
+ useEffect(() => {
+   if (!selectedUnitId && (storeUnits as any[]).length > 0) {
+     const primary = (storeUnits as any[]).find((u) => u.is_primary) || (storeUnits as any[])[0];
+     if (primary?.id) setSelectedUnitId(primary.id);
+   }
+ }, [storeUnits, selectedUnitId]);
 
  const presets = ["0,00", "50,00", "100,00", "200,00"];
 
@@ -78,13 +97,13 @@ function QuickOpenRegisterInlineCard() {
  e.preventDefault();
  setIsOpening(true);
  try {
- const cleanNum = parseFloat(initialAmountStr.replace(/\./g, "").replace(",", ".")) || 0;
- const initialBalanceCents = Math.round(cleanNum * 100);
+ const initialBalanceCents = parseReaisToCents(initialAmountStr, false) ?? 0;
 
  await openRegister({
  data: {
  initialBalanceCents,
  notes: notes.trim() || "Abertura rápida no terminal PDV",
+ locationId: selectedUnitId || null,
  },
  });
 
@@ -139,6 +158,24 @@ function QuickOpenRegisterInlineCard() {
  </button>
  ))}
  </div>
+
+ {(storeUnits as any[]).length > 1 && (
+ <div className="space-y-2">
+ <Label className="text-xs font-bold text-muted-foreground">Unidade / Loja do Terminal</Label>
+ <Select value={selectedUnitId} onValueChange={setSelectedUnitId}>
+ <SelectTrigger className="h-11 min-h-11 rounded-lg text-xs">
+ <SelectValue placeholder="Selecione a unidade" />
+ </SelectTrigger>
+ <SelectContent>
+ {(storeUnits as any[]).map((u) => (
+ <SelectItem key={u.id} value={u.id}>
+ {u.label || u.name} {u.city ? `• ${u.city}` : ""}
+ </SelectItem>
+ ))}
+ </SelectContent>
+ </Select>
+ </div>
+ )}
 
  <div className="space-y-2">
  <Label className="text-xs font-bold text-muted-foreground">Observação (Opcional)</Label>
@@ -1820,7 +1857,7 @@ function PdvTerminal() {
 
       {/* ── MODAL TÁTIL DE PAGAMENTO & MÚLTIPLOS MEIOS ── */}
  <Dialog open={checkoutOpen} onOpenChange={setCheckoutOpen}>
- <DialogContent className="sm:max-w-xl w-full p-0 gap-0 overflow-hidden rounded-lg bg-card border border-border">
+ <DialogContent className="sm:max-w-xl w-full max-h-overlay-max p-0 gap-0 overflow-y-auto scrollbar-waesy rounded-lg bg-card border border-border">
  <DialogHeader className="p-6 pb-4 border-b border-border/80 bg-muted/20">
  <div className="flex items-center justify-between">
  <div>

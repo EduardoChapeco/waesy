@@ -2,7 +2,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient, SupabaseUnconfiguredError } from "@/lib/supabase";
 
-import { getServerIdentity, requireAdmin } from "@/lib/server-access";
+import {
+  getServerIdentity,
+  requireAdmin,
+  assertLocationAccess,
+  assertWorkspaceModulePermission,
+} from "@/lib/server-access";
 import { _syncStockToMarketplacesInternal } from "./marketplace-hub.functions";
 
 // ---------------------------------------------------------------------------
@@ -116,37 +121,56 @@ export async function _adjustStock(
 
   if (error) throw error;
 
-  // Se um local de estoque específico foi informado, reflete em product_location_inventories
+  // Se um local de estoque específico foi informado, aplica o delta em product_location_inventories
+  // sem jamais sobrescrever o saldo local com o saldo global consolidado de product_variants.
   if (params.locationId) {
     try {
-      const { data: updatedVariant } = await db
-        .from("product_variants")
-        .select("stock_on_hand")
-        .eq("id", params.variantId)
-        .single();
+      const productId = (variant as any).products?.id as string | undefined;
+      if (productId) {
+        const { data: existingLocInv } = await db
+          .from("product_location_inventories")
+          .select("id, stock_qty")
+          .eq("store_id", store_id)
+          .eq("location_id", params.locationId)
+          .eq("product_id", productId)
+          .eq("variant_id", params.variantId)
+          .maybeSingle();
 
-      const currentStock = updatedVariant?.stock_on_hand ?? 0;
-      await db
-        .from("product_location_inventories")
-        .upsert(
-          {
-            store_id,
-            location_id: params.locationId,
-            product_id: (variant as any).products?.id,
-            variant_id: params.variantId,
-            stock_qty: Math.max(0, currentStock),
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: "location_id,product_id,variant_id" }
-        );
+        const currentLocationQty = Number(existingLocInv?.stock_qty ?? 0);
+        const nextLocationQty = Math.max(0, currentLocationQty + Number(params.qty));
 
-      await db
+        await db
+          .from("product_location_inventories")
+          .upsert(
+            {
+              store_id,
+              location_id: params.locationId,
+              product_id: productId,
+              variant_id: params.variantId,
+              stock_qty: nextLocationQty,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: "location_id,product_id,variant_id" },
+          );
+      }
+
+      const { data: latestMovement } = await db
         .from("stock_movements")
-        .update({ location_id: params.locationId })
+        .select("id")
         .eq("store_id", store_id)
         .eq("variant_id", params.variantId)
+        .is("location_id", null)
         .order("created_at", { ascending: false })
-        .limit(1);
+        .limit(1)
+        .maybeSingle();
+
+      if (latestMovement?.id) {
+        await db
+          .from("stock_movements")
+          .update({ location_id: params.locationId })
+          .eq("id", latestMovement.id)
+          .eq("store_id", store_id);
+      }
     } catch (locErr) {
       console.warn("[stock] Falha ao atualizar estoque por local:", locErr);
     }
@@ -309,25 +333,40 @@ export const performStockAudit = createServerFn({ method: "POST" })
  countedQty: z.number().int().min(0),
  reason: z.enum(["recount", "loss", "damage", "return_defect"]),
  notes: z.string().optional(),
+ locationId: z.string().uuid().optional(),
  }),
  )
- .handler(async ({ data: { variantId, countedQty, reason, notes } }) => {
+ .handler(async ({ data: { variantId, countedQty, reason, notes, locationId } }) => {
  try {
  await requireAdmin();
  const identity = await getServerIdentity();
  if (!identity.store_id) throw new Error("Contexto de loja inválido");
+ await assertWorkspaceModulePermission(identity, "servicos_produtos", "inline_stock");
 
  const db = getServerClient();
 
  // Verify ownership
  const { data: variant, error: vError } = await db
  .from("product_variants")
- .select("id, products!inner(store_id)")
+ .select("id, products!inner(id, store_id)")
  .eq("id", variantId)
  .eq("products.store_id", identity.store_id)
  .single();
 
  if (vError || !variant) throw new Error("Acesso negado");
+
+ if (locationId) {
+   const { data: linkedStoreLoc } = await db
+     .from("store_locations")
+     .select("id")
+     .eq("store_id", identity.store_id)
+     .eq("inventory_location_id", locationId)
+     .maybeSingle()
+     .then((r) => r, () => ({ data: null }));
+   if (linkedStoreLoc?.id) {
+     assertLocationAccess(identity, linkedStoreLoc.id);
+   }
+ }
 
  const { data, error } = await db.rpc("perform_stock_audit", {
  p_variant_id: variantId,
@@ -337,6 +376,27 @@ export const performStockAudit = createServerFn({ method: "POST" })
  });
 
  if (error) throw error;
+
+ if (locationId) {
+   const productId = (variant as any).products?.id as string | undefined;
+   if (productId) {
+     await db
+       .from("product_location_inventories")
+       .upsert(
+         {
+           store_id: identity.store_id,
+           location_id: locationId,
+           product_id: productId,
+           variant_id: variantId,
+           stock_qty: Math.max(0, countedQty),
+           updated_at: new Date().toISOString(),
+         },
+         { onConflict: "location_id,product_id,variant_id" },
+       )
+       .then(() => {}, () => {});
+   }
+ }
+
  return data;
  } catch (e: unknown) {
  console.error(

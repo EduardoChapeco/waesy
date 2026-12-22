@@ -237,32 +237,61 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
     let userProfile: any = null;
     let userProfileRole = "customer";
     let memberRows: any[] = [];
+    let membershipResolutionStatus: "resolved" | "degraded_error" = "resolved";
+    let membershipResolutionError: string | undefined;
+
+    const markMembershipError = (code: string, err?: any) => {
+      membershipResolutionStatus = "degraded_error";
+      if (!membershipResolutionError) membershipResolutionError = code;
+      console.error(`[identity.server] ${code}:`, err?.code || err?.message || "unknown_error");
+    };
+
+    const isMissingColumnError = (err: any) =>
+      err?.code === "42703" || /does not exist|schema cache/i.test(String(err?.message || ""));
 
     try {
       const profilePromise = serverClient
         .from("profiles")
-        .select("id, full_name, username, avatar_url, role, phone, cpf, birth_date, approval_status, user_plan_tier, enabled_modules, disabled_modules")
+        .select("id, store_id, full_name, username, avatar_url, role, phone, cpf, birth_date, approval_status, user_plan_tier, enabled_modules, disabled_modules")
         .eq("id", user.id)
         .maybeSingle();
 
       const wmProfilePromise = serverClient
         .from("workspace_members")
-        .select("store_id, role")
-        .eq("profile_id", user.id);
+        .select("store_id, role, allowed_location_ids")
+        .eq("profile_id", user.id)
+        .then(async (res: any) => {
+          if (res?.error && isMissingColumnError(res.error) && /allowed_location_ids/i.test(res.error.message || "")) {
+            return serverClient
+              .from("workspace_members")
+              .select("store_id, role")
+              .eq("profile_id", user.id);
+          }
+          return res;
+        });
 
       const wmUserPromise = Promise.resolve(
         serverClient
           .from("workspace_members")
-          .select("store_id, role")
-          .eq("user_id", user.id),
-      ).catch(() => ({ data: [] }));
+          .select("store_id, role, allowed_location_ids")
+          .eq("user_id", user.id)
+          .then(async (res: any) => {
+            if (res?.error && isMissingColumnError(res.error) && /allowed_location_ids/i.test(res.error.message || "")) {
+              return serverClient
+                .from("workspace_members")
+                .select("store_id, role")
+                .eq("user_id", user.id);
+            }
+            return res;
+          }),
+      ).catch((err: any) => ({ data: [], error: err }));
 
       const directStoresPromise = Promise.resolve(
         serverClient
           .from("stores")
           .select("id")
           .eq("context_profile_id", user.id),
-      ).catch(() => ({ data: [] }));
+      ).catch((err: any) => ({ data: [], error: err }));
 
       const [profileRes, wmRes, wmUserRes, directStoresRes] = await Promise.all([
         profilePromise,
@@ -270,6 +299,19 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
         wmUserPromise,
         directStoresPromise,
       ]);
+
+      if (profileRes?.error) {
+        markMembershipError("profile_lookup_failed", profileRes.error);
+      }
+      if (wmRes?.error) {
+        markMembershipError("workspace_members_profile_id_failed", wmRes.error);
+      }
+      if (wmUserRes?.error && !isMissingColumnError(wmUserRes.error)) {
+        markMembershipError("workspace_members_user_id_failed", wmUserRes.error);
+      }
+      if (directStoresRes?.error && !isMissingColumnError(directStoresRes.error)) {
+        markMembershipError("stores_context_profile_failed", directStoresRes.error);
+      }
 
       userProfile = profileRes?.data || null;
       userProfileRole = userProfile?.role || "customer";
@@ -296,31 +338,14 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
           }
         });
       }
-      if (wmRes?.error) {
-        console.warn("[identity.server] Erro ao buscar workspace_members:", wmRes.error.message);
-      }
 
       // Fallback defensivo de vínculo (DEC-446): se workspace_members não retornou linhas
       // mas o profile possui store_id associado, inclui como vínculo canônico de lojista.
       if ((!memberRows || memberRows.length === 0) && (userProfile as any)?.store_id) {
         memberRows = [{ store_id: (userProfile as any).store_id, role: userProfileRole || "owner" }];
       }
-
-      // Fallback secundário: verifica se o usuário é organizador proprietário cadastrado na tabela stores
-      if (!memberRows || memberRows.length === 0) {
-        try {
-          const { data: ownedStores } = await serverClient
-            .from("stores")
-            .select("id")
-            .eq("organization_id", user.id)
-            .limit(5);
-          if (ownedStores && ownedStores.length > 0) {
-            memberRows = ownedStores.map((s: any) => ({ store_id: s.id, role: "owner" }));
-          }
-        } catch {}
-      }
     } catch (err) {
-      console.warn("[identity.server] Erro ao buscar perfil ou workspace_members:", err);
+      markMembershipError("identity_membership_lookup_exception", err);
     }
 
     if (memberRows && memberRows.length > 0) {
@@ -335,7 +360,7 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
             .in("id", storeIds);
 
           if (storesErr) {
-            console.warn("[identity.server] Erro ao buscar stores por ID:", storesErr.message);
+            markMembershipError("stores_lookup_failed", storesErr);
           }
 
           const storeMap = new Map((storesList || []).map((s: any) => [s.id, s]));
@@ -369,6 +394,9 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
                 vertical_sku: s.vertical_sku || null,
                 brand_origin: s.brand_origin || settings.brand_origin || null,
                 enabled_modules: s.enabled_modules || [],
+                allowed_location_ids: Array.isArray(m.allowed_location_ids)
+                  ? m.allowed_location_ids
+                  : null,
                 settings: settings,
               });
             }
@@ -376,7 +404,7 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
 
           memberships = Array.from(uniqueMembershipMap.values());
         } catch (e) {
-          console.warn("[identity.server] Erro ao montar memberships de lojas:", e);
+          markMembershipError("memberships_build_exception", e);
         }
       }
     }
@@ -578,6 +606,8 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
       isCivilContext: activeStoreId === null || activeContext === "civil",
       activeContext: activeContext || (activeStoreId ? "store" : "civil"),
       memberships,
+      membershipResolutionStatus,
+      ...(membershipResolutionError ? { membershipResolutionError } : {}),
       email: user.email,
       name: resolvedDisplayName,
       fullName: resolvedDisplayName,

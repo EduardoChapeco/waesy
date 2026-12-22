@@ -162,8 +162,9 @@ function CourierDriverHubPage() {
     queryKey: ["available-mobility-demands"],
     queryFn: () => listAvailableMobilityDemands(),
     initialData: initialDemands,
-    refetchInterval: 15000,
-    refetchOnWindowFocus: true,
+    refetchIntervalInBackground: false,
+    refetchInterval: 20_000,
+    refetchOnWindowFocus: false,
   });
 
   const { data: invoice, refetch: refetchInvoice } = useQuery({

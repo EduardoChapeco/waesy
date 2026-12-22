@@ -13,6 +13,8 @@ import {
   Compass,
   Building2,
   FileCode,
+  Mail,
+  AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -331,6 +333,23 @@ export function CopilotArtifactPanel({
         </p>
       </div>
 
+      {Boolean(data?.degradedFallback) && (
+        <div
+          role="alert"
+          className="mx-1 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-warning-strong"
+        >
+          <AlertTriangle className="size-4 shrink-0 mt-1" aria-hidden="true" />
+          <div className="min-w-0 space-y-1">
+            <p className="font-semibold">Rascunho degradado (provedor de IA indisponível)</p>
+            <p className="text-2xs leading-relaxed">
+              {typeof data?.llmError === "string" && data.llmError.trim()
+                ? data.llmError
+                : "O conteúdo completo não pôde ser gerado pela IA neste momento. Tente gerar novamente em instantes."}
+            </p>
+          </div>
+        </div>
+      )}
+
       {artifact.previewSummary && (
         <div className="rounded-md border border-border/40 bg-muted/20 p-3 text-xs text-muted-foreground leading-relaxed mx-1">
           {artifact.previewSummary}
@@ -567,7 +586,7 @@ export function CopilotArtifactPanel({
       </div>
 
       {/* Ações Globais na Base do Painel */}
-      <div className="grid grid-cols-2 gap-2 border-t border-border/40 pt-2 px-1">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 border-t border-border/40 pt-2 px-1">
         <Button
           type="button"
           variant="outline"
@@ -577,6 +596,25 @@ export function CopilotArtifactPanel({
         >
           {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
           <span>{copied ? "Copiado!" : "Copiar Dados"}</span>
+        </Button>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            const summaryText = JSON.stringify(artifact.data || {}, null, 2).slice(0, 1200);
+            const params = new URLSearchParams({
+              compose: "1",
+              subject: artifact.title || "Documento Waesy Copilot",
+              body: summaryText,
+            });
+            window.location.assign(`/workspace/atendimento/email?${params.toString()}`);
+          }}
+          className="h-11 min-h-11 px-3 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 cursor-pointer flex items-center justify-center gap-2"
+        >
+          <Mail className="size-4" />
+          <span>Enviar por E-mail</span>
         </Button>
 
         <Button

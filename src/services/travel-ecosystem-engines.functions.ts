@@ -45,6 +45,7 @@ export interface QuoteRoomConfigInput {
   childrenAges: number[];
   baseAdultPriceCents: number;
   baseChildPriceCents: number;
+  exactAdultsTotalCents?: number;
   singleSupplementPct?: number;
   addons: QuoteRoomAddonItem[];
   payerName?: string;
@@ -417,6 +418,21 @@ export function resolveDestinationGatewayEngine(destinationQuery: string): Desti
 // 3. MOTOR DE CÁLCULO MULTI-QUARTO (ROOMING) + ADICIONAIS + CAMPANHAS (15x/10x)
 // ============================================================================
 
+export function allocateTotalCentsAcrossAdults(
+  totalCents: number,
+  adultsCount: number,
+): { baseAdultPriceCents: number; exactAdultsTotalCents: number; remainderCents: number } {
+  const safeTotal = Math.max(0, Math.round(Number(totalCents) || 0));
+  const safeAdults = Math.max(1, Math.floor(Number(adultsCount) || 1));
+  const baseAdultPriceCents = Math.floor(safeTotal / safeAdults);
+  const remainderCents = safeTotal - baseAdultPriceCents * safeAdults;
+  return {
+    baseAdultPriceCents,
+    exactAdultsTotalCents: safeTotal,
+    remainderCents,
+  };
+}
+
 export function calculateMultiRoomQuoteBreakdown(
   rooms: QuoteRoomConfigInput[],
   campaign: OperatorPaymentCampaignRule
@@ -440,7 +456,13 @@ export function calculateMultiRoomQuoteBreakdown(
         ? 1 + (room.singleSupplementPct ?? 0) / 100
         : 1;
 
-    const adultsCost = Math.round(adults * room.baseAdultPriceCents * singleSupplementMultiplier);
+    const adultsCost =
+      typeof room.exactAdultsTotalCents === "number" &&
+      Number.isFinite(room.exactAdultsTotalCents) &&
+      room.exactAdultsTotalCents >= 0 &&
+      singleSupplementMultiplier === 1
+        ? Math.round(room.exactAdultsTotalCents)
+        : Math.round(adults * room.baseAdultPriceCents * singleSupplementMultiplier);
     const childrenCost = Math.round(children * room.baseChildPriceCents);
     const roomBaseCents = adultsCost + childrenCost;
 

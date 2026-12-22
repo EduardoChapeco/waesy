@@ -15,7 +15,9 @@ import {
   Lock,
   Plus,
   Send,
+  Trash2,
 } from "lucide-react";
+import { ConfirmDeleteByWordDialog } from "@/components/ui/confirm-delete-by-word-dialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
@@ -134,6 +136,8 @@ export function TourismProposalsManager({
     Boolean(searchParams?.new || searchParams?.leadId),
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [securityTarget, setSecurityTarget] = useState<TravelProposalDTO | null>(null);
   const [previewProposal, setPreviewProposal] = useState<TravelProposalDTO | null>(null);
   const [whatsappProposal, setWhatsappProposal] = useState<TravelProposalDTO | null>(null);
@@ -147,6 +151,45 @@ export function TourismProposalsManager({
       window.localStorage.setItem("waesy.proposals.viewMode", viewMode);
     }
   }, [viewMode]);
+
+  const handleConfirmBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    setBulkDeleting(true);
+    const idsToDelete = [...selectedIds];
+    let deletedCount = 0;
+    const failedMessages: string[] = [];
+
+    try {
+      for (const id of idsToDelete) {
+        try {
+          await deleteTravelProposal({ data: { id } });
+          deletedCount += 1;
+          if (previewProposal?.id === id) setPreviewProposal(null);
+        } catch (err: any) {
+          failedMessages.push(err?.message || `Proposta ${id.slice(0, 6)}`);
+        }
+      }
+
+      if (deletedCount > 0) {
+        toast.success(
+          deletedCount === 1
+            ? "1 proposta excluída permanentemente."
+            : `${deletedCount} propostas excluídas permanentemente.`,
+        );
+      }
+      if (failedMessages.length > 0) {
+        toast.error(
+          `${failedMessages.length} proposta(s) não puderam ser excluídas (ex: já aprovadas ou convertidas em viagem).`,
+        );
+      }
+
+      setSelectedIds([]);
+      setBulkDeleteOpen(false);
+      await syncProposalCaches();
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
 
   const toggleSelectProposal = (id: string) => {
     setSelectedIds((prev) =>
@@ -589,6 +632,16 @@ export function TourismProposalsManager({
                 </span>
               </Button>
             )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={bulkDeleting}
+              onClick={() => setBulkDeleteOpen(true)}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-2 border-destructive/40 text-destructive hover:bg-destructive/10 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Trash2 className="size-3.5" />
+              <span>Excluir Seleção</span>
+            </Button>
           </div>
         </div>
       )}
@@ -772,6 +825,16 @@ export function TourismProposalsManager({
         isSaving={patchProposalMutation.isPending}
         onClose={() => setSecurityTarget(null)}
         onSaveSecurity={handleSaveSecurity}
+      />
+
+      <ConfirmDeleteByWordDialog
+        open={bulkDeleteOpen}
+        onOpenChange={setBulkDeleteOpen}
+        title={`Excluir ${selectedIds.length} proposta(s)?`}
+        description="Esta ação remove permanentemente as propostas não aceitas selecionadas. Propostas já convertidas em viagem serão preservadas automaticamente pelo servidor."
+        confirmLabel={`Excluir ${selectedIds.length} proposta(s)`}
+        isLoading={bulkDeleting}
+        onConfirm={handleConfirmBulkDelete}
       />
 
       {/* ── 7. Modal de Compartilhamento WhatsApp ── */}

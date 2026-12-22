@@ -15,22 +15,33 @@ export const TourismQuoteCopilotDraftSchema = z.object({
   adults: z.number().int().min(1).max(20).optional(),
   children: z.number().int().min(0).max(12).optional(),
   tripType: z.enum(["pacotes", "aereo", "hoteis", "cruzeiros", "rodoviario", "carros"]).optional(),
+  budgetText: z.string().trim().max(120).optional(),
   notes: z.string().trim().max(600).optional(),
 });
 
 export type TourismQuoteCopilotDraft = z.infer<typeof TourismQuoteCopilotDraftSchema>;
 
 const ParseTourismQuoteInputSchema = z.object({
+  storeId: z.string().uuid().optional(),
   message: z.string().trim().min(2).max(800),
   currentDraft: TourismQuoteCopilotDraftSchema.optional(),
   agencyName: z.string().trim().max(120).optional(),
 });
+
+export interface TourismCopilotCatalogMatch {
+  id: string;
+  title: string;
+  destination: string | null;
+  price: number | null;
+  cover_url: string | null;
+}
 
 export interface TourismQuoteCopilotResult {
   draft: TourismQuoteCopilotDraft;
   missingFields: Array<"destination" | "departureDate" | "adults">;
   assistantReply: string;
   readyToSubmit: boolean;
+  matchedCatalogItems?: TourismCopilotCatalogMatch[];
 }
 
 const MONTH_MAP: Record<string, string> = {
@@ -184,6 +195,106 @@ export function parseTourismQuoteMessageDeterministic(
 
 export const parseTourismQuotePromptFn = createServerFn({ method: "POST" })
   .validator(ParseTourismQuoteInputSchema)
-  .handler(async ({ data }): Promise<TourismQuoteCopilotResult> => {
-    return parseTourismQuoteMessageDeterministic(data.message, data.currentDraft);
-  });
+  .handler(
+    async ({
+      data,
+    }): Promise<TourismQuoteCopilotResult & { extractionSource?: "llm" | "deterministic_fallback" }> => {
+      const deterministic = parseTourismQuoteMessageDeterministic(data.message, data.currentDraft);
+
+      const loadCatalogMatches = async (destination?: string): Promise<TourismCopilotCatalogMatch[]> => {
+        if (!data.storeId || !destination || destination.trim().length < 2) return [];
+        try {
+          const { getServerClient } = await import("@/lib/supabase");
+          const db = getServerClient();
+          const safeTerm = destination.trim().replace(/[%_]/g, "");
+          const { data: rows } = await db
+            .from("tourism_experiences")
+            .select("id, title, destination, price, cover_url")
+            .eq("store_id", data.storeId)
+            .eq("status", "active")
+            .or(`title.ilike.%${safeTerm}%,destination.ilike.%${safeTerm}%`)
+            .limit(6);
+          if (!Array.isArray(rows)) return [];
+          return rows.map((r: any) => ({
+            id: String(r.id),
+            title: String(r.title || "Pacote"),
+            destination: r.destination ? String(r.destination) : null,
+            price: typeof r.price === "number" ? r.price : null,
+            cover_url: r.cover_url ? String(r.cover_url) : null,
+          }));
+        } catch {
+          return [];
+        }
+      };
+
+      // Refinamento semântico via LLM real (preservando dados já extraídos + tratando linguagem natural complexa)
+      try {
+        const { executeUnifiedAiCall } = await import("./api-orchestrator.functions");
+        const aiRes = await executeUnifiedAiCall({
+          feature: "tourism_quote_copilot_extract",
+          taskType: "fast_json",
+          expectJson: true,
+          temperature: 0.2,
+          maxTokens: 450,
+          systemPrompt:
+            'Você é consultor de viagens. Extraia do pedido do viajante os campos de cotação e redija uma resposta curta e cordial em PT-BR (sem inventar preços ou voos). Retorne JSON estrito: {"destination":"string|null","origin":"string|null","departureDate":"YYYY-MM-DD|null","returnDate":"YYYY-MM-DD|null","adults":number|null,"children":number|null,"budgetText":"string|null","assistantReply":"string"}.',
+          userPrompt: `Rascunho atual: ${JSON.stringify(deterministic.draft)}\nNova mensagem do cliente: "${data.message}"`,
+        });
+
+        const j = aiRes?.parsedJson;
+        if (j && typeof j === "object") {
+          const mergedDraft = {
+            ...deterministic.draft,
+            ...(typeof j.destination === "string" && j.destination.trim()
+              ? { destination: j.destination.trim().slice(0, 120) }
+              : {}),
+            ...(typeof j.origin === "string" && j.origin.trim()
+              ? { origin: j.origin.trim().slice(0, 120) }
+              : {}),
+            ...(typeof j.departureDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(j.departureDate)
+              ? { departureDate: j.departureDate }
+              : {}),
+            ...(typeof j.returnDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(j.returnDate)
+              ? { returnDate: j.returnDate }
+              : {}),
+            ...(typeof j.adults === "number" && j.adults >= 1 && j.adults <= 20
+              ? { adults: Math.round(j.adults) }
+              : {}),
+            ...(typeof j.children === "number" && j.children >= 0 && j.children <= 12
+              ? { children: Math.round(j.children) }
+              : {}),
+            ...(typeof j.budgetText === "string" && j.budgetText.trim()
+              ? { budgetText: j.budgetText.trim().slice(0, 120) }
+              : {}),
+          };
+
+          const missingFields: Array<"destination" | "departureDate" | "adults"> = [];
+          if (!mergedDraft.destination) missingFields.push("destination");
+          if (!mergedDraft.departureDate) missingFields.push("departureDate");
+          if (!mergedDraft.adults) missingFields.push("adults");
+
+          const matchedCatalogItems = await loadCatalogMatches(mergedDraft.destination);
+          return {
+            draft: mergedDraft,
+            missingFields,
+            assistantReply:
+              typeof j.assistantReply === "string" && j.assistantReply.trim().length > 10
+                ? j.assistantReply.trim().slice(0, 500)
+                : deterministic.assistantReply,
+            readyToSubmit: missingFields.length === 0,
+            matchedCatalogItems,
+            extractionSource: "llm",
+          };
+        }
+      } catch {
+        // Fallback determinístico explícito quando nenhum provedor LLM estiver disponível
+      }
+
+      const matchedCatalogItems = await loadCatalogMatches(deterministic.draft.destination);
+      return {
+        ...deterministic,
+        matchedCatalogItems,
+        extractionSource: "deterministic_fallback",
+      };
+    },
+  );

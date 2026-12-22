@@ -16,6 +16,90 @@ import { assertStoreAccess, getServerIdentity, STAFF_ROLES } from "@/lib/server-
 import { getServerClient } from "@/lib/supabase";
 import { searchPlatformForCopilot, shouldSearchPlatform } from "@/services/copilot-internal-search";
 import { buildVisualBlocksFromPlatformCards } from "@/lib/ai/visual-blocks";
+import {
+  composeDeterministicDestinationGuide,
+  getCachedUiArtifact,
+  hydrateVisualArtifact,
+  resolveCanonicalPlace,
+} from "@/services/canonical-places.functions";
+
+function detectTravelDestinationQuery(prompt: string, fallbackCity?: string | null): string | null {
+  if (
+    !/\b(roteiro|o que fazer|guia visual|passeios?|praias?|circuitos?|atra[cç][oõ]es?|turismo em)\b/i.test(
+      prompt,
+    )
+  ) {
+    return null;
+  }
+  const match = prompt.match(/\b(?:em|de|para)\s+([A-ZÀ-Ú][a-zà-ú]+(?:\s+(?:do|da|de|dos|das|e)?\s*[A-ZÀ-Ú]?[a-zà-ú]+){0,3})/);
+  if (match?.[1]) return match[1].trim();
+  return fallbackCity?.trim() || null;
+}
+
+async function maybeStreamTravelGenuiGuide(params: {
+  prompt: string;
+  fallbackCity?: string | null;
+  send: (ev: AiSseEvent) => void;
+}): Promise<boolean> {
+  const destination = detectTravelDestinationQuery(params.prompt, params.fallbackCity);
+  if (!destination) return false;
+  try {
+    const db = getServerClient();
+    const destRes = await resolveCanonicalPlace(db, {
+      name: destination,
+      entityType: "city",
+      cityName: destination,
+      allowCreate: false,
+    });
+    if (!destRes.place) return false;
+
+    const cacheKey = `dest_guide:${destRes.place.id}:traditional_balanced`;
+    let hydrated = await getCachedUiArtifact(db, cacheKey);
+    if (!hydrated) {
+      const { data: rows } = await db
+        .from("canonical_places")
+        .select("*")
+        .eq("is_verified", true)
+        .in("status", ["active", "temporarily_closed"])
+        .ilike("city_name", `%${destination.replace(/[%_\\]/g, "\\$&")}%`)
+        .neq("id", destRes.place.id)
+        .limit(16);
+      if (!rows || rows.length === 0) return false;
+      const { hydrateVisualPlaceDto } = await import("@/lib/ai/genui-travel-schema");
+      const blocks = composeDeterministicDestinationGuide({
+        destinationPlace: destRes.place,
+        places: rows.map(hydrateVisualPlaceDto),
+      });
+      hydrated = await hydrateVisualArtifact(db, {
+        artifactType: "destination_guide",
+        title: `Guia visual de ${destRes.place.name}`,
+        subtitle: "Circuitos geográficos, atrações clássicas, cultura e natureza.",
+        blocks,
+      });
+    }
+
+    for (let i = 0; i < hydrated.blocks.length; i++) {
+      const blockId = `genui-${i + 1}`;
+      const block = hydrated.blocks[i];
+      params.send({ type: "skeleton_block", blockId, component: block.type });
+      params.send({
+        type: "hydrated_block",
+        blockId,
+        block: block as unknown as Record<string, unknown>,
+      });
+    }
+    params.send({
+      type: "structured",
+      source: "platform",
+      payload: {
+        blocks: [{ type: "travel_genui_artifact", data: hydrated }],
+      },
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const streamRequestSchema = z
   .object({
@@ -325,6 +409,12 @@ export async function handleAiStreamRequest(
                       message: "Planejando execução e reunindo contexto ativo.",
                     });
 
+                    await maybeStreamTravelGenuiGuide({
+                      prompt: effectivePrompt,
+                      fallbackCity: input.city || null,
+                      send,
+                    }).catch(() => false);
+
                     const execution = await executeAiCopilotPipeline(
                       effectivePrompt,
                       prepared.resolvedWorkingMemory,
@@ -402,6 +492,11 @@ export async function handleAiStreamRequest(
                     phase: "planning",
                     message: "Consultando registros verificados em tempo real.",
                   });
+                  await maybeStreamTravelGenuiGuide({
+                    prompt: effectivePrompt,
+                    fallbackCity: input.city || null,
+                    send,
+                  }).catch(() => false);
                   const execution = await executeAiCopilotPipeline(
                     effectivePrompt,
                     {},

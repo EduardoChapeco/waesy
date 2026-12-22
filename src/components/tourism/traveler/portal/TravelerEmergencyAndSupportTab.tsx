@@ -32,6 +32,7 @@ interface TravelerEmergencyAndSupportTabProps {
   onRefreshTickets: () => Promise<void>;
   onReplyDraftChange: (ticketId: string, value: string) => void;
   onReplyTicket: (ticketId: string) => Promise<void>;
+  onRespondProposal?: (ticketId: string, messageId: string, decision: "accepted" | "declined") => Promise<void>;
   onOpenEmergencyModal: () => void;
 }
 
@@ -54,6 +55,7 @@ export function TravelerEmergencyAndSupportTab({
   onRefreshTickets,
   onReplyDraftChange,
   onReplyTicket,
+  onRespondProposal,
   onOpenEmergencyModal,
 }: TravelerEmergencyAndSupportTabProps) {
   const voucherMain = Array.isArray(trip?.tourism_vouchers)
@@ -312,14 +314,59 @@ export function TravelerEmergencyAndSupportTab({
 
                 {Array.isArray(tk.messages) && tk.messages.length > 0 && (
                   <div className="space-y-2 pl-3 border-l-2 border-border">
-                    {tk.messages.map((m: any) => (
-                      <div key={m.id} className="p-3 rounded-lg bg-background space-y-1">
-                        <p className="text-foreground break-words">{m.content}</p>
-                        <span className="text-2xs text-muted-foreground font-mono block">
-                          {m.created_at ? new Date(m.created_at).toLocaleString("pt-BR") : ""}
-                        </span>
-                      </div>
-                    ))}
+                    {tk.messages.map((m: any) => {
+                      const proposal = m.structured_payload && typeof m.structured_payload === "object" ? m.structured_payload : null;
+                      const decision = m.client_decision || null;
+                      return (
+                        <div key={m.id} className="p-3 rounded-lg bg-background space-y-2">
+                          <p className="text-foreground break-words whitespace-pre-line">{m.content}</p>
+                              {proposal && (
+                                <div className="p-3 rounded-xl bg-muted/50 space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-xs font-bold text-foreground">
+                                      {proposal.title || "Proposta / Simulação da Agência"}
+                                    </span>
+                                    {decision && (
+                                      <Badge variant={decision === "accepted" ? "default" : "outline"} className="text-2xs">
+                                        {decision === "accepted" ? "Aceito por você" : decision === "declined" ? "Ajuste solicitado" : "Aguardando OK"}
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  {proposal.summary && (
+                                    <p className="text-xs text-muted-foreground whitespace-pre-line">{proposal.summary}</p>
+                                  )}
+                                  {proposal.amount_label && (
+                                    <p className="text-sm font-bold font-mono text-primary">{proposal.amount_label}</p>
+                                  )}
+                                  {(!decision || decision === "pending") && onRespondProposal && (
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => void onRespondProposal(tk.id, m.id, "accepted")}
+                                    className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold cursor-pointer"
+                                  >
+                                    Dar OK e Aceitar
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => void onRespondProposal(tk.id, m.id, "declined")}
+                                    className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold cursor-pointer"
+                                  >
+                                    Pedir Ajuste
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                          <span className="text-2xs text-muted-foreground font-mono block">
+                            {m.created_at ? new Date(m.created_at).toLocaleString("pt-BR") : ""}
+                          </span>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 

@@ -31,6 +31,8 @@ const mockIdentity = {
 vi.mock("@/lib/server-access", () => ({
   getServerIdentity: vi.fn(async () => mockIdentity),
   assertStoreAccess: vi.fn(() => true),
+  assertLocationAccess: vi.fn(() => true),
+  getAllowedLocationIds: vi.fn(() => null),
 }));
 
 // Mock do Supabase

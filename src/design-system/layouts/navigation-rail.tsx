@@ -32,7 +32,7 @@ export interface NavigationRailItem {
 export const CANONICAL_RAIL_ITEMS: NavigationRailItem[] = [
   { id: "home", label: "Início", icon: Home, href: "/workspace" },
   { id: "copilot", label: "Copilot", icon: Bot, href: "/workspace/copilot", externalNewTab: true },
-  { id: "crm", label: "Clientes", icon: Users, href: "/workspace/crm" },
+  { id: "crm", label: "Clientes", icon: Users, href: "/workspace/clientes" },
   { id: "workspace", label: "Operações", icon: Briefcase, href: "/workspace" },
   { id: "agenda", label: "Agenda", icon: Calendar, href: "/workspace/agenda" },
   { id: "financeiro", label: "Financeiro", icon: DollarSign, href: "/workspace/financeiro" },

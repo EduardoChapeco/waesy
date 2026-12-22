@@ -43,6 +43,7 @@ export const ContactFormDirect: React.FC<ContactFormDirectProps> = ({
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [createdTicket, setCreatedTicket] = useState<{ code: string; path: string | null } | null>(null);
   const effectiveSubmitted = isSubmitted || activeSubstate === "submitted" || activeSubstate === "success";
   const whatsappDigits = (
     data.whatsappNumber ||
@@ -93,7 +94,7 @@ export const ContactFormDirect: React.FC<ContactFormDirectProps> = ({
           message: message.trim() || undefined,
         });
       } else {
-        await submitOmniPageLeadFn({
+        const res = await submitOmniPageLeadFn({
           data: {
             storeId: storeData?.id || null,
             storeSlug: storeData?.slug || null,
@@ -106,9 +107,14 @@ export const ContactFormDirect: React.FC<ContactFormDirectProps> = ({
             message: message.trim() || null,
             metadata: {
               ...collectClientAttribution(),
+              createSupportTicket:
+                data.createSupportTicket === true || data.captureChannel === "support",
             },
           },
         });
+        if (res?.ticketCode) {
+          setCreatedTicket({ code: res.ticketCode, path: res.trackingPath || null });
+        }
       }
 
       if (hasValidWhatsApp) {
@@ -162,11 +168,21 @@ export const ContactFormDirect: React.FC<ContactFormDirectProps> = ({
               <h3 className="text-xl font-bold text-foreground mb-2">
                 {hasValidWhatsApp ? "Contato Registrado & WhatsApp Aberto" : "Solicitação Enviada com Sucesso"}
               </h3>
-              <p className="text-sm text-muted-foreground max-w-md mb-6">
-                {hasValidWhatsApp
-                  ? "Seus dados já foram salvos no atendimento da loja e o WhatsApp foi aberto com a mensagem preenchida."
-                  : "Seus dados foram salvos diretamente na central de atendimento da loja. Retornaremos em breve."}
+              <p className="text-sm text-muted-foreground max-w-md mb-4">
+                {createdTicket
+                  ? `Chamado aberto com protocolo ${createdTicket.code}. Nossa equipe retornará em breve.`
+                  : hasValidWhatsApp
+                    ? "Seus dados já foram salvos no atendimento da loja e o WhatsApp foi aberto com a mensagem preenchida."
+                    : "Seus dados foram salvos diretamente na central de atendimento da loja. Retornaremos em breve."}
               </p>
+              {createdTicket?.path && (
+                <a
+                  href={createdTicket.path}
+                  className="text-xs font-semibold text-primary underline underline-offset-2 mb-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                >
+                  Acompanhar chamado
+                </a>
+              )}
               <Button
                 variant="outline"
                 className="h-11 min-h-11"

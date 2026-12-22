@@ -44,7 +44,7 @@ export const AI_SKILLS_REGISTRY: Record<string, AiSkillDefinition> = {
       totalFound: z.number().int(),
       items: z.array(z.record(z.any())),
     }),
-    defaultTools: ["search_catalog_products", "query_places_directory", "get_weather_forecast"],
+    defaultTools: ["search_catalog_products", "get_store_directory_info", "directory_list_featured_stores", "search_unified_listings"],
   },
 
   spreadsheet_financial_modeling: {
@@ -69,7 +69,7 @@ export const AI_SKILLS_REGISTRY: Record<string, AiSkillDefinition> = {
       columnCount: z.number().int(),
       csvPreview: z.string(),
     }),
-    defaultTools: ["generate_spreadsheet_artifact", "update_working_memory"],
+    defaultTools: ["sandbox_compute", "financial_get_cash_flow_summary", "workspace_vfs_write"],
   },
 
   travel_itinerary_planner: {
@@ -93,7 +93,7 @@ export const AI_SKILLS_REGISTRY: Record<string, AiSkillDefinition> = {
       days: z.array(z.record(z.any())),
       estimatedCostCents: z.number().int().nonnegative(),
     }),
-    defaultTools: ["query_places_directory", "get_weather_forecast"],
+    defaultTools: ["search_hotels_and_resorts", "tourism_list_proposals", "tourism_get_trip_manifest"],
   },
 
   commercial_proposal_drafter: {
@@ -119,7 +119,7 @@ export const AI_SKILLS_REGISTRY: Record<string, AiSkillDefinition> = {
       totalFormatted: z.string(),
       terms: z.string(),
     }),
-    defaultTools: ["draft_commercial_proposal", "update_working_memory"],
+    defaultTools: ["proposals_list_store_proposals", "tourism_list_proposals", "calculate_canonical_offer_price"],
   },
 
   omnibuilder_site_designer: {
@@ -141,7 +141,7 @@ export const AI_SKILLS_REGISTRY: Record<string, AiSkillDefinition> = {
       nodesPatched: z.number().int(),
       changesSummary: z.string(),
     }),
-    defaultTools: ["update_working_memory"],
+    defaultTools: ["omnibuilder_list_documents", "omnibuilder_inspect_document", "omnibuilder_generate_page_draft", "omnibuilder_patch_block"],
   },
 
   document_report_generator: {
@@ -167,7 +167,7 @@ export const AI_SKILLS_REGISTRY: Record<string, AiSkillDefinition> = {
       sectionsCompiled: z.number().int(),
       tokenEstimate: z.number().int(),
     }),
-    defaultTools: ["read_document_content", "update_working_memory"],
+    defaultTools: ["workspace_vfs_read", "workspace_vfs_write", "get_entity_unified_timeline"],
   },
 
   outbound_communication_dispatcher: {
@@ -189,7 +189,7 @@ export const AI_SKILLS_REGISTRY: Record<string, AiSkillDefinition> = {
       dispatchId: z.string(),
       status: z.enum(["dispatched", "queued", "pending_confirmation"]),
     }),
-    defaultTools: ["send_connector_email", "send_outbound_webhook"],
+    defaultTools: ["email_list_threads", "email_draft_reply_ai", "email_send_corporate", "connector_slack_post", "connector_notion_ops", "publish_domain_event"],
   },
 
   wallet_token_governor: {
@@ -212,7 +212,7 @@ export const AI_SKILLS_REGISTRY: Record<string, AiSkillDefinition> = {
       reservedWz: z.number().nonnegative(),
       currentBalance: z.number().nonnegative(),
     }),
-    defaultTools: ["deduct_wz_tokens"],
+    defaultTools: ["pos_get_cash_status", "financial_get_cash_flow_summary"],
   },
 };
 

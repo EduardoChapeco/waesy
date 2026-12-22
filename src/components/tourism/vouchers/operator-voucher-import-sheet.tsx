@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { toast } from "sonner";
 import { parseOperatorVoucherAI, applyParsedVoucherToTrip, type OperatorParsedVoucherDTO } from "@/services/travel-lifecycle.functions";
+import { createExtraTourVoucherForTrip, applyReaccommodationToTrip } from "@/services/travel-vouchers.functions";
 import { listStoreFinancialAccountsFn, type StoreFinancialAccountDTO } from "@/services/financial-accounts.functions";
 import { listStoreSalesAgentsFn } from "@/services/travel-commissions-unified.functions";
 import { computeOperatorSettlement } from "@/lib/travel/operator-settlement-engine";
@@ -48,6 +49,8 @@ interface OperatorVoucherImportSheetProps {
   onOpenChange: (open: boolean) => void;
   tripId?: string;
   storeId?: string;
+  defaultImportMode?: "main" | "extra_tour" | "replace_reaccommodation";
+  targetVoucherId?: string | null;
   onSuccess?: (res: { tripId: string; voucherToken: string; voucherUrl: string }) => void;
 }
 
@@ -56,8 +59,16 @@ export function OperatorVoucherImportSheet({
   onOpenChange,
   tripId,
   storeId,
+  defaultImportMode = "main",
+  targetVoucherId = null,
   onSuccess,
 }: OperatorVoucherImportSheetProps) {
+  const [importMode, setImportMode] = useState<"main" | "extra_tour" | "replace_reaccommodation">(defaultImportMode);
+  const [replaceFlights, setReplaceFlights] = useState(true);
+  const [replaceHotels, setReplaceHotels] = useState(false);
+  const [replaceTransfers, setReplaceTransfers] = useState(false);
+  const [replaceTours, setReplaceTours] = useState(false);
+  const [reaccommodationReason, setReaccommodationReason] = useState("");
   const [activeInputTab, setActiveInputTab] = useState<"files" | "text">("files");
   const [documents, setDocuments] = useState<UploadedDocumentItem[]>([]);
   const [rawText, setRawText] = useState("");
@@ -78,6 +89,7 @@ export function OperatorVoucherImportSheet({
 
   useEffect(() => {
     if (!open) return;
+    setImportMode(defaultImportMode);
     listStoreFinancialAccountsFn()
       .then((list) => setFinancialAccounts(Array.isArray(list) ? list : []))
       .catch(() => setFinancialAccounts([]));
@@ -297,6 +309,89 @@ export function OperatorVoucherImportSheet({
         }),
       );
 
+      if (importMode === "replace_reaccommodation" && tripId) {
+        const repRes = await applyReaccommodationToTrip({
+          data: {
+            tripId,
+            storeId: storeId || undefined,
+            replaceFlights,
+            replaceHotels,
+            replaceTransfers,
+            replaceTours,
+            targetVoucherId: targetVoucherId || null,
+            flights: (parsedData.flights || []) as any,
+            hotels: (parsedData.hotels || []) as any,
+            transfers: (parsedData.transfers || []) as any,
+            tours: (parsedData.tours || []) as any,
+            passengers: (parsedData.passengers || []) as any,
+            reasonNote: reaccommodationReason || "Reacomodação / substituição via OCR",
+            attachedDocument: uploadedDocs[0]
+              ? { title: uploadedDocs[0].title, fileUrl: uploadedDocs[0].fileUrl }
+              : null,
+          },
+        });
+
+        if (repRes.success) {
+          setCreatedVoucherUrl(repRes.voucherUrl);
+          setStep("done");
+          toast.success("Reacomodação aplicada e voucher atualizado com sucesso!");
+          if (onSuccess) {
+            onSuccess({
+              tripId,
+              voucherToken: repRes.voucherToken,
+              voucherUrl: repRes.voucherUrl,
+            });
+          }
+        }
+        return;
+      }
+
+      if (importMode === "extra_tour" && tripId) {
+        const toursPayload =
+          Array.isArray(parsedData.tours) && parsedData.tours.length > 0
+            ? parsedData.tours.map((t) => ({
+                ...t,
+                title: t.title || (parsedData as any).destination || "Passeio / Experiência",
+              }))
+            : [
+                {
+                  title: (parsedData as any).destination || "Passeio / Experiência Extra",
+                  date: parsedData.travel_start_date || null,
+                  description: parsedData.observations || null,
+                },
+              ];
+
+        const extraRes = await createExtraTourVoucherForTrip({
+          data: {
+            tripId,
+            storeId: storeId || undefined,
+            title: toursPayload[0]?.title || "Passeio / Experiência Extra",
+            tours: toursPayload as any,
+            itinerary: (parsedData.itinerary_days || []) as any,
+            passengers: (parsedData.passengers || []) as any,
+            emergencyContacts: (parsedData.emergency_contacts || []) as any,
+            observations: parsedData.observations || null,
+            attachedDocument: uploadedDocs[0]
+              ? { title: uploadedDocs[0].title, fileUrl: uploadedDocs[0].fileUrl }
+              : null,
+          },
+        });
+
+        if (extraRes.success) {
+          setCreatedVoucherUrl(extraRes.voucherUrl);
+          setStep("done");
+          toast.success("Voucher extra de passeio criado e vinculado à viagem!");
+          if (onSuccess) {
+            onSuccess({
+              tripId,
+              voucherToken: extraRes.publicToken,
+              voucherUrl: extraRes.voucherUrl,
+            });
+          }
+        }
+        return;
+      }
+
       const res = await applyParsedVoucherToTrip({
         data: {
           tripId: tripId || undefined,
@@ -509,6 +604,76 @@ export function OperatorVoucherImportSheet({
           {/* PASSO 2: REVISÃO COMPLETA PELO AGENTE (STUDIO) */}
           {step === "review" && parsedData && (
             <div className="space-y-5">
+              {tripId && (
+                <div className="p-3 rounded-xl border border-border bg-muted/20 space-y-3 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-foreground">Destino da Importação:</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setImportMode("main")}
+                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          importMode === "main"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        Atualizar Viagem / Principal
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImportMode("replace_reaccommodation")}
+                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          importMode === "replace_reaccommodation"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        Substituir / Reacomodação
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setImportMode("extra_tour")}
+                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-lg font-semibold border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          importMode === "extra_tour"
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-background text-muted-foreground border-border"
+                        }`}
+                      >
+                        Voucher Extra de Passeio
+                      </button>
+                    </div>
+                  </div>
+                  {importMode === "replace_reaccommodation" && (
+                    <div className="pt-2 border-t border-border/60 flex flex-wrap items-center gap-3">
+                      <span className="font-semibold text-muted-foreground">Substituir na viagem:</span>
+                      <label className="inline-flex items-center gap-2 cursor-pointer min-h-11 sm:min-h-0">
+                        <input type="checkbox" checked={replaceFlights} onChange={(e) => setReplaceFlights(e.target.checked)} className="size-4" />
+                        <span>Voos ({parsedData.flights?.length || 0})</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 cursor-pointer min-h-11 sm:min-h-0">
+                        <input type="checkbox" checked={replaceHotels} onChange={(e) => setReplaceHotels(e.target.checked)} className="size-4" />
+                        <span>Hotéis ({parsedData.hotels?.length || 0})</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 cursor-pointer min-h-11 sm:min-h-0">
+                        <input type="checkbox" checked={replaceTransfers} onChange={(e) => setReplaceTransfers(e.target.checked)} className="size-4" />
+                        <span>Transfers ({parsedData.transfers?.length || 0})</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 cursor-pointer min-h-11 sm:min-h-0">
+                        <input type="checkbox" checked={replaceTours} onChange={(e) => setReplaceTours(e.target.checked)} className="size-4" />
+                        <span>Passeios ({parsedData.tours?.length || 0})</span>
+                      </label>
+                      <Input
+                        value={reaccommodationReason}
+                        onChange={(e) => setReaccommodationReason(e.target.value)}
+                        placeholder="Motivo (ex: Reacomodação LATAM voo 3719)"
+                        className="h-11 sm:h-8 text-xs flex-1 min-w-52"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Painel de Completude Pós-OCR */}
               <div className="p-3 rounded-xl border border-border bg-muted/20 flex flex-wrap items-center gap-2 text-xs">
                 <span className="font-bold text-foreground mr-1">Completude OCR:</span>
@@ -1128,14 +1293,24 @@ export function OperatorVoucherImportSheet({
                               Localizador PNR:
                             </label>
                             <Input
-                              value={flight.locator || ""}
+                              value={flight.locator || flight.airline_locator || flight.gds_locator || ""}
                               onChange={(e) => {
+                                const nextCode = e.target.value.toUpperCase();
                                 const updated = [...parsedData.flights];
-                                updated[index].locator = e.target.value.toUpperCase();
+                                updated[index].locator = nextCode;
+                                updated[index].airline_locator = nextCode;
                                 setParsedData({ ...parsedData, flights: updated });
                               }}
-                              className="text-xs h-8 uppercase font-mono"
+                              placeholder="Ex: XK9P2M"
+                              className="text-xs h-11 min-h-11 sm:h-9 sm:min-h-0 uppercase font-mono"
                             />
+                            {(flight.airline_locator || flight.gds_locator) && (
+                              <span className="text-3xs text-muted-foreground font-mono block mt-1">
+                                {flight.airline_locator ? `Cia: ${flight.airline_locator}` : ""}
+                                {flight.airline_locator && flight.gds_locator ? " · " : ""}
+                                {flight.gds_locator ? `GDS: ${flight.gds_locator}` : ""}
+                              </span>
+                            )}
                           </div>
                           <div>
                             <label className="text-xs font-bold text-muted-foreground block mb-1">
@@ -1513,6 +1688,72 @@ export function OperatorVoucherImportSheet({
                             {[trf.baggage_rules, trf.description, trf.observations].filter(Boolean).join(" · ")}
                           </p>
                         )}
+                        {(parsedData.passengers?.length || 0) > 0 && (
+                          <div className="pt-2 border-t border-border/50 space-y-2">
+                            <span className="text-xs font-semibold text-muted-foreground block">
+                              Vincular a Quartos / Viajantes (vazio = todos):
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                              {Array.from(
+                                new Set(
+                                  (parsedData.passengers || [])
+                                    .map((p) => String(p.room_number ?? "").trim())
+                                    .filter((r): r is string => Boolean(r)),
+                                ),
+                              ).map((room) => {
+                                const selected = (((trf as any).assigned_room_numbers as string[] | undefined) || []).includes(room);
+                                return (
+                                  <button
+                                    key={`trf-${index}-room-${room}`}
+                                    type="button"
+                                    onClick={() => {
+                                      const updated = [...parsedData.transfers] as any[];
+                                      const curr: string[] = updated[index].assigned_room_numbers || [];
+                                      updated[index].assigned_room_numbers = selected
+                                        ? curr.filter((r: string) => r !== room)
+                                        : [...curr, room];
+                                      setParsedData({ ...parsedData, transfers: updated });
+                                    }}
+                                    className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-semibold border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                      selected
+                                        ? "bg-primary text-primary-foreground border-primary"
+                                        : "bg-background text-muted-foreground border-border hover:text-foreground"
+                                    }`}
+                                  >
+                                    {room}
+                                  </button>
+                                );
+                              })}
+                              {(parsedData.passengers || [])
+                                .filter((p) => Boolean(p.name?.trim()))
+                                .map((p, pIdx) => {
+                                  const pName = p.name!.trim();
+                                  const selected = (((trf as any).assigned_passenger_names as string[] | undefined) || []).includes(pName);
+                                  return (
+                                    <button
+                                      key={`trf-${index}-pax-${pIdx}`}
+                                      type="button"
+                                      onClick={() => {
+                                        const updated = [...parsedData.transfers] as any[];
+                                        const curr: string[] = updated[index].assigned_passenger_names || [];
+                                        updated[index].assigned_passenger_names = selected
+                                          ? curr.filter((n: string) => n !== pName)
+                                          : [...curr, pName];
+                                        setParsedData({ ...parsedData, transfers: updated });
+                                      }}
+                                      className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-medium border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                        selected
+                                          ? "bg-secondary text-secondary-foreground border-primary"
+                                          : "bg-background text-muted-foreground border-border hover:text-foreground"
+                                      }`}
+                                    >
+                                      {pName}
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1557,6 +1798,53 @@ export function OperatorVoucherImportSheet({
                               />
                             </div>
                           </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">
+                                Horário (Início / Busca):
+                              </label>
+                              <Input
+                                value={tour.start_time || tour.pickup_time || ""}
+                                placeholder="Ex: 08:30"
+                                onChange={(e) => {
+                                  const updated = [...(parsedData.tours || [])];
+                                  updated[index].start_time = e.target.value;
+                                  setParsedData({ ...parsedData, tours: updated });
+                                }}
+                                className="text-xs h-11 sm:h-8"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">
+                                Ponto de Encontro / Local:
+                              </label>
+                              <Input
+                                value={tour.meeting_point || tour.location || ""}
+                                placeholder="Ex: Recepção do Hotel"
+                                onChange={(e) => {
+                                  const updated = [...(parsedData.tours || [])];
+                                  updated[index].meeting_point = e.target.value;
+                                  setParsedData({ ...parsedData, tours: updated });
+                                }}
+                                className="text-xs h-11 sm:h-8"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-xs font-bold text-muted-foreground block mb-1">
+                                Contato / WhatsApp Passeio:
+                              </label>
+                              <Input
+                                value={tour.contact_phone || ""}
+                                placeholder="Ex: (71) 99999-0000"
+                                onChange={(e) => {
+                                  const updated = [...(parsedData.tours || [])];
+                                  updated[index].contact_phone = e.target.value;
+                                  setParsedData({ ...parsedData, tours: updated });
+                                }}
+                                className="text-xs h-11 sm:h-8 font-mono"
+                              />
+                            </div>
+                          </div>
                           {tour.description && (
                             <p className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed">
                               {tour.description}
@@ -1565,6 +1853,72 @@ export function OperatorVoucherImportSheet({
                           {Array.isArray(tour.options) && tour.options.length > 0 && (
                             <div className="text-xs text-foreground/90">
                               <span className="font-bold">Opções:</span> {tour.options.join(" | ")}
+                            </div>
+                          )}
+                          {(parsedData.passengers?.length || 0) > 0 && (
+                            <div className="pt-2 border-t border-border/50 space-y-2">
+                              <span className="text-xs font-semibold text-muted-foreground block">
+                                Vincular a Quartos / Viajantes (vazio = todos):
+                              </span>
+                              <div className="flex flex-wrap gap-2">
+                                {Array.from(
+                                  new Set(
+                                    (parsedData.passengers || [])
+                                      .map((p) => String(p.room_number ?? "").trim())
+                                      .filter((r): r is string => Boolean(r)),
+                                  ),
+                                ).map((room) => {
+                                  const selected = (tour.assigned_room_numbers || []).includes(room);
+                                  return (
+                                    <button
+                                      key={`tour-${index}-room-${room}`}
+                                      type="button"
+                                      onClick={() => {
+                                        const updated = [...(parsedData.tours || [])];
+                                        const curr = updated[index].assigned_room_numbers || [];
+                                        updated[index].assigned_room_numbers = selected
+                                          ? curr.filter((r) => r !== room)
+                                          : [...curr, room];
+                                        setParsedData({ ...parsedData, tours: updated });
+                                      }}
+                                      className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-semibold border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                        selected
+                                          ? "bg-primary text-primary-foreground border-primary"
+                                          : "bg-background text-muted-foreground border-border hover:text-foreground"
+                                      }`}
+                                    >
+                                      {room}
+                                    </button>
+                                  );
+                                })}
+                                {(parsedData.passengers || [])
+                                  .filter((p) => Boolean(p.name?.trim()))
+                                  .map((p, pIdx) => {
+                                    const pName = p.name!.trim();
+                                    const selected = (tour.assigned_passenger_names || []).includes(pName);
+                                    return (
+                                      <button
+                                        key={`tour-${index}-pax-${pIdx}`}
+                                        type="button"
+                                        onClick={() => {
+                                          const updated = [...(parsedData.tours || [])];
+                                          const curr = updated[index].assigned_passenger_names || [];
+                                          updated[index].assigned_passenger_names = selected
+                                            ? curr.filter((n) => n !== pName)
+                                            : [...curr, pName];
+                                          setParsedData({ ...parsedData, tours: updated });
+                                        }}
+                                        className={`px-3 h-11 min-h-11 sm:h-8 sm:min-h-0 rounded-full text-xs font-medium border cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                          selected
+                                            ? "bg-secondary text-secondary-foreground border-primary"
+                                            : "bg-background text-muted-foreground border-border hover:text-foreground"
+                                        }`}
+                                      >
+                                        {pName}
+                                      </button>
+                                    );
+                                  })}
+                              </div>
                             </div>
                           )}
                         </div>

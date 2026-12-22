@@ -221,7 +221,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
     name: "Vitrine Comercial Delivery",
     niche: "delivery",
     description:
-      "Template canônico idêntico ao iFood: cabeçalho com endereço e clube de vantagens, dock de troca entre vitrines, trilho de subcategorias com fotos recortadas, mini-banners verticais de cupons, últimas lojas, chips de filtros rápidos, feed com avaliação e sacola flutuante.",
+      "Template canônico de delivery nativo: cabeçalho com endereço e clube de vantagens, dock de troca entre vitrines, trilho de subcategorias com fotos recortadas, mini-banners verticais de cupons, últimas lojas, chips de filtros rápidos, feed com avaliação e sacola flutuante.",
     badge: "Delivery Nativo",
     blocks: [
       {
@@ -232,7 +232,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
           badge: "Clube de Cupons",
           title: "Você ganhou cupons de até R$ 25 off nos seus pedidos",
           subtitle: "Toque para resgatar na sacola.",
-          couponCode: "IFOOD25",
+          couponCode: "DELIVERY25",
           ctaLabel: "Ver Lojas",
           href: "#lojas",
           dismissible: true,
@@ -581,7 +581,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
     name: "Delivery & Mercado Express (Estilo App)",
     niche: "gastronomy",
     description:
-      "Layout inspirado no iFood e mercados expressos: pílulas duplas de logística, ticket de cupom, banner panorâmico 21:9, grade 4x2 de departamentos no mobile, trilho de promoções, encartes 3:4 e cardápio ágil.",
+      "Layout otimizado para delivery e mercados expressos: pílulas duplas de logística, ticket de cupom, banner panorâmico 21:9, grade 4x2 de departamentos no mobile, trilho de promoções, encartes 3:4 e cardápio ágil.",
     badge: "Delivery App",
     blocks: [
       {
@@ -1593,7 +1593,7 @@ export const NICHE_TEMPLATE_MATRIX: NicheTemplateDefinition[] = [
               id: "imv-4",
               imageUrl: "",
               title: "Studio Horizon",
-              caption: "Ideal para Airbnb e locação executiva",
+              caption: "Ideal para temporada e locação executiva",
             },
           ],
         },

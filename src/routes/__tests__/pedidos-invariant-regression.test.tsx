@@ -119,8 +119,8 @@ describe("Regressao Estrita anti-Invariant em rotas embutidas", () => {
     const PedidosPage = PedidosRoute.options.component as React.ComponentType;
     const html = renderToHtml(React.createElement(PedidosPage));
 
-    expect(html).toContain("Painel de Pedidos");
-    expect(html).toContain("Gestor de Pedidos");
+    expect(html).toContain("Quadro KDS");
+    expect(html).toContain("Painel Ao Vivo");
     expect(html).not.toContain("fixed inset-0 z-50");
   });
 

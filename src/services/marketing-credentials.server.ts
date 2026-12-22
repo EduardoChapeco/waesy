@@ -4,7 +4,7 @@ import { decryptSecret, encryptSecret, maskSecret } from "@/lib/crypto-vault.ser
 import { isSyntheticPlaceholderEmail } from "@/lib/contact-sanitize";
 
 export const META_GRAPH_API_VERSION = "v22.0";
-export const GOOGLE_ADS_API_VERSION = "v19";
+export const GOOGLE_ADS_API_VERSION = "v26";
 export const GOOGLE_DATA_MANAGER_INGEST_URL = "https://datamanager.googleapis.com/v1/events:ingest";
 
 export interface ResolvedMetaCredentials {
@@ -134,7 +134,7 @@ function cleanGoogleCustomerDigits(raw: unknown): string {
 
 export function buildGoogleAdsHeaders(params: {
   accessToken: string;
-  developerToken: string;
+  developerToken?: string | null;
   loginCustomerId?: string | null;
 }): Record<string, string> {
   const headers: Record<string, string> = {

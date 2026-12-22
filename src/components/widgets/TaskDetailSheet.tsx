@@ -91,28 +91,8 @@ export function TaskDetailSheet({
 
   const side = forceSide ?? (isMobile ? "bottom" : "right");
 
-  const defaultSubtasks: SubtaskItem[] = task.subtasks ?? [
-    { id: "st-1", title: "Validar contratos e regras de compliance", completed: true },
-    { id: "st-2", title: "Auditar tokens e contraste WCAG 2.2 AA", completed: false },
-    { id: "st-3", title: "Homologar fluxo nos dois shells nativos", completed: false },
-  ];
-
-  const defaultApprovals: ApprovalEvent[] = task.approvals ?? [
-    {
-      id: "ap-1",
-      authorName: "Arquiteto de IA",
-      action: "submitted",
-      notes: "Submetido para homologação de layout e tokens.",
-      timestamp: "Há 2 horas",
-    },
-    {
-      id: "ap-2",
-      authorName: "Auditor Visual",
-      action: "approved",
-      notes: "Contraste e alvos de toque em conformidade total.",
-      timestamp: "Há 45 minutos",
-    },
-  ];
+  const subtasks: SubtaskItem[] = Array.isArray(task.subtasks) ? task.subtasks : [];
+  const approvals: ApprovalEvent[] = Array.isArray(task.approvals) ? task.approvals : [];
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -142,8 +122,8 @@ export function TaskDetailSheet({
 
             {/* Presença em Tempo Real */}
             {task.activeEditor && (
-              <div className="flex items-center gap-2 px-2 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-semibold font-mono animate-in fade-in duration-200">
-                <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
+              <div className="flex items-center gap-2 px-2 py-1 rounded-full bg-success/10 text-success text-xs font-semibold font-mono animate-in fade-in duration-200">
+                <span className="size-2 rounded-full bg-success shrink-0" />
                 <span>{task.activeEditor.name} editando</span>
               </div>
             )}
@@ -201,7 +181,7 @@ export function TaskDetailSheet({
                     className={cn(
                       "flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium",
                       isActive
-                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                        ? "border-success/40 bg-success/10 text-success"
                         : "border-border/60 bg-card text-foreground"
                     )}
                   >
@@ -212,7 +192,7 @@ export function TaskDetailSheet({
                         user.name.slice(0, 2).toUpperCase()
                       )}
                       {isActive && (
-                        <span className="absolute bottom-0 right-0 size-1.5 rounded-full bg-emerald-500" />
+                        <span className="absolute bottom-0 right-0 size-1.5 rounded-full bg-success" />
                       )}
                     </div>
                     <span>{user.name}</span>
@@ -230,34 +210,38 @@ export function TaskDetailSheet({
           <div className="flex items-center justify-between">
             <h5 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
               <CheckCircle2 className="size-3.5" />
-              Subtarefas ({defaultSubtasks.filter((s) => s.completed).length}/{defaultSubtasks.length})
+              Subtarefas ({subtasks.filter((s) => s.completed).length}/{subtasks.length})
             </h5>
           </div>
 
-          <div className="space-y-2">
-            {defaultSubtasks.map((subtask) => (
-              <button
-                key={subtask.id}
-                type="button"
-                onClick={() => onToggleSubtask?.(task.id, subtask.id)}
-                className="w-full flex items-center gap-3 p-3 rounded-lg border border-border/60 bg-card hover:bg-muted/30 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 min-h-11"
-              >
-                {subtask.completed ? (
-                  <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                ) : (
-                  <Circle className="size-4 text-muted-foreground shrink-0" />
-                )}
-                <span
-                  className={cn(
-                    "text-xs sm:text-sm font-medium leading-tight",
-                    subtask.completed ? "line-through text-muted-foreground" : "text-foreground"
-                  )}
+          {subtasks.length === 0 ? (
+            <p className="text-xs text-muted-foreground">Nenhuma subtarefa cadastrada.</p>
+          ) : (
+            <div className="space-y-2">
+              {subtasks.map((subtask) => (
+                <button
+                  key={subtask.id}
+                  type="button"
+                  onClick={() => onToggleSubtask?.(task.id, subtask.id)}
+                  className="w-full flex items-center gap-3 p-3 rounded-lg border border-border/60 bg-card hover:bg-muted/30 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-11"
                 >
-                  {subtask.title}
-                </span>
-              </button>
-            ))}
-          </div>
+                  {subtask.completed ? (
+                    <CheckCircle2 className="size-4 text-success shrink-0" />
+                  ) : (
+                    <Circle className="size-4 text-muted-foreground shrink-0" />
+                  )}
+                  <span
+                    className={cn(
+                      "text-xs sm:text-sm font-medium leading-tight",
+                      subtask.completed ? "line-through text-muted-foreground" : "text-foreground"
+                    )}
+                  >
+                    {subtask.title}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         <Separator />
@@ -269,27 +253,31 @@ export function TaskDetailSheet({
             Histórico de Aprovações
           </h5>
 
-          <div className="space-y-3">
-            {defaultApprovals.map((approval) => (
-              <div
-                key={approval.id}
-                className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2 text-xs"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground flex items-center gap-2">
-                    <FileCheck className="size-3.5 text-primary" />
-                    {approval.authorName}
-                  </span>
-                  <span className="font-mono text-muted-foreground text-xs">
-                    {approval.timestamp}
-                  </span>
+          {approvals.length === 0 ? (
+            <p className="text-xs text-muted-foreground">Nenhum registro de aprovação.</p>
+          ) : (
+            <div className="space-y-3">
+              {approvals.map((approval) => (
+                <div
+                  key={approval.id}
+                  className="p-3 rounded-lg border border-border/60 bg-muted/20 space-y-2 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground flex items-center gap-2">
+                      <FileCheck className="size-3.5 text-primary" />
+                      {approval.authorName}
+                    </span>
+                    <span className="font-mono text-muted-foreground text-xs">
+                      {approval.timestamp}
+                    </span>
+                  </div>
+                  {approval.notes && (
+                    <p className="text-muted-foreground leading-relaxed">{approval.notes}</p>
+                  )}
                 </div>
-                {approval.notes && (
-                  <p className="text-muted-foreground leading-relaxed">{approval.notes}</p>
-                )}
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* ── Footer: Ações de Status com Alvo de Toque Mínimo 44px ── */}

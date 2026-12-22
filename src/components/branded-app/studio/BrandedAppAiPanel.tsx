@@ -83,8 +83,39 @@ export function BrandedAppAiPanel({
             primaryColor: blueprint.theme.primaryColor,
             backgroundColor: blueprint.theme.backgroundColor,
             textColor: blueprint.theme.textColor,
+            headingFont: blueprint.theme.headingFont || currentDocument.theme.headingFont,
+            bodyFont: blueprint.theme.bodyFont || currentDocument.theme.bodyFont,
             surfaceStyle: blueprint.theme.surfaceStyle,
           },
+          chrome: {
+            ...currentDocument.chrome,
+            headerVariant: blueprint.headerStyle as any,
+          },
+          navigation: {
+            ...currentDocument.navigation,
+            bottomNavStyle: blueprint.bottomNavStyle as any,
+          },
+          screens: currentDocument.screens.map((scr, idx) =>
+            idx === 0
+              ? {
+                  ...scr,
+                  blocks: blueprint.sections.map((sec, sIdx) => ({
+                    id: `ai-preview-${sIdx}`,
+                    sectionType: sec.section_type,
+                    title: sec.title,
+                    enabled: true,
+                    layoutMode: "grid",
+                    sourceType: "products",
+                    itemsLimit: 8,
+                    config: {
+                      ...(sec.subtitle ? { subtitle: sec.subtitle } : {}),
+                      ...(sec.badge ? { badge: sec.badge } : {}),
+                      ...(sec.ctaLabel ? { ctaLabel: sec.ctaLabel } : {}),
+                    },
+                  })),
+                }
+              : scr,
+          ),
         },
       })
     : null;
@@ -102,11 +133,15 @@ export function BrandedAppAiPanel({
       }),
     onSuccess: (res) => {
       setBlueprint(res);
-      toast.success(
-        res.generationMode === "ai"
-          ? "Arquitetura do App gerada com IA!"
-          : "Blueprint inteligente do nicho preparado!",
-      );
+      if (res.generationMode === "ai") {
+        toast.success("Arquitetura do App gerada com IA!");
+      } else {
+        toast.info(
+          res.providerErrorReason
+            ? `Blueprint determinístico preparado (motivo IA: ${res.providerErrorReason}).`
+            : "Blueprint determinístico do nicho preparado.",
+        );
+      }
     },
     onError: (err: unknown) => {
       toast.error(err instanceof Error ? err.message : "Erro ao gerar arquitetura do App.");

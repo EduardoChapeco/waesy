@@ -108,13 +108,14 @@ function ChannelDREPage() {
   // ── KPIS GLOBAIS ─────────────────────────────────────────────────────────
   const totals = useMemo(() => {
     const gross = dreRows.reduce((s: any, r: any) => s + (r.gross_revenue_cents || 0), 0);
+    const supplierCost = dreRows.reduce((s: any, r: any) => s + (r.supplier_cost_cents || 0), 0);
     const net = dreRows.reduce((s: any, r: any) => s + (r.net_revenue_cents || 0), 0);
     const fees = dreRows.reduce((s: any, r: any) => s + (r.platform_fees_cents || 0), 0);
     const shipping = dreRows.reduce((s: any, r: any) => s + (r.shipping_costs_cents || 0), 0);
     const orders = dreRows.reduce((s: any, r: any) => s + (r.order_count || 0), 0);
     const margin = gross > 0 ? (net / gross) * 100 : 0;
 
-    return { gross, net, fees, shipping, orders, margin };
+    return { gross, supplierCost, net, fees, shipping, orders, margin };
   }, [dreRows]);
 
   // ── FILTROS E ORDENAÇÃO ──────────────────────────────────────────────────
@@ -231,26 +232,28 @@ function ChannelDREPage() {
         <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
             <TrendingDown className="size-3.5 text-rose-600" />
-            Taxas Plataformas
+            {totals.supplierCost > 0 && totals.fees === 0 ? "Custo / Operadoras" : "Custos & Taxas"}
           </span>
           <div className="text-2xl font-mono font-bold text-rose-600 dark:text-rose-400">
-            -{formatMoney(totals.fees)}
+            -{formatMoney(totals.supplierCost + totals.fees)}
           </div>
           <p className="text-xs text-muted-foreground font-mono">
-            Comissões dos canais
+            {totals.supplierCost > 0
+              ? `Operadora: ${formatMoney(totals.supplierCost)} • Taxas: ${formatMoney(totals.fees)}`
+              : "Comissões dos canais"}
           </p>
         </div>
 
         <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1 shadow-2xs">
           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-2">
             <TrendingUp className="size-3.5 text-emerald-600" />
-            Receita Líquida
+            Resultado Líquido
           </span>
           <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
             {formatMoney(totals.net)}
           </div>
           <p className="text-xs text-muted-foreground font-mono">
-            Repasse líquido à loja
+            Comissão / margem líquida real
           </p>
         </div>
 
@@ -369,9 +372,10 @@ function ChannelDREPage() {
                   <TableHead className="text-xs font-bold">Canal</TableHead>
                   <TableHead className="text-right text-xs font-bold font-mono">Pedidos</TableHead>
                   <TableHead className="text-right text-xs font-bold font-mono">Bruto</TableHead>
+                  <TableHead className="text-right text-xs font-bold font-mono">Custo / Operadora</TableHead>
                   <TableHead className="text-right text-xs font-bold font-mono">Taxas Plataforma</TableHead>
                   <TableHead className="text-right text-xs font-bold font-mono">Frete Cobrado</TableHead>
-                  <TableHead className="text-right text-xs font-bold font-mono">Líquido Repassado</TableHead>
+                  <TableHead className="text-right text-xs font-bold font-mono">Resultado Líquido</TableHead>
                   <TableHead className="text-right text-xs font-bold font-mono">Margem Líquida</TableHead>
                 </TableRow>
               </TableHeader>
@@ -394,6 +398,9 @@ function ChannelDREPage() {
                     </TableCell>
                     <TableCell className="text-right font-mono text-xs font-bold text-foreground">
                       {formatMoney(row.gross_revenue_cents)}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-xs text-muted-foreground">
+                      {row.supplier_cost_cents > 0 ? `- ${formatMoney(row.supplier_cost_cents)}` : "—"}
                     </TableCell>
                     <TableCell className="text-right font-mono text-xs text-rose-600 dark:text-rose-400">
                       {row.platform_fees_cents > 0 ? `- ${formatMoney(row.platform_fees_cents)}` : "—"}
@@ -419,8 +426,11 @@ function ChannelDREPage() {
                   <TableCell className="text-right font-mono text-xs font-bold text-foreground">
                     {formatMoney(totals.gross)}
                   </TableCell>
+                  <TableCell className="text-right font-mono text-xs font-bold text-muted-foreground">
+                    {totals.supplierCost > 0 ? `-${formatMoney(totals.supplierCost)}` : "—"}
+                  </TableCell>
                   <TableCell className="text-right font-mono text-xs font-bold text-rose-600 dark:text-rose-400">
-                    -{formatMoney(totals.fees)}
+                    {totals.fees > 0 ? `-${formatMoney(totals.fees)}` : "—"}
                   </TableCell>
                   <TableCell className="text-right font-mono text-xs font-bold text-muted-foreground">
                     {formatMoney(totals.shipping)}
@@ -439,7 +449,7 @@ function ChannelDREPage() {
       )}
 
       <p className="text-xs text-muted-foreground font-mono">
-        Valores apurados em tempo real a partir de pedidos locais (PDV e E-commerce) e webhooks dos marketplaces parceiros. As taxas consideram os percentuais contratuais reportados em <code className="text-foreground">marketplace_fee_cents</code>.
+        Valores apurados em tempo real a partir de vendas diretas (PDV, loja online e turismo) e canais parceiros. Custos de operadoras/fornecedores são separados das taxas de plataforma para refletir a margem real do negócio.
       </p>
     </div>
   );

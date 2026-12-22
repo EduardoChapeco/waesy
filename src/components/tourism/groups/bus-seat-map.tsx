@@ -595,7 +595,7 @@ export function BusSeatMap({
                       {item.isOccupied && !isMasked
                         ? item.reservation?.boarding_point ||
                           item.reservation?.passenger_phone ||
-                          (docSt === "missing" ? "Sem documento cadastrado" : "Ver detalhes 360°")
+                          (docSt === "missing" ? "Sem documento cadastrado" : "Ver detalhes")
                         : item.feeCents > 0
                           ? `Taxa: +${formatMoney(item.feeCents)}`
                           : "Disponível para reserva"}
@@ -611,7 +611,7 @@ export function BusSeatMap({
                   className="h-11 min-h-11 px-3 text-2xs font-bold rounded-lg shrink-0 gap-1 focus-visible:ring-2"
                 >
                   <Eye className="size-3" />
-                  <span>{item.isOccupied ? "360°" : "Reservar"}</span>
+                  <span>{item.isOccupied ? "Detalhes" : "Reservar"}</span>
                 </Button>
               </div>
             );

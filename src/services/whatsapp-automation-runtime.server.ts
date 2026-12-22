@@ -913,30 +913,23 @@ export async function dispatchWhatsAppInboundFlows(input: { storeId: string; ins
         } else if (action === "create_support_ticket") {
           const subject = String(node.config?.text || node.title || "Chamado via Fluxo WhatsApp").trim().slice(0, 140);
           const sectorSlug = String(node.config?.department || sharedConditionCtx?.department || "suporte").trim();
-          const { routeSupportTicketAutomatically } = await import("@/services/attendance-routing-engine.server");
-          const ticketRouting = await routeSupportTicketAutomatically({
-            db,
-            storeId: input.storeId,
-            departmentSlug: sectorSlug,
-            category: "atendimento",
-          }).catch(() => null);
-          await (db as any)
-            .from("operator_support_tickets")
-            .insert({
-              store_id: input.storeId,
-              thread_id: input.threadId,
-              customer_name: senderName,
-              customer_phone: input.phone,
-              subject,
-              description: `Aberto automaticamente pelo fluxo "${flow.id}". Mensagem: ${input.text.slice(0, 500)}`,
-              category: "atendimento",
-              priority: "medium",
-              status: "open",
-              department_slug: ticketRouting?.departmentSlug || sectorSlug,
-              assigned_to_profile_id: ticketRouting?.assignedToProfileId || null,
-            })
-            .select("id")
-            .maybeSingle();
+          const { insertCanonicalSupportTicket } = await import("@/services/support-tickets.functions");
+          await insertCanonicalSupportTicket(db, {
+            store_id: input.storeId,
+            thread_id: input.threadId,
+            customer_id: sharedConditionCtx?.customerId || null,
+            customer_name: senderName,
+            customer_phone: input.phone,
+            author_name: senderName,
+            subject,
+            initial_message: `Aberto automaticamente pelo fluxo "${flow.id}". Mensagem: ${input.text.slice(0, 500)}`,
+            category: "other",
+            priority: "normal",
+            channel: "whatsapp",
+            department_slug: sectorSlug,
+            is_staff_author: false,
+            notify_assignee: true,
+          });
         } else if (action === "create_pipe_task") {
           const taskTitle = String(node.config?.text || node.title || `Follow-up ${senderName}`).trim().slice(0, 140);
           await (db as any)

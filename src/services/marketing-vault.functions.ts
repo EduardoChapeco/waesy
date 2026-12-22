@@ -420,8 +420,8 @@ export const testMarketingProviderConnection = createServerFn({ method: "POST" }
     }
 
     if (data.provider === "google_ads_api") {
-      if (!creds.google.developerToken || (!creds.google.oauthAccessToken && !creds.google.oauthRefreshToken)) {
-        return { ok: false, message: "Developer Token e OAuth Google Ads são obrigatórios para consultar a Google Ads API." };
+      if (!creds.google.oauthAccessToken && !creds.google.oauthRefreshToken) {
+        return { ok: false, message: "OAuth Google Ads é obrigatório para consultar a Google Ads API." };
       }
       const headers = buildGoogleAdsHeaders({
         accessToken: creds.google.oauthAccessToken,

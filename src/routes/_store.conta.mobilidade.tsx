@@ -209,8 +209,9 @@ function CustomerMobilityDashboardPage() {
     queryKey: ["customer-mobility-history"],
     queryFn: () => listCustomerMobilityRequests(),
     initialData: initialRequests,
-    refetchInterval: 15000,
-    refetchOnWindowFocus: true,
+    refetchIntervalInBackground: false,
+    refetchInterval: 20_000,
+    refetchOnWindowFocus: false,
   });
 
   const { data: courierApp } = useQuery({

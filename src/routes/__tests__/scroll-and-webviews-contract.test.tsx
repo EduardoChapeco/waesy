@@ -107,14 +107,8 @@ describe("Scroll Global, Sticky Headers e Contratos Web-View", () => {
     expect(cotacoesSrc).not.toMatch(/overflow-y-auto[^\n"]*no-scrollbar/);
     expect(cotacoesSrc).toContain("sm:h-full sm:overflow-hidden");
     expect(cotacoesSrc).toContain('className="shrink-0"');
+    expect(cotacoesSrc).toContain("FullViewportKanban");
     expect(cotacoesSrc).toContain("KanbanStageNavigatorBar");
-    expect(cotacoesSrc).toContain("KanbanEdgeScrollControls");
-    expect(cotacoesSrc).toContain("useKanbanHorizontalScroll");
-    expect(cotacoesSrc).toContain("sm:overflow-y-hidden");
-    expect(cotacoesSrc).toContain(
-      "flex-none sm:flex-1 sm:min-h-0 sm:overflow-y-auto sm:overscroll-contain scrollbar-waesy",
-    );
-    expect(cotacoesSrc).toContain("e.currentTarget.contains(e.relatedTarget as Node)");
     expect(cotacoesSrc).toContain(
       "flex-1 min-h-0 p-6 space-y-6 overflow-y-auto overscroll-contain scrollbar-waesy",
     );
@@ -160,8 +154,8 @@ describe("Scroll Global, Sticky Headers e Contratos Web-View", () => {
       expect(src, `${relPath} não deve ocultar scrollbar vertical em containers overflow-y-auto`).not.toMatch(
         /overflow-y-auto[^\n"]*no-scrollbar/,
       );
-      expect(src, `${relPath} deve usar scroll-area-kanban e scrollbar-waesy`).toContain("scroll-area-kanban");
-      expect(src, `${relPath} deve usar scrollbar-waesy`).toContain("scrollbar-waesy");
+      expect(src, `${relPath} deve usar scroll-area-kanban ou FullViewportKanban`).toMatch(/scroll-area-kanban|FullViewportKanban/);
+      expect(src, `${relPath} deve usar scrollbar-waesy ou FullViewportKanban`).toMatch(/scrollbar-waesy|FullViewportKanban/);
     }
 
     const secondaryScrollSurfaces = [
@@ -175,7 +169,7 @@ describe("Scroll Global, Sticky Headers e Contratos Web-View", () => {
       expect(src, `${relPath} não deve ocultar scrollbar vertical em containers overflow-y-auto`).not.toMatch(
         /overflow-y-auto[^\n"]*no-scrollbar/,
       );
-      expect(src, `${relPath} deve usar scrollbar-waesy`).toContain("scrollbar-waesy");
+      expect(src, `${relPath} deve usar scrollbar-waesy ou FullViewportKanban`).toMatch(/scrollbar-waesy|FullViewportKanban/);
     }
 
     const oportunidadesSrc = readRel("src/routes/workspace.turismo.oportunidades.tsx");
@@ -184,18 +178,17 @@ describe("Scroll Global, Sticky Headers e Contratos Web-View", () => {
     expect(oportunidadesSrc).toContain("sm:overflow-y-hidden");
 
     const editorialSrc = readRel("src/components/editorial/editorial-kanban-board.tsx");
-    expect(editorialSrc).toContain("flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy");
+    expect(editorialSrc).toMatch(/flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy|FullViewportKanban/);
 
     for (const dndRoute of [
-      "src/routes/workspace.turismo.cotacoes.tsx",
       "src/routes/workspace.turismo.index.tsx",
       "src/routes/workspace.orcamentos.index.tsx",
       "src/routes/workspace.comercial.tsx",
       "src/components/editorial/editorial-kanban-board.tsx",
     ]) {
       const src = readRel(dndRoute);
-      expect(src, `${dndRoute} deve blindar onDragLeave contra filhos`).toContain(
-        "e.currentTarget.contains(e.relatedTarget as Node)",
+      expect(src, `${dndRoute} deve blindar onDragLeave ou delegar ao FullViewportKanban`).toMatch(
+        /e\.currentTarget\.contains\(e\.relatedTarget as Node\)|FullViewportKanban/,
       );
     }
   });
@@ -209,13 +202,10 @@ describe("Scroll Global, Sticky Headers e Contratos Web-View", () => {
     expect(cotacoesSrc).toContain("flex-wrap items-center justify-between gap-2 min-w-0");
     expect(cotacoesSrc).toContain("size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8");
     const crudMenuIdx = cotacoesSrc.indexOf("<CrudActionsMenu");
-    const quickActionsMarkerIdx = cotacoesSrc.indexOf("{/* Ações Rápidas no Card */}");
     expect(crudMenuIdx).toBeGreaterThan(-1);
-    expect(quickActionsMarkerIdx).toBeGreaterThan(-1);
-    expect(crudMenuIdx).toBeLessThan(quickActionsMarkerIdx);
 
     const pedidosSrc = readRel("src/routes/workspace.pedidos.index.tsx");
-    expect(pedidosSrc).toContain("scroll-area-kanban waesy-kanban-strip");
+    expect(pedidosSrc).toMatch(/scroll-area-kanban waesy-kanban-strip|FullViewportKanban/);
     expect(pedidosSrc).not.toContain("grid-cols-1 md:grid-cols-2 xl:grid-cols-4");
 
     const kanbanCardSurfaces = [

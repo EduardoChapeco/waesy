@@ -20,11 +20,11 @@ import { listActiveBanners } from "@/services/banner.functions";
 import { listHotpages } from "@/services/hotpage.functions";
 import { listPublishedProducts } from "@/services/catalog.functions";
 
-import { CommercialShowcaseTemplate } from "@/components/commerce/ifood/CommercialShowcaseTemplate";
-import type { SubcategoryItem } from "@/components/commerce/ifood/IFoodSubcategoryPillRail";
-import type { FeatureMiniBannerItem } from "@/components/commerce/ifood/IFoodFeatureMiniBannersRail";
-import type { RecentStoreItem } from "@/components/commerce/ifood/IFoodRecentStoresRail";
-import type { IFoodStoreCardData } from "@/components/commerce/ifood/IFoodStoreFeedCard";
+import { CommercialShowcaseTemplate } from "@/components/commerce/delivery/CommercialShowcaseTemplate";
+import type { SubcategoryItem } from "@/components/commerce/delivery/DeliverySubcategoryPillRail";
+import type { FeatureMiniBannerItem } from "@/components/commerce/delivery/DeliveryFeatureMiniBannersRail";
+import type { RecentStoreItem } from "@/components/commerce/delivery/DeliveryRecentStoresRail";
+import type { IFoodStoreCardData } from "@/components/commerce/delivery/DeliveryStoreFeedCard";
 
 import type { ProductCardDTO } from "@/types/catalog";
 

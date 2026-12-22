@@ -1,10 +1,11 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
-import { ShoppingBag, Search, MoreVertical, Eye, CheckCircle2, Truck, PackageCheck, XCircle, ReceiptText, Clock, Filter, Volume2, VolumeX, Printer, LayoutGrid, List, ChefHat, ArrowRight, Plane, Compass, FileText, Layers, Users, Calendar, MessageCircle, Store, Ticket, BadgeAlert, ArrowUpRight, SlidersHorizontal, X } from 'lucide-react';
+import { ShoppingBag, Search, MoreVertical, Eye, CheckCircle2, Truck, PackageCheck, XCircle, ReceiptText, Clock, Filter, Volume2, VolumeX, Printer, LayoutGrid, List, ChefHat, ArrowRight, Plane, Compass, FileText, Layers, Users, Calendar, MessageCircle, Store, Ticket, BadgeAlert, ArrowUpRight, SlidersHorizontal, X, BarChart3 } from 'lucide-react';
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import { formatHumanOrderId } from "@/lib/order-id";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +20,11 @@ import { EmptyState, ErrorState } from "@/components/state/states";
 import { FilterBottomSheet, FilterTriggerButton } from "@/components/workspace/filter-bottom-sheet";
 import { StatTile, SegmentedControl } from "@/design-system/components";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
-import { listOrders, updateOrderStatus } from "@/services/order.functions";
+import { listOrders, getOrderById, updateOrderStatus } from "@/services/order.functions";
+import { listStoreUnitsOverviewFn, setStoreUnitAutoAcceptFn } from "@/services/multi-store.functions";
+import { normalizeStoreUnitsList } from "@/lib/multi-store-units";
+import { getBrowserClient } from "@/lib/supabase";
+import { playNewOrderAlert } from "@/lib/audio-chimes";
 import { approvePayment } from "@/services/payment.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { getNicheSemantics, isFoodDeliveryNiche, isPhysicalLogisticsNiche, isServicesLikeNiche } from "@/lib/niches/niche-semantics";
@@ -28,7 +33,8 @@ import { formatDateTime } from "@/lib/datetime";
 import { ShippingLabelModal } from "@/components/commerce/shipping-label-modal";
 import { generateContractFromOrder } from "@/services/contracts.functions";
 import { KDSPage } from "@/components/workspace/orders/kds-order-manager";
-import { Kanban } from "lucide-react";
+import { OrdersSplitViewWorkbench } from "@/components/workspace/orders/OrdersSplitViewWorkbench";
+import { Kanban, Columns2 } from "lucide-react";
 
 export const Route = createFileRoute("/workspace/pedidos/")({
  staleTime: 60_000,
@@ -37,23 +43,25 @@ export const Route = createFileRoute("/workspace/pedidos/")({
  loader: async ({ context }) => {
    try {
  let loadError: string | null = null;
- const [orders, store] = await Promise.all([
+ const [orders, store, storeUnitsRaw] = await Promise.all([
  listOrders().catch((err: any) => {
    loadError = err?.message || "Falha ao carregar lista de pedidos.";
    return [];
  }),
  ensureWorkspaceStoreSettings((context as any)?.queryClient),
+ listStoreUnitsOverviewFn().catch(() => ({ units: [] })),
  ]);
- return { orders: orders || [], store, loadError };
+ const storeUnits = normalizeStoreUnitsList(storeUnitsRaw);
+ return { orders: Array.isArray(orders) ? orders : [], store, storeUnits, loadError };
    } catch (err: any) {
      console.error("[loader:workspace.pedidos.index] Unhandled loader error:", err);
-     return { orders: [], store: null, loadError: err?.message || "Erro ao carregar pedidos." };
+     return { orders: [], store: null, storeUnits: [], loadError: err?.message || "Erro ao carregar pedidos." };
    }
  },
  component: AdminOrdersPage,
 });
 
-type ViewMode = "emissions" | "picking" | "service_flow" | "table" | "kanban";
+type ViewMode = "split_live" | "dashboard" | "emissions" | "picking" | "service_flow" | "table" | "kanban";
 
 function getStatusLabel(status: string, semantics?: any) {
  const isGastro = semantics?.nicheId === "gastronomy";
@@ -96,14 +104,101 @@ function getStatusLabel(status: string, semantics?: any) {
 
 function AdminOrdersPage() {
   const { isCompact: isMobile } = useWindowSizeClass();
-  const { orders: initialOrders = [], store = null, loadError = null } = ((Route.useLoaderData() as any) || {});
+  const loaderData = (Route.useLoaderData() as any) || {};
+  const initialOrders = useMemo(
+    () => (Array.isArray(loaderData.orders) ? loaderData.orders : []),
+    [loaderData.orders],
+  );
+  const store = loaderData.store ?? null;
+  const storeUnits = useMemo(
+    () => normalizeStoreUnitsList(loaderData.storeUnits),
+    [loaderData.storeUnits],
+  );
+  const loadError = loaderData.loadError ?? null;
   const semantics = useMemo(() => getNicheSemantics(store), [store]);
   const router = useRouter();
   const [orders, setOrders] = useState<any[]>(initialOrders);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusTab, setStatusTab] = useState<string>("all");
   const [channelFilter, setChannelFilter] = useState<string>("all");
+  const [locationFilter, setLocationFilter] = useState<string>("all");
   const [isChannelSheetOpen, setIsChannelSheetOpen] = useState(false);
+  const [autoAcceptPending, setAutoAcceptPending] = useState(false);
+
+  const activeUnitRecord = useMemo(() => {
+    if (locationFilter !== "all") {
+      return (storeUnits as any[]).find((u) => u.id === locationFilter) || null;
+    }
+    return (storeUnits as any[]).find((u) => u.is_primary) || (storeUnits as any[])[0] || null;
+  }, [storeUnits, locationFilter]);
+
+  const [autoAccept, setAutoAccept] = useState<boolean>(() =>
+    Boolean(activeUnitRecord?.auto_accept_orders ?? (store as any)?.settings?.auto_accept_orders),
+  );
+  const [autoPrint, setAutoPrint] = useState<boolean>(() =>
+    Boolean(activeUnitRecord?.auto_print_orders ?? (store as any)?.settings?.auto_print_orders),
+  );
+
+  useEffect(() => {
+    setOrders(initialOrders);
+  }, [initialOrders]);
+
+  useEffect(() => {
+    setAutoAccept(
+      Boolean(activeUnitRecord?.auto_accept_orders ?? (store as any)?.settings?.auto_accept_orders),
+    );
+    setAutoPrint(
+      Boolean(activeUnitRecord?.auto_print_orders ?? (store as any)?.settings?.auto_print_orders),
+    );
+  }, [
+    activeUnitRecord?.id,
+    activeUnitRecord?.auto_accept_orders,
+    activeUnitRecord?.auto_print_orders,
+    (store as any)?.settings?.auto_accept_orders,
+    (store as any)?.settings?.auto_print_orders,
+  ]);
+
+  const handleToggleAutoAccept = async (next: boolean) => {
+    setAutoAccept(next);
+    setAutoAcceptPending(true);
+    try {
+      await setStoreUnitAutoAcceptFn({
+        data: {
+          locationId: locationFilter !== "all" ? locationFilter : null,
+          autoAcceptOrders: next,
+          autoPrintOrders: autoPrint,
+        },
+      });
+      toast.success(next ? "Aceite automático ativado e persistido." : "Aceite automático desativado.");
+      router.invalidate();
+    } catch (err: any) {
+      setAutoAccept(!next);
+      toast.error(err?.message || "Erro ao salvar aceite automático.");
+    } finally {
+      setAutoAcceptPending(false);
+    }
+  };
+
+  const handleToggleAutoPrint = async (next: boolean) => {
+    setAutoPrint(next);
+    setAutoAcceptPending(true);
+    try {
+      await setStoreUnitAutoAcceptFn({
+        data: {
+          locationId: locationFilter !== "all" ? locationFilter : null,
+          autoAcceptOrders: autoAccept,
+          autoPrintOrders: next,
+        },
+      });
+      toast.success(next ? "Auto-impressão ativada para novos pedidos." : "Auto-impressão desativada.");
+      router.invalidate();
+    } catch (err: any) {
+      setAutoPrint(!next);
+      toast.error(err?.message || "Erro ao salvar auto-impressão.");
+    } finally {
+      setAutoAcceptPending(false);
+    }
+  };
 
   const isTourism = semantics.nicheId === "tourism";
   const isGastro = isFoodDeliveryNiche(semantics);
@@ -115,36 +210,46 @@ function AdminOrdersPage() {
   const availableViewModes = useMemo(() => {
     if (isTourism) {
       return [
+        { id: "split_live" as ViewMode, label: "Painel Ao Vivo", icon: Columns2 },
+        { id: "dashboard" as ViewMode, label: "Dashboard", icon: BarChart3 },
         { id: "table" as ViewMode, label: "Tabela de Vendas", icon: List },
         { id: "emissions" as ViewMode, label: "Kanban de Emissões", icon: Compass },
       ];
     }
     if (isGastro) {
       return [
-        { id: "kanban" as ViewMode, label: "Painel de Pedidos", icon: Kanban },
+        { id: "split_live" as ViewMode, label: "Painel Ao Vivo", icon: Columns2 },
+        { id: "dashboard" as ViewMode, label: "Dashboard", icon: BarChart3 },
+        { id: "kanban" as ViewMode, label: "Quadro KDS", icon: Kanban },
         { id: "table" as ViewMode, label: "Lista e Notas Fiscais", icon: List },
       ];
     }
     if (isRetail) {
       return [
+        { id: "split_live" as ViewMode, label: "Painel Ao Vivo", icon: Columns2 },
+        { id: "dashboard" as ViewMode, label: "Dashboard", icon: BarChart3 },
         { id: "picking" as ViewMode, label: "Separação", icon: PackageCheck },
         { id: "table" as ViewMode, label: "Tabela de Vendas", icon: List },
       ];
     }
     if (isServices) {
       return [
+        { id: "split_live" as ViewMode, label: "Painel Ao Vivo", icon: Columns2 },
+        { id: "dashboard" as ViewMode, label: "Dashboard", icon: BarChart3 },
         { id: "table" as ViewMode, label: "Tabela de Atendimentos", icon: List },
         { id: "service_flow" as ViewMode, label: "Fila de Atendimento", icon: Layers },
       ];
     }
     return [
+      { id: "split_live" as ViewMode, label: "Painel Ao Vivo", icon: Columns2 },
+      { id: "dashboard" as ViewMode, label: "Dashboard", icon: BarChart3 },
       { id: "table" as ViewMode, label: "Tabela Geral", icon: List },
     ];
   }, [isTourism, isGastro, isRetail, isServices]);
 
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     if (isTourism) return "emissions";
-    if (isGastro) return "kanban";
+    if (isGastro) return "split_live";
     if (isRetail) return "picking";
     if (isServices) return "service_flow";
     return "table";
@@ -156,9 +261,76 @@ function AdminOrdersPage() {
   const [selectedShippingLabelOrderId, setSelectedShippingLabelOrderId] = useState<string | null>(null);
   const [selectedOrderDetail, setSelectedOrderDetail] = useState<any | null>(null);
 
-  // Filter orders by search, status tab & sales channel
+  // Supabase Realtime: hidratação completa de order_items no INSERT e sync no UPDATE
+  useEffect(() => {
+    const storeId = (store as any)?.id;
+    if (!storeId) return;
+    let channel: any = null;
+    try {
+      const sb = getBrowserClient();
+      channel = sb
+        .channel(`workspace-orders-live-${storeId}`)
+        .on(
+          "postgres_changes",
+          { event: "INSERT", schema: "public", table: "orders", filter: `store_id=eq.${storeId}` },
+          async (payload: any) => {
+            const newRow = payload?.new;
+            if (!newRow?.id) return;
+            try {
+              const hydrated = await getOrderById({ data: { orderId: newRow.id } });
+              setOrders((prev) => {
+                if (prev.some((o) => o.id === hydrated.id)) return prev;
+                return [hydrated, ...prev];
+              });
+            } catch {
+              setOrders((prev) => {
+                if (prev.some((o) => o.id === newRow.id)) return prev;
+                return [newRow, ...prev];
+              });
+            }
+            if (soundEnabled) {
+              try {
+                playNewOrderAlert();
+              } catch {}
+            }
+            if (autoPrint && typeof window !== "undefined") {
+              try {
+                window.open(`/workspace/pedidos/${newRow.id}/recibo`, "_blank", "noopener,noreferrer");
+              } catch {}
+            }
+            toast.info(`Novo pedido recebido (${newRow.order_number || formatHumanOrderId(newRow.public_token || newRow.id)})`);
+          },
+        )
+        .on(
+          "postgres_changes",
+          { event: "UPDATE", schema: "public", table: "orders", filter: `store_id=eq.${storeId}` },
+          (payload: any) => {
+            const updated = payload?.new;
+            if (!updated?.id) return;
+            setOrders((prev) =>
+              prev.map((o) => (o.id === updated.id ? { ...o, ...updated } : o)),
+            );
+          },
+        )
+        .subscribe();
+    } catch {
+      // Realtime indisponível em ambiente sem chaves
+    }
+    return () => {
+      if (channel) {
+        try {
+          getBrowserClient().removeChannel(channel);
+        } catch {}
+      }
+    };
+  }, [(store as any)?.id, soundEnabled, autoPrint]);
+
+  // Filter orders by search, status tab, sales channel & unit (location_id)
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
+      if (locationFilter !== "all" && order.location_id !== locationFilter) {
+        return false;
+      }
       const tokenStr = `${order.order_number || ""} #${order.public_token || ""}`.toLowerCase();
       const customerName = (order.customer_snapshot?.name || "").toLowerCase();
       const customerEmail = (order.customer_snapshot?.email || "").toLowerCase();
@@ -202,7 +374,7 @@ function AdminOrdersPage() {
 
       return matchesSearch && matchesTab && matchesChannel;
     });
-  }, [orders, searchQuery, statusTab, channelFilter]);
+  }, [orders, searchQuery, statusTab, channelFilter, locationFilter]);
 
  // Update status action
  const handleStatusChange = async (orderId: string, newStatus: any) => {
@@ -446,6 +618,142 @@ function AdminOrdersPage() {
         />
       </div>
 
+      {/* ── MODO SPLIT-VIEW AO VIVO (MASTER-DETAIL) ── */}
+      {viewMode === "split_live" ? (
+        <OrdersSplitViewWorkbench
+          orders={filteredOrders}
+          semantics={semantics}
+          autoAccept={autoAccept}
+          autoAcceptPending={autoAcceptPending}
+          onToggleAutoAccept={handleToggleAutoAccept}
+          autoPrint={autoPrint}
+          onToggleAutoPrint={handleToggleAutoPrint}
+          storeUnits={(storeUnits as any[]).map((u) => ({ id: u.id, label: u.label || u.name }))}
+          selectedLocationId={locationFilter}
+          onLocationChange={setLocationFilter}
+          hasOmnichannelInbox={true}
+          onStatusChange={handleStatusChange}
+          onOrdersMutated={() => router.invalidate()}
+          onOpenShippingLabel={(id) => setSelectedShippingLabelOrderId(id)}
+          onGenerateContract={(id) => handleGenerateContract(id)}
+        />
+      ) : null}
+
+      {/* ── MODO DASHBOARD DE PEDIDOS (SPEC-WORKSPACE-MODULE-DASHBOARD-AND-TOOLBAR-STANDARDIZATION) ── */}
+      {viewMode === "dashboard" ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="p-4 rounded-2xl bg-card border border-border/60 space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Ticket Médio</p>
+              <p className="text-2xl font-bold font-mono tabular-nums text-foreground">
+                {formatMoney(
+                  filteredOrders.length > 0
+                    ? Math.round(
+                        filteredOrders.reduce((s, o) => s + Number(o.total_cents || 0), 0) /
+                          filteredOrders.length,
+                      )
+                    : 0,
+                )}
+              </p>
+              <p className="text-2xs text-muted-foreground">{filteredOrders.length} pedidos analisados</p>
+            </div>
+            <div className="p-4 rounded-2xl bg-card border border-border/60 space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Entregues / Concluídos</p>
+              <p className="text-2xl font-bold font-mono tabular-nums text-success-strong">
+                {filteredOrders.filter((o) => ["delivered", "completed"].includes(o.status)).length}
+              </p>
+              <p className="text-2xs text-muted-foreground">Taxa de conclusão efetiva</p>
+            </div>
+            <div className="p-4 rounded-2xl bg-card border border-border/60 space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Cancelamentos</p>
+              <p className="text-2xl font-bold font-mono tabular-nums text-destructive">
+                {filteredOrders.filter((o) => ["cancelled", "payment_failed", "refunded"].includes(o.status)).length}
+              </p>
+              <p className="text-2xs text-muted-foreground">
+                Perda:{" "}
+                {formatMoney(
+                  filteredOrders
+                    .filter((o) => ["cancelled", "payment_failed", "refunded"].includes(o.status))
+                    .reduce((s, o) => s + Number(o.total_cents || 0), 0),
+                )}
+              </p>
+            </div>
+            <div className="p-4 rounded-2xl bg-card border border-border/60 space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Unidades Ativas</p>
+              <p className="text-2xl font-bold font-mono tabular-nums text-foreground">
+                {(storeUnits as any[]).length || 1}
+              </p>
+              <p className="text-2xs text-muted-foreground">
+                Auto-aceite: {autoAccept ? "Ativo" : "Manual"}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="p-5 rounded-2xl bg-card border border-border/60 space-y-3">
+              <h3 className="text-sm font-bold text-foreground">Distribuição por Canal</h3>
+              <div className="space-y-2">
+                {Object.entries(
+                  filteredOrders.reduce<Record<string, { count: number; revenue: number }>>((acc, o) => {
+                    const ch = String(o.channel_origin || o.origin_channel || "app").toLowerCase();
+                    if (!acc[ch]) acc[ch] = { count: 0, revenue: 0 };
+                    acc[ch].count += 1;
+                    acc[ch].revenue += Number(o.total_cents || 0);
+                    return acc;
+                  }, {}),
+                ).map(([ch, stats]) => (
+                  <div
+                    key={ch}
+                    className="flex items-center justify-between gap-2 p-3 rounded-xl bg-muted/40"
+                  >
+                    <ChannelBadge source={ch} />
+                    <div className="text-right font-mono tabular-nums">
+                      <span className="text-xs font-bold text-foreground block">
+                        {formatMoney(stats.revenue)}
+                      </span>
+                      <span className="text-2xs text-muted-foreground">{stats.count} pedido(s)</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-card border border-border/60 space-y-3">
+              <h3 className="text-sm font-bold text-foreground">Desempenho por Unidade</h3>
+              {(storeUnits as any[]).length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Operação em unidade única. Configure filiais em Lojas para comparar unidades.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {(storeUnits as any[]).map((u) => {
+                    const unitOrders = orders.filter((o) => o.location_id === u.id);
+                    const unitRev = unitOrders.reduce((s, o) => s + Number(o.total_cents || 0), 0);
+                    return (
+                      <div
+                        key={u.id}
+                        className="flex items-center justify-between gap-2 p-3 rounded-xl bg-muted/40"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-foreground truncate">{u.label || u.name}</p>
+                          <p className="text-2xs text-muted-foreground">{u.city || "Unidade"}</p>
+                        </div>
+                        <div className="text-right font-mono tabular-nums shrink-0">
+                          <span className="text-xs font-bold text-foreground block">
+                            {formatMoney(unitRev)}
+                          </span>
+                          <span className="text-2xs text-muted-foreground">{unitOrders.length} pedido(s)</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {/* ── MODO 0: GESTOR MULTICANAL COMPLETO (KANBAN / KDS / MOTOBOYS / ETIQUETAS / CONTRATOS) ── */}
       {viewMode === "kanban" ? (
         <KDSPage
@@ -460,35 +768,32 @@ function AdminOrdersPage() {
 
       {/* ── MODO 1: KANBAN DE EMISSÕES & VIAGENS (TURISMO) ── */}
  {viewMode === "emissions" && isTourism ? (
- <div className="space-y-4">
- <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip pb-2 items-stretch">
- {/* Coluna 1: Novas Reservas & Pendentes de Pagamento */}
- <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
- <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
- <div className="flex items-center gap-2">
- <span className="size-2 rounded-full bg-warning animate-pulse motion-reduce:animate-none" />
- <h3 className="text-xs font-semibold text-foreground">Novas Reservas</h3>
- </div>
- <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
- {newOrders.length}
- </Badge>
- </div>
-
- <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
- {newOrders.length === 0 ? (
+ <FullViewportKanban
+ columns={[
+ {
+ id: "awaiting_payment",
+ title: "Novas Reservas",
+ color: "var(--warning)",
+ items: newOrders,
+ emptyState: (
  <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
  Sem novas reservas
  </div>
- ) : (
- newOrders.map((order) => {
+ ),
+ renderItem: (order) => {
  const customerPhone = order.customer_snapshot?.phone;
  const items = order.items_snapshot || [];
  const firstItem = items[0]?.title || items[0]?.product_name || "Pacote de Viagem";
-
  return (
  <div
  key={order.id}
- className="p-4 rounded-2xl bg-card space-y-3 transition-colors overflow-hidden min-w-0"
+ draggable
+ onDragStart={(e) => {
+ e.dataTransfer.setData("text/waesy-kanban-id", order.id);
+ e.dataTransfer.setData("text/plain", order.id);
+ e.dataTransfer.effectAllowed = "move";
+ }}
+ className="p-4 rounded-2xl bg-card space-y-3 transition-colors overflow-hidden min-w-0 cursor-grab active:cursor-grabbing"
  >
  <div className="flex items-start justify-between gap-2 min-w-0">
  <div className="min-w-0 flex-1">
@@ -507,7 +812,6 @@ function AdminOrdersPage() {
  {firstItem}
  </p>
  </div>
-
  <div className="text-right shrink-0">
  <span className="text-xs font-black text-foreground whitespace-nowrap tabular-nums">
  {formatMoney(order.total_cents)}
@@ -518,7 +822,6 @@ function AdminOrdersPage() {
  </div>
  </div>
  </div>
-
  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/40 min-w-0">
  <Button
  size="sm"
@@ -559,37 +862,31 @@ function AdminOrdersPage() {
  </div>
  </div>
  );
- })
- )}
- </div>
- </div>
-
- {/* Coluna 2: Em Emissão (Aéreo & Hospedagem) */}
- <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
- <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
- <div className="flex items-center gap-2">
- <span className="size-2 rounded-full bg-primary" />
- <h3 className="text-xs font-semibold text-foreground">Em Emissão</h3>
- </div>
- <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
- {processingOrders.length}
- </Badge>
- </div>
-
- <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
- {processingOrders.length === 0 ? (
+ },
+ },
+ {
+ id: "processing",
+ title: "Em Emissão",
+ color: "var(--primary)",
+ items: processingOrders,
+ emptyState: (
  <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
  Sem viagens em emissão
  </div>
- ) : (
- processingOrders.map((order) => {
+ ),
+ renderItem: (order) => {
  const items = order.items_snapshot || [];
  const firstItem = items[0]?.title || items[0]?.product_name || "Pacote & Roteiro";
-
  return (
  <div
  key={order.id}
- className="p-4 rounded-2xl bg-card space-y-3 transition-colors overflow-hidden min-w-0"
+ draggable
+ onDragStart={(e) => {
+ e.dataTransfer.setData("text/waesy-kanban-id", order.id);
+ e.dataTransfer.setData("text/plain", order.id);
+ e.dataTransfer.effectAllowed = "move";
+ }}
+ className="p-4 rounded-2xl bg-card space-y-3 transition-colors overflow-hidden min-w-0 cursor-grab active:cursor-grabbing"
  >
  <div className="flex items-start justify-between gap-2 min-w-0">
  <div className="min-w-0 flex-1">
@@ -608,12 +905,10 @@ function AdminOrdersPage() {
  {firstItem}
  </p>
  </div>
-
  <span className="text-xs font-black text-foreground shrink-0 whitespace-nowrap tabular-nums">
  {formatMoney(order.total_cents)}
  </span>
  </div>
-
  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/40 min-w-0">
  <Button
  size="sm"
@@ -638,33 +933,28 @@ function AdminOrdersPage() {
  </div>
  </div>
  );
- })
- )}
- </div>
- </div>
-
- {/* Coluna 3: Vouchers Emitidos & Prontos p/ Embarque */}
- <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
- <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
- <div className="flex items-center gap-2">
- <span className="size-2 rounded-full bg-success" />
- <h3 className="text-xs font-semibold text-foreground">Vouchers Emitidos</h3>
- </div>
- <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
- {readyOrders.length}
- </Badge>
- </div>
-
- <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
- {readyOrders.length === 0 ? (
+ },
+ },
+ {
+ id: "ready_for_pickup",
+ title: "Vouchers Emitidos",
+ color: "var(--success)",
+ items: readyOrders,
+ emptyState: (
  <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
  Sem vouchers pendentes
  </div>
- ) : (
- readyOrders.map((order) => (
+ ),
+ renderItem: (order) => (
  <div
  key={order.id}
- className="p-4 rounded-2xl bg-card space-y-3 overflow-hidden min-w-0"
+ draggable
+ onDragStart={(e) => {
+ e.dataTransfer.setData("text/waesy-kanban-id", order.id);
+ e.dataTransfer.setData("text/plain", order.id);
+ e.dataTransfer.effectAllowed = "move";
+ }}
+ className="p-4 rounded-2xl bg-card space-y-3 overflow-hidden min-w-0 cursor-grab active:cursor-grabbing"
  >
  <div className="flex items-start justify-between gap-2 min-w-0">
  <div className="min-w-0 flex-1">
@@ -680,12 +970,10 @@ function AdminOrdersPage() {
  {order.customer_snapshot?.name || "Passageiro"}
  </p>
  </div>
-
  <span className="text-xs font-black text-foreground shrink-0 whitespace-nowrap tabular-nums">
  {formatMoney(order.total_cents)}
  </span>
  </div>
-
  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/40 min-w-0">
  <Button
  size="sm"
@@ -710,30 +998,20 @@ function AdminOrdersPage() {
  </Button>
  </div>
  </div>
- ))
- )}
- </div>
- </div>
-
- {/* Coluna 4: Viagens Concluídas & Pós-Venda */}
- <div className="flex-none w-full sm:w-80 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 min-h-80 max-h-vh-75 xl:h-vh-70 flex flex-col overflow-hidden">
- <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
- <div className="flex items-center gap-2">
- <span className="size-2 rounded-full bg-primary" />
- <h3 className="text-xs font-semibold text-foreground">Viagens Concluídas</h3>
- </div>
- <Badge variant="secondary" className="font-mono font-semibold text-2xs tabular-nums h-5 px-2 rounded-md border border-border/50 bg-background/80 text-muted-foreground">
- {completedOrders.length}
- </Badge>
- </div>
-
- <div className="p-3 space-y-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy">
- {completedOrders.length === 0 ? (
+ ),
+ },
+ {
+ id: "delivered",
+ title: "Viagens Concluídas",
+ color: "var(--primary)",
+ items: completedOrders.slice(0, 20),
+ count: completedOrders.length,
+ emptyState: (
  <div className="min-h-24 flex items-center justify-center py-6 px-3 text-center text-xs text-muted-foreground/70 select-none">
  Sem viagens concluídas
  </div>
- ) : (
- completedOrders.slice(0, 5).map((order) => (
+ ),
+ renderItem: (order) => (
  <div
  key={order.id}
  className="p-4 rounded-2xl bg-card space-y-2 opacity-90 hover:opacity-100 transition-opacity overflow-hidden min-w-0"
@@ -762,12 +1040,19 @@ function AdminOrdersPage() {
  </Link>
  </div>
  </div>
- ))
- )}
- </div>
- </div>
- </div>
- </div>
+ ),
+ },
+ ]}
+ onDropItem={(orderId, targetStatus) => {
+ const found = orders.find((o) => o.id === orderId);
+ if (!found || found.status === targetStatus) return;
+ if (targetStatus === "processing" && (found.status === "awaiting_payment" || found.status === "payment_processing")) {
+ void handleQuickApprove(found.id);
+ } else {
+ void handleStatusChange(found.id, targetStatus);
+ }
+ }}
+ />
  ) : null}
 
  {/* ── MODO 3: SEPARAÇÃO RÁPIDA (CONEXÃO DIRETA COM CENTRAL WMS) ── */}

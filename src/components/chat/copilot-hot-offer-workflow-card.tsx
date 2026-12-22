@@ -173,7 +173,7 @@ export function CopilotHotOfferWorkflowCard({
           returnDate: data.returnDate || null,
           adultsCount: data.adultsCount,
           priceCents: data.totalPriceCents,
-          installmentsMax: data.installmentsMax || 10,
+          installmentsMax: Math.max(1, Number(data.installmentsMax) || 1),
           badgeKind,
           flameStyle,
           storyMediaUrl: storyMedia || null,

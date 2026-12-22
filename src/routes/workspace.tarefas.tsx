@@ -23,10 +23,14 @@ import {
   Check,
   RefreshCw,
   RotateCcw,
+  FolderKanban,
+  Inbox,
+  LayoutList,
 } from "lucide-react";
 
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Popover,
@@ -52,6 +56,8 @@ import {
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { MANAGER_ROLES } from "@/lib/identity-core";
+import { getBrowserClient } from "@/lib/supabase";
+import { CARD_COLOR_PRESETS } from "@/lib/tasks/card-appearance";
 
 import {
   ensureWorkspaceStoreSettings,
@@ -68,18 +74,34 @@ import {
   bulkUpdateWorkspaceTasks,
   restoreWorkspaceTask,
   stopTaskTimer,
+  updateWorkspaceTask,
+  reorderTasksInColumn,
 } from "@/services/tasks.functions";
+import {
+  listWorkspaceProjects,
+  listWorkspaceTaskLabels,
+  listTaskInboxItems,
+  convertInboxItemToTask,
+  dismissTaskInboxItem,
+} from "@/services/task-projects-and-inbox.functions";
 import { listKanbanStages, type KanbanStageDTO } from "@/services/kanban-config.functions";
 import { useWorkspaceViewMode } from "@/components/workspace/view-modes";
 
 import {
   CONTEXT_TYPE_LABELS,
+  type TaskInboxItem,
   type TaskPriority,
+  type WorkspaceProject,
   type WorkspaceTask,
+  type WorkspaceTaskLabel,
   type TaskWorkspaceResources,
 } from "@/components/tasks/task-types";
 import { TaskKanbanBoard } from "@/components/tasks/task-kanban";
 import { TaskListSpreadsheet } from "@/components/tasks/task-list-spreadsheet";
+import { TaskGroupedListView } from "@/components/tasks/task-grouped-list-view";
+import { TaskProjectsSidebar } from "@/components/tasks/task-projects-sidebar";
+import { TaskProjectHeader, type ProjectSubTab } from "@/components/tasks/task-project-header";
+import { TaskInboxDock } from "@/components/tasks/task-inbox-dock";
 import { NewTaskModal } from "@/components/tasks/new-task-modal";
 import { TaskDetailSheet } from "@/components/tasks/task-detail-sheet";
 import { TaskCalendarView } from "@/components/tasks/task-calendar-view";
@@ -134,11 +156,13 @@ export const Route = createFileRoute("/workspace/tarefas")({
     search: Record<string, unknown>,
   ): {
     taskId?: string;
+    projectId?: string;
     tab?: "my-day" | "all" | "urgent" | "done" | "archived";
-    view?: "kanban" | "table" | "calendar";
+    view?: "kanban" | "grouped" | "table" | "calendar";
     due?: "all" | "overdue" | "today" | "week" | "expired" | "no_date";
   } => ({
     taskId: typeof search.taskId === "string" ? search.taskId : undefined,
+    projectId: typeof search.projectId === "string" ? search.projectId : undefined,
     tab:
       search.tab === "my-day" ||
       search.tab === "all" ||
@@ -148,7 +172,10 @@ export const Route = createFileRoute("/workspace/tarefas")({
         ? search.tab
         : undefined,
     view:
-      search.view === "kanban" || search.view === "table" || search.view === "calendar"
+      search.view === "kanban" ||
+      search.view === "grouped" ||
+      search.view === "table" ||
+      search.view === "calendar"
         ? search.view
         : undefined,
     due:
@@ -183,7 +210,7 @@ export const Route = createFileRoute("/workspace/tarefas")({
                 (MANAGER_ROLES as readonly string[]).includes(String(m.role || "").toLowerCase()),
             )),
       );
-      const [tasks, digest, stages, resources] = await Promise.all([
+      const [tasks, digest, stages, resources, projects, labels, inboxItems] = await Promise.all([
         storeId ? listWorkspaceTasks({ data: { store_id: storeId, include_archived: true } }) : [],
         storeId ? getDailyTaskDigest({ data: { store_id: storeId } }) : null,
         storeId ? listKanbanStages({ data: { storeId, module: "tasks" } }) : [],
@@ -193,6 +220,9 @@ export const Route = createFileRoute("/workspace/tarefas")({
               return EMPTY_RESOURCES;
             })
           : EMPTY_RESOURCES,
+        storeId ? listWorkspaceProjects({ data: { store_id: storeId } }) : [],
+        storeId ? listWorkspaceTaskLabels({ data: { store_id: storeId } }) : [],
+        storeId ? listTaskInboxItems({ data: { store_id: storeId, limit: 30 } }) : [],
       ]);
       return {
         store,
@@ -202,6 +232,9 @@ export const Route = createFileRoute("/workspace/tarefas")({
         initialDigest: digest,
         initialStages: (stages || []) as KanbanStageDTO[],
         initialResources: (resources || EMPTY_RESOURCES) as TaskWorkspaceResources,
+        initialProjects: (projects || []) as WorkspaceProject[],
+        initialLabels: (labels || []) as WorkspaceTaskLabel[],
+        initialInboxItems: (inboxItems || []) as TaskInboxItem[],
         loadError: null as string | null,
       };
     } catch (err: any) {
@@ -214,6 +247,9 @@ export const Route = createFileRoute("/workspace/tarefas")({
         initialDigest: null,
         initialStages: [] as KanbanStageDTO[],
         initialResources: EMPTY_RESOURCES,
+        initialProjects: [] as WorkspaceProject[],
+        initialLabels: [] as WorkspaceTaskLabel[],
+        initialInboxItems: [] as TaskInboxItem[],
         loadError: err?.message || "Não foi possível carregar as tarefas do Workspace.",
       };
     }
@@ -230,6 +266,9 @@ function WorkspaceTasksPage() {
     initialDigest,
     initialStages,
     initialResources,
+    initialProjects = [],
+    initialLabels = [],
+    initialInboxItems = [],
     loadError,
   } = (Route.useLoaderData as any)() || {};
   const router = useRouter();
@@ -238,9 +277,25 @@ function WorkspaceTasksPage() {
 
   const [tasks, setTasks] = useState<WorkspaceTask[]>(initialTasks || []);
   const [stages, setStages] = useState<KanbanStageDTO[]>(initialStages || []);
+  const [projects, setProjects] = useState<WorkspaceProject[]>(initialProjects || []);
+  const [labelsCatalog, setLabelsCatalog] = useState<WorkspaceTaskLabel[]>(initialLabels || []);
+  const [inboxItems, setInboxItems] = useState<TaskInboxItem[]>(initialInboxItems || []);
   const [resources] = useState<TaskWorkspaceResources>(initialResources || EMPTY_RESOURCES);
   const [digest, setDigest] = useState(initialDigest);
   const [isReloading, setIsReloading] = useState(false);
+
+  const [projectsSidebarOpen, setProjectsSidebarOpen] = useState(false);
+  const [projectsHomeOpen, setProjectsHomeOpen] = useState(false);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(
+    routeSearch?.projectId || null,
+  );
+  const [projectSubTab, setProjectSubTab] = useState<ProjectSubTab>("tasks");
+  const [editingProject, setEditingProject] = useState<WorkspaceProject | null>(null);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [labelFilter, setLabelFilter] = useState<string>("all");
+  const [boardPresenceByTaskId, setBoardPresenceByTaskId] = useState<
+    Record<string, { id: string; name: string }>
+  >({});
 
   useEffect(() => {
     setTasks(initialTasks || []);
@@ -253,6 +308,18 @@ function WorkspaceTasksPage() {
   useEffect(() => {
     setDigest(initialDigest);
   }, [initialDigest]);
+
+  useEffect(() => {
+    setProjects(initialProjects || []);
+  }, [initialProjects]);
+
+  useEffect(() => {
+    setLabelsCatalog(initialLabels || []);
+  }, [initialLabels]);
+
+  useEffect(() => {
+    setInboxItems(initialInboxItems || []);
+  }, [initialInboxItems]);
 
   const [activeTab, setActiveTab] = useState<"my-day" | "all" | "urgent" | "done" | "archived">(
     routeSearch?.tab || "all",
@@ -278,6 +345,35 @@ function WorkspaceTasksPage() {
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
   const [bulkWorking, setBulkWorking] = useState(false);
 
+  const syncUrlSearch = (patch: {
+    projectId?: string | null;
+    taskId?: string | null;
+    tab?: "my-day" | "all" | "urgent" | "done" | "archived";
+    view?: "kanban" | "grouped" | "table" | "calendar";
+  }) => {
+    try {
+      void router.navigate({
+        to: "/workspace/tarefas",
+        search: (prev: any) => ({
+          ...prev,
+          ...(patch.projectId !== undefined ? { projectId: patch.projectId || undefined } : {}),
+          ...(patch.taskId !== undefined ? { taskId: patch.taskId || undefined } : {}),
+          ...(patch.tab !== undefined ? { tab: patch.tab } : {}),
+          ...(patch.view !== undefined ? { view: patch.view } : {}),
+        }),
+        replace: true,
+      });
+    } catch {
+      // ignora em ambiente sem router ativo
+    }
+  };
+
+  useEffect(() => {
+    if (routeSearch?.projectId !== undefined) {
+      setSelectedProjectId(routeSearch.projectId || null);
+    }
+  }, [routeSearch?.projectId]);
+
   useEffect(() => {
     if (routeSearch?.tab) setActiveTab(routeSearch.tab);
   }, [routeSearch?.tab]);
@@ -297,6 +393,56 @@ function WorkspaceTasksPage() {
   const [detailOpen, setDetailOpen] = useState(false);
   const overdueSweepDoneRef = useRef<string | null>(null);
   const deepLinkOpenedRef = useRef<string | null>(null);
+
+  // Presença Real-Time no Quadro Kanban (propaga active_editor nos cards para colegas da loja)
+  useEffect(() => {
+    if (!storeId || typeof window === "undefined") return;
+    let supabase: any = null;
+    try {
+      supabase = getBrowserClient();
+    } catch {
+      return;
+    }
+    if (!supabase) return;
+
+    const channel = supabase
+      .channel(`tasks-board-presence:${storeId}`, {
+        config: { presence: { key: currentUserId || "viewer" } },
+      })
+      .on("presence", { event: "sync" }, () => {
+        try {
+          const state = channel.presenceState() || {};
+          const map: Record<string, { id: string; name: string }> = {};
+          for (const entries of Object.values(state) as any[]) {
+            for (const entry of entries || []) {
+              if (entry?.taskId && entry?.userId && entry.userId !== currentUserId) {
+                map[String(entry.taskId)] = {
+                  id: String(entry.userId),
+                  name: String(entry.userName || "Equipe"),
+                };
+              }
+            }
+          }
+          setBoardPresenceByTaskId(map);
+        } catch {
+          // ignore malformed presence state
+        }
+      })
+      .subscribe((status: string) => {
+        if (status === "SUBSCRIBED" && currentUserId && detailOpen && selectedTask?.id) {
+          const me = (resources.staff || []).find((s) => s.id === currentUserId);
+          void channel.track({
+            taskId: selectedTask.id,
+            userId: currentUserId,
+            userName: me?.full_name || "Equipe",
+          });
+        }
+      });
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [storeId, currentUserId, detailOpen, selectedTask?.id, resources.staff]);
   const toolbarContainerRef = useRef<HTMLDivElement | null>(null);
 
   const activeTimerTask = useMemo(
@@ -363,13 +509,15 @@ function WorkspaceTasksPage() {
     if (!storeId) return;
     setIsReloading(true);
     try {
-      const [updatedTasks, updatedDigest] = await Promise.all([
+      const [updatedTasks, updatedDigest, updatedInbox] = await Promise.all([
         listWorkspaceTasks({ data: { store_id: storeId, include_archived: true } }),
         getDailyTaskDigest({ data: { store_id: storeId } }),
+        listTaskInboxItems({ data: { store_id: storeId, limit: 30 } }).catch(() => inboxItems),
       ]);
       const nextList = (updatedTasks || []) as WorkspaceTask[];
       setTasks(nextList);
       setDigest(updatedDigest);
+      setInboxItems((updatedInbox || []) as TaskInboxItem[]);
       setSelectedTask((prev) => (prev ? nextList.find((t) => t.id === prev.id) || prev : null));
       router.invalidate();
     } catch (err: any) {
@@ -379,8 +527,107 @@ function WorkspaceTasksPage() {
     }
   };
 
+  const handleConvertInboxItem = async (
+    item: { kind: "email" | "form" | "draft"; sourceId: string; title?: string },
+    opts?: { targetStageKey?: string; dueDate?: string },
+  ) => {
+    if (!storeId) return;
+    try {
+      const firstStageKey = stages.find((s) => s.is_visible !== false)?.stage_key || "todo";
+      const res = await convertInboxItemToTask({
+        data: {
+          store_id: storeId,
+          kind: item.kind,
+          source_id: item.sourceId,
+          project_id: selectedProjectId || null,
+          target_stage_key: opts?.targetStageKey || firstStageKey,
+          due_date: opts?.dueDate || null,
+        },
+      });
+      toast.success(
+        res?.alreadyExisted
+          ? "Item já estava no quadro de tarefas."
+          : opts?.dueDate
+            ? "Demanda agendada no calendário!"
+            : "Demanda movida do Inbox para o Pipe!",
+      );
+      await reloadTasks();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao converter item do Inbox");
+    }
+  };
+
+  const handleDropInboxPayload = (rawPayload: string, opts: { targetStageKey?: string; dueDate?: string }) => {
+    try {
+      const parsed = JSON.parse(rawPayload) as {
+        kind: "email" | "form" | "draft";
+        sourceId: string;
+        title?: string;
+      };
+      if (parsed?.kind && parsed?.sourceId) {
+        void handleConvertInboxItem(parsed, opts);
+      }
+    } catch {
+      // payload ignorado
+    }
+  };
+
+  const handleRescheduleCalendarTask = async (taskId: string, dueIso: string) => {
+    if (!storeId) return;
+    try {
+      await updateWorkspaceTask({
+        data: { store_id: storeId, task_id: taskId, due_date: dueIso },
+      });
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, due_date: dueIso } : t)));
+      toast.success("Prazo reagendado");
+      void reloadTasks();
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao reagendar tarefa");
+    }
+  };
+
+  const handleDismissInboxItem = async (item: TaskInboxItem) => {
+    if (!storeId) return;
+    try {
+      await dismissTaskInboxItem({
+        data: { store_id: storeId, kind: item.kind, source_id: item.sourceId },
+      });
+      setInboxItems((prev) => prev.filter((x) => x.id !== item.id));
+      toast.success("Item dispensado do Inbox");
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao dispensar item do Inbox");
+    }
+  };
+
+  const handleReorderTaskInStage = async (stageKey: string, orderedTaskIds: string[]) => {
+    if (!storeId || orderedTaskIds.length === 0) return;
+    const rankMap = new Map(orderedTaskIds.map((id, idx) => [id, idx]));
+    setTasks((prev) =>
+      prev
+        .map((t) => (rankMap.has(t.id) ? { ...t, sort_order: rankMap.get(t.id) } : t))
+        .sort((a, b) => (a.sort_order ?? 9999) - (b.sort_order ?? 9999)),
+    );
+    try {
+      await reorderTasksInColumn({
+        data: { store_id: storeId, stage_key: stageKey, ordered_task_ids: orderedTaskIds },
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao salvar ordenação");
+      void reloadTasks();
+    }
+  };
+
+  const savedTemplates = useMemo(
+    () => tasks.filter((t) => Boolean(t.is_template) && t.status !== "archived"),
+    [tasks],
+  );
+
   // Mover fase no Pipe (com validação de regras/WIP e automações server-side)
-  const handleMoveTaskPhase = async (task: WorkspaceTask, targetStageKey: string) => {
+  const handleMoveTaskPhase = async (
+    task: WorkspaceTask,
+    targetStageKey: string,
+    orderedTaskIdsAfterMove?: string[],
+  ) => {
     const targetStage = stages.find((s) => s.stage_key === targetStageKey);
     const targetCurrentCount = tasks.filter(
       (t) => t.id !== task.id && (t.kanban_column_id || t.status) === targetStageKey,
@@ -407,18 +654,26 @@ function WorkspaceTasksPage() {
 
     const nextStatus = resolveCanonicalStatusForPhase(targetStageKey, targetStage?.purpose);
     const snapshot = tasks;
+    const rankMap = orderedTaskIdsAfterMove
+      ? new Map(orderedTaskIdsAfterMove.map((id, idx) => [id, idx]))
+      : null;
 
     setTasks((prev) =>
-      prev.map((t) =>
-        t.id === task.id
-          ? {
-              ...t,
-              status: nextStatus,
-              kanban_column_id: targetStageKey,
-              phase_entered_at: new Date().toISOString(),
-            }
-          : t,
-      ),
+      prev
+        .map((t) =>
+          t.id === task.id
+            ? {
+                ...t,
+                status: nextStatus,
+                kanban_column_id: targetStageKey,
+                phase_entered_at: new Date().toISOString(),
+                ...(rankMap?.has(t.id) ? { sort_order: rankMap.get(t.id) } : {}),
+              }
+            : rankMap?.has(t.id)
+              ? { ...t, sort_order: rankMap.get(t.id) }
+              : t,
+        )
+        .sort((a, b) => (rankMap ? (a.sort_order ?? 9999) - (b.sort_order ?? 9999) : 0)),
     );
 
     try {
@@ -429,6 +684,15 @@ function WorkspaceTasksPage() {
           target_stage_key: targetStageKey,
         },
       });
+      if (orderedTaskIdsAfterMove && orderedTaskIdsAfterMove.length > 0 && storeId) {
+        await reorderTasksInColumn({
+          data: {
+            store_id: storeId,
+            stage_key: targetStageKey,
+            ordered_task_ids: orderedTaskIdsAfterMove,
+          },
+        });
+      }
       if (res?.automations_triggered?.includes("next_recurrence_created")) {
         toast.success("Próxima ocorrência da tarefa recorrente gerada");
       }
@@ -498,6 +762,7 @@ function WorkspaceTasksPage() {
           priority: effectivePriority,
           status: resolvedStatus,
           kanban_column_id: targetStageKey,
+          project_id: selectedProjectId || null,
           is_my_day: activeTab === "my-day",
         },
       });
@@ -606,6 +871,14 @@ function WorkspaceTasksPage() {
     const q = searchQuery.trim().toLowerCase();
 
     return tasks.filter((t) => {
+      const cf = (t.custom_fields || {}) as Record<string, any>;
+      if ((t.inbox_status || cf.inbox_status) === "inbox") return false;
+
+      if (selectedProjectId) {
+        const taskProjectId = t.project_id || cf.project_id || null;
+        if (taskProjectId !== selectedProjectId) return false;
+      }
+
       if (activeTab === "archived") {
         if (t.status !== "archived") return false;
       } else {
@@ -618,7 +891,14 @@ function WorkspaceTasksPage() {
       if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
       if (contextFilter !== "all" && t.context_type !== contextFilter) return false;
 
-      const cf = (t.custom_fields || {}) as Record<string, any>;
+      if (labelFilter !== "all") {
+        const ids = Array.isArray(t.label_ids) && t.label_ids.length > 0
+          ? t.label_ids
+          : Array.isArray(cf.label_ids)
+            ? cf.label_ids
+            : [];
+        if (!ids.includes(labelFilter)) return false;
+      }
 
       if (assigneeFilter !== "all") {
         const ids = new Set<string>(
@@ -680,6 +960,8 @@ function WorkspaceTasksPage() {
     });
   }, [
     tasks,
+    selectedProjectId,
+    labelFilter,
     activeTab,
     priorityFilter,
     contextFilter,
@@ -765,6 +1047,7 @@ function WorkspaceTasksPage() {
     setDueFilter("all");
     setSectorFilter("all");
     setContextFilter("all");
+    setLabelFilter("all");
   };
 
   const clearAllFilters = () => {
@@ -779,6 +1062,7 @@ function WorkspaceTasksPage() {
     dueFilter !== "all",
     sectorFilter !== "all",
     contextFilter !== "all",
+    labelFilter !== "all",
   ].filter(Boolean).length;
 
   const popoverBadgeCount = [
@@ -787,7 +1071,13 @@ function WorkspaceTasksPage() {
     dueFilter !== "all" && dueFilter !== "overdue",
     sectorFilter !== "all",
     contextFilter !== "all",
+    labelFilter !== "all",
   ].filter(Boolean).length;
+
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === selectedProjectId) || null,
+    [projects, selectedProjectId],
+  );
 
   const activeSortLabel =
     SORT_OPTIONS.find((opt) => opt.value === sortBy)?.label || "Ordem";
@@ -954,7 +1244,8 @@ function WorkspaceTasksPage() {
         onTabChange={(id) => setActiveTab(id as any)}
         viewModes={[
           { id: "kanban", label: "Kanban", icon: Kanban },
-          { id: "table", label: "Lista", icon: ListTodo },
+          { id: "grouped", label: "Projetos", icon: LayoutList },
+          { id: "table", label: "Planilha", icon: ListTodo },
           { id: "calendar", label: "Calendário", icon: Calendar },
         ]}
         activeViewMode={viewMode}
@@ -990,6 +1281,40 @@ function WorkspaceTasksPage() {
         }}
         filterSlot={
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant={projectsSidebarOpen || Boolean(selectedProjectId) ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setProjectsSidebarOpen((v) => !v)}
+              aria-pressed={projectsSidebarOpen}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <FolderKanban className="size-4 text-primary" />
+              <span className="max-w-28 truncate">{activeProject ? activeProject.name : "Projetos"}</span>
+              {projects.length > 0 && !activeProject && (
+                <span className="px-2 h-4 inline-flex items-center rounded bg-muted text-muted-foreground text-3xs font-mono font-bold tabular-nums">
+                  {projects.length}
+                </span>
+              )}
+            </Button>
+
+            <Button
+              type="button"
+              variant={inboxOpen ? "secondary" : "outline"}
+              size="sm"
+              onClick={() => setInboxOpen((v) => !v)}
+              aria-pressed={inboxOpen}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Inbox className="size-4 text-primary" />
+              <span>Inbox</span>
+              {inboxItems.length > 0 && (
+                <span className="px-2 h-5 min-w-5 inline-flex items-center justify-center rounded-full bg-primary text-primary-foreground text-3xs font-mono font-bold tabular-nums">
+                  {inboxItems.length}
+                </span>
+              )}
+            </Button>
+
             {currentUserId && (
               <Button
                 type="button"
@@ -1169,6 +1494,28 @@ function WorkspaceTasksPage() {
                         </Select>
                       </div>
                     </div>
+
+                    {labelsCatalog.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="text-xs font-medium text-muted-foreground">Etiqueta (Label)</span>
+                        <Select value={labelFilter} onValueChange={setLabelFilter}>
+                          <SelectTrigger
+                            aria-label="Filtrar por etiqueta"
+                            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <SelectValue placeholder="Todas" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="all" className="text-xs">Todas</SelectItem>
+                            {labelsCatalog.map((lbl) => (
+                              <SelectItem key={lbl.id} value={lbl.id} className="text-xs">
+                                {lbl.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
                   </div>
                 </PopoverContent>
               </Popover>
@@ -1277,54 +1624,364 @@ function WorkspaceTasksPage() {
         )}
       </WorkspaceCanonicalToolbar>
 
-      {/* ── 2. Área Principal de Visualização (Kanban Pipe / Lista Planilha / Calendário) ── */}
-      <div
-        className={cn(
-          "flex-1 min-h-0 flex flex-col",
-          viewMode === "kanban" && activeTab !== "archived" && "sm:overflow-hidden",
-        )}
-      >
-        {isReloading && tasks.length === 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Skeleton className="h-64 rounded-2xl" />
-            <Skeleton className="h-64 rounded-2xl" />
-            <Skeleton className="h-64 rounded-2xl" />
-            <Skeleton className="h-64 rounded-2xl" />
-          </div>
-        ) : (viewMode as string) === "calendar" && activeTab !== "archived" ? (
-          <TaskCalendarView
-            tasks={filteredTasks}
-            onSelectTask={(task) => {
-              setSelectedTask(task);
-              setDetailOpen(true);
+      {/* ── 2. Área Principal de Visualização (Sidebar Projetos + Inbox Dock + Kanban / Agrupado / Planilha / Calendário) ── */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 overflow-hidden">
+        {projectsSidebarOpen && !isCompact && (
+          <TaskProjectsSidebar
+            storeId={storeId}
+            projects={projects}
+            tasks={tasks}
+            staff={resources.staff || []}
+            selectedProjectId={selectedProjectId}
+            inboxCount={inboxItems.length}
+            inboxOpen={inboxOpen}
+            onSelectProject={(pid) => {
+              setProjectsHomeOpen(false);
+              setSelectedProjectId(pid);
+              setProjectSubTab("tasks");
+              syncUrlSearch({ projectId: pid });
             }}
-            onAddTaskOnDate={(dateStr) => openNewTask({ dueDate: dateStr })}
+            onOpenProjectsHome={() => {
+              setSelectedProjectId(null);
+              setProjectsHomeOpen(true);
+              syncUrlSearch({ projectId: null });
+            }}
+            projectsHomeOpen={projectsHomeOpen}
+            onSelectMyDay={() => {
+              setProjectsHomeOpen(false);
+              setSelectedProjectId(null);
+              setActiveTab("my-day");
+              syncUrlSearch({ projectId: null, tab: "my-day" });
+            }}
+            onToggleInbox={() => setInboxOpen((v) => !v)}
+            onProjectsChanged={setProjects}
+            onCollapse={() => setProjectsSidebarOpen(false)}
+            editingProject={editingProject}
+            onClearEditingProject={() => setEditingProject(null)}
           />
-        ) : viewMode === "kanban" && activeTab !== "archived" ? (
-          filteredTasks.length === 0 && (searchQuery.trim().length > 0 || totalFacetFiltersCount > 0) ? (
-            <EmptyState
-              title="Nenhuma tarefa encontrada"
-              description="Ajuste a busca ou os filtros aplicados para visualizar tarefas no quadro."
-              actionLabel="Limpar filtros"
-              onAction={clearAllFilters}
-            />
-          ) : (
-            <TaskKanbanBoard
+        )}
+
+        {isCompact && (
+          <Sheet open={projectsSidebarOpen} onOpenChange={setProjectsSidebarOpen}>
+            <SheetContent side="left" className="w-80 max-w-full p-0 overflow-y-auto pt-safe-modal">
+              <SheetHeader className="sr-only">
+                <SheetTitle>Projetos do Workspace</SheetTitle>
+              </SheetHeader>
+              <TaskProjectsSidebar
+                storeId={storeId}
+                projects={projects}
+                tasks={tasks}
+                staff={resources.staff || []}
+                selectedProjectId={selectedProjectId}
+                inboxCount={inboxItems.length}
+                inboxOpen={inboxOpen}
+                onSelectProject={(pid) => {
+                  setProjectsHomeOpen(false);
+                  setSelectedProjectId(pid);
+                  setProjectSubTab("tasks");
+                  syncUrlSearch({ projectId: pid });
+                  setProjectsSidebarOpen(false);
+                }}
+                onOpenProjectsHome={() => {
+                  setSelectedProjectId(null);
+                  setProjectsHomeOpen(true);
+                  syncUrlSearch({ projectId: null });
+                  setProjectsSidebarOpen(false);
+                }}
+                projectsHomeOpen={projectsHomeOpen}
+                onSelectMyDay={() => {
+                  setProjectsHomeOpen(false);
+                  setSelectedProjectId(null);
+                  setActiveTab("my-day");
+                  syncUrlSearch({ projectId: null, tab: "my-day" });
+                  setProjectsSidebarOpen(false);
+                }}
+                onToggleInbox={() => {
+                  setInboxOpen((v) => !v);
+                  setProjectsSidebarOpen(false);
+                }}
+                onProjectsChanged={setProjects}
+                onCollapse={() => setProjectsSidebarOpen(false)}
+                editingProject={editingProject}
+                onClearEditingProject={() => setEditingProject(null)}
+              />
+            </SheetContent>
+          </Sheet>
+        )}
+
+        {inboxOpen && !isCompact && (
+          <TaskInboxDock
+            storeId={storeId}
+            items={inboxItems}
+            loading={isReloading}
+            activeProjectId={selectedProjectId}
+            onRefresh={() => void reloadTasks()}
+            onConvertItem={(item) => handleConvertInboxItem(item)}
+            onDismissItem={handleDismissInboxItem}
+            onQuickCaptureCreated={() => void reloadTasks()}
+            onClose={() => setInboxOpen(false)}
+          />
+        )}
+
+        {isCompact && (
+          <Sheet open={inboxOpen} onOpenChange={setInboxOpen}>
+            <SheetContent
+              side="bottom"
+              className="max-h-dvh p-0 overflow-y-auto pt-safe-modal pb-safe"
+            >
+              <SheetHeader className="sr-only">
+                <SheetTitle>Inbox de Demandas</SheetTitle>
+              </SheetHeader>
+              <TaskInboxDock
+                storeId={storeId}
+                items={inboxItems}
+                loading={isReloading}
+                activeProjectId={selectedProjectId}
+                onRefresh={() => void reloadTasks()}
+                onConvertItem={async (item) => {
+                  await handleConvertInboxItem(item);
+                  setInboxOpen(false);
+                }}
+                onDismissItem={handleDismissInboxItem}
+                onQuickCaptureCreated={() => void reloadTasks()}
+                onClose={() => setInboxOpen(false)}
+              />
+            </SheetContent>
+          </Sheet>
+        )}
+
+        <div
+          className={cn(
+            "flex-1 min-w-0 min-h-0 flex flex-col gap-3",
+            viewMode === "kanban" && activeTab !== "archived" && "sm:overflow-hidden",
+            viewMode !== "kanban" && "overflow-y-auto scrollbar-waesy",
+          )}
+        >
+          {activeProject && (
+            <TaskProjectHeader
+              project={activeProject}
               tasks={filteredTasks}
               stages={stages}
-              defaultQuickPriority={activeTab === "urgent" ? "urgent" : "medium"}
-              onToggleStatus={handleToggleStatus}
-              onToggleMyDay={handleToggleMyDay}
+              staff={resources.staff || []}
+              activeSubTab={projectSubTab}
+              inboxCount={inboxItems.length}
+              onSubTabChange={(sub) => {
+                setProjectSubTab(sub);
+                if (sub === "timeline") setViewMode("calendar");
+                else if (sub === "tasks" && viewMode === "calendar") setViewMode("kanban");
+              }}
+              onOpenInbox={() => setInboxOpen(true)}
+              onEditProject={(proj) => {
+                setProjectsSidebarOpen(true);
+                setEditingProject(proj);
+              }}
+              onNewTaskClick={() => openNewTask()}
+            />
+          )}
+
+          {projectsHomeOpen ? (
+            <div className="space-y-4 overflow-y-auto pb-8">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-foreground">Projetos do Workspace</h2>
+                  <p className="text-xs text-muted-foreground">
+                    {projects.length} projeto(s) ativo(s)
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setProjectsHomeOpen(false)}
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs"
+                  >
+                    Voltar ao Quadro
+                  </Button>
+                </div>
+              </div>
+
+              {projects.length === 0 ? (
+                <EmptyState
+                  title="Nenhum projeto criado"
+                  description="Abra a barra lateral de Projetos para criar o primeiro projeto multi-etapas."
+                  actionLabel="Abrir Projetos"
+                  onAction={() => setProjectsSidebarOpen(true)}
+                />
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {projects.map((proj) => {
+                    const projTasks = tasks.filter(
+                      (t) =>
+                        t.status !== "archived" &&
+                        (t.project_id || (t.custom_fields as any)?.project_id) === proj.id,
+                    );
+                    const done = projTasks.filter((t) => t.status === "done").length;
+                    const overdue = projTasks.filter(
+                      (t) =>
+                        t.status !== "done" &&
+                        t.due_date &&
+                        new Date(t.due_date).getTime() < Date.now(),
+                    ).length;
+                    const pct = projTasks.length > 0 ? Math.round((done / projTasks.length) * 100) : 0;
+                    const preset = CARD_COLOR_PRESETS[proj.color_token] || CARD_COLOR_PRESETS.primary;
+                    const projMembers = (proj.member_ids || [])
+                      .map((id) => (resources.staff || []).find((s) => s.id === id))
+                      .filter(Boolean);
+
+                    return (
+                      <div
+                        key={proj.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => {
+                          setProjectsHomeOpen(false);
+                          setSelectedProjectId(proj.id);
+                          setProjectSubTab("tasks");
+                          syncUrlSearch({ projectId: proj.id });
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setProjectsHomeOpen(false);
+                            setSelectedProjectId(proj.id);
+                            setProjectSubTab("tasks");
+                            syncUrlSearch({ projectId: proj.id });
+                          }
+                        }}
+                        className="rounded-2xl border border-border/60 bg-card hover:border-primary/40 transition-colors overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {proj.cover_image_url ? (
+                          <div className="w-full h-24 bg-muted overflow-hidden border-b border-border/40">
+                            <img
+                              src={proj.cover_image_url}
+                              alt={proj.name}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                        ) : (
+                          <div className={cn("h-2 w-full", preset.headerBarClass)} />
+                        )}
+                        <div className="p-4 space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="text-sm font-bold text-foreground truncate">{proj.name}</h3>
+                              {proj.description && (
+                                <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
+                                  {proj.description}
+                                </p>
+                              )}
+                            </div>
+                            {overdue > 0 && (
+                              <span className="px-2 py-1 rounded-md bg-destructive/15 text-destructive text-3xs font-mono font-semibold shrink-0">
+                                {overdue} atrasada(s)
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-2xs font-mono text-muted-foreground tabular-nums">
+                              <span>
+                                {done}/{projTasks.length} concluída(s)
+                              </span>
+                              <span>{pct}%</span>
+                            </div>
+                            <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
+                              <div
+                                className={cn("h-full rounded-full", pct === 100 ? "bg-success" : "bg-primary")}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/40 text-2xs text-muted-foreground">
+                            <span>
+                              {proj.due_date
+                                ? `Prazo ${new Date(proj.due_date).toLocaleDateString("pt-BR")}`
+                                : "Sem prazo definido"}
+                            </span>
+                            <span>{projMembers.length} membro(s)</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : isReloading && tasks.length === 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <Skeleton className="h-64 rounded-2xl" />
+              <Skeleton className="h-64 rounded-2xl" />
+              <Skeleton className="h-64 rounded-2xl" />
+              <Skeleton className="h-64 rounded-2xl" />
+            </div>
+          ) : (viewMode as string) === "calendar" && activeTab !== "archived" ? (
+            <TaskCalendarView
+              tasks={filteredTasks}
               onSelectTask={(task) => {
                 setSelectedTask(task);
                 setDetailOpen(true);
               }}
-              onMoveTaskPhase={handleMoveTaskPhase}
-              onNewTaskClick={(stageKey) => openNewTask({ stageKey })}
+              onAddTaskOnDate={(dateStr) => openNewTask({ dueDate: dateStr })}
+              onDropInboxItemOnDate={(payload, dueIso) =>
+                handleDropInboxPayload(payload, { dueDate: dueIso })
+              }
+              onRescheduleTask={(taskId, dueIso) => void handleRescheduleCalendarTask(taskId, dueIso)}
+            />
+          ) : (viewMode as string) === "grouped" && activeTab !== "archived" ? (
+            <TaskGroupedListView
+              tasks={filteredTasks}
+              stages={stages}
+              labelsCatalog={labelsCatalog}
+              onToggleStatus={handleToggleStatus}
+              onToggleMyDay={handleToggleMyDay}
+              onSelectTask={(t) => {
+                setSelectedTask(t);
+                setDetailOpen(true);
+                syncUrlSearch({ taskId: t.id });
+              }}
+              onAddTaskInStage={(stageKey) => openNewTask({ stageKey })}
               onQuickAddTask={handleQuickAdd}
             />
-          )
-        ) : (
+          ) : viewMode === "kanban" && activeTab !== "archived" ? (
+            filteredTasks.length === 0 && (searchQuery.trim().length > 0 || totalFacetFiltersCount > 0) ? (
+              <EmptyState
+                title="Nenhuma tarefa encontrada"
+                description="Ajuste a busca ou os filtros aplicados para visualizar tarefas no quadro."
+                actionLabel="Limpar filtros"
+                onAction={clearAllFilters}
+              />
+            ) : (
+              <TaskKanbanBoard
+                tasks={filteredTasks.map((t) =>
+                  boardPresenceByTaskId[t.id]
+                    ? { ...t, active_editor: boardPresenceByTaskId[t.id] }
+                    : t,
+                )}
+                stages={stages}
+                labelsCatalog={labelsCatalog}
+                projectsCatalog={projects}
+                showProjectBadges={!selectedProjectId}
+                defaultQuickPriority={activeTab === "urgent" ? "urgent" : "medium"}
+                onToggleStatus={handleToggleStatus}
+                onToggleMyDay={handleToggleMyDay}
+                onSelectTask={(task) => {
+                  setSelectedTask(task);
+                  setDetailOpen(true);
+                }}
+                onMoveTaskPhase={handleMoveTaskPhase}
+                onReorderTaskInStage={(stageKey, orderedIds) =>
+                  void handleReorderTaskInStage(stageKey, orderedIds)
+                }
+                onDropInboxItem={(payload, targetStageKey) =>
+                  handleDropInboxPayload(payload, { targetStageKey })
+                }
+                onNewTaskClick={(stageKey) => openNewTask({ stageKey })}
+                onQuickAddTask={handleQuickAdd}
+              />
+            )
+          ) : (
           <div className="flex flex-col gap-3 flex-1 min-h-0">
             {selectedTaskIds.size > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-primary/30 bg-primary/5">
@@ -1491,6 +2148,7 @@ function WorkspaceTasksPage() {
             />
           </div>
         )}
+        </div>
       </div>
 
       {/* ── 3. Painel de Métricas Sob Demanda (Lead Time, Atrasos & Produtividade por Membro) ── */}
@@ -1500,6 +2158,8 @@ function WorkspaceTasksPage() {
         title="Métricas de Tarefas"
         description="Lead time, cumprimento de prazos e produtividade por membro."
         metrics={dashboardMetrics}
+        contextualModule="tarefas"
+        projectId={selectedProjectId}
       >
         {analytics.byMember.length > 0 && (
           <div className="space-y-3 pt-2">
@@ -1562,8 +2222,12 @@ function WorkspaceTasksPage() {
         defaultMyDay={activeTab === "my-day"}
         initialDueDate={newTaskInitialDueDate}
         initialStageKey={newTaskInitialStageKey}
+        initialProjectId={selectedProjectId}
         stages={stages}
         resources={resources}
+        projectsCatalog={projects}
+        labelsCatalog={labelsCatalog}
+        onLabelsCatalogUpdated={setLabelsCatalog}
         onTaskCreated={reloadTasks}
       />
 
@@ -1573,9 +2237,13 @@ function WorkspaceTasksPage() {
         open={detailOpen}
         onOpenChange={setDetailOpen}
         storeId={storeId}
+        currentUserId={currentUserId}
         stages={stages}
         allTasks={tasks}
         resources={resources}
+        projectsCatalog={projects}
+        labelsCatalog={labelsCatalog}
+        onLabelsCatalogUpdated={setLabelsCatalog}
         canPermanentDelete={canPermanentDelete}
         onTaskUpdated={reloadTasks}
       />

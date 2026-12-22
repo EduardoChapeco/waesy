@@ -41,17 +41,13 @@ export function ServiceBomCard({
 
   const { data: storeSupplies = [], isLoading: isLoadingSupplies } = useQuery({
     queryKey: ["store-supplies-active"],
-    queryFn: () => listSupplies({}),
+    queryFn: () => listSupplies({ data: {} }),
   });
 
   const { data: storeRecipes = [], isLoading: isLoadingRecipes } = useQuery({
     queryKey: ["store-recipes-sub"],
-    queryFn: () => listRecipes({ data: { type: "sub_recipe" } } as any),
+    queryFn: () => listRecipes({ data: { type: "sub_recipe" } }),
   });
-
-  if (isLoadingSupplies || isLoadingRecipes) {
-    return <Skeleton className="h-48 w-full rounded-lg" />;
-  }
 
   const totalCostCents = useMemo(
     () => items.reduce((acc, item) => acc + Math.round(item.quantity * item.unitCostCents), 0),
@@ -75,6 +71,10 @@ export function ServiceBomCard({
     }
     return minExecutions === Infinity ? null : minExecutions;
   }, [items, storeSupplies]);
+
+  if (isLoadingSupplies || isLoadingRecipes) {
+    return <Skeleton className="h-48 w-full rounded-lg" />;
+  }
 
   const handleAdd = () => {
     if (!selectedCatalogKey) {

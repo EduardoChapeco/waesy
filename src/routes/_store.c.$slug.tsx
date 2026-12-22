@@ -9,8 +9,8 @@ import {
   type CommunityFeedResponse,
 } from "@/services/community.functions";
 import { getUserSession, getProfile } from "@/services/auth.functions";
-import { CommunityFeedHeader } from "@/components/community/ThreadsCommunityHeader";
-import { CommunityFeedView } from "@/components/community/ThreadsCommunityFeed";
+import { CommunityFeedHeader } from "@/components/community/CommunityHeader";
+import { CommunityFeedView } from "@/components/community/CommunityFeed";
 import { CommunityPostComposer } from "@/components/community/CommunityPostComposer";
 import { CommunitySettingsModal } from "@/components/community/CommunitySettingsModal";
 import { CreateCommunityModal } from "@/components/community/CreateCommunityModal";

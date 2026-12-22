@@ -507,8 +507,8 @@ function CustomerAfterSalesPage() {
 
       {/* ── 4. Modal Comercial: Nova Solicitação (EARS-02 / EARS-03) ── */}
       <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
-        <DialogContent className="sm:max-w-lg rounded-xl p-0 overflow-hidden border border-border/80 shadow-overlay">
-          <DialogHeader className="p-5 pb-4 bg-muted/20 border-b border-border/40">
+        <DialogContent className="sm:max-w-lg max-h-overlay-max flex flex-col gap-0 rounded-xl p-0 overflow-hidden border border-border/80 shadow-overlay">
+          <DialogHeader className="p-5 pr-16 pb-4 mb-0 shrink-0 bg-muted/20 border-b border-border/40">
             <DialogTitle className="text-base sm:text-lg font-bold text-foreground flex items-center gap-2">
               <RefreshCw className="size-5 text-primary" />
               Solicitar Troca, Devolução ou Garantia
@@ -518,7 +518,7 @@ function CustomerAfterSalesPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleSubmitRequest} className="p-5 sm:p-6 space-y-4">
+          <form onSubmit={handleSubmitRequest} className="flex-1 min-h-0 overflow-y-auto scrollbar-waesy p-5 sm:p-6 space-y-4">
             {/* 1. Seleção do Pedido Elegível */}
             <div className="space-y-2">
               <label className="text-xs font-semibold text-foreground">

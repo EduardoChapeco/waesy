@@ -1,8 +1,13 @@
 import React, { useState } from "react";
-import { Plus, ArrowRight, ArrowLeft, ShieldCheck, X, Check } from "lucide-react";
+import { Plus, ArrowRight, ArrowLeft, ArrowUp, ArrowDown, ShieldCheck, X, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { TaskPriority, WorkspaceTask } from "./task-types";
+import type {
+  TaskPriority,
+  WorkspaceProject,
+  WorkspaceTask,
+  WorkspaceTaskLabel,
+} from "./task-types";
 import { TaskItemCard } from "./task-item-card";
 import type { KanbanStageDTO } from "@/services/kanban-config.functions";
 import {
@@ -13,11 +18,20 @@ import {
 interface TaskKanbanProps {
   tasks: WorkspaceTask[];
   stages?: KanbanStageDTO[];
+  labelsCatalog?: WorkspaceTaskLabel[];
+  projectsCatalog?: WorkspaceProject[];
+  showProjectBadges?: boolean;
   defaultQuickPriority?: TaskPriority;
   onToggleStatus: (task: WorkspaceTask) => void;
   onToggleMyDay: (task: WorkspaceTask) => void;
   onSelectTask: (task: WorkspaceTask) => void;
-  onMoveTaskPhase: (task: WorkspaceTask, targetStageKey: string) => void;
+  onMoveTaskPhase: (
+    task: WorkspaceTask,
+    targetStageKey: string,
+    orderedTaskIdsAfterMove?: string[],
+  ) => void;
+  onReorderTaskInStage?: (stageKey: string, orderedTaskIds: string[]) => void;
+  onDropInboxItem?: (payload: string, targetStageKey: string) => void;
   onNewTaskClick: (stageKey?: string) => void;
   onQuickAddTask?: (params: { title: string; priority?: TaskPriority; stageKey?: string }) => Promise<void>;
 }
@@ -32,11 +46,16 @@ const DEFAULT_STAGES: KanbanStageDTO[] = [
 export function TaskKanbanBoard({
   tasks,
   stages,
+  labelsCatalog = [],
+  projectsCatalog = [],
+  showProjectBadges = false,
   defaultQuickPriority = "medium",
   onToggleStatus,
   onToggleMyDay,
   onSelectTask,
   onMoveTaskPhase,
+  onReorderTaskInStage,
+  onDropInboxItem,
   onNewTaskClick,
   onQuickAddTask,
 }: TaskKanbanProps) {
@@ -109,9 +128,50 @@ export function TaskKanbanBoard({
   const handleDropItem = (itemId: string, targetColumnId: string) => {
     const found = tasks.find((t) => t.id === itemId);
     if (!found) return;
-    const currentKey = found.kanban_column_id || found.status;
+    const candidate = found.kanban_column_id || found.status || fallbackStageKey;
+    const currentKey = knownStageKeys.has(candidate)
+      ? candidate
+      : knownStageKeys.has(found.status)
+        ? found.status
+        : fallbackStageKey;
     if (currentKey === targetColumnId) return;
     onMoveTaskPhase(found, targetColumnId);
+  };
+
+  const handleDropItemAtIndex = (
+    itemId: string,
+    targetColumnId: string,
+    targetIndex: number,
+  ) => {
+    const found = tasks.find((t) => t.id === itemId);
+    if (!found) return;
+    const candidate = found.kanban_column_id || found.status || fallbackStageKey;
+    const currentKey = knownStageKeys.has(candidate)
+      ? candidate
+      : knownStageKeys.has(found.status)
+        ? found.status
+        : fallbackStageKey;
+    const targetIds = (tasksByStage.get(targetColumnId) || []).map((t) => t.id);
+
+    if (currentKey === targetColumnId) {
+      if (!onReorderTaskInStage) return;
+      const currentIndex = targetIds.indexOf(itemId);
+      if (currentIndex === -1) return;
+      const nextIds = targetIds.filter((id) => id !== itemId);
+      const clamped = Math.max(
+        0,
+        Math.min(nextIds.length, targetIndex > currentIndex ? targetIndex - 1 : targetIndex),
+      );
+      if (clamped === currentIndex) return;
+      nextIds.splice(clamped, 0, itemId);
+      onReorderTaskInStage(targetColumnId, nextIds);
+      return;
+    }
+
+    const nextIds = targetIds.filter((id) => id !== itemId);
+    const clamped = Math.max(0, Math.min(nextIds.length, targetIndex));
+    nextIds.splice(clamped, 0, itemId);
+    onMoveTaskPhase(found, targetColumnId, onReorderTaskInStage ? nextIds : undefined);
   };
 
   const kanbanColumns: KanbanColumnDefinition<WorkspaceTask>[] = normalizedStages.map((col, colIdx) => {
@@ -163,19 +223,58 @@ export function TaskKanbanBoard({
           </Button>
         </div>
       ),
-      renderItem: (task: WorkspaceTask) => (
+      renderItem: (task: WorkspaceTask, itemIdx: number) => (
         <div className="relative group/card">
           <TaskItemCard
             task={task}
             stageSlaMinutes={col.sla_minutes}
+            labelsCatalog={labelsCatalog}
+            projectsCatalog={projectsCatalog}
+            showProjectBadge={showProjectBadges}
             draggableCard
             onToggleStatus={onToggleStatus}
             onToggleMyDay={onToggleMyDay}
             onClick={onSelectTask}
           />
 
-          {/* Ações Rápidas de Mover Fase (Teclado / Hover / Touch) */}
+          {/* Ações Rápidas de Reordenação & Mover Fase (Teclado / Hover / Touch) */}
           <div className="mt-2 flex sm:hidden sm:group-hover/card:flex sm:group-focus-within/card:flex sm:absolute sm:right-2 sm:bottom-2 sm:mt-0 items-center justify-end gap-1 bg-card rounded-xl p-1 border border-border/80">
+            {onReorderTaskInStage && itemIdx > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const ids = colItems.map((t) => t.id);
+                  const [moved] = ids.splice(itemIdx, 1);
+                  ids.splice(itemIdx - 1, 0, moved);
+                  onReorderTaskInStage(col.stage_key, ids);
+                }}
+                title="Mover para cima na coluna"
+                aria-label="Mover para cima na coluna"
+                className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 flex items-center justify-center text-muted-foreground hover:text-foreground rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowUp className="size-3" />
+              </button>
+            )}
+
+            {onReorderTaskInStage && itemIdx < colItems.length - 1 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const ids = colItems.map((t) => t.id);
+                  const [moved] = ids.splice(itemIdx, 1);
+                  ids.splice(itemIdx + 1, 0, moved);
+                  onReorderTaskInStage(col.stage_key, ids);
+                }}
+                title="Mover para baixo na coluna"
+                aria-label="Mover para baixo na coluna"
+                className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-0 sm:min-w-0 flex items-center justify-center text-muted-foreground hover:text-foreground rounded cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <ArrowDown className="size-3" />
+              </button>
+            )}
+
             {colIdx > 0 && (
               <button
                 type="button"
@@ -290,6 +389,8 @@ export function TaskKanbanBoard({
     <FullViewportKanban
       columns={kanbanColumns}
       onDropItem={handleDropItem}
+      onDropItemAtIndex={handleDropItemAtIndex}
+      onDropExternalItem={onDropInboxItem}
       fitViewport
     />
   );

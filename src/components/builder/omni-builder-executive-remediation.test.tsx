@@ -386,7 +386,7 @@ describe("Omni Builder Executive Remediation & Architectural Verification Suite"
         "src/components/admin/builder/BuilderCodeExplorerModal.tsx",
         "src/components/admin/builder/OmniAppMarketModal.tsx",
         "src/components/admin/builder/PhotoStudioModal.tsx",
-        "src/components/admin/builder/BuilderWixStudioPanels.tsx",
+        "src/components/admin/builder/BuilderWaesyStudioPanels.tsx",
       ];
       for (const rel of modalFiles) {
         const src = fs.readFileSync(path.resolve(root, rel), "utf8");

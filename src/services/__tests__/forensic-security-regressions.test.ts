@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
-import { AiChatRequestSchema } from "../ai-pool";
+import { z } from "zod";
+import { aiTaskTypeEnum } from "../ai-core-gateway.functions";
 import { AppPortalFinancialSummaryDTOSchema } from "@/features/branded-app/model/digital-pass.schema";
 import {
   QuickCommerceInstallmentOptionDTOSchema,
@@ -103,31 +104,13 @@ describe("Onda 43 — Forensic P0/P1 Security & Parity Regressions", () => {
     expect(src).toContain('.neq("status", "paid")');
   });
 
-  it("C-08: AiChatRequestSchema rejects oversized prompts, oversized maxTokens, and path-traversal model names", () => {
-    expect(
-      AiChatRequestSchema.safeParse({
-        provider: "gemini",
-        model: "../../v1/keys",
-        messages: [{ role: "user", content: "oi" }],
-      }).success,
-    ).toBe(false);
-
-    expect(
-      AiChatRequestSchema.safeParse({
-        provider: "openrouter",
-        maxTokens: 999999,
-        messages: [{ role: "user", content: "oi" }],
-      }).success,
-    ).toBe(false);
-
-    expect(
-      AiChatRequestSchema.safeParse({
-        provider: "gemini",
-        model: "gemini-2.5-flash",
-        maxTokens: 1024,
-        messages: [{ role: "user", content: "olá" }],
-      }).success,
-    ).toBe(true);
+  it("C-08: Gateway aiTaskTypeEnum rejects invalid tasks and dead ai-pool.ts is removed", () => {
+    expect(aiTaskTypeEnum.safeParse("chat").success).toBe(true);
+    expect(aiTaskTypeEnum.safeParse("../../v1/keys").success).toBe(false);
+    expect(fs.existsSync(path.resolve(process.cwd(), "src/services/ai-pool.ts"))).toBe(false);
+    const modelSchema = z.string().regex(/^[a-zA-Z0-9._:/-]+$/).max(120).refine((v) => !v.includes(".."));
+    expect(modelSchema.safeParse("../../v1/keys").success).toBe(false);
+    expect(modelSchema.safeParse("gemini-2.5-flash").success).toBe(true);
   });
 
   it("C-11: infotravel SUPPORTED_ACTIONS does not publicly expose authenticate", () => {

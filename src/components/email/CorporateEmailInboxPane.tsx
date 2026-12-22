@@ -69,16 +69,24 @@ import {
   updateCorporateEmailThreadState,
   uploadCorporateEmailAttachment,
 } from "@/services/corporate-email.functions";
+import { createTaskFromEmailThread } from "@/services/task-projects-and-inbox.functions";
+import { CheckSquare } from "lucide-react";
 
 interface CorporateEmailInboxPaneProps {
   storeId?: string;
   initialThreadId?: string;
+  initialCompose?: boolean;
+  initialComposeSubject?: string;
+  initialComposeBody?: string;
   onCountsChange?: (counts: any) => void;
 }
 
 export function CorporateEmailInboxPane({
   storeId,
   initialThreadId,
+  initialCompose,
+  initialComposeSubject,
+  initialComposeBody,
   onCountsChange,
 }: CorporateEmailInboxPaneProps) {
   const [folder, setFolder] = useState<EmailFolder | "all">("inbox");
@@ -92,6 +100,7 @@ export function CorporateEmailInboxPane({
   const [onlyWithPnr, setOnlyWithPnr] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [creatingLead, setCreatingLead] = useState(false);
+  const [creatingTask, setCreatingTask] = useState(false);
   const [selectedMailbox, setSelectedMailbox] = useState<string>("");
   const [search, setSearch] = useState("");
 
@@ -225,6 +234,15 @@ export function CorporateEmailInboxPane({
       void loadThreadDetail(initialThreadId);
     }
   }, [initialThreadId, loadThreadDetail]);
+
+  const appliedInitialComposeRef = React.useRef(false);
+  useEffect(() => {
+    if (!initialCompose || appliedInitialComposeRef.current) return;
+    appliedInitialComposeRef.current = true;
+    if (initialComposeSubject) setComposeSubject(initialComposeSubject);
+    if (initialComposeBody) setComposeBody(initialComposeBody);
+    setComposeOpen(true);
+  }, [initialCompose, initialComposeSubject, initialComposeBody]);
 
   const handleBatchAiTriage = async () => {
     setTriagingBatch(true);
@@ -1129,6 +1147,65 @@ export function CorporateEmailInboxPane({
                     <span>Criar Lead</span>
                   </Button>
                 )}
+
+                {storeId &&
+                  (!activeThread.task_id ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={creatingTask}
+                      onClick={async () => {
+                        setCreatingTask(true);
+                        try {
+                          const res = await createTaskFromEmailThread({
+                            data: { store_id: storeId, email_thread_id: activeThread.id },
+                          });
+                          toast.success(
+                            res.alreadyExisted
+                              ? `Tarefa ${res.task?.task_code || ""} já vinculada a este e-mail.`
+                              : `Tarefa ${res.task?.task_code || ""} criada no Pipe de Tarefas!`,
+                          );
+                          await Promise.all([loadThreadDetail(activeThread.id), loadThreads()]);
+                        } catch (err: any) {
+                          toast.error(err?.message || "Erro ao criar tarefa a partir do e-mail.");
+                        } finally {
+                          setCreatingTask(false);
+                        }
+                      }}
+                      className="h-11 min-h-11 gap-1 text-xs"
+                    >
+                      {creatingTask ? (
+                        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+                      ) : (
+                        <CheckSquare className="size-4 text-primary" />
+                      )}
+                      <span>Criar Tarefa</span>
+                    </Button>
+                  ) : (
+                    <Button asChild variant="outline" size="sm" className="h-11 min-h-11 gap-1 text-xs">
+                      <a
+                        href={`/workspace/tarefas?taskId=${activeThread.task_id}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <CheckSquare className="size-4 text-primary" />
+                        <span>Ver Tarefa</span>
+                        <ExternalLink className="size-3" />
+                      </a>
+                    </Button>
+                  ))}
+
+                <Button asChild variant="outline" size="sm" className="h-11 min-h-11 gap-1 text-xs">
+                  <a
+                    href={`/workspace/copilot?prompt=${encodeURIComponent(
+                      `Analise o e-mail corporativo "${activeThread.subject || ""}" de ${activeThread.from_email || "remetente"} (protocolo ${activeThread.trace_hash || activeThread.id}) e sugira os próximos passos.`,
+                    )}`}
+                  >
+                    <Bot className="size-4 text-primary" />
+                    <span>Abrir no Copilot</span>
+                  </a>
+                </Button>
 
                 {!activeThread.ticket_id ? (
                   <Button

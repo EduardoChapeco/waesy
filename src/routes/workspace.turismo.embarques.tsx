@@ -42,6 +42,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sh
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { WorkspaceCanonicalToolbar } from '@/components/workspace/workspace-canonical-toolbar';
+import { FullViewportKanban } from '@/components/workspace/kanban/full-viewport-kanban';
 import { SegmentedControl } from '@/design-system/components';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -877,8 +878,8 @@ function WorkspaceBoardingPage() {
                                 }
                               }}
                               className={`text-xs font-medium px-2 py-1 rounded truncate cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                                days <= 0 ? 'bg-emerald-500/15 text-emerald-700' :
-                                days <= 2 ? 'bg-red-500/15 text-red-700' :
+                                days <= 0 ? 'bg-success/15 text-success' :
+                                days <= 2 ? 'bg-destructive/15 text-destructive' :
                                 days <= 7 ? 'bg-warning/15 text-warning-strong' :
                                 'bg-primary/10 text-primary'
                               }`}
@@ -945,69 +946,47 @@ function WorkspaceBoardingPage() {
               <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" />Carregando embarques...
             </div>
           ) : (
-            <div className="flex gap-4 pb-2 flex-1 min-h-0 items-stretch overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip">
-              {DEPARTURE_STAGES.map((col, colIdx) => {
+            <FullViewportKanban
+              fitViewport
+              columns={DEPARTURE_STAGES.map((col, colIdx) => {
                 const knownStages = new Set(DEPARTURE_STAGES.map((s) => s.id));
                 const colCards = filteredKanban.filter(
                   (c) => c.stage === col.id || (colIdx === 0 && !knownStages.has(c.stage)),
                 );
-                const isDropTarget = dragOverStage === col.id;
-                return (
-                  <div
-                    key={col.id}
-                    onDragOver={(e) => {
-                      e.preventDefault();
-                      if (dragOverStage !== col.id) setDragOverStage(col.id);
-                    }}
-                    onDragLeave={() => {
-                      if (dragOverStage === col.id) setDragOverStage(null);
-                    }}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      setDragOverStage(null);
-                      const droppedId = e.dataTransfer.getData('text/plain') || draggingCardId;
-                      setDraggingCardId(null);
-                      if (!droppedId || droppedId.startsWith('group:')) return;
-                      const cardObj = cards.find((c) => c.id === droppedId);
-                      if (cardObj && cardObj.stage !== col.id) {
-                        stageMutation.mutate({ id: droppedId, stage: col.id });
-                      }
-                    }}
-                    className={cn(
-                      'flex-none w-80 min-h-96 sm:min-h-0 sm:h-full border bg-muted/35 dark:bg-muted/25 rounded-2xl flex flex-col overflow-hidden transition-colors',
-                      isDropTarget ? 'border-primary bg-primary/5' : 'border-border/50',
-                    )}
-                  >
-                    <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between shrink-0">
-                      <div>
-                        <h3 className="text-xs font-semibold text-foreground">{col.label}</h3>
-                        <p className="text-xs text-muted-foreground">{col.desc}</p>
-                      </div>
-                      <Badge variant="outline" className="font-mono text-2xs h-5 px-2 bg-background/80 border-border/50 text-muted-foreground">{colCards.length}</Badge>
+                return {
+                  id: col.id,
+                  title: col.label,
+                  color: col.id === 'post_trip' ? 'var(--success)' : col.id === 'checkin_48h' ? 'var(--warning)' : 'var(--primary)',
+                  headerMeta: <p className="text-2xs text-muted-foreground">{col.desc}</p>,
+                  items: colCards,
+                  emptyState: (
+                    <div className="h-24 rounded-xl bg-card flex items-center justify-center text-xs text-muted-foreground">
+                      Sem viagens
                     </div>
-                    <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
-                      {colCards.length === 0 ? (
-                        <div className="h-24 rounded-xl bg-card flex items-center justify-center text-xs text-muted-foreground">
-                          Sem viagens
-                        </div>
-                      ) : (
-                        colCards.map(card => (
-                          <DepartureCard
-                            key={card.id}
-                            card={card}
-                            onOpen={() => handleOpenCard(card)}
-                            draggable={card.source_kind !== 'group_tour'}
-                            onDragStart={() => setDraggingCardId(card.id)}
-                            onDragEnd={() => { setDraggingCardId(null); setDragOverStage(null); }}
-                            onApplySuggestedStage={(stage) => stageMutation.mutate({ id: card.id, stage })}
-                          />
-                        ))
-                      )}
-                    </div>
-                  </div>
-                );
+                  ),
+                  renderItem: (card) => (
+                    <DepartureCard
+                      key={card.id}
+                      card={card}
+                      onOpen={() => handleOpenCard(card)}
+                      draggable={card.source_kind !== 'group_tour'}
+                      onDragStart={() => setDraggingCardId(card.id)}
+                      onDragEnd={() => { setDraggingCardId(null); setDragOverStage(null); }}
+                      onApplySuggestedStage={(stage) => stageMutation.mutate({ id: card.id, stage })}
+                    />
+                  ),
+                };
               })}
-            </div>
+              onDropItem={(droppedId, targetStageId) => {
+                setDraggingCardId(null);
+                setDragOverStage(null);
+                if (!droppedId || droppedId.startsWith('group:')) return;
+                const cardObj = cards.find((c) => c.id === droppedId);
+                if (cardObj && cardObj.stage !== targetStageId) {
+                  stageMutation.mutate({ id: droppedId, stage: targetStageId as DepartureStage });
+                }
+              }}
+            />
           )
         )}
 
@@ -1018,46 +997,29 @@ function WorkspaceBoardingPage() {
               <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-2" />Carregando linha do tempo diária...
             </div>
           ) : (
-            <div className="flex gap-4 pb-2 flex-1 min-h-0 items-stretch overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip">
-              {dailyKanbanColumns.map(col => (
-                <div
-                  key={col.dateKey}
-                  className="flex-none w-72 min-h-96 sm:min-h-0 sm:h-full rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden transition-colors motion-reduce:transition-none"
-                >
-                  <div className="px-4 py-3 border-b border-border/40 flex items-center justify-between shrink-0">
-                    <div className="flex items-center gap-2 min-w-0">
-                      {col.isToday && <span className="size-2 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />}
-                      <span className={`text-xs font-semibold truncate ${col.isToday ? 'text-primary' : 'text-foreground'}`}>
-                        {col.label}
-                      </span>
-                    </div>
-                    <Badge
-                      variant={col.isToday ? 'default' : 'outline'}
-                      className="font-mono text-2xs h-5 px-2"
-                    >
-                      {col.cards.length}
-                    </Badge>
+            <FullViewportKanban
+              fitViewport
+              columnWidthClass="w-72 min-w-72"
+              columns={dailyKanbanColumns.map((col) => ({
+                id: col.dateKey,
+                title: col.label,
+                color: col.isToday ? 'var(--primary)' : 'var(--muted-foreground)',
+                items: col.cards,
+                emptyState: (
+                  <div className="h-24 rounded-xl bg-card flex items-center justify-center text-xs text-muted-foreground">
+                    Nenhum embarque
                   </div>
-
-                  <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-waesy p-3 space-y-3">
-                    {col.cards.length === 0 ? (
-                      <div className="h-24 rounded-xl bg-card flex items-center justify-center text-xs text-muted-foreground">
-                        Nenhum embarque
-                      </div>
-                    ) : (
-                      col.cards.map(card => (
-                        <DepartureCard
-                          key={card.id}
-                          card={card}
-                          onOpen={() => handleOpenCard(card)}
-                          onApplySuggestedStage={(stage) => stageMutation.mutate({ id: card.id, stage })}
-                        />
-                      ))
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
+                ),
+                renderItem: (card) => (
+                  <DepartureCard
+                    key={card.id}
+                    card={card}
+                    onOpen={() => handleOpenCard(card)}
+                    onApplySuggestedStage={(stage) => stageMutation.mutate({ id: card.id, stage })}
+                  />
+                ),
+              }))}
+            />
           )
         )}
 
@@ -1193,7 +1155,7 @@ function WorkspaceBoardingPage() {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-xs text-muted-foreground/75 text-emerald-700 dark:text-emerald-400">
+              <div className="rounded-lg border border-success/30 bg-success/5 p-3 text-xs text-success">
                 <Star className="size-3 inline mr-2" />
                 Checklist automático de <strong>{destinationType === 'domestic' ? 'destino nacional' : destinationType === 'international' ? 'destino internacional' : 'cruzeiro'}</strong> será criado com {destinationType === 'domestic' ? '6' : destinationType === 'international' ? '13' : '7'} itens.
               </div>
@@ -1216,7 +1178,7 @@ function WorkspaceBoardingPage() {
         <DialogContent className="max-w-md p-0 overflow-hidden border-border bg-card rounded-lg sm:max-w-lg">
           <DialogHeader className="p-4 border-b border-border/70 bg-muted/30">
             <DialogTitle className="text-sm font-bold flex items-center gap-2">
-              <Smartphone className="size-4 text-emerald-600" />
+              <Smartphone className="size-4 text-success" />
               Cartão Digital de Embarque 9:16 (WhatsApp)
             </DialogTitle>
           </DialogHeader>
@@ -1395,8 +1357,8 @@ function DepartureCard({
         </div>
 
         <span className={`text-2xs font-mono font-bold px-2 py-1 rounded-md shrink-0 bg-muted ${
-          daysUntil <= 0 ? 'text-emerald-600 dark:text-emerald-400' :
-          daysUntil <= 2 ? 'text-red-600 dark:text-red-400' :
+          daysUntil <= 0 ? 'text-success' :
+          daysUntil <= 2 ? 'text-destructive' :
           daysUntil <= 7 ? 'text-warning-strong' :
           'text-muted-foreground'
         }`}>
@@ -1452,7 +1414,7 @@ function DepartureCard({
             <span className={cn(
               'inline-flex items-center gap-1 text-2xs font-semibold px-2 py-1 rounded-md',
               readiness.vouchersCount > 0
-                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                ? 'bg-success/10 text-success'
                 : 'bg-muted text-muted-foreground',
             )}>
               <Ticket className="size-3" />
@@ -1511,13 +1473,13 @@ function DepartureCard({
       <div className="space-y-1">
         <div className="flex items-center justify-between text-2xs text-muted-foreground">
           <span>{isGroup ? 'Ocupação' : 'Checklist'}</span>
-          <span className={pct === 100 ? 'text-emerald-600 font-semibold' : pct < 50 ? 'text-red-600 font-semibold' : 'text-warning-strong font-semibold'}>
+          <span className={pct === 100 ? 'text-success font-semibold' : pct < 50 ? 'text-destructive font-semibold' : 'text-warning-strong font-semibold'}>
             {pct}%
           </span>
         </div>
         <div className="h-1 bg-muted rounded-full overflow-hidden">
           <div
-            className={`h-full rounded-full ${pct === 100 ? 'bg-emerald-500' : pct < 50 ? 'bg-red-500' : 'bg-warning'}`}
+            className={`h-full rounded-full ${pct === 100 ? 'bg-success' : pct < 50 ? 'bg-destructive' : 'bg-warning'}`}
             style={{ width: `${pct}%` }}
           />
         </div>

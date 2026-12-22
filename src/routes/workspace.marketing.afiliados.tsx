@@ -5,6 +5,7 @@ import { adminListPayoutRequests, adminProcessPayoutRequest } from "@/services/a
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
 import { PageHeader } from "@/components/commerce/page-header";
+import { AffiliateModuleNav } from "@/components/workspace/affiliates/AffiliateModuleNav";
 import { ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -100,10 +101,12 @@ function WorkspaceAffiliatesPage() {
   return (
     <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
       <PageHeader
-        eyebrow="Marketing & Comunidade"
+        eyebrow="Marketing & Parceiros"
         title="Afiliados"
-        description="Acompanhe solicitações de repasse, aprove saques de comissão de criadores e audite comprovantes bancários."
+        description="Gerencie saques PIX, parceiros vinculados, comissões em garantia, conciliação de faturas e políticas comerciais em um único módulo."
       />
+
+      <AffiliateModuleNav />
 
       {isPayoutsError && (
         <ErrorState
@@ -115,7 +118,7 @@ function WorkspaceAffiliatesPage() {
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-card border border-border rounded-lg p-5 shadow-xs space-y-2">
+        <div className="bg-card border border-border rounded-lg p-5 space-y-2">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Saques Pendentes</span>
             <Clock className="h-4 w-4 text-warning-strong" />
@@ -128,7 +131,7 @@ function WorkspaceAffiliatesPage() {
           </div>
         </div>
 
-        <div className="bg-card border border-border rounded-lg p-5 shadow-xs space-y-2">
+        <div className="bg-card border border-border rounded-lg p-5 space-y-2">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Comissões Quitadas</span>
             <CheckCircle2 className="h-4 w-4 text-emerald-500" />
@@ -141,7 +144,7 @@ function WorkspaceAffiliatesPage() {
           </div>
         </div>
 
-        <div className="bg-card border border-border rounded-lg p-5 shadow-xs space-y-2">
+        <div className="bg-card border border-border rounded-lg p-5 space-y-2">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium">Total de Solicitações</span>
             <Coins className="h-4 w-4 text-primary" />
@@ -156,7 +159,7 @@ function WorkspaceAffiliatesPage() {
       </div>
 
       {/* Tabela de Saques e Filtros */}
-      <div className="bg-card border border-border rounded-lg p-6 shadow-xs space-y-4">
+      <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-2">
             <div className="relative w-full sm:w-72">
@@ -358,7 +361,7 @@ function WorkspaceAffiliatesPage() {
                   value={receiptUrl}
                   onChange={(url) => setReceiptUrl(url)}
                   onRemove={() => setReceiptUrl("")}
-                  bucket="classifieds"
+                  bucket="receipts"
                   aspectPreset="banner"
                   helperText="Enviar comprovante de transferência bancária"
                 />

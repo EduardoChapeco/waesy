@@ -103,11 +103,16 @@ function WorkspaceSuppliersPage() {
  queryFn: () => listTravelSuppliers({ data: { store_id: storeId, kind: selectedKind } }),
  });
 
- const { data: agencyDefaultPolicy } = useQuery({
+ const {
+   data: agencyDefaultPolicy,
+   isLoading: isDefaultPolicyLoading,
+   isPending: isDefaultPolicyPending,
+ } = useQuery({
    queryKey: ['travel-agency-default-channel-markups', storeId],
    queryFn: () => getAgencyDefaultChannelMarkupsFn({ data: storeId ? { store_id: storeId } : undefined }),
    enabled: Boolean(storeId),
  });
+ const isPolicyLoading = Boolean(storeId) && (isDefaultPolicyLoading || isDefaultPolicyPending);
 
  const { data: commercialPolicy } = useQuery({
    queryKey: ['travel-commercial-policy', storeId],
@@ -375,27 +380,29 @@ function WorkspaceSuppliersPage() {
               <span className="text-muted-foreground tabular-nums">
                 App Oficial{' '}
                 <strong className="text-foreground">
-                  {agencyDefaultPolicy?.app_markup_percent ?? 0}%
+                  {isPolicyLoading ? '—' : `${agencyDefaultPolicy?.app_markup_percent ?? 0}%`}
                 </strong>
               </span>
               <span className="text-muted-foreground tabular-nums">
                 Agência{' '}
                 <strong className="text-foreground">
-                  {agencyDefaultPolicy?.agency_markup_percent ?? 0}%
+                  {isPolicyLoading ? '—' : `${agencyDefaultPolicy?.agency_markup_percent ?? 0}%`}
                 </strong>
               </span>
               <span className="text-muted-foreground tabular-nums">
                 Corporativo{' '}
                 <strong className="text-foreground">
-                  {agencyDefaultPolicy?.corporate_markup_percent ?? 0}%
+                  {isPolicyLoading ? '—' : `${agencyDefaultPolicy?.corporate_markup_percent ?? 0}%`}
                 </strong>
               </span>
               <Badge variant="outline" className="text-2xs">
-                {agencyDefaultPolicy?.fare_pricing_mode === 'gross'
-                  ? 'Comissão Inclusa (Gross)'
-                  : agencyDefaultPolicy?.fare_pricing_mode === 'gross_plus_over'
-                    ? `Gross + Over ${agencyDefaultPolicy?.over_markup_percent ?? 0}%`
-                    : 'Sobre Tarifa Net'}
+                {isPolicyLoading
+                  ? 'Carregando...'
+                  : agencyDefaultPolicy?.fare_pricing_mode === 'gross'
+                    ? 'Comissão Inclusa (Gross)'
+                    : agencyDefaultPolicy?.fare_pricing_mode === 'gross_plus_over'
+                      ? `Gross + Over ${agencyDefaultPolicy?.over_markup_percent ?? 0}%`
+                      : 'Sobre Tarifa Net'}
               </Badge>
               {commercialPolicy && (
                 <span className="text-muted-foreground tabular-nums">
@@ -462,9 +469,12 @@ function WorkspaceSuppliersPage() {
                   </TableHeader>
                   <TableBody>
                     {filtered.map((s) => {
-                      const effApp = s.app_markup_percent ?? agencyDefaultPolicy?.app_markup_percent ?? 0;
-                      const effAgency = s.agency_markup_percent ?? agencyDefaultPolicy?.agency_markup_percent ?? 0;
-                      const effCorp = s.corporate_markup_percent ?? agencyDefaultPolicy?.corporate_markup_percent ?? 0;
+                      const appVal = s.app_markup_percent ?? agencyDefaultPolicy?.app_markup_percent;
+                      const agencyVal = s.agency_markup_percent ?? agencyDefaultPolicy?.agency_markup_percent;
+                      const corpVal = s.corporate_markup_percent ?? agencyDefaultPolicy?.corporate_markup_percent;
+                      const effApp = appVal ?? (isPolicyLoading ? null : 0);
+                      const effAgency = agencyVal ?? (isPolicyLoading ? null : 0);
+                      const effCorp = corpVal ?? (isPolicyLoading ? null : 0);
                       const isGross = (s.fare_pricing_mode || agencyDefaultPolicy?.fare_pricing_mode) === 'gross';
                       return (
                         <TableRow key={s.id} className="hover:bg-muted/30 transition-colors">
@@ -524,7 +534,9 @@ function WorkspaceSuppliersPage() {
                             </div>
                           </TableCell>
                           <TableCell className="align-middle font-mono tabular-nums text-xs text-foreground">
-                            {isGross ? 'Incluso' : `${effApp}% / ${effAgency}% / ${effCorp}%`}
+                            {isGross
+                              ? 'Incluso'
+                              : `${effApp === null ? '—' : `${effApp}%`} / ${effAgency === null ? '—' : `${effAgency}%`} / ${effCorp === null ? '—' : `${effCorp}%`}`}
                           </TableCell>
                           <TableCell className="align-middle text-xs text-muted-foreground font-mono">
                             {s.phone || s.email || '—'}
@@ -552,9 +564,12 @@ function WorkspaceSuppliersPage() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filtered.map((s) => {
-                const effApp = s.app_markup_percent ?? agencyDefaultPolicy?.app_markup_percent ?? 0;
-                const effAgency = s.agency_markup_percent ?? agencyDefaultPolicy?.agency_markup_percent ?? 0;
-                const effCorp = s.corporate_markup_percent ?? agencyDefaultPolicy?.corporate_markup_percent ?? 0;
+                const appVal = s.app_markup_percent ?? agencyDefaultPolicy?.app_markup_percent;
+                const agencyVal = s.agency_markup_percent ?? agencyDefaultPolicy?.agency_markup_percent;
+                const corpVal = s.corporate_markup_percent ?? agencyDefaultPolicy?.corporate_markup_percent;
+                const effApp = appVal ?? (isPolicyLoading ? null : 0);
+                const effAgency = agencyVal ?? (isPolicyLoading ? null : 0);
+                const effCorp = corpVal ?? (isPolicyLoading ? null : 0);
                 const isGross = (s.fare_pricing_mode || agencyDefaultPolicy?.fare_pricing_mode) === 'gross';
                 return (
                   <div
@@ -603,15 +618,21 @@ function WorkspaceSuppliersPage() {
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-2 border-t border-border/50 text-xs tabular-nums">
                         <div>
                           <span className="text-2xs text-muted-foreground block">App Oficial</span>
-                          <span className="font-semibold text-foreground">{isGross ? 'Incluso' : `${effApp}%`}</span>
+                          <span className="font-semibold text-foreground">
+                            {isGross ? 'Incluso' : effApp === null ? '—' : `${effApp}%`}
+                          </span>
                         </div>
                         <div>
                           <span className="text-2xs text-muted-foreground block">Agência</span>
-                          <span className="font-semibold text-foreground">{isGross ? 'Incluso' : `${effAgency}%`}</span>
+                          <span className="font-semibold text-foreground">
+                            {isGross ? 'Incluso' : effAgency === null ? '—' : `${effAgency}%`}
+                          </span>
                         </div>
                         <div>
                           <span className="text-2xs text-muted-foreground block">Corporativo</span>
-                          <span className="font-semibold text-foreground">{isGross ? 'Incluso' : `${effCorp}%`}</span>
+                          <span className="font-semibold text-foreground">
+                            {isGross ? 'Incluso' : effCorp === null ? '—' : `${effCorp}%`}
+                          </span>
                         </div>
                       </div>
 

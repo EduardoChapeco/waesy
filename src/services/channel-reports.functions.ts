@@ -32,6 +32,7 @@ export interface ChannelDRESummaryDTO {
   channel_label: string;
   order_count: number;
   gross_revenue_cents: number;
+  supplier_cost_cents: number;
   platform_fees_cents: number;
   gateway_fees_cents: number;
   shipping_costs_cents: number;
@@ -170,6 +171,7 @@ export const getChannelDRE = createServerFn({ method: "GET" })
         channel_label: resolveChannelLabel(channel),
         order_count: 0,
         gross_revenue_cents: 0,
+        supplier_cost_cents: 0,
         platform_fees_cents: 0,
         gateway_fees_cents: 0,
         shipping_costs_cents: 0,
@@ -195,6 +197,7 @@ export const getChannelDRE = createServerFn({ method: "GET" })
         channel_label: resolveChannelLabel(channel),
         order_count: 0,
         gross_revenue_cents: 0,
+        supplier_cost_cents: 0,
         platform_fees_cents: 0,
         gateway_fees_cents: 0,
         shipping_costs_cents: 0,
@@ -205,12 +208,14 @@ export const getChannelDRE = createServerFn({ method: "GET" })
       const breakdown = (order.cost_breakdown as Record<string, any>) || {};
       const orderTotalCents = order.total_cents || 0;
       const shippingCents = order.shipping_cents || breakdown.shipping_cost_cents || 0;
+      const supplierCostCents = breakdown.supplier_cost_cents || breakdown.cost_of_goods_cents || 0;
       const platformFeeCents = breakdown.platform_fee_cents || 0;
       const paymentFeeCents = breakdown.payment_fee_cents || 0;
-      const netCents = breakdown.net_revenue_cents || (orderTotalCents - platformFeeCents - paymentFeeCents);
+      const netCents = breakdown.net_revenue_cents || (orderTotalCents - supplierCostCents - platformFeeCents - paymentFeeCents);
 
       current.order_count += 1;
       current.gross_revenue_cents += orderTotalCents;
+      current.supplier_cost_cents += supplierCostCents;
       current.platform_fees_cents += platformFeeCents;
       current.gateway_fees_cents += paymentFeeCents;
       current.shipping_costs_cents += shippingCents;
@@ -227,6 +232,7 @@ export const getChannelDRE = createServerFn({ method: "GET" })
         channel_label: `Turismo • ${sheet.primary_operator || "Operadora"}`,
         order_count: 0,
         gross_revenue_cents: 0,
+        supplier_cost_cents: 0,
         platform_fees_cents: 0,
         gateway_fees_cents: 0,
         shipping_costs_cents: 0,
@@ -237,11 +243,12 @@ export const getChannelDRE = createServerFn({ method: "GET" })
       const agencyRevCents = Number(sheet.agency_revenue_cents || 0);
       const netProfitCents = Number(sheet.net_result_cents || 0);
       const operatorPassThroughCents = Math.max(0, grossCents - agencyRevCents);
+      const internalCostsCents = Number(sheet.internal_costs_cents || 0);
 
       current.order_count += 1;
       current.gross_revenue_cents += grossCents;
-      current.platform_fees_cents += operatorPassThroughCents;
-      current.gateway_fees_cents += Number(sheet.internal_costs_cents || 0);
+      // Custo / Repasse à Operadora e custos diretos da viagem NÃO são taxa da plataforma
+      current.supplier_cost_cents += operatorPassThroughCents + internalCostsCents;
       current.net_revenue_cents += netProfitCents;
       summaryMap.set(channelKey, current);
     }
@@ -345,9 +352,10 @@ export const exportChannelDRECsv = createServerFn({ method: "GET" })
       "Canal",
       "Pedidos",
       "Receita Bruta (R$)",
+      "Custo / Operadora (R$)",
       "Taxas Plataforma (R$)",
       "Frete (R$)",
-      "Receita Líquida (R$)",
+      "Resultado Líquido (R$)",
       "Margem (%)",
     ];
 
@@ -358,6 +366,7 @@ export const exportChannelDRECsv = createServerFn({ method: "GET" })
           row.channel_label,
           row.order_count,
           (row.gross_revenue_cents / 100).toFixed(2).replace(".", ","),
+          ((row.supplier_cost_cents || 0) / 100).toFixed(2).replace(".", ","),
           (row.platform_fees_cents / 100).toFixed(2).replace(".", ","),
           (row.shipping_costs_cents / 100).toFixed(2).replace(".", ","),
           (row.net_revenue_cents / 100).toFixed(2).replace(".", ","),

@@ -317,7 +317,7 @@ export function MediaUploader({
         <div className="pt-2">
           <p className="text-3xs text-muted-foreground flex items-center gap-2">
             <ShieldCheck className="size-3.5 text-primary shrink-0" />
-            <span>Upload direto para o bucket Supabase Storage com enquadramento e corte proporcional.</span>
+            <span>Envio seguro de imagem com enquadramento e corte proporcional.</span>
           </p>
         </div>
 

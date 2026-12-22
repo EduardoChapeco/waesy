@@ -84,9 +84,9 @@ export const listStudioProjects = createServerFn({ method: "GET" })
     if (data?.store_id) {
       query = query.eq("store_id", data.store_id);
     } else if (identity.store_id) {
-      query = query.or(`store_id.eq.${identity.store_id},user_id.eq.${identity.id}`);
+      query = query.or(`store_id.eq.${identity.store_id},and(store_id.is.null,user_id.eq.${identity.id})`);
     } else {
-      query = query.eq("user_id", identity.id);
+      query = query.is("store_id", null).eq("user_id", identity.id);
     }
 
     if (data?.project_type) {
@@ -122,7 +122,9 @@ export const getStudioProjectById = createServerFn({ method: "GET" })
       .select("*")
       .eq("id", data.id)
       .or(
-        `user_id.eq.${identity.id}${identity.store_id ? `,store_id.eq.${identity.store_id}` : ""}`,
+        identity.store_id
+          ? `store_id.eq.${identity.store_id},and(store_id.is.null,user_id.eq.${identity.id})`
+          : `and(store_id.is.null,user_id.eq.${identity.id})`,
       )
       .maybeSingle();
 
@@ -172,7 +174,9 @@ export const saveStudioProject = createServerFn({ method: "POST" })
         .update(projectFields)
         .eq("id", data.id)
         .or(
-          `user_id.eq.${identity.id}${identity.store_id ? `,store_id.eq.${identity.store_id}` : ""}`,
+          identity.store_id
+            ? `store_id.eq.${identity.store_id},and(store_id.is.null,user_id.eq.${identity.id})`
+            : `and(store_id.is.null,user_id.eq.${identity.id})`,
         )
         .select("*")
         .single();
@@ -214,7 +218,9 @@ export const deleteStudioProject = createServerFn({ method: "POST" })
       .delete()
       .eq("id", data.id)
       .or(
-        `user_id.eq.${identity.id}${identity.store_id ? `,store_id.eq.${identity.store_id}` : ""}`,
+        identity.store_id
+          ? `store_id.eq.${identity.store_id},and(store_id.is.null,user_id.eq.${identity.id})`
+          : `and(store_id.is.null,user_id.eq.${identity.id})`,
       );
 
     if (error) {

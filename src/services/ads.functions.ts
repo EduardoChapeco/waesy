@@ -23,8 +23,66 @@ export type AdCampaign = {
   leads_count?: number;
   converted_leads_count?: number;
   revenue_cents?: number;
+  external_campaign_id?: string | null;
+  platform?: string | null;
+  destination_url?: string | null;
+  objective?: "whatsapp_leads" | "direct_sales" | "brand_awareness" | null;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  last_insights_sync_at?: string | null;
+  idempotency_key?: string | null;
   created_at: string;
 };
+
+export type SavedUtmLink = {
+  id: string;
+  label: string;
+  targetPath: string;
+  source: string;
+  medium: string;
+  campaign: string;
+  content?: string | null;
+  trackingUrl: string;
+  createdAt: string;
+};
+
+function resolveCanonicalAppBaseUrl(customDomain?: string | null): string {
+  const cleanDomain = (customDomain || "").trim().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  if (cleanDomain) return `https://${cleanDomain}`;
+  const envUrl =
+    (typeof process !== "undefined" && process.env?.VITE_APP_URL) ||
+    (typeof import.meta !== "undefined" && (import.meta as any)?.env?.VITE_APP_URL) ||
+    "";
+  const cleanedEnv = String(envUrl).trim().replace(/\/+$/, "");
+  if (cleanedEnv) return cleanedEnv;
+  return "https://waesy.com.br";
+}
+
+async function fetchAllAdEventsForCampaigns(
+  supabase: any,
+  campaignIds: string[],
+): Promise<Array<{ campaign_id: string; event_type: string }>> {
+  if (campaignIds.length === 0) return [];
+  const PAGE_SIZE = 1000;
+  const MAX_PAGES = 25;
+  const allRows: Array<{ campaign_id: string; event_type: string }> = [];
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const from = page * PAGE_SIZE;
+    const to = from + PAGE_SIZE - 1;
+    const { data, error } = await supabase
+      .from("ad_events")
+      .select("campaign_id, event_type")
+      .in("campaign_id", campaignIds)
+      .range(from, to);
+    if (error) {
+      throw error;
+    }
+    const batch = Array.isArray(data) ? data : [];
+    allRows.push(...batch);
+    if (batch.length < PAGE_SIZE) break;
+  }
+  return allRows;
+}
 
 export const listAdCampaigns = createServerFn({ method: "GET" }).handler(async () => {
  const supabase = getServerClient();
@@ -44,17 +102,12 @@ export const listAdCampaigns = createServerFn({ method: "GET" }).handler(async (
  throw new Error("Não foi possível carregar as campanhas de anúncios.");
  }
 
- // Busca contagem de eventos por campanha
+ // Busca contagem de eventos por campanha (paginada para evitar teto silencioso de 1.000 linhas)
  const campaignIds = (campaigns || []).map((c) => c.id);
- const { data: events, error: eventsError } = await supabase
- .from("ad_events")
- .select("campaign_id, event_type")
- .in(
- "campaign_id",
- campaignIds.length > 0 ? campaignIds : ["00000000-0000-0000-0000-000000000000"],
- );
-
- if (eventsError) {
+ let events: Array<{ campaign_id: string; event_type: string }> = [];
+ try {
+   events = await fetchAllAdEventsForCampaigns(supabase, campaignIds);
+ } catch (eventsError) {
    console.error("[ads] Error listing campaign events:", eventsError);
    throw new Error("Não foi possível carregar as métricas de eventos das campanhas.");
  }
@@ -90,9 +143,25 @@ export const listAdCampaigns = createServerFn({ method: "GET" }).handler(async (
 
  return (campaigns || []).map((c: any) => {
     const stats = eventsCount.get(c.id) || { views: 0, clicks: 0 };
-    const lData = leadsMap.get(c.id) || leadsMap.get(c.external_campaign_id) || { count: 0, convertedCount: 0, revenueCents: 0 };
-    const placements = c.placements || ["feed"];
     const s = (c.settings as Record<string, any>) || {};
+    const externalCampaignId =
+      typeof s.external_campaign_id === "string" && s.external_campaign_id.trim()
+        ? s.external_campaign_id.trim()
+        : null;
+    const localLeadData = leadsMap.get(c.id);
+    const externalLeadData = externalCampaignId ? leadsMap.get(externalCampaignId) : undefined;
+    const lData = {
+      count: (localLeadData?.count || 0) + (externalLeadData && externalCampaignId !== c.id ? externalLeadData.count : 0),
+      convertedCount:
+        (localLeadData?.convertedCount || 0) +
+        (externalLeadData && externalCampaignId !== c.id ? externalLeadData.convertedCount : 0),
+      revenueCents:
+        (localLeadData?.revenueCents || 0) +
+        (externalLeadData && externalCampaignId !== c.id ? externalLeadData.revenueCents : 0),
+    };
+    const placements = c.placements || ["feed"];
+    const syncedViews = Number.isFinite(Number(s.synced_impressions)) ? Math.max(0, Number(s.synced_impressions)) : 0;
+    const syncedClicks = Number.isFinite(Number(s.synced_clicks)) ? Math.max(0, Number(s.synced_clicks)) : 0;
     const format = (s.format as any) || (
       placements.includes("search")
         ? "busca_topo"
@@ -115,12 +184,20 @@ export const listAdCampaigns = createServerFn({ method: "GET" }).handler(async (
       daily_budget_cents: s.daily_budget_cents != null && s.daily_budget_cents !== "" && Number.isFinite(Number(s.daily_budget_cents)) && Number(s.daily_budget_cents) > 0 ? Number(s.daily_budget_cents) : null,
       total_budget_cents: Number(c.budget_cents),
       status: c.status,
-      impressions_count: stats.views,
-      clicks_count: stats.clicks,
+      impressions_count: Math.max(stats.views, syncedViews),
+      clicks_count: Math.max(stats.clicks, syncedClicks),
       spent_cents: s.real_spent_cents != null && s.real_spent_cents !== "" && Number.isFinite(Number(s.real_spent_cents)) ? Number(s.real_spent_cents) : null,
       leads_count: lData.count,
       converted_leads_count: lData.convertedCount,
       revenue_cents: lData.revenueCents,
+      external_campaign_id: externalCampaignId,
+      platform: typeof s.platform === "string" && s.platform.trim() ? s.platform.trim() : "waesy_local",
+      destination_url: c.target_url || s.destination_url || null,
+      objective: s.objective || null,
+      starts_at: c.starts_at || null,
+      ends_at: c.ends_at || null,
+      last_insights_sync_at: typeof s.last_insights_sync_at === "string" ? s.last_insights_sync_at : null,
+      idempotency_key: typeof s.idempotency_key === "string" ? s.idempotency_key : null,
       created_at: c.created_at,
     } as AdCampaign;
   });
@@ -201,12 +278,26 @@ export const createAdCampaign = createServerFn({ method: "POST" })
  target_radius_km: z.number().min(1).max(100),
  daily_budget_cents: z.number().int().min(500),
  total_budget_cents: z.number().int().min(500),
+ idempotency_key: z.string().trim().min(8).max(120).optional(),
  }),
  )
  .handler(async ({ data: input }) => {
  const supabase = getServerClient();
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "content"]);
+
+ // Idempotency guard: prevent duplicate campaigns & double-charging on double-click / retry
+ if (input.idempotency_key) {
+   const { data: existingRows } = await supabase
+     .from("ad_campaigns")
+     .select("id, store_id, title, body, image_url, target_url, product_id, type, budget_cents, status, created_at, starts_at, ends_at, placements, settings")
+     .eq("store_id", identity.store_id)
+     .contains("settings", { idempotency_key: input.idempotency_key })
+     .limit(1);
+   if (Array.isArray(existingRows) && existingRows[0]) {
+     return existingRows[0];
+   }
+ }
 
  const placementMap: Record<string, string[]> = {
  post_patrocinado: ["feed"],
@@ -238,6 +329,7 @@ export const createAdCampaign = createServerFn({ method: "POST" })
       status: "active",
       settings: {
         format: input.format,
+        platform: "waesy_local",
         headline: input.headline,
         daily_budget_cents: input.daily_budget_cents,
         total_budget_cents: input.total_budget_cents,
@@ -247,12 +339,26 @@ export const createAdCampaign = createServerFn({ method: "POST" })
         destination_type: input.destination_type,
         destination_id: input.destination_id,
         destination_url: input.destination_url,
+        ...(input.idempotency_key ? { idempotency_key: input.idempotency_key } : {}),
       },
     })
     .select()
     .single();
 
-  if (productId && campaign) {
+  if (error || !campaign) {
+    console.error("[ads] Error creating campaign:", error);
+    throw new Error("Erro ao criar campanha de anúncio no banco de dados.");
+  }
+
+  let prevProductState: { is_sponsored?: boolean; sponsored_until?: string | null } | null = null;
+  if (productId) {
+    const { data: prevProd } = await supabase
+      .from("products")
+      .select("is_sponsored, sponsored_until")
+      .eq("id", productId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+    prevProductState = prevProd || null;
     await supabase
       .from("products")
       .update({
@@ -264,33 +370,39 @@ export const createAdCampaign = createServerFn({ method: "POST" })
       .eq("store_id", identity.store_id);
   }
 
-  if (campaign) {
-    try {
-      const { executeAtomicInvoiceLedgerBoost } = await import("./billing-ledger.functions");
-      await executeAtomicInvoiceLedgerBoost({
-        storeId: identity.store_id,
-        profileId: identity.id,
-        entityType: "product_boost",
-        entityId: productId || campaign.id,
-        originalAmountCents: input.total_budget_cents,
-        description: `Waesy Ads (${input.format}) - ${input.title}`,
-        metadata: {
-          campaign_id: campaign.id,
-          format: input.format,
-          duration_days: durationDays,
-          sponsored_until: endsAt.toISOString(),
-        },
-      });
-    } catch (err) {
-      console.error("[ads] Erro ao registrar invoice_ledger:", err);
-      throw new Error("A campanha não pôde ser confirmada porque o lançamento de cobrança falhou.");
+  try {
+    const { executeAtomicInvoiceLedgerBoost } = await import("./billing-ledger.functions");
+    await executeAtomicInvoiceLedgerBoost({
+      storeId: identity.store_id,
+      profileId: identity.id,
+      entityType: "product_boost",
+      entityId: productId || campaign.id,
+      originalAmountCents: input.total_budget_cents,
+      description: `Waesy Ads (${input.format}) - ${input.title}`,
+      metadata: {
+        campaign_id: campaign.id,
+        format: input.format,
+        duration_days: durationDays,
+        sponsored_until: endsAt.toISOString(),
+        ...(input.idempotency_key ? { idempotency_key: input.idempotency_key } : {}),
+      },
+    });
+  } catch (err) {
+    console.error("[ads] Erro ao registrar invoice_ledger, revertendo campanha:", err);
+    // Compensating rollback to prevent orphaned active campaigns without billing record
+    await supabase.from("ad_campaigns").delete().eq("id", campaign.id).eq("store_id", identity.store_id);
+    if (productId && prevProductState) {
+      await supabase
+        .from("products")
+        .update({
+          is_sponsored: Boolean(prevProductState.is_sponsored),
+          sponsored_until: prevProductState.sponsored_until ?? null,
+        })
+        .eq("id", productId)
+        .eq("store_id", identity.store_id);
     }
+    throw new Error("A campanha não pôde ser confirmada porque o lançamento de cobrança falhou.");
   }
-
- if (error) {
- console.error("[ads] Error creating campaign:", error);
- throw new Error("Erro ao criar campanha de anúncio no banco de dados.");
- }
 
  // SILENT TRIGGER: Registrar evento no ledger de auditoria
  try {
@@ -380,19 +492,22 @@ export const toggleAdCampaignStatus = createServerFn({ method: "POST" })
               const cleanCustomerId = String(resolvedAuth.accountId || "").replace(/\D/g, "");
               const devToken = resolvedAuth.developerToken || process.env.GOOGLE_ADS_DEVELOPER_TOKEN || "";
               const gStatus = status === "active" ? "ENABLED" : "PAUSED";
-              if (cleanCustomerId && devToken) {
+              if (cleanCustomerId) {
+                const { buildGoogleAdsHeaders, GOOGLE_ADS_API_VERSION } = await import(
+                  "@/services/marketing-credentials.server"
+                );
                 const resourceName = extId.startsWith("customers/")
                   ? extId
                   : `customers/${cleanCustomerId}/campaigns/${extId}`;
                 const res = await fetch(
-                  `https://googleads.googleapis.com/v17/customers/${cleanCustomerId}/campaigns:mutate`,
+                  `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${cleanCustomerId}/campaigns:mutate`,
                   {
                     method: "POST",
-                    headers: {
-                      Authorization: `Bearer ${resolvedAuth.accessToken}`,
-                      "developer-token": devToken,
-                      "Content-Type": "application/json",
-                    },
+                    headers: buildGoogleAdsHeaders({
+                      accessToken: resolvedAuth.accessToken,
+                      developerToken: devToken,
+                      loginCustomerId: resolvedAuth.loginCustomerId,
+                    }),
                     body: JSON.stringify({
                       operations: [
                         {
@@ -467,7 +582,7 @@ export const getStoreAdChannelsSettings = createServerFn({ method: "GET" }).hand
     const channels = settings.ad_channels || {};
     const storeSlug = store?.slug || identity.store_id;
 
-    const baseUrl = process.env.VITE_APP_URL || "https://usewaesy.pages.dev";
+    const baseUrl = resolveCanonicalAppBaseUrl();
 
     return {
       meta_ads: {
@@ -548,6 +663,8 @@ export const generateUtmTrackingLink = createServerFn({ method: "POST" })
       campaignName: z.string().min(1, "Nome da campanha obrigatório"),
       medium: z.enum(["cpc", "stories", "feed", "reels", "search", "shopping", "direct"]).default("cpc"),
       content: z.string().optional(),
+      label: z.string().trim().max(120).optional(),
+      persist: z.boolean().optional().default(true),
     }),
   )
   .handler(async ({ data }) => {
@@ -557,28 +674,67 @@ export const generateUtmTrackingLink = createServerFn({ method: "POST" })
 
     const { data: store } = await supabase
       .from("stores")
-      .select("slug")
+      .select("slug, custom_domain, settings")
       .eq("id", identity.store_id)
       .single();
 
-    const baseUrl = process.env.VITE_APP_URL || "https://usewaesy.pages.dev";
-    const path = data.targetPath.startsWith("/") ? data.targetPath : `/${data.targetPath}`;
+    const baseUrl = resolveCanonicalAppBaseUrl((store as any)?.custom_domain);
+    const trimmedPath = data.targetPath.trim() || "/";
+    const path = trimmedPath.startsWith("/") ? trimmedPath : `/${trimmedPath}`;
 
     const cleanCampaign = data.campaignName
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[^a-z0-9]/g, "_");
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "");
 
     const url = new URL(`${baseUrl}${path}`);
     url.searchParams.set("utm_source", data.source);
     url.searchParams.set("utm_medium", data.medium);
     url.searchParams.set("utm_campaign", cleanCampaign);
-    if (data.content) {
-      url.searchParams.set("utm_content", data.content);
+    if (data.content?.trim()) {
+      url.searchParams.set("utm_content", data.content.trim());
     }
 
-    return { trackingUrl: url.toString(), cleanCampaign };
+    const trackingUrl = url.toString();
+    let savedLink: SavedUtmLink | null = null;
+
+    if (data.persist !== false) {
+      const currSettings = ((store as any)?.settings as Record<string, any>) || {};
+      const existingLinks: SavedUtmLink[] = Array.isArray(currSettings.saved_utm_links)
+        ? currSettings.saved_utm_links
+        : [];
+      const existingMatch = existingLinks.find((l) => l.trackingUrl === trackingUrl);
+      if (existingMatch) {
+        savedLink = existingMatch;
+      } else {
+        savedLink = {
+          id: `utm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          label: data.label?.trim() || data.campaignName.trim(),
+          targetPath: path,
+          source: data.source,
+          medium: data.medium,
+          campaign: cleanCampaign,
+          content: data.content?.trim() || null,
+          trackingUrl,
+          createdAt: new Date().toISOString(),
+        };
+        const updatedLinks = [savedLink, ...existingLinks].slice(0, 100);
+        await supabase
+          .from("stores")
+          .update({
+            settings: {
+              ...currSettings,
+              saved_utm_links: updatedLinks,
+            },
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", identity.store_id);
+      }
+    }
+
+    return { trackingUrl, cleanCampaign, savedLink };
   });
 
 
@@ -1667,7 +1823,7 @@ export const dispatchExternalMetaOrGoogleCampaign = createServerFn({ method: "PO
         loginCustomerId: resolvedAuth.loginCustomerId,
       });
 
-      // Passo 2.1: Cria CampaignBudget obrigatório na Google Ads API v19 antes da Campanha
+      // Passo 2.1: Cria CampaignBudget obrigatório na Google Ads API antes da Campanha
       let budgetResourceName: string | undefined;
       try {
         const budgetRes = await fetch(
@@ -1708,6 +1864,7 @@ export const dispatchExternalMetaOrGoogleCampaign = createServerFn({ method: "PO
                 name: data.campaignTitle,
                 advertisingChannelType: "SEARCH",
                 status: "ENABLED",
+                containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
                 ...(budgetResourceName ? { campaignBudget: budgetResourceName } : {}),
                 manualCpc: { enhancedCpcEnabled: false },
                 networkSettings: {
@@ -1729,7 +1886,7 @@ export const dispatchExternalMetaOrGoogleCampaign = createServerFn({ method: "PO
       externalCampaignId = String(googleJson.results[0].resourceName);
       externalApiStatus = "live_google_ads_api";
 
-      // Tenta provisionar AdGroup e ResponsiveSearchAd no Google Ads v19
+      // Tenta provisionar AdGroup e ResponsiveSearchAd no Google Ads
       try {
         const adGroupRes = await fetch(
           `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${customerId}/adGroups:mutate`,
@@ -1935,7 +2092,7 @@ export const generateAiAdCreativeFromCatalog = createServerFn({ method: "POST" }
       priceCents = Number(prod.price_cents);
       const mediaArr = (prod as any).product_media || [];
       imageUrl = mediaArr[0]?.url || "";
-      destinationUrl = `https://usewaesy.pages.dev/loja/${storeSlug}/produto/${prod.id}?utm_source=${data.platform}&utm_medium=cpc`;
+      destinationUrl = `${resolveCanonicalAppBaseUrl()}/loja/${storeSlug}/produto/${prod.id}?utm_source=${data.platform}&utm_medium=cpc`;
     } else if (data.itemType === "booking_service") {
       const { data: srv, error: srvError } = await supabase
         .from("booking_services")
@@ -1950,7 +2107,7 @@ export const generateAiAdCreativeFromCatalog = createServerFn({ method: "POST" }
       description = srv.description || "";
       priceCents = Number(srv.price_cents || 0);
       imageUrl = srv.image_url || "";
-      destinationUrl = `https://usewaesy.pages.dev/loja/${storeSlug}?utm_source=${data.platform}&utm_medium=cpc`;
+      destinationUrl = `${resolveCanonicalAppBaseUrl()}/loja/${storeSlug}?utm_source=${data.platform}&utm_medium=cpc`;
     } else if (data.itemType === "tourism_experience") {
       const { data: exp, error: expError } = await supabase
         .from("tourism_experiences")
@@ -1965,7 +2122,7 @@ export const generateAiAdCreativeFromCatalog = createServerFn({ method: "POST" }
       description = exp.description || (exp.destination ? `Destino: ${exp.destination}` : "");
       priceCents = Number(exp.price_cents || 0);
       imageUrl = exp.cover_image_url || exp.image_url || "";
-      destinationUrl = `https://usewaesy.pages.dev/turismo/${exp.id}?utm_source=${data.platform}&utm_medium=cpc`;
+      destinationUrl = `${resolveCanonicalAppBaseUrl()}/turismo/${exp.id}?utm_source=${data.platform}&utm_medium=cpc`;
     } else if (data.itemType === "event") {
       const { data: ev, error: evError } = await supabase
         .from("events")
@@ -1980,7 +2137,7 @@ export const generateAiAdCreativeFromCatalog = createServerFn({ method: "POST" }
       description = ev.description || "";
       priceCents = 0;
       imageUrl = (ev as any).cover_image_url || "";
-      destinationUrl = `https://usewaesy.pages.dev/eventos/${ev.id}?utm_source=${data.platform}&utm_medium=cpc`;
+      destinationUrl = `${resolveCanonicalAppBaseUrl()}/eventos/${ev.id}?utm_source=${data.platform}&utm_medium=cpc`;
     } else {
       const { data: classified, error: classifiedError } = await supabase
         .from("classifieds")
@@ -1997,7 +2154,7 @@ export const generateAiAdCreativeFromCatalog = createServerFn({ method: "POST" }
       priceCents = Number(classified.price_cents);
       const imgs = Array.isArray(classified.images) ? classified.images : [];
       imageUrl = (imgs[0] as string) || "";
-      destinationUrl = `https://usewaesy.pages.dev/classificados/${classified.id}?utm_source=${data.platform}&utm_medium=cpc`;
+      destinationUrl = `${resolveCanonicalAppBaseUrl()}/classificados/${classified.id}?utm_source=${data.platform}&utm_medium=cpc`;
     }
 
     const priceFormatted = priceCents > 0 ? `R$ ${(priceCents / 100).toFixed(2).replace(".", ",")}` : "Consulte";
@@ -2108,13 +2265,11 @@ export const getMarketingRoiClosedLoopMetrics = createServerFn({ method: "GET" }
   const campaignList = campaigns || [];
   const campaignIds = campaignList.map((c) => c.id);
 
-  // 2. Telemetria de Cliques e Visualizações (V125)
-  const { data: adEvents, error: eventsError } = await supabase
-    .from("ad_events")
-    .select("campaign_id, event_type")
-    .in("campaign_id", campaignIds.length > 0 ? campaignIds : ["00000000-0000-0000-0000-000000000000"]);
-
-  if (eventsError) {
+  // 2. Telemetria de Cliques e Visualizações (paginada para evitar truncamento em 1.000 linhas)
+  let adEvents: Array<{ campaign_id: string; event_type: string }> = [];
+  try {
+    adEvents = await fetchAllAdEventsForCampaigns(supabase, campaignIds);
+  } catch (eventsError) {
     console.error("[ads] Erro ao carregar eventos para métricas:", eventsError);
     throw new Error("Não foi possível carregar os eventos das campanhas.");
   }
@@ -2267,7 +2422,7 @@ export const getExternalAdsOAuthUrl = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager"]);
 
-    const baseOrigin = data.originUrl || process.env.PUBLIC_APP_URL || "https://usewaesy.pages.dev";
+    const baseOrigin = data.originUrl || resolveCanonicalAppBaseUrl();
     const redirectUri = `${baseOrigin.replace(/\/$/, "")}/api/auth/ads/callback`;
 
     const { signOAuthState } = await import("@/lib/crypto-vault.server");
@@ -2480,7 +2635,7 @@ export async function executeDiscoverAccessibleAdAccounts(
     };
   }
 
-  // Google Ads MCP (v19 + MCC): listAccessibleCustomers
+  // Google Ads MCP (v26 + MCC): listAccessibleCustomers
   const { buildGoogleAdsHeaders, GOOGLE_ADS_API_VERSION, resolveMarketingCredentials } = await import(
     "@/services/marketing-credentials.server"
   );
@@ -2689,6 +2844,17 @@ export async function executeSyncExternalAdCampaignMetrics(
     frequency?: number;
     budgetLostImpressionShare?: number;
   }> = [];
+  const unmatchedCampaigns: Array<{
+    platform: "meta_ads" | "google_ads";
+    externalCampaignId: string;
+    campaignName: string;
+    spendCents: number;
+    impressions: number;
+    clicks: number;
+    conversions: number;
+    ctrPercent: number;
+    cpcCents: number;
+  }> = [];
   const errors: string[] = [];
 
   for (const plat of connectedPlatforms) {
@@ -2735,13 +2901,10 @@ export async function executeSyncExternalAdCampaignMetrics(
             frequency,
           });
 
-          // Sincroniza na campanha local correspondente em `ad_campaigns`
+          // Match STRICTLY by external_campaign_id to prevent cross-campaign title collisions
           const matched = campaigns.find((c: any) => {
             const s = (c.settings as Record<string, any>) || {};
-            return (
-              s.external_campaign_id === String(row.campaign_id) ||
-              c.title?.toLowerCase() === String(row.campaign_name || "").toLowerCase()
-            );
+            return Boolean(row.campaign_id) && String(s.external_campaign_id || "") === String(row.campaign_id);
           });
 
           if (matched) {
@@ -2751,6 +2914,8 @@ export async function executeSyncExternalAdCampaignMetrics(
               .update({
                 settings: {
                   ...currSettings,
+                  platform: "meta_ads",
+                  external_campaign_id: String(row.campaign_id || currSettings.external_campaign_id || ""),
                   real_spent_cents: spendCents,
                   synced_impressions: impressions,
                   synced_clicks: clicks,
@@ -2762,7 +2927,20 @@ export async function executeSyncExternalAdCampaignMetrics(
                 },
                 updated_at: new Date().toISOString(),
               })
-              .eq("id", matched.id);
+              .eq("id", matched.id)
+              .eq("store_id", storeId);
+          } else if (row.campaign_id) {
+            unmatchedCampaigns.push({
+              platform: "meta_ads",
+              externalCampaignId: String(row.campaign_id),
+              campaignName: String(row.campaign_name || "Campanha Meta"),
+              spendCents,
+              impressions,
+              clicks,
+              conversions,
+              ctrPercent,
+              cpcCents,
+            });
           }
         }
       } else if (plat === "google_ads") {
@@ -2838,12 +3016,10 @@ export async function executeSyncExternalAdCampaignMetrics(
               budgetLostImpressionShare: budgetLostShare,
             });
 
+            const googleCampaignId = String(camp.id || "");
             const matched = campaigns.find((c: any) => {
               const s = (c.settings as Record<string, any>) || {};
-              return (
-                String(s.external_campaign_id || "").includes(String(camp.id)) ||
-                c.title?.toLowerCase() === String(camp.name || "").toLowerCase()
-              );
+              return Boolean(googleCampaignId) && String(s.external_campaign_id || "") === googleCampaignId;
             });
 
             if (matched) {
@@ -2853,6 +3029,8 @@ export async function executeSyncExternalAdCampaignMetrics(
                 .update({
                   settings: {
                     ...currSettings,
+                    platform: "google_ads",
+                    external_campaign_id: googleCampaignId || currSettings.external_campaign_id || "",
                     real_spent_cents: spendCents,
                     synced_impressions: impressions,
                     synced_clicks: clicks,
@@ -2864,7 +3042,20 @@ export async function executeSyncExternalAdCampaignMetrics(
                   },
                   updated_at: new Date().toISOString(),
                 })
-                .eq("id", matched.id);
+                .eq("id", matched.id)
+                .eq("store_id", storeId);
+            } else if (googleCampaignId) {
+              unmatchedCampaigns.push({
+                platform: "google_ads",
+                externalCampaignId: googleCampaignId,
+                campaignName: String(camp.name || "Campanha Google Ads"),
+                spendCents,
+                impressions,
+                clicks,
+                conversions,
+                ctrPercent,
+                cpcCents,
+              });
             }
           }
         }
@@ -2877,6 +3068,7 @@ export async function executeSyncExternalAdCampaignMetrics(
   return {
     syncedCount: syncedResults.length,
     syncedCampaigns: syncedResults,
+    unmatchedCampaigns,
     errors,
     syncedAt: new Date().toISOString(),
   };
@@ -3114,6 +3306,7 @@ export const ingestAdConversionEventMcpFn = createServerFn({ method: "POST" })
       customerEmail: z.string().email().optional(),
       customerPhone: z.string().optional(),
       eventSourceUrl: z.string().optional(),
+      consentGranted: z.boolean().optional(),
     })
   )
   .handler(async ({ data }) => {
@@ -3135,6 +3328,7 @@ export async function executeIngestAdConversionEventMcp(
     customerEmail?: string;
     customerPhone?: string;
     eventSourceUrl?: string;
+    consentGranted?: boolean;
   }
 ) {
   const { createHash } = await import("node:crypto");
@@ -3254,8 +3448,8 @@ export async function executeIngestAdConversionEventMcp(
             },
           ],
           consent: {
-            adUserData: "GRANTED",
-            adPersonalization: "GRANTED",
+            adUserData: data.consentGranted === true ? "GRANTED" : "DENIED",
+            adPersonalization: data.consentGranted === true ? "GRANTED" : "DENIED",
           },
           events: [
             {
@@ -3292,4 +3486,523 @@ export async function executeIngestAdConversionEventMcp(
     results,
   };
 }
+
+// ── Gestão Completa de Ciclo de Vida, UTMs Persistentes e Importação Idempotente ──
+
+export const updateAdCampaign = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      campaignId: z.string().uuid(),
+      title: z.string().trim().min(2).max(160),
+      headline: z.string().trim().max(240).optional().nullable(),
+      target_location: z.string().trim().max(160).optional().nullable(),
+      target_radius_km: z.number().min(1).max(100).optional().nullable(),
+      daily_budget_cents: z.number().int().min(500).optional().nullable(),
+      total_budget_cents: z.number().int().min(500),
+      destination_url: z.string().trim().max(2000).optional().nullable(),
+      status: z.enum(["active", "paused", "draft", "completed"]).optional(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "content"]);
+
+    const { data: current, error: fetchErr } = await supabase
+      .from("ad_campaigns")
+      .select("id, store_id, settings, status")
+      .eq("id", input.campaignId)
+      .eq("store_id", identity.store_id)
+      .single();
+
+    if (fetchErr || !current) {
+      throw new Error("Campanha não encontrada para esta loja.");
+    }
+
+    const currSettings = (current.settings as Record<string, any>) || {};
+    const { data: updated, error: updateErr } = await supabase
+      .from("ad_campaigns")
+      .update({
+        title: input.title,
+        body: input.headline ?? null,
+        target_url: input.destination_url ?? null,
+        budget_cents: input.total_budget_cents,
+        status: input.status ?? current.status,
+        settings: {
+          ...currSettings,
+          headline: input.headline ?? null,
+          target_location: input.target_location ?? null,
+          target_radius_km: input.target_radius_km ?? null,
+          daily_budget_cents: input.daily_budget_cents ?? null,
+          total_budget_cents: input.total_budget_cents,
+          destination_url: input.destination_url ?? null,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.campaignId)
+      .eq("store_id", identity.store_id)
+      .select("id, title, status, budget_cents")
+      .single();
+
+    if (updateErr || !updated) {
+      throw new Error("Não foi possível atualizar a campanha.");
+    }
+
+    return updated;
+  });
+
+export const duplicateAdCampaign = createServerFn({ method: "POST" })
+  .validator(z.object({ campaignId: z.string().uuid() }))
+  .handler(async ({ data: { campaignId } }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "content"]);
+
+    const { data: source, error: fetchErr } = await supabase
+      .from("ad_campaigns")
+      .select("title, body, image_url, target_url, product_id, type, budget_cents, placements, settings")
+      .eq("id", campaignId)
+      .eq("store_id", identity.store_id)
+      .single();
+
+    if (fetchErr || !source) {
+      throw new Error("Campanha original não encontrada.");
+    }
+
+    const srcSettings = (source.settings as Record<string, any>) || {};
+    const {
+      external_campaign_id: _ext,
+      idempotency_key: _idem,
+      real_spent_cents: _spent,
+      synced_impressions: _imp,
+      synced_clicks: _clk,
+      synced_conversions: _conv,
+      last_insights_sync_at: _sync,
+      ...reusableSettings
+    } = srcSettings;
+
+    const { data: copy, error: insertErr } = await supabase
+      .from("ad_campaigns")
+      .insert({
+        store_id: identity.store_id,
+        title: `${source.title || "Campanha"} (Cópia)`.slice(0, 160),
+        body: source.body,
+        image_url: source.image_url,
+        target_url: source.target_url,
+        product_id: source.product_id,
+        type: source.type,
+        budget_cents: source.budget_cents,
+        placements: source.placements,
+        status: "paused",
+        settings: {
+          ...reusableSettings,
+          duplicated_from_campaign_id: campaignId,
+        },
+      })
+      .select("id, title, status, budget_cents")
+      .single();
+
+    if (insertErr || !copy) {
+      throw new Error("Erro ao duplicar a campanha.");
+    }
+
+    return copy;
+  });
+
+export const listSavedUtmLinks = createServerFn({ method: "GET" }).handler(async (): Promise<SavedUtmLink[]> => {
+  const supabase = getServerClient();
+  const identity = await getServerIdentity();
+  assertStoreAccess(identity, ["owner", "admin", "manager", "content"]);
+
+  const { data: store } = await supabase
+    .from("stores")
+    .select("settings")
+    .eq("id", identity.store_id)
+    .single();
+
+  const settings = ((store as any)?.settings as Record<string, any>) || {};
+  return Array.isArray(settings.saved_utm_links) ? settings.saved_utm_links : [];
+});
+
+export const deleteSavedUtmLink = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().min(1) }))
+  .handler(async ({ data: { id } }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "content"]);
+
+    const { data: store } = await supabase
+      .from("stores")
+      .select("settings")
+      .eq("id", identity.store_id)
+      .single();
+
+    const currSettings = ((store as any)?.settings as Record<string, any>) || {};
+    const existingLinks: SavedUtmLink[] = Array.isArray(currSettings.saved_utm_links)
+      ? currSettings.saved_utm_links
+      : [];
+    const nextLinks = existingLinks.filter((l) => l.id !== id);
+
+    const { error } = await supabase
+      .from("stores")
+      .update({
+        settings: {
+          ...currSettings,
+          saved_utm_links: nextLinks,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", identity.store_id);
+
+    if (error) {
+      throw new Error("Erro ao remover link UTM.");
+    }
+
+    return { success: true, remainingCount: nextLinks.length };
+  });
+
+export const importAdCampaignsBatchFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      rows: z
+        .array(
+          z.object({
+            external_campaign_id: z.string().trim().max(120).optional().nullable(),
+            title: z.string().trim().min(2).max(160),
+            headline: z.string().trim().max(240).optional().nullable(),
+            format: z.enum(["post_patrocinado", "banner_destaque", "story_patrocinado", "busca_topo", "stories_sponsor"]).default("post_patrocinado"),
+            status: z.enum(["active", "paused", "completed", "draft"]).default("paused"),
+            target_location: z.string().trim().max(160).optional().nullable(),
+            target_radius_km: z.number().min(1).max(100).optional().nullable(),
+            daily_budget_cents: z.number().int().min(0).optional().nullable(),
+            total_budget_cents: z.number().int().min(500),
+            spent_cents: z.number().int().min(0).optional().nullable(),
+            impressions_count: z.number().int().min(0).optional().nullable(),
+            clicks_count: z.number().int().min(0).optional().nullable(),
+            destination_url: z.string().trim().max(2000).optional().nullable(),
+          }),
+        )
+        .min(1)
+        .max(200),
+    }),
+  )
+  .handler(async ({ data: { rows } }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager"]);
+
+    const { data: existing } = await supabase
+      .from("ad_campaigns")
+      .select("id, title, settings")
+      .eq("store_id", identity.store_id);
+
+    const byExternalId = new Map<string, any>();
+    const byLocalKey = new Map<string, any>();
+    for (const row of existing || []) {
+      const s = (row.settings as Record<string, any>) || {};
+      if (s.external_campaign_id) {
+        byExternalId.set(String(s.external_campaign_id).trim().toLowerCase(), row);
+      }
+      const slug = String(row.title || "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_|_$/g, "");
+      byLocalKey.set(`${slug}:${s.format || "post_patrocinado"}`, row);
+    }
+
+    const placementMap: Record<string, string[]> = {
+      post_patrocinado: ["feed"],
+      banner_destaque: ["banner", "market"],
+      story_patrocinado: ["story"],
+      stories_sponsor: ["story", "banner"],
+      busca_topo: ["search"],
+    };
+
+    let createdCount = 0;
+    let updatedCount = 0;
+
+    for (const item of rows) {
+      const extKey = (item.external_campaign_id || "").trim().toLowerCase();
+      const slug = item.title
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_|_$/g, "");
+      const localKey = `${slug}:${item.format}`;
+
+      const match = (extKey ? byExternalId.get(extKey) : null) || byLocalKey.get(localKey) || null;
+      if (match) {
+        const currSettings = (match.settings as Record<string, any>) || {};
+        await supabase
+          .from("ad_campaigns")
+          .update({
+            title: item.title,
+            body: item.headline ?? null,
+            target_url: item.destination_url ?? null,
+            budget_cents: item.total_budget_cents,
+            settings: {
+              ...currSettings,
+              format: item.format,
+              headline: item.headline ?? null,
+              target_location: item.target_location ?? currSettings.target_location ?? null,
+              target_radius_km: item.target_radius_km ?? currSettings.target_radius_km ?? null,
+              daily_budget_cents: item.daily_budget_cents ?? currSettings.daily_budget_cents ?? null,
+              total_budget_cents: item.total_budget_cents,
+              ...(item.external_campaign_id ? { external_campaign_id: item.external_campaign_id } : {}),
+              ...(item.spent_cents != null ? { real_spent_cents: item.spent_cents } : {}),
+              ...(item.impressions_count != null ? { synced_impressions: item.impressions_count } : {}),
+              ...(item.clicks_count != null ? { synced_clicks: item.clicks_count } : {}),
+            },
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", match.id)
+          .eq("store_id", identity.store_id);
+        updatedCount++;
+      } else {
+        const { data: inserted } = await supabase
+          .from("ad_campaigns")
+          .insert({
+            store_id: identity.store_id,
+            title: item.title,
+            body: item.headline ?? null,
+            target_url: item.destination_url ?? null,
+            type: item.format === "banner_destaque" ? "fixed_banner" : "dynamic_boost",
+            budget_cents: item.total_budget_cents,
+            placements: placementMap[item.format] || ["feed"],
+            status: "paused",
+            settings: {
+              format: item.format,
+              platform: item.external_campaign_id ? "imported_external" : "csv_import",
+              headline: item.headline ?? null,
+              target_location: item.target_location ?? null,
+              target_radius_km: item.target_radius_km ?? null,
+              daily_budget_cents: item.daily_budget_cents ?? null,
+              total_budget_cents: item.total_budget_cents,
+              ...(item.external_campaign_id ? { external_campaign_id: item.external_campaign_id } : {}),
+              ...(item.spent_cents != null ? { real_spent_cents: item.spent_cents } : {}),
+              ...(item.impressions_count != null ? { synced_impressions: item.impressions_count } : {}),
+              ...(item.clicks_count != null ? { synced_clicks: item.clicks_count } : {}),
+            },
+          })
+          .select("id, title, settings")
+          .single();
+        if (inserted) {
+          if (extKey) byExternalId.set(extKey, inserted);
+          byLocalKey.set(localKey, inserted);
+          createdCount++;
+        }
+      }
+    }
+
+    return { createdCount, updatedCount, totalProcessed: createdCount + updatedCount };
+  });
+
+export const importSingleExternalCampaignFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      platform: z.enum(["meta_ads", "google_ads"]),
+      externalCampaignId: z.string().trim().min(1).max(120),
+      campaignName: z.string().trim().min(1).max(160),
+      spendCents: z.number().int().min(0).default(0),
+      impressions: z.number().int().min(0).default(0),
+      clicks: z.number().int().min(0).default(0),
+      conversions: z.number().int().min(0).default(0),
+      ctrPercent: z.number().min(0).default(0),
+      cpcCents: z.number().int().min(0).default(0),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager"]);
+
+    const { data: existing } = await supabase
+      .from("ad_campaigns")
+      .select("id")
+      .eq("store_id", identity.store_id)
+      .contains("settings", { external_campaign_id: data.externalCampaignId })
+      .limit(1);
+
+    if (Array.isArray(existing) && existing[0]) {
+      return { id: existing[0].id, alreadyExists: true };
+    }
+
+    const { data: inserted, error } = await supabase
+      .from("ad_campaigns")
+      .insert({
+        store_id: identity.store_id,
+        title: data.campaignName,
+        type: "dynamic_boost",
+        budget_cents: Math.max(500, data.spendCents),
+        placements: data.platform === "google_ads" ? ["search"] : ["feed"],
+        status: "paused",
+        settings: {
+          platform: data.platform,
+          format: data.platform === "google_ads" ? "busca_topo" : "post_patrocinado",
+          external_campaign_id: data.externalCampaignId,
+          real_spent_cents: data.spendCents,
+          synced_impressions: data.impressions,
+          synced_clicks: data.clicks,
+          synced_conversions: data.conversions,
+          synced_ctr_percent: data.ctrPercent,
+          synced_cpc_cents: data.cpcCents,
+          last_insights_sync_at: new Date().toISOString(),
+        },
+      })
+      .select("id")
+      .single();
+
+    if (error || !inserted) {
+      throw new Error("Não foi possível importar a campanha externa.");
+    }
+
+    return { id: inserted.id, alreadyExists: false };
+  });
+
+export const getAdCampaignAttributionDetailFn = createServerFn({ method: "GET" })
+  .validator(z.object({ campaignId: z.string().uuid() }))
+  .handler(async ({ data: { campaignId } }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "content"]);
+
+    const { data: campaign, error: campErr } = await supabase
+      .from("ad_campaigns")
+      .select("id, store_id, title, settings, starts_at, ends_at, created_at")
+      .eq("id", campaignId)
+      .eq("store_id", identity.store_id)
+      .single();
+
+    if (campErr || !campaign) {
+      throw new Error("Campanha não encontrada para esta loja.");
+    }
+
+    const s = (campaign.settings as Record<string, any>) || {};
+    const externalCampaignId =
+      typeof s.external_campaign_id === "string" && s.external_campaign_id.trim()
+        ? s.external_campaign_id.trim()
+        : null;
+
+    const [{ data: orders }, { data: leads }, { data: ledgerEntries }] = await Promise.all([
+      supabase
+        .from("orders")
+        .select("id, total_cents, status, attributed_campaign_id, utm_campaign, created_at")
+        .eq("store_id", identity.store_id)
+        .eq("status", "paid")
+        .order("created_at", { ascending: false })
+        .limit(200),
+      supabase
+        .from("leads_crm")
+        .select("id, name, phone, status, estimated_value_cents, custom_fields, created_at")
+        .eq("store_id", identity.store_id)
+        .order("created_at", { ascending: false })
+        .limit(200),
+      supabase
+        .from("invoice_ledger")
+        .select("id, entity_type, amount_cents, status, description, metadata, created_at")
+        .eq("store_id", identity.store_id)
+        .order("created_at", { ascending: false })
+        .limit(50),
+    ]);
+
+    const attributedOrders = (orders || []).filter((o: any) =>
+      isPaidOrderAttributedToCampaignWithinPeriod(o, campaign),
+    );
+
+    const attributedLeads = (leads || []).filter((l: any) => {
+      const cf = (l.custom_fields as Record<string, any>) || {};
+      const adId = cf.meta_ad_id || cf.campaign_id;
+      if (!adId) return false;
+      return String(adId) === campaign.id || (externalCampaignId && String(adId) === externalCampaignId);
+    });
+
+    const campaignLedgerEntries = (ledgerEntries || []).filter((entry: any) => {
+      const meta = (entry.metadata as Record<string, any>) || {};
+      return meta.campaign_id === campaign.id;
+    });
+
+    return {
+      campaignId: campaign.id,
+      externalCampaignId,
+      attributedOrders: attributedOrders.map((o: any) => ({
+        id: o.id,
+        total_cents: Number(o.total_cents || 0),
+        status: o.status,
+        created_at: o.created_at,
+      })),
+      attributedLeads: attributedLeads.map((l: any) => ({
+        id: l.id,
+        name: l.name || "Lead sem nome",
+        status: l.status || "new",
+        estimated_value_cents: Number(l.estimated_value_cents || 0),
+        created_at: l.created_at,
+      })),
+      ledgerEntries: campaignLedgerEntries.map((e: any) => ({
+        id: e.id,
+        amount_cents: Number(e.amount_cents || 0),
+        status: e.status,
+        description: e.description || "",
+        created_at: e.created_at,
+      })),
+    };
+  });
+
+export const bulkUpdateAdCampaignStatusFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      campaignIds: z.array(z.string().uuid()).min(1).max(100),
+      status: z.enum(["active", "paused"]),
+    }),
+  )
+  .handler(async ({ data: { campaignIds, status } }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager"]);
+
+    const uniqueIds = Array.from(new Set(campaignIds));
+    const { data: updated, error } = await supabase
+      .from("ad_campaigns")
+      .update({
+        status,
+        updated_at: new Date().toISOString(),
+      })
+      .in("id", uniqueIds)
+      .eq("store_id", identity.store_id)
+      .select("id");
+
+    if (error) {
+      throw new Error("Erro ao atualizar status em lote.");
+    }
+
+    return { updatedCount: Array.isArray(updated) ? updated.length : 0 };
+  });
+
+export const bulkDeleteAdCampaignsFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      campaignIds: z.array(z.string().uuid()).min(1).max(100),
+    }),
+  )
+  .handler(async ({ data: { campaignIds } }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager"]);
+
+    const uniqueIds = Array.from(new Set(campaignIds));
+    const { data: deleted, error } = await supabase
+      .from("ad_campaigns")
+      .delete()
+      .in("id", uniqueIds)
+      .eq("store_id", identity.store_id)
+      .select("id");
+
+    if (error) {
+      throw new Error("Erro ao excluir campanhas em lote.");
+    }
+
+    return { deletedCount: Array.isArray(deleted) ? deleted.length : 0 };
+  });
 

@@ -23,6 +23,7 @@ import { ChannelBadge, getChannelInfo } from "@/components/commerce/channel-badg
 import { PickingWizard } from "@/components/admin/orders/picking-wizard";
 import { RmaRequestWizard } from "@/components/admin/orders/rma-request-wizard";
 import { OrderEditWizard } from "@/components/admin/orders/order-edit-wizard";
+import { SourceGiftsPanel } from "@/components/gifts/source-gifts-panel";
 import { formatDate } from "@/lib/datetime";
 
 export const Route = createFileRoute("/workspace/pedidos/$id")({
@@ -470,7 +471,7 @@ function AdminOrderDetailPage() {
  {item.product_title}
  {isBackorderItem && (
  <span className="inline-flex items-center gap-1 text-xs font-bold px-2 py-1 bg-warning/15 text-warning border border-warning/30 rounded-md">
- ⏱ Encomenda
+ Encomenda
  </span>
  )}
  </p>
@@ -1202,6 +1203,15 @@ function AdminOrderDetailPage() {
  </div>
  </div>
  </div>
+
+ <SourceGiftsPanel
+   sourceType="order"
+   sourceId={order.id}
+   sourceReference={order.order_number || order.public_token}
+   customerName={order.customer_name || null}
+   customerPhone={order.customer_phone || null}
+   customerEmail={order.customer_email || null}
+ />
 
  {editModalOpen && (
  <OrderEditWizard

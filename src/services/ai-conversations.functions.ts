@@ -1027,7 +1027,17 @@ Responda SEMPRE em formato JSON com os campos:
           }
         }
       }
-      } catch (gwErr) {
+      } catch (gwErr: any) {
+        const errCode = gwErr?.code || gwErr?.cause?.code;
+        const errStatus = gwErr?.status || gwErr?.statusCode;
+        const errMsg = String(gwErr?.message || "");
+        if (
+          errCode === "INSUFFICIENT_TOKENS" ||
+          errStatus === 402 ||
+          /INSUFFICIENT_TOKENS|saldo insuficiente de tokens|cota insuficiente/i.test(errMsg)
+        ) {
+          throw gwErr;
+        }
         console.warn(
           "[AI-COPILOT] Falha ou ausência de chave no gateway, executando dispatcher determinístico:",
           gwErr,
@@ -3113,8 +3123,9 @@ export function approvalIdempotencyKey(
 
 async function executeApprovedChatAction(
   identity: NonNullable<Awaited<ReturnType<typeof getServerIdentity>>>,
-  actionType: ChatActionType,
+  actionType: ChatActionType | string,
   payload: ChatActionPayload,
+  meta?: { approvalId?: string; storeId?: string; toolName?: string },
 ) {
   switch (actionType) {
     case "add_to_cart": {
@@ -3186,6 +3197,37 @@ async function executeApprovedChatAction(
       return await upsertClassified({
         data: { title, category: "sale", content, price_cents: Number(payload.price_cents) || 0 },
       });
+    }
+    default: {
+      const targetTool = String(meta?.toolName || actionType || "").trim();
+      const { getMcpToolByName } = await import("@/registries/mcp-tool-registry");
+      if (!targetTool || !getMcpToolByName(targetTool)) {
+        throw new Error(`Tipo de ação aprovada não suportado: ${targetTool || "desconhecido"}`);
+      }
+      const { executeMcpToolCall } = await import("./mcp-server.functions");
+      const resolvedStoreId =
+        meta?.storeId ||
+        (typeof payload.storeId === "string" ? payload.storeId : undefined) ||
+        identity.store_id ||
+        undefined;
+      const mcpResult = await executeMcpToolCall({
+        tool: targetTool,
+        storeId: resolvedStoreId,
+        serverUserId: identity.id || undefined,
+        arguments: {
+          ...payload,
+          ...(resolvedStoreId && !payload.storeId ? { storeId: resolvedStoreId } : {}),
+          approvedExecution: true,
+          ...(meta?.approvalId ? { approvalId: meta.approvalId } : {}),
+        },
+      });
+      if (mcpResult.status === "error") {
+        const errorText =
+          mcpResult.content?.find((c) => c.type === "text" && c.text)?.text ||
+          `Falha ao executar tool aprovada: ${targetTool}`;
+        throw new Error(errorText);
+      }
+      return mcpResult;
     }
   }
 }
@@ -3298,8 +3340,13 @@ export const reviewAiChatAction = createServerFn({ method: "POST" })
     try {
       const result = await executeApprovedChatAction(
         identity,
-        approval.action_type as ChatActionType,
-        approval.payload as ChatActionPayload,
+        approval.action_type as ChatActionType | string,
+        (approval.payload || {}) as ChatActionPayload,
+        {
+          approvalId: approval.id,
+          storeId: approval.store_id || undefined,
+          toolName: (approval as { tool_name?: string | null }).tool_name || undefined,
+        },
       );
       await db.from("copilot_action_approvals").update({ result }).eq("id", approval.id);
       return { status: "approved" as const, approvalId: approval.id, result };
@@ -3597,7 +3644,7 @@ export const listPendingAiChatApprovals = createServerFn({ method: "GET" })
     const db = getServerClient();
     const { data: rows, error } = await db
       .from("copilot_action_approvals")
-      .select("id, action_type, payload, status, requested_at, expires_at, store_id, user_id")
+      .select("id, action_type, tool_name, action_tier, target_ref, payload, status, requested_at, expires_at, store_id, user_id")
       .eq("status", "pending")
       .eq("user_id", identity.id)
       .order("requested_at", { ascending: false })

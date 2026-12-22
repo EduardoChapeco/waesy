@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { encryptSecret } from "@/lib/crypto-vault.server";
 import {
@@ -183,7 +185,7 @@ describe("Marketing Meta v22.0 + Google Ads v19 / Data Manager v1 + CRM Cadences
 
   it("resolves credentials strictly with Store BYOK overriding Platform Master and formats MCC headers", async () => {
     expect(META_GRAPH_API_VERSION).toBe("v22.0");
-    expect(GOOGLE_ADS_API_VERSION).toBe("v19");
+    expect(GOOGLE_ADS_API_VERSION).toBe("v26");
 
     const rootStoreId = "00000000-0000-4000-8000-000000000001";
     const tenantStoreId = "00000000-0000-4000-8000-000000000002";
@@ -509,5 +511,36 @@ describe("Marketing Meta v22.0 + Google Ads v19 / Data Manager v1 + CRM Cadences
     expect(db.tables.launch_leads[0].pipeline_stage).toBe("paid_subscriber");
     expect(db.tables.launch_leads[0].status).toBe("converted");
     expect(db.tables.launch_leads[0].estimated_mrr_cents).toBe(29700);
+  });
+
+  it("supports Google Ads API v26 without developer-token and declares EU political advertising", () => {
+    expect(GOOGLE_ADS_API_VERSION).toBe("v26");
+
+    const headersWithoutDevToken = buildGoogleAdsHeaders({
+      accessToken: "ya29.oauth_only",
+      loginCustomerId: "111-222-3333",
+    });
+    expect(headersWithoutDevToken.Authorization).toBe("Bearer ya29.oauth_only");
+    expect(headersWithoutDevToken["login-customer-id"]).toBe("1112223333");
+    expect(headersWithoutDevToken["developer-token"]).toBeUndefined();
+
+    const headersWithLegacyDevToken = buildGoogleAdsHeaders({
+      accessToken: "ya29.oauth_legacy",
+      developerToken: "legacy_dev_tok",
+    });
+    expect(headersWithLegacyDevToken["developer-token"]).toBe("legacy_dev_tok");
+
+    const root = process.cwd();
+    const adsContent = fs.readFileSync(path.resolve(root, "src/services/ads.functions.ts"), "utf8");
+    const callbackContent = fs.readFileSync(path.resolve(root, "src/routes/api.auth.ads.callback.ts"), "utf8");
+    const vaultContent = fs.readFileSync(path.resolve(root, "src/services/marketing-vault.functions.ts"), "utf8");
+
+    expect(adsContent).not.toContain("googleads.googleapis.com/v17/");
+    expect(adsContent).not.toContain("googleads.googleapis.com/v19/");
+    expect(adsContent).not.toContain("if (cleanCustomerId && devToken)");
+    expect(adsContent).toContain('containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"');
+
+    expect(callbackContent).not.toContain("if (devToken)");
+    expect(vaultContent).not.toContain("!creds.google.developerToken ||");
   });
 });

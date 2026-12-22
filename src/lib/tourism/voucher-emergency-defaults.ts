@@ -1,4 +1,4 @@
-import { resolveFlightSegmentDirection } from "@/lib/tourism/proposal-normalization";
+import { classifyFlightJourneyDirections } from "@/lib/tourism/proposal-normalization";
 import type { VoucherEmergencyContact } from "@/types/travel-vouchers";
 
 export interface LocalEmergencyPreset {
@@ -192,15 +192,26 @@ export function classifyVoucherFlights<T extends Record<string, any>>(
     return { items: [], outbound: [], inbound: [], other: [] };
   }
 
+  const journeyInfo = classifyFlightJourneyDirections(flights as any[]);
   const items: ClassifiedVoucherFlight<T>[] = flights.map((flight, index) => {
-    const direction = resolveFlightSegmentDirection(flight as any, index, flights as any[]);
+    const info = journeyInfo[index] || {
+      direction: "trecho" as const,
+      journeyIndex: index,
+      legInJourney: 0,
+      journeySize: 1,
+    };
+    const isConnection = info.legInJourney > 0 && info.journeySize > 1;
     const directionLabel =
-      direction === "ida"
-        ? "Voo de Ida"
-        : direction === "volta"
-          ? "Voo de Volta"
+      info.direction === "ida"
+        ? isConnection
+          ? "Voo de Ida · Conexão"
+          : "Voo de Ida"
+        : info.direction === "volta"
+          ? isConnection
+            ? "Voo de Volta · Conexão"
+            : "Voo de Volta"
           : `Trecho ${index + 1}`;
-    return { flight, index, direction, directionLabel };
+    return { flight, index, direction: info.direction, directionLabel };
   });
 
   return {

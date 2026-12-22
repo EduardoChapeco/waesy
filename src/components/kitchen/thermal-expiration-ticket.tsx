@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { resolvePantryNicheTerms } from "@/lib/niches/pantry-niche-semantics";
 
 interface ThermalExpirationTicketProps {
   open: boolean;
@@ -26,18 +27,14 @@ export function ThermalExpirationTicketModal({
   manufacturedAt = new Date().toISOString(),
   expiresAt,
   storageTemperature = "Refrigerado 0°C a 4°C",
-  responsibleName = "Cozinha",
+  responsibleName,
   storeName = "Waesy Operações",
-  nicheId = "gastronomy",
+  nicheId = "generic",
 }: ThermalExpirationTicketProps) {
+  const pantryTerms = resolvePantryNicheTerms(nicheId);
+  const effectiveResponsible = responsibleName || pantryTerms.defaultArea;
   const [printSize, setPrintSize] = useState<"58mm" | "80mm">("80mm");
-  const defaultTemplate =
-    nicheId === "services" || nicheId === "health_beauty"
-      ? "service"
-      : nicheId === "automotive" || nicheId === "retail"
-        ? "kit"
-        : "anvisa";
-  const [templateMode, setTemplateMode] = useState<"anvisa" | "service" | "kit">(defaultTemplate);
+  const [templateMode, setTemplateMode] = useState<"anvisa" | "service" | "kit">(pantryTerms.ticketTemplate);
   const templateMeta = {
     anvisa: {
       subtitle: "Controle de Alimento Manipulado (ANVISA RDC 216)",
@@ -55,7 +52,7 @@ export function ThermalExpirationTicketModal({
     },
     kit: {
       subtitle: "Rastreabilidade de Ordem de Produção / Kit",
-      itemLabel: "Sub-Receita / Kit Montado:",
+      itemLabel: "Kit / Item Composto:",
       dateLabel: "PRODUÇÃO:",
       operatorLabel: "Operador:",
       footerNote: "Rastreabilidade interna de lote Kardex",
@@ -174,7 +171,7 @@ export function ThermalExpirationTicketModal({
             {/* Conservação & Manipulador */}
             <div className="pt-2 text-2xs space-y-1">
               <p className="font-bold uppercase text-foreground">Conservação: {storageTemperature}</p>
-              <p className="text-muted-foreground">{templateMeta.operatorLabel} <span className="text-foreground">{responsibleName}</span></p>
+              <p className="text-muted-foreground">{templateMeta.operatorLabel} <span className="text-foreground">{effectiveResponsible}</span></p>
               <div className="mt-2 pt-2 border-t border-dashed border-border/70 flex items-center justify-between text-3xs font-mono text-muted-foreground">
                 <span>RASTREIO KARDEX</span>
                 <span className="font-bold text-foreground">#{batchCode}</span>

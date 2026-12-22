@@ -16,7 +16,7 @@ export interface BookingDrawerSheetProps {
   selectedDate: string;
   setSelectedDate: (d: string) => void;
   nextDays: Array<{ iso: string; weekday: string; dayNum: number }>;
-  resources?: Array<{ id: string; name: string; resource_type: string }>;
+  resources?: Array<{ id: string; name: string; resource_type: string; avatar_url?: string | null; specialty?: string | null }>;
   selectedResourceId?: string | null;
   setSelectedResourceId?: (id: string | null) => void;
   slots: string[];
@@ -131,7 +131,7 @@ export function BookingDrawerSheet({
               {/* 1. Escolha do Dia */}
               <div className="space-y-2">
                 <Label className="text-xs font-bold text-foreground">1. Escolha a Data</Label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 sm:grid-cols-7 gap-2">
+                <div className="grid grid-cols-4 sm:grid-cols-7 gap-2"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
                   {nextDays.map((day) => {
                     const isSelected = selectedDate === day.iso;
                     return (
@@ -189,6 +189,7 @@ export function BookingDrawerSheet({
                     </button>
                     {selectableList.map((res) => {
                       const isSelected = selectedResourceId === res.id;
+                      const initials = (res.name || "P").trim().slice(0, 2).toUpperCase();
                       return (
                         <button
                           key={res.id}
@@ -197,14 +198,43 @@ export function BookingDrawerSheet({
                             setSelectedResourceId(res.id);
                             setSelectedSlot(null);
                           }}
-                          className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-                            "min-h-11 px-3 rounded-lg text-xs font-medium border shrink-0 transition-colors duration-200 cursor-pointer",
+                          className={cn(
+                            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            "min-h-11 px-3 py-2 rounded-lg text-xs font-medium border shrink-0 transition-colors duration-200 cursor-pointer flex items-center gap-2 text-left",
                             isSelected
                               ? "bg-primary text-primary-foreground border-primary font-bold shadow-xs"
-                              : "bg-muted/40 border-border/50 text-muted-foreground hover:bg-muted"
+                              : "bg-muted/40 border-border/50 text-muted-foreground hover:bg-muted",
                           )}
                         >
-                          {res.name}
+                          {res.avatar_url ? (
+                            <img
+                              src={res.avatar_url}
+                              alt={res.name}
+                              className="size-7 rounded-full object-cover shrink-0 bg-muted"
+                            />
+                          ) : (
+                            <span
+                              className={cn(
+                                "size-7 rounded-full flex items-center justify-center text-2xs font-bold shrink-0",
+                                isSelected ? "bg-primary-foreground/20 text-primary-foreground" : "bg-muted text-foreground",
+                              )}
+                            >
+                              {initials}
+                            </span>
+                          )}
+                          <span className="min-w-0">
+                            <span className="block leading-tight">{res.name}</span>
+                            {res.specialty && (
+                              <span
+                                className={cn(
+                                  "block text-2xs leading-tight font-normal",
+                                  isSelected ? "text-primary-foreground/80" : "text-muted-foreground",
+                                )}
+                              >
+                                {res.specialty}
+                              </span>
+                            )}
+                          </span>
                         </button>
                       );
                     })}
@@ -231,7 +261,7 @@ export function BookingDrawerSheet({
                     Nenhum horário disponível para esta data. Selecione outro dia.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1">
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
                     {slots.map((slotIso: string) => {
                       const timeStr = new Date(slotIso).toLocaleTimeString("pt-BR", {
                         hour: "2-digit",
@@ -334,6 +364,31 @@ export function BookingDrawerSheet({
                   </div>
                 </div>
               </div>
+
+              {(service.cancellation_policy || service.guidelines || service.requires_deposit) && (
+                <div className="rounded-xl bg-muted/40 p-4 space-y-2 text-xs">
+                  {service.requires_deposit && (
+                    <p className="font-semibold text-foreground">
+                      Sinal / Garantia:{" "}
+                      {service.deposit_cents
+                        ? formatMoney(service.deposit_cents)
+                        : service.deposit_percent
+                          ? `${service.deposit_percent}% do valor`
+                          : "Exigido na confirmação"}
+                    </p>
+                  )}
+                  {service.cancellation_policy && (
+                    <p className="text-muted-foreground leading-relaxed">
+                      <strong className="text-foreground">Política de cancelamento:</strong> {service.cancellation_policy}
+                    </p>
+                  )}
+                  {service.guidelines && (
+                    <p className="text-muted-foreground leading-relaxed">
+                      <strong className="text-foreground">Orientações:</strong> {service.guidelines}
+                    </p>
+                  )}
+                </div>
+              )}
             </form>
           )}
         </div>

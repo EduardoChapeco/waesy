@@ -23,6 +23,7 @@ import {
   InlineKpiDashboardBlock,
   ComparisonMatrixBlock,
   MediaGalleryBlock,
+  TravelGenuiArtifactRenderer,
 } from "@/components/chat/visual-blocks";
 
 const ALLOWED_VISUAL_FENCE_TYPES = new Set([
@@ -33,6 +34,7 @@ const ALLOWED_VISUAL_FENCE_TYPES = new Set([
   "inline_chart",
   "comparison_matrix",
   "media_gallery",
+  "travel_genui_artifact",
   "table",
   "summary_card",
 ]);
@@ -381,6 +383,9 @@ export function CopilotMessageRenderer({
               return <ComparisonMatrixBlock data={visualBlock.data as any} />;
             case "media_gallery":
               return <MediaGalleryBlock data={visualBlock.data as any} />;
+            case "travel_genui_artifact":
+              if (!Array.isArray((visualBlock.data as any)?.blocks)) break;
+              return <TravelGenuiArtifactRenderer artifact={visualBlock.data as any} />;
             default:
               break;
           }

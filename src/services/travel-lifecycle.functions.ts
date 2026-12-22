@@ -318,8 +318,31 @@ export const convertProposalToTrip = createServerFn({ method: "POST" })
 
     const result = rpcResult as any;
 
-    // Garante propagação complementar sem sobrescrever os campos específicos da opção aceita
+    // Propaga location_id da cotação de origem para a venda/viagem criada (Multi-Loja Turismo)
     const propAny = proposal as any;
+    if (result.trip_id) {
+      let resolvedQuoteLocationId: string | null = propAny.location_id || null;
+      if (!resolvedQuoteLocationId && propAny.quote_id) {
+        const { data: originQuote } = await supabase
+          .from("travel_quotes")
+          .select("location_id")
+          .eq("id", propAny.quote_id)
+          .eq("store_id", effectiveStoreId)
+          .maybeSingle()
+          .then((r) => r, () => ({ data: null as any }));
+        resolvedQuoteLocationId = originQuote?.location_id || null;
+      }
+      if (resolvedQuoteLocationId) {
+        await supabase
+          .from("travel_sales")
+          .update({ location_id: resolvedQuoteLocationId })
+          .eq("id", result.trip_id)
+          .eq("store_id", effectiveStoreId)
+          .then(() => {}, () => {});
+      }
+    }
+
+    // Garante propagação complementar sem sobrescrever os campos específicos da opção aceita
     const acceptedOptionId = result.selected_option_id ?? propAny.accepted_option_id ?? null;
     const acceptedOption =
       acceptedOptionId && Array.isArray(propAny.options)
@@ -1071,6 +1094,27 @@ export const saveConfirmationItem = createServerFn({ method: "POST" })
 
  if (error || !created) throw new Error("Erro ao criar localizador: " + (error?.message || ""));
 
+ if (effectiveStoreId) {
+   const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+   await recordTripVersionAndTelemetry({
+     supabase,
+     tripId: data.tripId,
+     storeId: effectiveStoreId,
+     actorId: identity.id,
+     actorName: identity.fullName || "Equipe",
+     source: "manual_edit",
+     summary: `Localizador ${data.itemType}: ${data.providerName} (${data.locatorCode})`,
+     explicitChanges: [
+       {
+         field: `confirmation_items.${created.id}`,
+         label: `Localizador (${data.itemType})`,
+         before: "—",
+         after: `${data.providerName} · ${data.locatorCode}`,
+       },
+     ],
+   });
+ }
+
  // Sincroniza PNR aéreo ou hotel com Kanban de Embarques (não-bloqueante)
  if (effectiveStoreId && (data.itemType === "flight" || data.itemType === "hotel") && data.status !== "cancelled") {
    try {
@@ -1288,12 +1332,31 @@ export const getPublicVoucherByToken = createServerFn({ method: "GET" })
  if (linkedTripId) {
    try {
      const adminDb = getServerClient();
-     const { data: tripPortalRow } = await adminDb
-       .from("tourism_trips")
-       .select("portal_content, itinerary")
-       .eq("id", linkedTripId)
-       .maybeSingle();
+     const [{ data: tripPortalRow }, { data: voucherGateRow }] = await Promise.all([
+       adminDb
+         .from("tourism_trips")
+         .select("portal_content, itinerary")
+         .eq("id", linkedTripId)
+         .maybeSingle(),
+       projection.voucher?.id
+         ? adminDb
+             .from("tourism_vouchers")
+             .select("id, is_released_to_client")
+             .eq("id", projection.voucher.id)
+             .maybeSingle()
+         : Promise.resolve({ data: null as any }),
+     ]);
      const pc = (tripPortalRow as any)?.portal_content;
+     const releasedIds = Array.isArray(pc?.released_voucher_ids)
+       ? pc.released_voucher_ids.map((vid: any) => String(vid))
+       : [];
+     const isReleased =
+       voucherGateRow?.is_released_to_client === true ||
+       releasedIds.includes(String(projection.voucher?.id || ""));
+     // Trava manual Zero-Trust: voucher não liberado nunca abre por link público
+     if (!isReleased) {
+       return null;
+     }
      if (pc && typeof pc === "object") {
        const savedToken = String(pc.public_token || "").trim();
        const expMs = pc.public_token_expires_at ? new Date(pc.public_token_expires_at).getTime() : NaN;
@@ -1766,6 +1829,11 @@ export interface OperatorParsedVoucherDTO {
     age?: number | null;
     age_category?: string | null; // 'Adulto' | 'Criança' | 'Infantil'
     is_lead?: boolean;
+    room_number?: number | null;
+    room_label?: string | null;
+    family_group?: string | null;
+    traveler_role?: "titular" | "acompanhante" | "crianca" | "bebe" | "pet" | null;
+    guardian_name?: string | null;
     crm_customer_id?: string | null;
     enrichment_sources?: string[] | null;
   }>;
@@ -1829,15 +1897,27 @@ export interface OperatorParsedVoucherDTO {
   tours: Array<{
     title: string;
     date?: string | null;
+    start_time?: string | null;
+    pickup_time?: string | null;
+    end_time?: string | null;
     duration?: string | null;
     location?: string | null;
+    address?: string | null;
+    city?: string | null;
     meeting_point?: string | null;
+    supplier?: string | null;
+    contact_name?: string | null;
+    contact_phone?: string | null;
+    confirmation_code?: string | null;
     description?: string | null;
+    full_itinerary?: string | null;
     availability?: string | null;
     included?: string[] | null;
     not_included?: string[] | null;
     what_to_bring?: string[] | null;
     options?: string[] | null;
+    assigned_room_numbers?: string[] | null;
+    assigned_passenger_names?: string[] | null;
     observations?: string | null;
   }>;
   itinerary_days?: Array<{
@@ -2028,8 +2108,12 @@ DIRETRIZES FUNDAMENTAIS DE EXTRAÇÃO (ZERO ALUCINAÇÃO, ZERO PERDA DE DADOS):
    - COMPLETUDE OBRIGATÓRIA EM "contractors[]": Para CADA contratante identificado em "contractors[]", preencha TODOS os dados encontrados em QUALQUER arquivo do lote: "name", "cpf" (formatado 000.000.000-00), "rg", "birth_date" (YYYY-MM-DD), "phone", "email", "address", "payment_share_cents" (valor da cota paga por essa pessoa), "payment_method" e "linked_passenger_names".
    - ESPELHAMENTO BIDIRECIONAL OBRIGATÓRIO: Se uma pessoa aparece TANTO em "contractors[]" quanto em "passengers[]" (ou em "payment_splits[]" / "receipt"), COPIE integralmente CPF, RG, Data de Nascimento, Telefone, E-mail e Endereço para AMBOS ("contractors[]" e "passengers[]"). NUNCA deixe "contractors[i].cpf" vazio quando o CPF dessa mesma pessoa aparece em "passengers[]", em um bilhete, em uma ficha cadastral, em um RG/CNH/Passaporte ou em um comprovante de pagamento do lote!
    - Para cada passageiro, extraia nome completo, "document_type" ('cpf' | 'rg' | 'cnh' | 'passport'), "document", "cpf" (quando possuir passaporte E CPF no lote), "rg", "birth_date" ('YYYY-MM-DD'), "phone", "email", idade ("age"), faixa etária ("age_category": 'Adulto'/'Criança'/'Infantil') e número de bilhete/ETK ("ticket_number", ex: '9572315171486').
+   - QUARTOS, FAMÍLIAS, PAPÉIS & ESCOPO DE SERVIÇOS (CRÍTICO):
+     * Nem todos os viajantes são titulares! Defina "traveler_role": 'titular' (SOMENTE 1 titular principal por quarto/família ou o pagador principal), 'acompanhante' (demais adultos do quarto), 'crianca' (menores de 12 anos), 'bebe' (0-1 ano) ou 'pet'. Defina "is_lead": true SOMENTE para os titulares (1 por quarto/família).
+     * Preencha "room_number" (1, 2, 3...) e "family_group" (ex: "Família Bazzo") agrupando quem divide o mesmo apartamento/quarto no hotel, e vincule crianças/bebês/pets ao responsável via "guardian_name". Em "rooms[]", liste "passenger_names" e "family_group".
+     * Se algum passeio ("tours[]") ou traslado ("transfers[]") tiver sido comprado apenas por um quarto/casal/passageiro específico, preencha "assigned_room_numbers" (ex: [1]) e "assigned_passenger_names" (ex: ["JOCIANE...", "GELSON..."]) nesse item; se for de toda a reserva, omita ou deixe vazio.
    - NUNCA coloque código de bilhete/ETK (13 dígitos) em "document" ou "cpf", e NUNCA invente datas fictícias como '2030-01-01' ou '1970-01-01'. Só deixe null se não constar em NENHUM dos arquivos enviados.
-   - Em voos, se houver Localizador GDS (código de 6 letras/dígitos da reserva aérea) ou Localizador da Cia Aérea, extraia em "gds_locator", "airline_locator" e "locator", e preencha "direction": "ida" | "volta". NUNCA invente localizadores ou códigos fictícios; se não constar explicitamente no documento, retorne null. Diferencie estritamente o Localizador Global da operadora ("general_locator", ex: nº do pedido/reserva na operadora) do PNR aéreo de cada trecho ("flights[i].locator") e do e-ticket de 13 dígitos ("ticket_number").
+   - Em voos, se houver Localizador GDS (código de 6 letras/dígitos da reserva aérea) ou Localizador da Cia Aérea, extraia em "gds_locator", "airline_locator" e "locator", e preencha "direction": "ida" | "volta" | "trecho". REGRA CRÍTICA DE CONEXÃO: trechos em conexão na mesma jornada/data (ex: XAP->GRU e GRU->SSA no mesmo dia) pertencem à MESMA direção ("ida" para todos os trechos da ida; "volta" para todos os trechos da volta, ex: SSA->GRU e GRU->XAP). NUNCA marque uma conexão da ida como "volta". NUNCA invente localizadores ou códigos fictícios; se não constar explicitamente no documento, retorne null. Diferencie estritamente o Localizador Global da operadora ("general_locator", ex: nº do pedido/reserva na operadora) do PNR aéreo de cada trecho ("flights[i].locator") e do e-ticket de 13 dígitos ("ticket_number").
 7. FINANCEIRO, RATEIO POR PAGADOR/CASAL & RECIBO DE PAGAMENTO ESTRUTURADO (CRÍTICO):
    - Extraia total_amount_cents, operator_net_cents (se constar líquido da operadora), suggested_commission_cents (se constar comissão), fare_cents (tarifa), taxes_cents (taxas), fees_cents (impostos), moeda, payment_type ('credit_card' | 'boleto' | 'pix' | 'cash' | 'mixed'), payment_method, installments_count, installments[] (com vencimento, valor, código de barras/linha digitável se houver boleto).
    - RATEIO POR PAGADOR / CASAL / FORMA DE PAGAMENTO ("payment_splits[]"):
@@ -2157,9 +2241,21 @@ Retorne ESTRITAMENTE um JSON minificado compatível com este schema (sem markdow
     {
       "title": "Nome do Passeio",
       "date": "YYYY-MM-DD",
-      "duration": "4 horas",
-      "location": "Local",
-      "meeting_point": "Recepção do Hotel"
+      "start_time": "08:30",
+      "pickup_time": "08:00",
+      "end_time": "17:00",
+      "duration": "8 horas",
+      "location": "Local / Atração",
+      "address": "Endereço completo ou referência",
+      "meeting_point": "Recepção do Hotel ou Ponto de Encontro",
+      "supplier": "Operadora / Receptivo",
+      "contact_name": "Nome do guia ou plantão",
+      "contact_phone": "+55...",
+      "confirmation_code": "Código/Localizador do passeio",
+      "description": "Resumo da experiência",
+      "full_itinerary": "Roteiro completo com horários e paradas",
+      "included": ["Ingresso", "Transporte"],
+      "what_to_bring": ["Protetor solar", "Documento original"]
     }
   ],
   "itinerary_days": [
@@ -2315,6 +2411,8 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
 
       // Verifica se o resultado fast-text perdeu seções críticas presentes no texto extraído
       const textLooksAviation = /\b(?:a[ée]reo|voo|latam|azul|gol|etk|bilhete|\([A-Z]{3}\))\b/i.test(combinedExtractedText);
+      const textLooksPnr = /\b(?:localizador|pnr|record\s+locator|c[óo]d(?:igo)?(?:\s+de)?\s+reserva|airline\s+(?:ref|locator))\b/i.test(combinedExtractedText);
+      const textLooksEticket = /(?:e-?ticket|etk|bilhete(?:\s+a[ée]reo)?)\s*[:#\-]?\s*\d{3}[\s\-]?\d{10}|\b(?:001|045|057|074|127|577|957)[\s\-]?\d{10}\b/i.test(combinedExtractedText);
       const textLooksHotel = /\b(?:hotel|resort|pousada|hospedagem|check-?in)\b/i.test(combinedExtractedText);
       const textLooksTransfer = /\b(?:traslado|transfer|receptivo|translado|in\s*\/\s*out|aeroporto\s*\/\s*hotel)\b/i.test(combinedExtractedText);
       const textLooksTour = /\b(?:passeio|city\s*tour|excurs[aã]o|ingresso|combo\s*flex|parque|atra[cç][aã]o)\b/i.test(combinedExtractedText);
@@ -2322,7 +2420,16 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
       const textLooksMoney = /\b(?:R\$|BRL|US\$|USD)\s*[\d.,]+/i.test(combinedExtractedText);
       const textHasCpf = /\b\d{3}\.?\d{3}\.?\d{3}-\d{2}\b/.test(combinedExtractedText);
       const fastPaxList = Array.isArray(sanitizedFast?.passengers) ? sanitizedFast!.passengers : [];
+      const fastFlightsList = Array.isArray(sanitizedFast?.flights) ? sanitizedFast!.flights : [];
       const fastContractorsList = Array.isArray(sanitizedFast?.contractors) ? sanitizedFast!.contractors : [];
+      const fastMissingFlightLocator =
+        textLooksPnr &&
+        fastFlightsList.length > 0 &&
+        fastFlightsList.some((fl: any) => !fl?.locator && !fl?.airline_locator && !fl?.gds_locator);
+      const fastMissingEticket =
+        textLooksEticket &&
+        fastPaxList.length > 0 &&
+        !fastPaxList.some((p: any) => Boolean(p?.ticket_number));
       const fastHasAnyCpf =
         Boolean(sanitizedFast?.client_document) ||
         fastPaxList.some((p: any) => Boolean(p?.cpf || p?.document)) ||
@@ -2330,7 +2437,9 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
       const fastResultIncomplete = Boolean(
         sanitizedFast &&
           (fastPaxList.length === 0 ||
-            (textLooksAviation && (!Array.isArray(sanitizedFast.flights) || sanitizedFast.flights.length === 0)) ||
+            (textLooksAviation && fastFlightsList.length === 0) ||
+            fastMissingFlightLocator ||
+            fastMissingEticket ||
             (textLooksHotel && (!Array.isArray(sanitizedFast.hotels) || sanitizedFast.hotels.length === 0)) ||
             (textLooksTransfer && (!Array.isArray(sanitizedFast.transfers) || sanitizedFast.transfers.length === 0)) ||
             (textLooksTour && (!Array.isArray(sanitizedFast.tours) || sanitizedFast.tours.length === 0)) ||
@@ -2494,6 +2603,21 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
           }
         }
 
+        // Backfill determinístico e coalescência de Localizadores PNR/GDS por Cia + E-Tickets de 13 dígitos
+        try {
+          const { backfillFlightLocatorsAndTickets } = await import("@/lib/tourism/aviation-locator-extractor");
+          const aviationResolved = backfillFlightLocatorsAndTickets({
+            text: combinedExtractedText,
+            flights: dto.flights,
+            passengers: dto.passengers,
+            generalLocator: dto.general_locator,
+          });
+          dto.flights = aviationResolved.flights;
+          dto.passengers = aviationResolved.passengers;
+        } catch {
+          // Não-bloqueante
+        }
+
         // Enriquecimento determinístico + CRM tenant-scoped + cruzamento bidirecional Contratante ⇄ Passageiro
         try {
           const partyNames = [
@@ -2524,6 +2648,28 @@ Extraia, consolide e estruture TODAS as informações (incluindo políticas por 
             excludedStore,
           });
           dto = reconciled;
+
+          const { groupTravelersByFamilyOrRoom } = await import("@/lib/travel/traveler-family-scoping");
+          const grouped = groupTravelersByFamilyOrRoom(dto.passengers || [], (dto as any).rooms || []);
+          const enrichedByNorm = new Map<string, any>();
+          for (const g of grouped) {
+            for (const m of g.members) {
+              enrichedByNorm.set(m.name.trim().toLowerCase(), { m, g });
+            }
+          }
+          dto.passengers = (dto.passengers || []).map((p) => {
+            const hit = enrichedByNorm.get(String(p.name || "").trim().toLowerCase());
+            if (!hit) return p;
+            return {
+              ...p,
+              is_lead: hit.m.isLead,
+              room_number: p.room_number ?? hit.m.roomNumber,
+              room_label: p.room_label ?? hit.m.roomLabel,
+              family_group: p.family_group ?? hit.g.title,
+              traveler_role: p.traveler_role ?? hit.m.role,
+              guardian_name: p.guardian_name ?? hit.m.guardianName,
+            };
+          });
         } catch (reconcileErr) {
           console.warn("[parseOperatorVoucherAI] Aviso na reconciliação de contratantes/passageiros:", reconcileErr);
         }
@@ -2816,12 +2962,21 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
               ...(pax.ticket_number ? { ticket_number: pax.ticket_number } : {}),
               ...(pax.age != null ? { age: pax.age } : {}),
               ...(pax.age_category ? { age_category: pax.age_category } : {}),
+              ...(pax.room_number != null ? { room_number: pax.room_number } : {}),
+              ...(pax.family_group ? { family_group: pax.family_group } : {}),
+              ...(pax.traveler_role ? { traveler_role: pax.traveler_role } : {}),
+              ...(pax.guardian_name ? { guardian_name: pax.guardian_name } : {}),
               ...(pax.address ? { address: pax.address } : {}),
               ...(pax.crm_customer_id ? { customer_id: pax.crm_customer_id } : {}),
             };
 
             const paxPatch: Record<string, unknown> = {
               documents_metadata: nextMeta,
+              ...(typeof pax.is_lead === "boolean" ? { is_lead_passenger: pax.is_lead } : {}),
+              ...(pax.room_number != null ? { room_number: pax.room_number } : {}),
+              ...(pax.family_group ? { family_group: pax.family_group } : {}),
+              ...(pax.traveler_role ? { traveler_role: pax.traveler_role } : {}),
+              ...(pax.guardian_name ? { guardian_name: pax.guardian_name } : {}),
               updated_at: new Date().toISOString(),
             };
             if (pax.phone && !existingRow.phone) paxPatch.phone = pax.phone;
@@ -2871,13 +3026,26 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
           });
         }
         if (Array.isArray(parsed.flights)) {
+          const seenFlightCodes = new Set<string>();
           for (const fl of parsed.flights as any[]) {
-            const realLoc = sanitizePlaceholderCode(fl?.locator || fl?.airline_locator || fl?.gds_locator);
-            if (realLoc) {
+            const airlineLoc = sanitizePlaceholderCode(fl?.airline_locator || fl?.locator);
+            const gdsLoc = sanitizePlaceholderCode(fl?.gds_locator);
+            const providerLabel = fl?.airline || parsed.operator_name || "Companhia Aérea";
+            if (airlineLoc && !seenFlightCodes.has(airlineLoc)) {
+              seenFlightCodes.add(airlineLoc);
               locatorCandidates.push({
                 itemType: "flight",
-                providerName: fl?.airline || parsed.operator_name || "Companhia Aérea",
-                code: realLoc,
+                providerName: `${providerLabel} (PNR)`,
+                code: airlineLoc,
+                serviceDate: fl?.date || null,
+              });
+            }
+            if (gdsLoc && !seenFlightCodes.has(gdsLoc)) {
+              seenFlightCodes.add(gdsLoc);
+              locatorCandidates.push({
+                itemType: "flight",
+                providerName: `${providerLabel} (GDS)`,
+                code: gdsLoc,
                 serviceDate: fl?.date || null,
               });
             }
@@ -3126,6 +3294,30 @@ export const applyParsedVoucherToTrip = createServerFn({ method: "POST" })
       }
     }
 
+    const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+    await recordTripVersionAndTelemetry({
+      supabase,
+      tripId: resolvedTripId,
+      storeId: identity.store_id,
+      actorId: identity.id,
+      actorName: identity.fullName || "Equipe",
+      source: "ocr_import",
+      summary: `Importação OCR aplicada (${parsed.operator_name || "Operadora"} · ${parsed.general_locator || "sem loc."})`,
+      explicitChanges: [
+        {
+          field: "ocr_import",
+          label: "Importação de Voucher (OCR)",
+          before: "Estado anterior",
+          after: `${Array.isArray(parsed.flights) ? parsed.flights.length : 0} voo(s), ${Array.isArray(parsed.hotels) ? parsed.hotels.length : 0} hotel(is), ${Array.isArray(parsed.passengers) ? parsed.passengers.length : 0} viajante(s)`,
+        },
+      ],
+      metadata: {
+        replayed: result.replayed === true,
+        voucher_id: result.voucher_id || null,
+        operator: parsed.operator_name || null,
+      },
+    });
+
     return {
       success: result.success === true,
       replayed: result.replayed === true,
@@ -3228,8 +3420,20 @@ export const listCustomerAgencyTrips = createServerFn({ method: "GET" }).handler
     return (data || []).map((row: any) => {
       const storeObj = Array.isArray(row.stores) ? row.stores[0] : row.stores;
       const storeSettings = storeObj?.settings || {};
+      const pc = row.portal_content && typeof row.portal_content === "object" ? row.portal_content : {};
+      const releasedSet = new Set<string>(
+        Array.isArray(pc.released_voucher_ids)
+          ? pc.released_voucher_ids.map((vid: any) => String(vid))
+          : [],
+      );
+      const rawVouchers = Array.isArray(row.tourism_vouchers) ? row.tourism_vouchers : [];
+      const releasedVouchers = rawVouchers.filter(
+        (v: any) => v?.is_released_to_client === true || releasedSet.has(String(v?.id || "")),
+      );
       return {
         ...row,
+        tourism_vouchers: releasedVouchers,
+        pending_vouchers_count: Math.max(0, rawVouchers.length - releasedVouchers.length),
         agency_name: storeObj?.name || row.operator_name || "Agência Credenciada Waesy",
         agency_slug: storeObj?.slug || null,
         agency_logo_url: storeObj?.logo_url || null,
@@ -3411,6 +3615,10 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
       phone: z.string().optional().nullable(),
       seatNumber: z.string().optional().nullable(),
       isLeadPassenger: z.boolean().default(false),
+      roomNumber: z.string().optional().nullable(),
+      familyGroup: z.string().optional().nullable(),
+      travelerRole: z.enum(["titular", "acompanhante", "crianca", "bebe", "pet"]).optional().nullable(),
+      guardianName: z.string().optional().nullable(),
       notes: z.string().optional().nullable(),
     })
   )
@@ -3431,6 +3639,7 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
       throw new Error("Acesso negado: viagem pertence a outra loja.");
     }
 
+    const resolvedRole = data.travelerRole || (data.isLeadPassenger ? "titular" : "acompanhante");
     const payload = {
       trip_id: data.tripId,
       full_name: data.fullName.trim(),
@@ -3442,7 +3651,11 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
       email: data.email || null,
       phone: data.phone || null,
       seat_number: data.seatNumber || null,
-      is_lead_passenger: data.isLeadPassenger,
+      is_lead_passenger: resolvedRole === "titular" || data.isLeadPassenger,
+      room_number: data.roomNumber?.trim() || null,
+      family_group: data.familyGroup?.trim() || null,
+      traveler_role: resolvedRole,
+      guardian_name: data.guardianName?.trim() || null,
       notes: data.notes || null,
     };
 
@@ -3453,6 +3666,24 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
         .eq("id", data.id)
         .eq("store_id", trip.store_id);
       if (error) throw new Error("Erro ao atualizar passageiro: " + error.message);
+      const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+      await recordTripVersionAndTelemetry({
+        supabase,
+        tripId: trip.id,
+        storeId: trip.store_id,
+        actorId: identity.id,
+        actorName: identity.fullName || "Equipe",
+        source: "passenger_edit",
+        summary: `Viajante atualizado: ${payload.full_name}`,
+        explicitChanges: [
+          {
+            field: `passengers[${data.id}]`,
+            label: "Viajante",
+            before: payload.full_name,
+            after: [payload.traveler_role, payload.room_number, payload.family_group, payload.guardian_name ? `Resp: ${payload.guardian_name}` : null].filter(Boolean).join(" · ") || payload.full_name,
+          },
+        ],
+      });
       return { success: true, id: data.id };
     } else {
       const { data: created, error } = await supabase
@@ -3464,6 +3695,24 @@ export const saveTripPassenger = createServerFn({ method: "POST" })
         .select("id")
         .single();
       if (error || !created) throw new Error("Erro ao cadastrar passageiro: " + (error?.message || ""));
+      const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+      await recordTripVersionAndTelemetry({
+        supabase,
+        tripId: trip.id,
+        storeId: trip.store_id,
+        actorId: identity.id,
+        actorName: identity.fullName || "Equipe",
+        source: "passenger_edit",
+        summary: `Viajante adicionado: ${payload.full_name}`,
+        explicitChanges: [
+          {
+            field: `passengers[${created.id}]`,
+            label: "Novo Viajante",
+            before: "—",
+            after: [payload.full_name, payload.traveler_role, payload.room_number].filter(Boolean).join(" · "),
+          },
+        ],
+      });
       return { success: true, id: created.id };
     }
   });
@@ -3479,7 +3728,7 @@ export const deleteTripPassenger = createServerFn({ method: "POST" })
 
     const { data: pax, error: findErr } = await supabase
       .from("trip_passengers")
-      .select("id, store_id")
+      .select("id, store_id, trip_id, full_name")
       .eq("id", data.passengerId)
       .maybeSingle();
     if (findErr || !pax) {
@@ -3495,6 +3744,27 @@ export const deleteTripPassenger = createServerFn({ method: "POST" })
       .eq("id", data.passengerId)
       .eq("store_id", pax.store_id);
     if (error) throw new Error("Erro ao excluir passageiro: " + error.message);
+
+    if (pax.trip_id) {
+      const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+      await recordTripVersionAndTelemetry({
+        supabase,
+        tripId: pax.trip_id,
+        storeId: pax.store_id,
+        actorId: identity.id,
+        actorName: identity.fullName || "Equipe",
+        source: "passenger_edit",
+        summary: `Viajante removido: ${pax.full_name || pax.id}`,
+        explicitChanges: [
+          {
+            field: `passengers[${pax.id}]`,
+            label: "Viajante Removido",
+            before: pax.full_name || pax.id,
+            after: "Removido",
+          },
+        ],
+      });
+    }
     return { success: true };
   });
 
@@ -4688,6 +4958,7 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
       public_token: sv.qr_code_hash || sv.voucher_number || sv.id,
       passenger_name: sv.passenger_name,
       status: sv.status || "issued",
+      is_released_to_client: sv.is_released_to_client === true,
       payload: {
         flight_data: sv.flight_data || {},
         hotel_data: sv.hotel_data || {},
@@ -4697,10 +4968,26 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
       created_at: sv.created_at,
     }));
     const existingVoucherIds = new Set((vouchersRes.data || []).map((v: any) => v.id));
-    const unifiedVouchers = [
+    const rawUnifiedVouchers = [
       ...(vouchersRes.data || []),
       ...normalizedStudioVouchers.filter((sv: any) => !existingVoucherIds.has(sv.id)),
     ];
+
+    // Trava manual de liberação de vouchers (Zero-Trust): cliente só vê voucher liberado pelo agente.
+    const pcObj = (trip as any).portal_content && typeof (trip as any).portal_content === "object"
+      ? (trip as any).portal_content
+      : {};
+    const releasedVoucherIdSet = new Set<string>(
+      Array.isArray(pcObj.released_voucher_ids)
+        ? pcObj.released_voucher_ids.map((vid: any) => String(vid))
+        : [],
+    );
+    const isVoucherReleased = (v: any) =>
+      v?.is_released_to_client === true || releasedVoucherIdSet.has(String(v?.id || ""));
+    const unifiedVouchers = access.isStaff
+      ? rawUnifiedVouchers.map((v: any) => ({ ...v, is_released_to_client: isVoucherReleased(v) }))
+      : rawUnifiedVouchers.filter(isVoucherReleased).map((v: any) => ({ ...v, is_released_to_client: true }));
+    const pendingVouchersCount = rawUnifiedVouchers.filter((v: any) => !isVoucherReleased(v)).length;
 
     const clientNameLower = String(trip.client_name || "").trim().toLowerCase();
     const paxNamesLower = new Set(
@@ -4709,23 +4996,21 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
     if (clientNameLower) paxNamesLower.add(clientNameLower);
 
     const matchedVisas = (visasRes?.data || []).filter((v: any) => {
-      const vName = String(v.client_name || "").trim().toLowerCase();
       const vNotes = String(v.notes || "");
+      const linkedProcedureIds = new Set(
+        (Array.isArray(pcObj.required_procedures) ? pcObj.required_procedures : [])
+          .map((p: any) => String(p?.source_visa_id || ""))
+          .filter(Boolean),
+      );
       return (
-        (trip.trip_number && vNotes.includes(trip.trip_number)) ||
+        linkedProcedureIds.has(String(v.id)) ||
         (trip.id && vNotes.includes(trip.id)) ||
-        (vName && paxNamesLower.has(vName))
+        (trip.trip_number && vNotes.includes(trip.trip_number))
       );
     });
 
-    const tripDepDate = trip.travel_start_date ? String(trip.travel_start_date).slice(0, 10) : "";
     const matchedBoardingCard =
-      (depRes?.data || []).find(
-        (d: any) =>
-          d.trip_id === trip.id ||
-          (String(d.client_name || "").trim().toLowerCase() === clientNameLower &&
-            (!tripDepDate || String(d.departure_date || "").slice(0, 10) === tripDepDate))
-      ) || null;
+      (depRes?.data || []).find((d: any) => d.trip_id === trip.id) || null;
 
     let boardingChecklist: any[] = [];
     if (matchedBoardingCard?.id) {
@@ -4744,16 +5029,55 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
       docsRes.data || [],
     );
 
+    const { resolveViewerFamilyScope, filterScopedTravelServices } = await import(
+      "@/lib/travel/traveler-family-scoping"
+    );
+    const viewerScope = !access.isStaff
+      ? resolveViewerFamilyScope({
+          passengers: paxRes.data || [],
+          rooms: (reconciledPortalTrip as any).rooms || [],
+          viewerEmail: identity?.email || null,
+          viewerName: identity?.fullName || identity?.name || null,
+        })
+      : null;
+
+    if (viewerScope) {
+      if (Array.isArray((reconciledPortalTrip as any).tours)) {
+        (reconciledPortalTrip as any).tours = filterScopedTravelServices(
+          (reconciledPortalTrip as any).tours,
+          viewerScope,
+        );
+      }
+      if (Array.isArray((reconciledPortalTrip as any).transfers)) {
+        (reconciledPortalTrip as any).transfers = filterScopedTravelServices(
+          (reconciledPortalTrip as any).transfers,
+          viewerScope,
+        );
+      }
+    }
+
     const rawSupportTickets = supportTicketsRes?.data || [];
     let enrichedSupportTickets = rawSupportTickets;
     const ticketIds = rawSupportTickets.map((t: any) => t.id).filter(Boolean);
     if (ticketIds.length > 0) {
-      const { data: msgRows } = await supabase
+      let msgRows: any[] | null = null;
+      const fullMsgRes = await supabase
         .from("ticket_messages")
-        .select("id, ticket_id, sender_id, content, is_internal_note, created_at")
+        .select("id, ticket_id, sender_id, content, is_internal_note, created_at, structured_payload, client_decision, client_decision_at, client_decision_note")
         .in("ticket_id", ticketIds)
         .eq("is_internal_note", false)
         .order("created_at", { ascending: true });
+      if (fullMsgRes.error) {
+        const fallbackMsgRes = await supabase
+          .from("ticket_messages")
+          .select("id, ticket_id, sender_id, content, is_internal_note, created_at")
+          .in("ticket_id", ticketIds)
+          .eq("is_internal_note", false)
+          .order("created_at", { ascending: true });
+        msgRows = fallbackMsgRes.data || [];
+      } else {
+        msgRows = fullMsgRes.data || [];
+      }
       const msgMap = new Map<string, any[]>();
       for (const m of msgRows || []) {
         const list = msgMap.get(m.ticket_id) || [];
@@ -4766,20 +5090,83 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
       }));
     }
 
+    // Histórico persistido do Copilot e Feed de Memórias (graceful fallback antes da migration)
+    let persistedCopilotMessages: any[] = [];
+    let persistedMemoryPosts: any[] = [];
+    const [copilotHistRes, memoryPostsRes] = await Promise.all([
+      supabase
+        .from("trip_copilot_messages")
+        .select("id, role, content, input_mode, citations, actions, artifact, created_at")
+        .eq("trip_id", trip.id)
+        .eq("store_id", trip.store_id)
+        .order("created_at", { ascending: true })
+        .limit(80),
+      supabase
+        .from("trip_memory_posts")
+        .select("*")
+        .eq("trip_id", trip.id)
+        .eq("store_id", trip.store_id)
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
+    if (!copilotHistRes.error && Array.isArray(copilotHistRes.data)) {
+      persistedCopilotMessages = copilotHistRes.data;
+    }
+    if (!memoryPostsRes.error && Array.isArray(memoryPostsRes.data)) {
+      persistedMemoryPosts = memoryPostsRes.data;
+    } else if (Array.isArray(pcObj.memory_posts)) {
+      persistedMemoryPosts = pcObj.memory_posts;
+    }
+
+    // Sanitização Zero-Trust para não-staff: remove segredos, tokens mágicos e margem B2B interna
+    const safePortalTrip = access.isStaff
+      ? reconciledPortalTrip
+      : (() => {
+          const clone: Record<string, any> = { ...(reconciledPortalTrip as any) };
+          if (clone.portal_content && typeof clone.portal_content === "object") {
+            const {
+              public_token: _pt,
+              public_token_expires_at: _pte,
+              released_voucher_ids: _rvi,
+              ...safePc
+            } = clone.portal_content as Record<string, any>;
+            clone.portal_content = safePc;
+          }
+          if (clone.financial_details && typeof clone.financial_details === "object") {
+            const {
+              internal_pricing: _ip,
+              operator_net_cents: _onc,
+              agency_commission_pct: _acp,
+              agency_commission_cents: _acc,
+              net_cost_cents: _ncc,
+              markup_pct: _mp,
+              ...safeFin
+            } = clone.financial_details as Record<string, any>;
+            clone.financial_details = safeFin;
+          }
+          return clone;
+        })();
+
+    const vis = (pcObj.visibility || {}) as Record<string, any>;
+
     return {
-      trip: reconciledPortalTrip,
+      trip: safePortalTrip,
       passengers: paxRes.data || [],
+      viewerFamilyScope: viewerScope,
       confirmationItems: (confRes.data || []).filter((item: any) => {
         const code = String(item?.locator_code || "").trim().toUpperCase();
         return code !== "" && code !== "ABC123" && code !== "HTL-9988" && code !== "TRF-123" && code !== "LA3042" && code !== "SWBDQT";
       }),
-      vouchers: unifiedVouchers,
-      boletos: boletosRes.data || [],
+      vouchers: !access.isStaff && vis.hide_vouchers ? [] : unifiedVouchers,
+      pendingVouchersCount,
+      boletos: !access.isStaff && vis.hide_financial ? [] : boletosRes.data || [],
       officialDocuments,
-      contract: resolvedContract,
-      incidents: incidentsRes.data || [],
-      supportTickets: enrichedSupportTickets,
-      visas: matchedVisas,
+      contract: !access.isStaff && vis.hide_contracts ? null : resolvedContract,
+      incidents: !access.isStaff && vis.hide_support ? [] : incidentsRes.data || [],
+      supportTickets: !access.isStaff && vis.hide_support ? [] : enrichedSupportTickets,
+      copilotMessages: persistedCopilotMessages,
+      memoryPosts: !access.isStaff && vis.hide_memories_feed ? [] : persistedMemoryPosts,
+      visas: !access.isStaff && vis.hide_visas ? [] : matchedVisas,
       boardingCard: matchedBoardingCard,
       boardingChecklist,
       flightChanges: changesRes.data || [],
@@ -5336,6 +5723,10 @@ export const UpdateTripPortalCustomizationSchema = z.object({
       hide_group_album: z.boolean().optional(),
       hide_vouchers: z.boolean().optional(),
       hide_visas: z.boolean().optional(),
+      hide_contracts: z.boolean().optional(),
+      hide_cancel_request: z.boolean().optional(),
+      hide_reaccommodation: z.boolean().optional(),
+      hide_memories_feed: z.boolean().optional(),
     })
     .optional()
     .nullable(),
@@ -5429,6 +5820,20 @@ export const UpdateTripPortalCustomizationSchema = z.object({
     .max(30)
     .optional()
     .nullable(),
+  customSteps: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        title: z.string().min(1).max(180),
+        due_date: z.string().max(40).optional().nullable(),
+        status: z.enum(["pending", "in_progress", "done"]).default("pending"),
+        notes: z.string().max(600).optional().nullable(),
+      }),
+    )
+    .max(30)
+    .optional()
+    .nullable(),
+  countdownTheme: z.enum(["classic", "minimal", "highlight"]).optional().nullable(),
 });
 
 export const updateTripPortalCustomization = createServerFn({ method: "POST" })
@@ -5449,6 +5854,8 @@ export const updateTripPortalCustomization = createServerFn({ method: "POST" })
       curatedTours,
       curatedPlaces,
       localContacts,
+      customSteps,
+      countdownTheme,
       visibility,
     } = data;
 
@@ -5598,6 +6005,20 @@ export const updateTripPortalCustomization = createServerFn({ method: "POST" })
               : [],
           }
         : {}),
+      ...(customSteps !== undefined
+        ? {
+            custom_steps: Array.isArray(customSteps)
+              ? customSteps.map((cs, idx) => ({
+                  id: cs.id || `cs-${idx + 1}`,
+                  title: cs.title.trim(),
+                  due_date: cs.due_date || null,
+                  status: cs.status || "pending",
+                  notes: cs.notes || null,
+                }))
+              : [],
+          }
+        : {}),
+      ...(countdownTheme !== undefined ? { countdown_theme: countdownTheme || "classic" } : {}),
       updated_at: new Date().toISOString(),
     };
 
@@ -5618,6 +6039,19 @@ export const updateTripPortalCustomization = createServerFn({ method: "POST" })
     if (updErr) {
       throw new Error(`Falha ao salvar personalização do Portal do Viajante: ${updErr.message}`);
     }
+
+    const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+    await recordTripVersionAndTelemetry({
+      supabase,
+      tripId,
+      storeId: identity.store_id,
+      actorId: identity.id,
+      actorName: identity.fullName || "Equipe",
+      source: "portal_customization",
+      summary: "Personalização e visibilidade de seções do Portal atualizadas",
+      beforeSnapshot: { portal_content: existingTrip.portal_content },
+      afterSnapshot: { portal_content: nextPortalContent },
+    });
 
     return { success: true, tripId };
   });
@@ -6107,7 +6541,7 @@ export const updateTripOperationalStructure = createServerFn({ method: "POST" })
 
     const { data: trip, error: lookupErr } = await supabase
       .from("tourism_trips")
-      .select("id, store_id, destination_city, flights, hotels, transfers, tours")
+      .select("id, store_id, title, destination_city, travel_start_date, travel_end_date, status, operator_name, adults_count, children_count, total_cents, notes, flights, hotels, transfers, tours, portal_content")
       .eq("id", tripId)
       .maybeSingle();
 
@@ -6160,11 +6594,26 @@ export const updateTripOperationalStructure = createServerFn({ method: "POST" })
         .from("tourism_vouchers")
         .update(voucherPatch)
         .eq("trip_id", trip.id)
-        .eq("store_id", trip.store_id);
+        .eq("store_id", trip.store_id)
+        .neq("voucher_type", "tour")
+        .neq("voucher_type", "activity");
       if (vErr) {
         throw new Error(`Viagem salva, mas falha ao sincronizar vouchers: ${vErr.message}`);
       }
     }
+
+    const { recordTripVersionAndTelemetry } = await import("@/lib/travel/trip-audit-recorder.server");
+    await recordTripVersionAndTelemetry({
+      supabase,
+      tripId: trip.id,
+      storeId: trip.store_id,
+      actorId: identity.id,
+      actorName: identity.fullName || "Equipe",
+      source: "manual_edit",
+      summary: "Composição operacional da viagem atualizada",
+      beforeSnapshot: trip,
+      afterSnapshot: patch,
+    });
 
     return { success: true, tripId: trip.id };
   });
@@ -6247,7 +6696,13 @@ function isMagicPortalTokenValid(portalContent: any, providedToken?: string | nu
   const pc = portalContent && typeof portalContent === "object" ? portalContent : {};
   const savedToken = String(pc.public_token || "").trim();
   const provided = String(providedToken || "").trim();
-  if (savedToken.length < 16 || !provided || savedToken !== provided) return false;
+  if (savedToken.length < 16 || !provided || savedToken.length !== provided.length) return false;
+  // Comparação em tempo constante (anti timing attack) sem depender de módulo externo
+  let mismatch = 0;
+  for (let i = 0; i < savedToken.length; i++) {
+    mismatch |= savedToken.charCodeAt(i) ^ provided.charCodeAt(i);
+  }
+  if (mismatch !== 0) return false;
   if (pc.public_token_expires_at) {
     const exp = new Date(pc.public_token_expires_at).getTime();
     if (!Number.isNaN(exp) && exp < Date.now()) return false;
@@ -6886,11 +7341,25 @@ export const replyTripSupportTicketFn = createServerFn({ method: "POST" })
     return { success: true, message: msg };
   });
 
+const TRIP_COPILOT_RATE_MAP = new Map<string, number[]>();
+
+function assertTripCopilotRateLimit(key: string, maxPerMinute = 20): void {
+  const now = Date.now();
+  const windowStart = now - 60_000;
+  const recent = (TRIP_COPILOT_RATE_MAP.get(key) || []).filter((ts) => ts > windowStart);
+  if (recent.length >= maxPerMinute) {
+    throw new Error("Muitas perguntas em sequência. Aguarde alguns segundos e tente novamente.");
+  }
+  recent.push(now);
+  TRIP_COPILOT_RATE_MAP.set(key, recent);
+}
+
 export const askTripCopilotAiFn = createServerFn({ method: "POST" })
   .validator(
     z.object({
       tripId: z.string().uuid(),
       question: z.string().min(2).max(1000),
+      inputMode: z.enum(["text", "audio", "shortcut"]).optional().default("text"),
       portalToken: z.string().optional().nullable(),
     }),
   )
@@ -6900,7 +7369,7 @@ export const askTripCopilotAiFn = createServerFn({ method: "POST" })
 
     const { data: trip, error } = await supabase
       .from("tourism_trips")
-      .select("*")
+      .select("*, stores!tourism_trips_store_id_fkey(id, name, phone, settings)")
       .eq("id", data.tripId)
       .maybeSingle();
 
@@ -6911,22 +7380,190 @@ export const askTripCopilotAiFn = createServerFn({ method: "POST" })
       const access = await resolveTripAccessForIdentity(supabase, identity, trip as any);
       if (!access.authorized) throw new Error("FORBIDDEN: Acesso negado.");
     }
+    assertTripCopilotRateLimit(`${trip.id}:${identity?.id || "token"}`, 20);
 
-    const procs = Array.isArray((trip as any).portal_content?.required_procedures)
-      ? (trip as any).portal_content.required_procedures.filter((p: any) => p.enabled !== false)
+    // Carrega contexto completo e 100% ancorado na viagem (financeiro, vistos, contratos, agenda, embarque)
+    const [boletosRes, paxRes, visasRes, depRes] = await Promise.all([
+      supabase
+        .from("travel_trip_installment_boletos")
+        .select("installment_number, total_installments, due_date, amount_cents, status, payment_channel")
+        .eq("trip_id", trip.id)
+        .eq("store_id", trip.store_id)
+        .order("installment_number"),
+      supabase
+        .from("trip_passengers")
+        .select("full_name, is_lead_passenger, seat_number, room_number")
+        .eq("trip_id", trip.id)
+        .eq("store_id", trip.store_id),
+      supabase
+        .from("travel_visas")
+        .select("id, country, visa_category, status, expected_date, notes")
+        .eq("store_id", trip.store_id)
+        .limit(40),
+      supabase
+        .from("travel_departures_kanban")
+        .select("stage, departure_date")
+        .eq("trip_id", trip.id)
+        .eq("store_id", trip.store_id)
+        .maybeSingle(),
+    ]);
+
+    const pc = ((trip as any).portal_content || {}) as Record<string, any>;
+    const procs = Array.isArray(pc.required_procedures)
+      ? pc.required_procedures.filter((p: any) => p.enabled !== false)
       : [];
+    const linkedVisaIds = new Set(
+      procs.map((p: any) => String(p?.source_visa_id || "")).filter(Boolean),
+    );
+    const scopedVisas = (visasRes.data || []).filter((v: any) => {
+      const notes = String(v?.notes || "");
+      return (
+        linkedVisaIds.has(String(v?.id || "")) ||
+        (trip.id && notes.includes(trip.id)) ||
+        (trip.trip_number && notes.includes(trip.trip_number))
+      );
+    });
+    const storeObj = ((trip as any).stores || {}) as Record<string, any>;
 
     const groundedSummary = {
       trip_number: trip.trip_number,
+      title: trip.title,
       destination: trip.destination_city || trip.title,
+      destination_country: trip.destination_country || null,
+      origin_city: trip.origin_city || null,
       start_date: trip.travel_start_date,
       end_date: trip.travel_end_date,
+      status: trip.status,
+      agency_name: storeObj.name || trip.operator_name || "Agência",
+      agency_phone_24h: storeObj.settings?.whatsapp_phone || storeObj.settings?.phone || storeObj.phone || null,
       flights: trip.flights || [],
       hotels: trip.hotels || [],
       transfers: trip.transfers || [],
-      required_procedures: procs.map((p: any) => ({ title: p.title, status: p.status, deadline: p.deadline })),
-      welcome_note: (trip as any).portal_content?.welcome_note || null,
+      tours: trip.tours || [],
+      passengers: paxRes.data || [],
+      itinerary: Array.isArray(trip.itinerary) ? trip.itinerary.slice(0, 14) : [],
+      includes: trip.includes || [],
+      excludes: trip.excludes || [],
+      tariff_rules: trip.tariff_rules || null,
+      cancellation_policy_snapshot: trip.cancellation_policy_snapshot || null,
+      financial_summary: {
+        total_cents: trip.total_cents || trip.financial_details?.total_amount_cents || 0,
+        payment_method: trip.financial_details?.payment_method || null,
+        installments: boletosRes.data || [],
+      },
+      boarding_stage: depRes.data?.stage || null,
+      visas: scopedVisas.map((v: any) => ({
+        country: v.country,
+        visa_category: v.visa_category,
+        status: v.status,
+        expected_date: v.expected_date,
+      })),
+      required_procedures: procs.map((p: any) => ({
+        title: p.title,
+        status: p.status,
+        deadline: p.deadline,
+        instructions: p.instructions,
+      })),
+      meetings: Array.isArray(pc.trip_meetings) ? pc.trip_meetings : [],
+      custom_steps: Array.isArray(pc.custom_steps) ? pc.custom_steps : [],
+      portal_tips: Array.isArray(pc.portal_tips) ? pc.portal_tips : [],
+      curated_places: Array.isArray(pc.curated_places) ? pc.curated_places : [],
+      local_contacts: Array.isArray(pc.local_contacts) ? pc.local_contacts : [],
+      welcome_note: pc.welcome_note || null,
+      anac_400_reference: {
+        arrependimento_24h: "Desistência sem ônus em até 24h após compra com >= 7 dias de antecedência do voo (Art. 11).",
+        alteracao_involuntaria: "Alteração > 30min (nacional) ou > 1h (internacional) garante reacomodação gratuita ou reembolso integral (Art. 12/28).",
+        bagagem_mao: "Franquia mínima obrigatória de 10kg de bagagem de mão em voos domésticos e internacionais (Art. 14).",
+        atraso_cancelamento: "1h comunicação, 2h alimentação, 4h hospedagem/reacomodação ou reembolso (Art. 27).",
+      },
     };
+
+    const persistMessages = async (
+      assistantContent: string | null,
+      citations: string[],
+      actions: Array<{ label: string; actionKey: string }>,
+      artifact: any,
+    ): Promise<boolean> => {
+      try {
+        const { error: insErr } = await supabase.from("trip_copilot_messages").insert([
+          {
+            store_id: trip.store_id,
+            trip_id: trip.id,
+            role: "user",
+            content: data.question,
+            input_mode: data.inputMode || "text",
+            created_by: identity?.id || null,
+          },
+          ...(assistantContent
+            ? [
+                {
+                  store_id: trip.store_id,
+                  trip_id: trip.id,
+                  role: "assistant",
+                  content: assistantContent,
+                  input_mode: "text",
+                  citations,
+                  actions,
+                  artifact: artifact || null,
+                  created_by: null,
+                },
+              ]
+            : []),
+        ]);
+        return !insErr;
+      } catch {
+        return false;
+      }
+    };
+
+    const isVisualGuideRequest =
+      /\b(roteiro|mapa|pins|o que fazer|passeio|praia|parque|museu|atra[cç][aã]o|cultura|dicas? de|guia visual|lugares?|diferente)\b/i.test(
+        data.question,
+      );
+
+    let visualArtifact: any = null;
+    const guideDestination = trip.destination_city || trip.title;
+    if (isVisualGuideRequest && guideDestination) {
+      try {
+        const {
+          resolveCanonicalPlace,
+          composeDeterministicDestinationGuide,
+          hydrateVisualArtifact,
+          deepResearchPlacesForDestination,
+        } = await import("@/services/canonical-places.functions");
+        const destRes = await resolveCanonicalPlace(supabase, {
+          name: guideDestination,
+          entityType: "city",
+          cityName: guideDestination,
+          allowCreate: true,
+          sourceType: "internal_catalog",
+          sourceDomain: "waesy.internal",
+        });
+        if (destRes.place) {
+          const research = await deepResearchPlacesForDestination(supabase, {
+            destinationName: guideDestination,
+            destinationPlaceId: destRes.place.id,
+            userGoal: data.question,
+            storeId: trip.store_id || undefined,
+            maxPlaces: 8,
+          });
+          if (research.places.length > 0) {
+            const blocks = composeDeterministicDestinationGuide({
+              destinationPlace: destRes.place,
+              places: research.places,
+            });
+            visualArtifact = await hydrateVisualArtifact(supabase, {
+              artifactType: "destination_guide",
+              title: `Guia visual de ${destRes.place.name}`,
+              subtitle: "Sugestão interativa com mapa, circuitos e locais para personalizar.",
+              blocks,
+            });
+          }
+        }
+      } catch {
+        visualArtifact = null;
+      }
+    }
 
     try {
       const aiRes = await executeUnifiedAiCall({
@@ -6934,13 +7571,452 @@ export const askTripCopilotAiFn = createServerFn({ method: "POST" })
         feature: "trip_copilot_concierge",
         taskType: "fast_json",
         systemPrompt:
-          "Você é o Concierge Digital oficial desta viagem. Responda em português de forma objetiva, educada e 100% ancorada EXCLUSIVAMENTE nos dados reais da reserva fornecidos em JSON. Nunca invente horários, localizadores ou valores que não estejam no JSON.",
+          "Você é o Concierge Digital oficial desta viagem. Responda em português de forma clara, visual, objetiva e 100% ancorada EXCLUSIVAMENTE nos dados reais da reserva fornecidos em JSON (incluindo voos, hotel, bagagem, financeiro/parcelas, etapas, agenda/reuniões, dicas do destino, segurança, regras da agência e Resolução ANAC 400). Se a informação não estiver no JSON, informe honestamente e oriente a abrir um ticket ou falar com a agência. Nunca invente horários, localizadores, taxas ou valores.",
         userPrompt: `DADOS REAIS DA VIAGEM:\n${JSON.stringify(groundedSummary)}\n\nPERGUNTA DO VIAJANTE:\n${data.question}`,
         temperature: 0.2,
       });
       const text = typeof aiRes === "string" ? aiRes : (aiRes as any)?.text || (aiRes as any)?.content || null;
-      return { usedAi: Boolean(text), answer: text };
+      const finalAnswer =
+        text ||
+        (visualArtifact
+          ? `Montei um guia visual interativo de ${trip.destination_city} com mapa e sugestões para você personalizar.`
+          : null);
+      const citations = visualArtifact
+        ? ["Dossiê Oficial da Viagem · GenUI Canônico"]
+        : ["Dossiê Oficial da Viagem · IA Grounded"];
+      const persisted = await persistMessages(finalAnswer, citations, [], visualArtifact);
+      return {
+        usedAi: Boolean(text) || Boolean(visualArtifact),
+        persisted,
+        answer: finalAnswer,
+        artifact: visualArtifact,
+      };
     } catch {
-      return { usedAi: false, answer: null };
+      const finalAnswer = visualArtifact
+        ? `Montei um guia visual interativo de ${trip.destination_city} com mapa e sugestões para você personalizar.`
+        : null;
+      const persisted = await persistMessages(finalAnswer, ["Dossiê Oficial da Viagem · GenUI Canônico"], [], visualArtifact);
+      return {
+        usedAi: Boolean(visualArtifact),
+        persisted,
+        answer: finalAnswer,
+        artifact: visualArtifact,
+      };
     }
+  });
+
+// ─── FEED PRIVADO DE MEMÓRIAS DA VIAGEM (THREADS / CARROSSEL / TEMPLATES) ──
+export const saveTripMemoryPostFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid(),
+      templateType: z
+        .enum(["thread", "carousel", "travel_editorial", "boarding_stamp", "immersive_story"])
+        .default("thread"),
+      caption: z.string().max(2000).default(""),
+      mediaItems: z
+        .array(
+          z.object({
+            url: z
+              .string()
+              .min(1)
+              .max(1000)
+              .refine(
+                (val) => {
+                  const t = val.trim();
+                  return t.startsWith("/") || t.startsWith("https://") || t.startsWith("http://");
+                },
+                { message: "URL de mídia inválida." },
+              ),
+            type: z.enum(["image", "video"]).default("image"),
+            caption: z.string().max(300).optional().nullable(),
+          }),
+        )
+        .max(10)
+        .default([]),
+      locationName: z.string().max(180).optional().nullable(),
+      locationLat: z.number().min(-90).max(90).optional().nullable(),
+      locationLng: z.number().min(-180).max(180).optional().nullable(),
+      itineraryDay: z.number().int().min(1).max(90).optional().nullable(),
+      visitedAt: z.string().optional().nullable(),
+      portalToken: z.string().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity().catch(() => null);
+    const { data: trip, error } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, client_name, portal_content")
+      .eq("id", data.tripId)
+      .maybeSingle();
+    if (error || !trip) throw new Error("Viagem não encontrada.");
+
+    const hasValidMagicToken = isMagicPortalTokenValid((trip as any).portal_content, data.portalToken);
+    if (!hasValidMagicToken) {
+      if (!identity?.id) throw new Error("AUTH_REQUIRED: Faça login para publicar memórias.");
+      const access = await resolveTripAccessForIdentity(supabase, identity, trip as any);
+      if (!access.authorized) throw new Error("FORBIDDEN: Acesso negado.");
+    }
+    if (!data.caption.trim() && data.mediaItems.length === 0) {
+      throw new Error("Adicione um texto ou pelo menos uma foto/vídeo.");
+    }
+
+    const authorName = identity?.fullName || identity?.name || trip.client_name || "Viajante";
+    const authorAvatar = (identity as any)?.avatar_url || null;
+    const nowIso = new Date().toISOString();
+    const fallbackId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `mem-${Date.now()}`;
+    const newPost = {
+      id: fallbackId,
+      store_id: trip.store_id,
+      trip_id: trip.id,
+      author_id: identity?.id || null,
+      author_name: authorName,
+      author_avatar_url: authorAvatar,
+      template_type: data.templateType,
+      caption: data.caption.trim(),
+      media_items: data.mediaItems,
+      location_name: data.locationName?.trim() || null,
+      location_lat: data.locationLat ?? null,
+      location_lng: data.locationLng ?? null,
+      visited_at: data.visitedAt || nowIso,
+      itinerary_day: data.itineraryDay ?? null,
+      visibility: "trip_only",
+      created_at: nowIso,
+    };
+
+    const insertRes = await supabase
+      .from("trip_memory_posts")
+      .insert({
+        store_id: trip.store_id,
+        trip_id: trip.id,
+        author_id: identity?.id || null,
+        author_name: authorName,
+        author_avatar_url: authorAvatar,
+        template_type: data.templateType,
+        caption: data.caption.trim(),
+        media_items: data.mediaItems,
+        location_name: data.locationName?.trim() || null,
+        location_lat: data.locationLat ?? null,
+        location_lng: data.locationLng ?? null,
+        visited_at: data.visitedAt || nowIso,
+        itinerary_day: data.itineraryDay ?? null,
+        visibility: "trip_only",
+      })
+      .select("*")
+      .maybeSingle();
+
+    if (!insertRes.error && insertRes.data) {
+      return { success: true, post: insertRes.data };
+    }
+
+    // Fallback seguro em portal_content.memory_posts enquanto migration não é aplicada
+    const pc =
+      trip.portal_content && typeof trip.portal_content === "object"
+        ? { ...(trip.portal_content as Record<string, any>) }
+        : {};
+    const existing = Array.isArray(pc.memory_posts) ? pc.memory_posts : [];
+    pc.memory_posts = [newPost, ...existing].slice(0, 100);
+    await supabase
+      .from("tourism_trips")
+      .update({ portal_content: pc })
+      .eq("id", trip.id)
+      .eq("store_id", trip.store_id);
+
+    return { success: true, post: newPost };
+  });
+
+// ─── ACEITE / RECUSA DO CLIENTE EM PROPOSTAS/SIMULAÇÕES DENTRO DO TICKET ───
+export const respondToTicketProposalFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid(),
+      ticketId: z.string().uuid(),
+      messageId: z.string().uuid(),
+      decision: z.enum(["accepted", "declined"]),
+      note: z.string().max(600).optional().nullable(),
+      portalToken: z.string().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity().catch(() => null);
+    const { data: trip, error } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, client_name, portal_content")
+      .eq("id", data.tripId)
+      .maybeSingle();
+    if (error || !trip) throw new Error("Viagem não encontrada.");
+
+    const hasValidMagicToken = isMagicPortalTokenValid((trip as any).portal_content, data.portalToken);
+    if (!hasValidMagicToken) {
+      if (!identity?.id) throw new Error("AUTH_REQUIRED: Faça login para registrar sua decisão.");
+      const access = await resolveTripAccessForIdentity(supabase, identity, trip as any);
+      if (!access.authorized) throw new Error("FORBIDDEN: Acesso negado.");
+    }
+
+    const { data: ticket } = await supabase
+      .from("support_tickets")
+      .select("id")
+      .eq("id", data.ticketId)
+      .eq("store_id", trip.store_id)
+      .eq("context_type", "tourism_trip")
+      .eq("context_id", trip.id)
+      .maybeSingle();
+    if (!ticket) throw new Error("Chamado não encontrado para esta viagem.");
+
+    const nowIso = new Date().toISOString();
+    const { data: targetMsg, error: msgLookupErr } = await supabase
+      .from("ticket_messages")
+      .select("id, structured_payload, client_decision, is_internal_note")
+      .eq("id", data.messageId)
+      .eq("ticket_id", data.ticketId)
+      .eq("is_internal_note", false)
+      .maybeSingle();
+
+    if (!msgLookupErr && targetMsg) {
+      if (!targetMsg.structured_payload) {
+        throw new Error("Esta mensagem não contém uma proposta para decisão.");
+      }
+      if (targetMsg.client_decision && targetMsg.client_decision !== "pending") {
+        throw new Error("Esta proposta já foi respondida anteriormente.");
+      }
+      const { error: updMsgErr } = await supabase
+        .from("ticket_messages")
+        .update({
+          client_decision: data.decision,
+          client_decision_at: nowIso,
+          client_decision_note: data.note?.trim() || null,
+        })
+        .eq("id", data.messageId)
+        .eq("ticket_id", data.ticketId);
+      if (updMsgErr) {
+        throw new Error(`Não foi possível registrar a decisão: ${updMsgErr.message}`);
+      }
+    }
+
+    const decisionLabel = data.decision === "accepted" ? "OK / Proposta Aceita" : "Recusada / Solicitado Ajuste";
+    const auditContent = `[${decisionLabel}]${data.note?.trim() ? ` — ${data.note.trim()}` : ""}`;
+    const { data: replyMsg } = await supabase
+      .from("ticket_messages")
+      .insert({
+        ticket_id: data.ticketId,
+        sender_id: identity?.id || null,
+        content: auditContent,
+        is_internal_note: false,
+      })
+      .select("id, ticket_id, sender_id, content, is_internal_note, created_at")
+      .maybeSingle();
+
+    return {
+      success: true,
+      decision: data.decision,
+      decidedAt: nowIso,
+      auditMessage: replyMsg || null,
+    };
+  });
+
+// ─── CRIAÇÃO DE SOLICITAÇÃO DE CANCELAMENTO / REMARCAÇÃO VIA TICKET TIPADO ──
+export const requestTripChangeOrCancelTicketFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid(),
+      requestType: z.enum(["cancellation_request", "cancellation_simulation", "reaccommodation_simulation"]),
+      reason: z.string().min(5).max(1500),
+      preferredDates: z.string().max(240).optional().nullable(),
+      portalToken: z.string().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity().catch(() => null);
+    const { data: trip, error } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, trip_number, client_name, customer_id, portal_content")
+      .eq("id", data.tripId)
+      .maybeSingle();
+    if (error || !trip) throw new Error("Viagem não encontrada.");
+
+    const hasValidMagicToken = isMagicPortalTokenValid((trip as any).portal_content, data.portalToken);
+    if (!hasValidMagicToken) {
+      if (!identity?.id) throw new Error("AUTH_REQUIRED: Faça login para abrir esta solicitação.");
+      const access = await resolveTripAccessForIdentity(supabase, identity, trip as any);
+      if (!access.authorized) throw new Error("FORBIDDEN: Acesso negado.");
+    }
+
+    const labelMap: Record<typeof data.requestType, string> = {
+      cancellation_request: "Solicitação de Cancelamento",
+      cancellation_simulation: "Simulação de Cancelamento",
+      reaccommodation_simulation: "Simulação de Remarcação",
+    };
+    const subject = `${labelMap[data.requestType]} · ${trip.trip_number || trip.id.slice(0, 8)}`;
+    const ticketCode = `VIA-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+    const description = [
+      data.reason.trim(),
+      data.preferredDates?.trim() ? `Datas desejadas: ${data.preferredDates.trim()}` : null,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const { data: ticket, error: tkErr } = await supabase
+      .from("support_tickets")
+      .insert({
+        store_id: trip.store_id,
+        ticket_code: ticketCode,
+        subject,
+        description,
+        context_type: "tourism_trip",
+        context_id: trip.id,
+        customer_id: (trip as any).customer_id || identity?.id || null,
+        requester_id: identity?.id || null,
+        status: "open",
+        priority: data.requestType === "cancellation_request" ? "high" : "normal",
+      })
+      .select("*")
+      .single();
+
+    if (tkErr || !ticket) throw new Error("Não foi possível registrar a solicitação.");
+
+    const { data: msg } = await supabase
+      .from("ticket_messages")
+      .insert({
+        ticket_id: ticket.id,
+        sender_id: identity?.id || null,
+        content: description,
+        is_internal_note: false,
+      })
+      .select("id, ticket_id, sender_id, content, is_internal_note, created_at")
+      .maybeSingle();
+
+    return {
+      success: true,
+      ticket: { ...ticket, messages: msg ? [msg] : [] },
+    };
+  });
+
+// ─── EXCLUSÃO DE MEMÓRIA DA VIAGEM (AUTOR OU STAFF) ────────────────────────
+export const deleteTripMemoryPostFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      tripId: z.string().uuid(),
+      postId: z.string().min(1).max(160),
+      portalToken: z.string().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity().catch(() => null);
+    const { data: trip, error } = await supabase
+      .from("tourism_trips")
+      .select("id, store_id, portal_content")
+      .eq("id", data.tripId)
+      .maybeSingle();
+    if (error || !trip) throw new Error("Viagem não encontrada.");
+
+    const hasValidMagicToken = isMagicPortalTokenValid((trip as any).portal_content, data.portalToken);
+    if (!hasValidMagicToken) {
+      if (!identity?.id) throw new Error("AUTH_REQUIRED: Faça login para remover esta memória.");
+      const access = await resolveTripAccessForIdentity(supabase, identity, trip as any);
+      if (!access.authorized) throw new Error("FORBIDDEN: Acesso negado.");
+    }
+
+    await supabase
+      .from("trip_memory_posts")
+      .delete()
+      .eq("id", data.postId)
+      .eq("trip_id", trip.id)
+      .eq("store_id", trip.store_id)
+      .then(() => undefined, () => undefined);
+
+    const pc =
+      trip.portal_content && typeof trip.portal_content === "object"
+        ? { ...(trip.portal_content as Record<string, any>) }
+        : {};
+    if (Array.isArray(pc.memory_posts)) {
+      pc.memory_posts = pc.memory_posts.filter((p: any) => String(p?.id) !== data.postId);
+      await supabase
+        .from("tourism_trips")
+        .update({ portal_content: pc })
+        .eq("id", trip.id)
+        .eq("store_id", trip.store_id);
+    }
+
+    return { success: true, postId: data.postId };
+  });
+
+// ─── ENVIO DE PROPOSTA / SIMULAÇÃO ESTRUTURADA PELA AGÊNCIA NO TICKET ──────
+export const sendTripProposalInTicketFn = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      ticketId: z.string().uuid(),
+      proposalType: z
+        .enum([
+          "cancellation_simulation",
+          "reaccommodation_offer",
+          "flight_alternative",
+          "extra_quote",
+        ])
+        .default("reaccommodation_offer"),
+      title: z.string().min(3).max(180),
+      summary: z.string().min(3).max(2000),
+      amountLabel: z.string().max(120).optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    const supabase = getServerClient();
+
+    const { data: ticket, error: tkErr } = await supabase
+      .from("support_tickets")
+      .select("id, store_id, context_type, context_id")
+      .eq("id", data.ticketId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+    if (tkErr || !ticket) throw new Error("Chamado não encontrado nesta loja.");
+
+    const structuredPayload = {
+      type: data.proposalType,
+      title: data.title.trim(),
+      summary: data.summary.trim(),
+      amount_label: data.amountLabel?.trim() || null,
+      sent_by_name: identity.fullName || identity.name || "Equipe da Agência",
+      sent_at: new Date().toISOString(),
+    };
+
+    const insertRes = await supabase
+      .from("ticket_messages")
+      .insert({
+        ticket_id: ticket.id,
+        sender_id: identity.id,
+        content: `${data.title.trim()}\n${data.summary.trim()}${data.amountLabel?.trim() ? `\nValor: ${data.amountLabel.trim()}` : ""}`,
+        is_internal_note: false,
+        structured_payload: structuredPayload,
+        client_decision: "pending",
+      })
+      .select("*")
+      .maybeSingle();
+
+    if (!insertRes.error && insertRes.data) {
+      return { success: true, message: insertRes.data };
+    }
+
+    // Fallback seguro caso migration das novas colunas não tenha sido aplicada
+    const fallbackRes = await supabase
+      .from("ticket_messages")
+      .insert({
+        ticket_id: ticket.id,
+        sender_id: identity.id,
+        content: `[PROPOSTA · ${data.title.trim()}]\n${data.summary.trim()}${data.amountLabel?.trim() ? `\nValor: ${data.amountLabel.trim()}` : ""}`,
+        is_internal_note: false,
+      })
+      .select("*")
+      .single();
+
+    if (fallbackRes.error) {
+      throw new Error(`Erro ao enviar proposta no ticket: ${fallbackRes.error.message}`);
+    }
+    return { success: true, message: fallbackRes.data };
   });

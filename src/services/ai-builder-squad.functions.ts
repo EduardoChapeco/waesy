@@ -14,6 +14,8 @@ const OrchestrateAiBuilderSquadInputSchema = z.object({
   storeId: z.string().min(1).optional(),
   storeName: z.string().max(160).optional(),
   segment: z.string().max(120).optional(),
+  mode: z.enum(["full_page", "single_section"]).optional().default("full_page"),
+  requireRealLlm: z.boolean().optional().default(true),
 });
 
 export const orchestrateAiBuilderSquadFn = createServerFn({ method: "POST" })
@@ -24,15 +26,31 @@ export const orchestrateAiBuilderSquadFn = createServerFn({ method: "POST" })
       throw new Error("Não autenticado.");
     }
 
-    if (data.storeId) {
-      assertStoreAccess(identity, STAFF_ROLES, data.storeId);
+    const effectiveStoreId = data.storeId || identity.store_id || undefined;
+    if (effectiveStoreId) {
+      assertStoreAccess(identity, STAFF_ROLES, effectiveStoreId);
     }
 
     const { orchestrateAiBuilderSquadWithLlm } = await import("./ai-builder-squad");
-    return orchestrateAiBuilderSquadWithLlm({
+    const result = await orchestrateAiBuilderSquadWithLlm({
       userPrompt: data.userPrompt,
-      storeId: data.storeId,
+      storeId: effectiveStoreId,
       storeName: data.storeName,
       segment: data.segment,
     });
+
+    if (!result.success) {
+      throw new Error(result.error || "Falha na validação ou geração pelo AI Squad.");
+    }
+
+    if (data.requireRealLlm && result.source !== "llm") {
+      throw new Error(
+        "Nenhum provedor de IA ativo respondeu para gerar a seção. Verifique suas chaves em Configurações > IA ou Pools de APIs.",
+      );
+    }
+
+    return {
+      ...result,
+      primaryBlock: result.blocks?.[0],
+    };
   });

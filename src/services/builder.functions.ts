@@ -2990,14 +2990,7 @@ export const publishBuilderVersion = createServerFn({ method: "POST" })
       const docStoreId = (version as any)?.experience_documents?.store_id;
       const storeId = await resolveStoreContext(identity, docStoreId, version.document_id);
 
-      // 2. Arquiva versões publicadas anteriores do mesmo documento
-      await db
-        .from("experience_versions")
-        .update({ status: "archived" })
-        .eq("document_id", version.document_id)
-        .eq("status", "published");
-
-      // 3. Substitui os nós desta versão de forma atômica com ordenação topológica
+      // 2. Salva os nós desta versão PRIMEIRO (preserva a versão publicada anterior caso falhe)
       const nodesToInsert = input.nodes.map((node: any) => ({
         id: node.id,
         version_id: input.version_id,
@@ -3042,11 +3035,26 @@ export const publishBuilderVersion = createServerFn({ method: "POST" })
       });
 
       if (rpcError) {
-        await db.from("experience_nodes").delete().eq("version_id", input.version_id);
+        const { error: delError } = await db.from("experience_nodes").delete().eq("version_id", input.version_id);
+        if (delError) {
+          throw new Error(`Falha ao preparar nós da versão para publicação: ${delError.message}`);
+        }
         if (sortedNodes.length > 0) {
           const { error: insError } = await db.from("experience_nodes").insert(sortedNodes);
           if (insError) throw insError;
         }
+      }
+
+      // 3. Arquiva versões publicadas anteriores somente após os nós novos estarem confirmados
+      const { error: archiveError } = await db
+        .from("experience_versions")
+        .update({ status: "archived" })
+        .eq("document_id", version.document_id)
+        .eq("status", "published")
+        .neq("id", input.version_id);
+
+      if (archiveError) {
+        throw new Error(`Falha ao arquivar versão publicada anterior: ${archiveError.message}`);
       }
 
       // 4. Marca esta versão como published
@@ -4365,6 +4373,9 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
       leadId: string | null;
       quoteRequestId: string | null;
       customerId: string | null;
+      ticketId: string | null;
+      ticketCode: string | null;
+      trackingPath: string | null;
     }> => {
       const db = getServerClient();
       let resolvedStoreId = data.storeId || null;
@@ -4391,6 +4402,9 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
       let leadId: string | null = null;
       let customerId: string | null = null;
       let quoteRequestId: string | null = null;
+      let ticketId: string | null = null;
+      let ticketCode: string | null = null;
+      let trackingPath: string | null = null;
 
       if (resolvedStoreId) {
         // 1. Ingestao canonica unificada no CRM da loja (leads_crm + customers_crm)
@@ -4512,6 +4526,35 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
             // Resiliente se a loja não operar módulo de turismo
           }
         }
+        const wantsSupportTicket =
+          Boolean((data.metadata as any)?.createSupportTicket) ||
+          data.blockType.includes("support");
+        if (wantsSupportTicket) {
+          try {
+            const { insertCanonicalSupportTicket } = await import("./support-tickets.functions");
+            const createdTicket = await insertCanonicalSupportTicket(db, {
+              store_id: resolvedStoreId,
+              author_name: data.name.trim(),
+              subject: `Site — ${data.name.trim()}`,
+              initial_message:
+                data.message?.trim() || "Solicitação de suporte enviada pelo site oficial.",
+              category: "other",
+              priority: "normal",
+              channel: "web_portal",
+              customer_id: customerId,
+              customer_name: data.name.trim(),
+              customer_email: data.email?.trim() || null,
+              customer_phone: data.phone?.trim() || null,
+              is_staff_author: false,
+              notify_assignee: true,
+            });
+            ticketId = createdTicket?.id || null;
+            ticketCode = createdTicket?.ticket_code || null;
+            trackingPath = createdTicket?.tracking_path || (ticketId ? `/chamado/${ticketId}` : null);
+          } catch (ticketErr) {
+            console.warn("[builder.functions] Falha ao abrir ticket de suporte:", ticketErr);
+          }
+        }
       }
 
       return {
@@ -4519,6 +4562,9 @@ export const submitOmniPageLeadFn = createServerFn({ method: "POST" })
         leadId,
         quoteRequestId,
         customerId,
+        ticketId,
+        ticketCode,
+        trackingPath,
       };
     },
   );

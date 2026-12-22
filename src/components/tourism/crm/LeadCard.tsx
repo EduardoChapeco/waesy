@@ -14,6 +14,11 @@ import {
   sanitizeKanbanPeriodLabel,
 } from '@/lib/travel/lead-display-sanitizer';
 import { formatTravelPetsSummary, normalizeTravelPetsList } from '@/lib/tourism/pets';
+import { KanbanCardIconBadge } from '@/components/tasks/task-card-cover-picker';
+import {
+  normalizeTaskCardCover,
+  resolveCardColorPreset,
+} from '@/lib/tasks/card-appearance';
 
 export interface LeadCardProps {
   lead: any;
@@ -237,13 +242,13 @@ export function LeadCard({
     if (rawTemp === 'hot' || rawTemp === 'quente' || ((lead.estimated_value_cents || 0) >= 1200000 && !staleness.isCold)) {
       return {
         label: 'Quente',
-        dotColor: 'bg-orange-500',
+        dotColor: 'bg-destructive',
       };
     }
     if (rawTemp === 'cold' || rawTemp === 'frio' || staleness.isCold) {
       return {
         label: 'Frio',
-        dotColor: 'bg-sky-500',
+        dotColor: 'bg-info',
       };
     }
     return {
@@ -316,6 +321,17 @@ export function LeadCard({
     };
   }, [lead]);
 
+  const resolvedCover = useMemo(
+    () => normalizeTaskCardCover(lead.card_cover || lead.custom_fields?.card_cover),
+    [lead.card_cover, lead.custom_fields?.card_cover],
+  );
+  const coverPreset = resolvedCover?.colorToken
+    ? resolveCardColorPreset(resolvedCover.colorToken)
+    : null;
+  const isFullColorCover = Boolean(
+    resolvedCover && resolvedCover.mode === 'full' && resolvedCover.colorToken && resolvedCover.colorToken !== 'none' && coverPreset,
+  );
+
   return (
     <div
       role="button"
@@ -333,8 +349,39 @@ export function LeadCard({
         }
       }}
       onClick={() => onOpenDetails?.(lead)}
-      className="p-4 rounded-2xl bg-card transition-colors duration-150 space-y-3 text-xs group cursor-grab active:cursor-grabbing relative select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className={cn(
+        "rounded-2xl border transition-colors duration-150 text-xs group cursor-grab active:cursor-grabbing relative select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        isFullColorCover && coverPreset
+          ? cn(coverPreset.fullCardClass, coverPreset.fullBorderClass)
+          : "bg-card border-border/60 hover:border-border",
+      )}
     >
+      {resolvedCover && resolvedCover.kind === 'image' && resolvedCover.imageUrl && (
+        <div className="relative w-full aspect-banner-hero bg-muted overflow-hidden border-b border-border/40">
+          <img
+            src={resolvedCover.imageUrl}
+            alt={displayFullName}
+            loading="lazy"
+            className="w-full h-full object-cover"
+          />
+          {resolvedCover.colorToken && resolvedCover.colorToken !== 'none' && coverPreset && (
+            <div className={cn("absolute inset-x-0 bottom-0 h-1.5", coverPreset.headerBarClass)} />
+          )}
+          {(resolvedCover.iconToken || resolvedCover.iconImageUrl) && (
+            <div className="absolute left-2.5 bottom-2.5">
+              <KanbanCardIconBadge
+                iconToken={resolvedCover.iconToken}
+                iconImageUrl={resolvedCover.iconImageUrl}
+                label={resolvedCover.iconLabel}
+              />
+            </div>
+          )}
+        </div>
+      )}
+      {resolvedCover && resolvedCover.mode === 'header' && resolvedCover.kind === 'color' && resolvedCover.colorToken !== 'none' && coverPreset && (
+        <div className={cn("h-2 w-full", coverPreset.headerBarClass)} />
+      )}
+      <div className="p-4 space-y-3">
       {/* Topo do Card: Nome em Destaque + WhatsApp 1-Clique + Menu Contextual */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
@@ -356,7 +403,7 @@ export function LeadCard({
               target="_blank"
               rel="noreferrer"
               /* design-lint-ignore DL-14 reason:"Gatilho compacto em card denso de Kanban; card inteiro ja possui area tatil ampla" expiry:"2027-12-31" */
-              className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border border-transparent hover:border-border/70 flex items-center justify-center text-muted-foreground hover:text-emerald-600 hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8 rounded-lg border border-transparent hover:border-border/70 flex items-center justify-center text-muted-foreground hover:text-success hover:bg-muted/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               title="Iniciar conversa no WhatsApp"
             >
               <MessageSquare className="size-3.5" />
@@ -563,9 +610,9 @@ export function LeadCard({
             className={cn(
               "text-3xs font-mono font-bold px-2 py-1 rounded-md inline-flex items-center gap-2",
               reminderMeta.isOverdue
-                ? "bg-rose-500/10 text-rose-600 border border-rose-500/30"
+                ? "bg-destructive/10 text-destructive border border-destructive/30"
                 : reminderMeta.isToday
-                  ? "bg-warning/10 text-warning border border-warning/30"
+                  ? "bg-warning/15 text-warning-strong border border-warning/30"
                   : "bg-muted text-muted-foreground border border-border/60",
             )}
           >
@@ -594,7 +641,7 @@ export function LeadCard({
           className={cn(
             'text-2xs font-medium inline-flex items-center gap-2',
             staleness.tone === 'danger'
-              ? 'text-rose-600 dark:text-rose-400'
+              ? 'text-destructive'
               : 'text-warning-strong'
           )}
         >
@@ -663,6 +710,7 @@ export function LeadCard({
             </Button>
           )}
         </div>
+      </div>
       </div>
     </div>
   );

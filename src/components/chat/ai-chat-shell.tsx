@@ -53,7 +53,7 @@ import {
   CANVA_BUILDER_ELEMENTS,
   type CanvaTemplatePreset,
   type CanvaBuilderElementCard,
-} from "@/lib/builder/canva-post-templates";
+} from "@/lib/builder/studio-post-templates";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -90,7 +90,7 @@ import type {
   ExecutionPlanStep,
   WorkspaceVfsFileEntry,
 } from "@/types/chat";
-import { ManusExecutionPlanBar } from "./manus-execution-plan-bar";
+import { ManusExecutionPlanBar } from "./copilot-execution-plan-bar";
 import { CopilotSkillsCenter } from "./copilot-skills-center";
 import { CopilotMemorySettingsSheet } from "./copilot-memory-settings-sheet";
 import {

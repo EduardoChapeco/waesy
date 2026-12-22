@@ -9,6 +9,8 @@ import {
   Copy,
   ExternalLink,
   Info,
+  LayoutGrid,
+  List,
   MapPin,
   MessageCircle,
   Phone,
@@ -36,6 +38,7 @@ import {
   resolveFlightLocator,
 } from "@/lib/tourism/voucher-airline-checkin";
 import { sanitizePlaceholderCode } from "@/lib/ai/ocr-payload-sanitizer";
+import { groupTravelersByFamilyOrRoom } from "@/lib/travel/traveler-family-scoping";
 import type {
   VoucherMediaItem,
   VoucherRuleItem,
@@ -149,7 +152,17 @@ export function VoucherWebShowcase({
   const agencyLogo = store?.logo_url || null;
   const cleanPhone = (store?.whatsapp_phone || "").replace(/\D/g, "");
 
+  const [travelersViewMode, setTravelersViewMode] = useState<"card" | "list">("card");
   const passengers: any[] = Array.isArray(voucher?.passengers) ? voucher.passengers : [];
+  const rooms: any[] = Array.isArray(trip?.rooms)
+    ? trip.rooms
+    : Array.isArray(voucher?.rooms)
+      ? voucher.rooms
+      : [];
+  const travelerGroups = useMemo(
+    () => groupTravelersByFamilyOrRoom(passengers, rooms),
+    [passengers, rooms],
+  );
   const flights: any[] = Array.isArray(voucher?.flights) ? voucher.flights : [];
   const hotels: any[] = Array.isArray(voucher?.hotels) ? voucher.hotels : [];
   const transfers: any[] = Array.isArray(voucher?.transfers) ? voucher.transfers : [];
@@ -626,64 +639,172 @@ export function VoucherWebShowcase({
       >
         {activeTab === "servicos" && (
         <>
-        {/* Passageiros */}
+        {/* Passageiros agrupados por Quarto / Família com modo Card vs Lista */}
         {passengers.length > 0 && (
           <section
             className={cardSurfaceClass}
             style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorder }}
           >
-            <div className="flex items-center justify-between gap-2 mb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <div className="flex items-center gap-2">
                 <Users className="size-4" style={{ color: theme.accentHex }} />
-                <h2 className="text-sm font-bold uppercase tracking-wider">Viajantes Titulares</h2>
+                <h2 className="text-sm font-bold uppercase tracking-wider">Viajantes &amp; Grupos Familiares</h2>
               </div>
-              <Badge
-                variant="outline"
-                className="font-mono text-xs font-semibold"
-                style={{ borderColor: theme.cardBorder, color: theme.textMuted }}
-              >
-                {passengers.length} {passengers.length === 1 ? "viajante" : "viajantes"}
-              </Badge>
-            </div>
-            <div className={cn("grid gap-3", compactPreview ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
-              {passengers.map((p: any, idx: number) => {
-                const fullName = String(p.name || p || "Viajante").trim();
-                const initials = fullName
-                  .split(/\s+/)
-                  .slice(0, 2)
-                  .map((w) => w[0]?.toUpperCase() || "")
-                  .join("");
-                return (
-                  <div
-                    key={idx}
-                    className="p-3 sm:p-4 rounded-xl flex items-center justify-between gap-3"
-                    style={{ backgroundColor: theme.cardAltBg }}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div
-                        className="size-9 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
-                        style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
-                        aria-hidden="true"
-                      >
-                        {initials || idx + 1}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold break-words">{fullName}</p>
-                        {p.document && (
-                          <p className="text-xs font-mono" style={{ color: theme.textMuted }}>
-                            Doc: {p.document}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    {p.seat && (
-                      <Badge variant="outline" className="font-mono text-xs shrink-0" style={{ borderColor: theme.cardBorder }}>
-                        Assento {p.seat}
-                      </Badge>
+              <div className="flex items-center gap-2">
+                <div
+                  className="inline-flex rounded-lg border p-1"
+                  style={{ borderColor: theme.cardBorder, backgroundColor: theme.cardAltBg }}
+                  role="group"
+                  aria-label="Modo de visualização dos viajantes"
+                >
+                  <button
+                    type="button"
+                    onClick={() => setTravelersViewMode("card")}
+                    aria-pressed={travelersViewMode === "card"}
+                    aria-label="Visualizar em cards"
+                    className={cn(
+                      "h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-md inline-flex items-center gap-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      travelersViewMode === "card" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground",
                     )}
+                  >
+                    <LayoutGrid className="size-4" aria-hidden="true" />
+                    <span>Cards</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTravelersViewMode("list")}
+                    aria-pressed={travelersViewMode === "list"}
+                    aria-label="Visualizar em lista"
+                    className={cn(
+                      "h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-md inline-flex items-center gap-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      travelersViewMode === "list" ? "bg-background text-foreground shadow-xs" : "text-muted-foreground",
+                    )}
+                  >
+                    <List className="size-4" aria-hidden="true" />
+                    <span>Lista</span>
+                  </button>
+                </div>
+                <Badge
+                  variant="outline"
+                  className="font-mono text-xs font-semibold"
+                  style={{ borderColor: theme.cardBorder, color: theme.textMuted }}
+                >
+                  {passengers.length} {passengers.length === 1 ? "viajante" : "viajantes"}
+                </Badge>
+              </div>
+            </div>
+
+            <div className="space-y-5">
+              {travelerGroups.map((grp) => (
+                <div key={grp.groupKey} className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b" style={{ borderColor: theme.cardBorder }}>
+                    <span className="text-xs font-bold uppercase tracking-wider" style={{ color: theme.accentHex }}>
+                      {grp.title}
+                    </span>
+                    <span className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                      {grp.members.length} {grp.members.length === 1 ? "pessoa" : "pessoas"}
+                    </span>
                   </div>
-                );
-              })}
+
+                  {travelersViewMode === "card" ? (
+                    <div className={cn("grid gap-3", compactPreview ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2")}>
+                      {grp.members.map((m, idx) => {
+                        const initials = m.name
+                          .split(/\s+/)
+                          .slice(0, 2)
+                          .map((w) => w[0]?.toUpperCase() || "")
+                          .join("");
+                        return (
+                          <div
+                            key={m.id || `${grp.groupKey}-${idx}`}
+                            className="p-3 sm:p-4 rounded-xl flex items-start justify-between gap-3"
+                            style={{ backgroundColor: theme.cardAltBg }}
+                          >
+                            <div className="flex items-start gap-3 min-w-0">
+                              <div
+                                className="size-9 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-1"
+                                style={{ backgroundColor: theme.softAccentBg, color: theme.accentHex }}
+                                aria-hidden="true"
+                              >
+                                {initials || idx + 1}
+                              </div>
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="text-sm font-bold break-words">{m.name}</p>
+                                  <Badge
+                                    variant={m.isLead ? "default" : "secondary"}
+                                    className="text-3xs px-2 py-0 font-semibold"
+                                  >
+                                    {m.roleLabel}
+                                  </Badge>
+                                </div>
+                                {m.document && (
+                                  <p className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                                    Doc: {m.document}
+                                  </p>
+                                )}
+                                {(m.birth_date || m.age != null) && (
+                                  <p className="text-xs tabular-nums" style={{ color: theme.textMuted }}>
+                                    {m.birth_date ? `Nasc.: ${formatDateBr(m.birth_date)}` : ""}
+                                    {m.birth_date && m.age != null ? " · " : ""}
+                                    {m.age != null ? `${m.age} anos` : ""}
+                                  </p>
+                                )}
+                                {m.ticket_number && (
+                                  <p className="text-xs font-mono" style={{ color: theme.textMuted }}>
+                                    Bilhete: {m.ticket_number}
+                                  </p>
+                                )}
+                                {m.guardianName && (
+                                  <p className="text-xs" style={{ color: theme.textMuted }}>
+                                    Resp.: {m.guardianName}
+                                  </p>
+                                )}
+                                {(m.phone || m.email) && (
+                                  <p className="text-xs truncate" style={{ color: theme.textMuted }}>
+                                    {[m.phone, m.email].filter(Boolean).join(" · ")}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                            {m.seat && (
+                              <Badge variant="outline" className="font-mono text-xs shrink-0" style={{ borderColor: theme.cardBorder }}>
+                                Assento {m.seat}
+                              </Badge>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="divide-y rounded-xl overflow-hidden border" style={{ borderColor: theme.cardBorder }}>
+                      {grp.members.map((m, idx) => (
+                        <div
+                          key={m.id || `${grp.groupKey}-list-${idx}`}
+                          className="px-3 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                          style={{ backgroundColor: theme.cardAltBg }}
+                        >
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <Badge variant={m.isLead ? "default" : "secondary"} className="text-3xs px-2 py-0 font-semibold">
+                              {m.roleLabel}
+                            </Badge>
+                            <span className="font-bold">{m.name}</span>
+                            {m.guardianName && (
+                              <span style={{ color: theme.textMuted }}>· Resp.: {m.guardianName}</span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 font-mono text-xs" style={{ color: theme.textMuted }}>
+                            {m.document && <span>Doc: {m.document}</span>}
+                            {m.birth_date && <span>Nasc.: {formatDateBr(m.birth_date)}</span>}
+                            {m.ticket_number && <span>ETK: {m.ticket_number}</span>}
+                            {m.seat && <span>Assento {m.seat}</span>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           </section>
         )}
@@ -1054,23 +1175,121 @@ export function VoucherWebShowcase({
                   <h2 className="text-sm font-bold uppercase tracking-wider">Passeios & Ingressos</h2>
                 </div>
                 <div className="space-y-3">
-                  {tours.map((tour: any, idx: number) => (
-                    <div key={idx} className="p-4 rounded-xl flex gap-3 items-start" style={{ backgroundColor: theme.cardAltBg }}>
-                      {tour.photo_url && (
-                        <img
-                          src={tour.photo_url}
-                          alt={tour.title || "Passeio"}
-                          className="size-16 rounded-lg object-cover shrink-0"
-                        />
-                      )}
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-sm font-bold break-words">{tour.title || "Passeio Turístico"}</p>
-                        <p className="text-xs" style={{ color: theme.textMuted }}>
-                          {[formatDateBr(tour.date), tour.duration, tour.location || tour.meeting_point].filter(Boolean).join(" · ")}
-                        </p>
+                  {tours.map((tour: any, idx: number) => {
+                    const tourInclusions: string[] = Array.isArray(tour.inclusions)
+                      ? tour.inclusions
+                      : Array.isArray(tour.included)
+                        ? tour.included
+                        : [];
+                    const tourTips: string[] = Array.isArray(tour.recommendations)
+                      ? tour.recommendations
+                      : Array.isArray(tour.what_to_bring)
+                        ? tour.what_to_bring
+                        : [];
+                    const tourContactDigits = String(tour.contact_phone || "").replace(/\D/g, "");
+                    const tourMapsQuery = tour.address || tour.meeting_point || tour.location;
+
+                    return (
+                      <div key={idx} className="p-4 rounded-xl space-y-3" style={{ backgroundColor: theme.cardAltBg }}>
+                        <div className="flex gap-3 items-start">
+                          {tour.photo_url && (
+                            <img
+                              src={tour.photo_url}
+                              alt={tour.title || "Passeio"}
+                              className="size-16 rounded-lg object-cover shrink-0"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-sm font-bold break-words">{tour.title || "Passeio Turístico"}</p>
+                              {tour.confirmation_code && (
+                                <span
+                                  className="text-xs font-mono font-bold px-2 py-1 rounded-md border"
+                                  style={{ borderColor: theme.cardBorder }}
+                                >
+                                  #{tour.confirmation_code}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs" style={{ color: theme.textMuted }}>
+                              {[
+                                formatDateBr(tour.date),
+                                tour.pickup_time ? `Busca ${tour.pickup_time}` : null,
+                                tour.start_time ? `Início ${tour.start_time}` : null,
+                                tour.end_time ? `Término ${tour.end_time}` : null,
+                                tour.duration,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </p>
+                            {(tour.meeting_point || tour.address || tour.location) && (
+                              <p className="text-xs break-words" style={{ color: theme.textMuted }}>
+                                Local / Encontro: <strong>{[tour.meeting_point, tour.address || tour.location].filter(Boolean).join(" — ")}</strong>
+                              </p>
+                            )}
+                            {(tour.supplier || tour.contact_name || tour.contact_phone) && (
+                              <p className="text-xs break-words" style={{ color: theme.textMuted }}>
+                                Apoio: {[tour.supplier, tour.contact_name, tour.contact_phone].filter(Boolean).join(" · ")}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {(tour.description || tour.full_itinerary) && (
+                          <p className="text-xs whitespace-pre-line leading-relaxed pt-2 border-t" style={{ borderColor: theme.cardBorder, color: theme.textMuted }}>
+                            {tour.full_itinerary || tour.description}
+                          </p>
+                        )}
+
+                        {tourInclusions.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {tourInclusions.map((inc, iIdx) => (
+                              <span
+                                key={iIdx}
+                                className="text-xs px-2 py-1 rounded-full border"
+                                style={{ borderColor: theme.cardBorder }}
+                              >
+                                Incluso: {inc}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {tourTips.length > 0 && (
+                          <p className="text-xs" style={{ color: theme.textMuted }}>
+                            O que levar: {tourTips.join(" · ")}
+                          </p>
+                        )}
+
+                        {(tourContactDigits.length >= 10 || tourMapsQuery) && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {tourContactDigits.length >= 10 && (
+                              <a
+                                href={`https://wa.me/${tourContactDigits.startsWith("55") ? tourContactDigits : `55${tourContactDigits}`}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-2 px-3 h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold border"
+                                style={{ borderColor: theme.cardBorder }}
+                              >
+                                <Phone className="size-3.5" /> Falar com Receptivo
+                              </a>
+                            )}
+                            {tourMapsQuery && (
+                              <a
+                                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(tourMapsQuery))}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-2 px-3 h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold border"
+                                style={{ borderColor: theme.cardBorder }}
+                              >
+                                <MapPin className="size-3.5" /> Abrir Ponto no Mapa
+                              </a>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
             )}
@@ -1546,7 +1765,7 @@ export function VoucherWebShowcase({
 
       {/* Lightbox de Imagem */}
       <Dialog open={Boolean(lightboxUrl)} onOpenChange={(o) => !o && setLightboxUrl(null)}>
-        <DialogContent className="sm:max-w-3xl p-2 bg-card">
+        <DialogContent size="lg" className="p-2 bg-card">
           {lightboxUrl && (
             <img
               src={lightboxUrl}

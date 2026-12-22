@@ -48,7 +48,9 @@ export function ProposalPasswordDialog({
   if (!proposal) return null;
 
   const generateRandomPin = () => {
-    const code = String(Math.floor(1000 + Math.random() * 9000));
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    const code = String(1000 + (buf[0] % 9000));
     setPinInput(code);
     setVisibilityMode("password");
     setShowPin(true);

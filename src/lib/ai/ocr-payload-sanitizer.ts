@@ -132,12 +132,37 @@ export function mergeHybridOcrPayloads(
         continue;
       }
       if (
-        (key === "flights" || key === "transfers" || key === "tours") &&
+        (key === "flights" || key === "transfers" || key === "tours" || key === "passengers") &&
         Array.isArray(merged[key]) &&
-        merged[key].length > val.length
+        merged[key].length > 0
       ) {
-        // Mantém o array com mais itens se o incoming perdeu registros
-        continue;
+        if (merged[key].length > val.length) {
+          // Mescla campos dos itens recebidos nos itens existentes sem descartar registros
+          merged[key] = merged[key].map((baseItem: any, idx: number) => {
+            const match =
+              key === "passengers" && baseItem?.name
+                ? val.find(
+                    (inc: any) =>
+                      inc?.name &&
+                      String(inc.name).trim().toLowerCase() ===
+                        String(baseItem.name).trim().toLowerCase(),
+                  )
+                : val[idx];
+            return match && typeof match === "object" && typeof baseItem === "object"
+              ? mergeHybridOcrPayloads(baseItem, match)
+              : baseItem;
+          });
+          continue;
+        }
+        if (merged[key].length === val.length) {
+          merged[key] = val.map((incItem: any, idx: number) => {
+            const baseItem = merged[key][idx];
+            return baseItem && typeof baseItem === "object" && incItem && typeof incItem === "object"
+              ? mergeHybridOcrPayloads(baseItem, incItem)
+              : incItem;
+          });
+          continue;
+        }
       }
       merged[key] = val;
       continue;

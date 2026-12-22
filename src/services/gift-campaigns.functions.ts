@@ -525,20 +525,33 @@ export const updateGiftAllocationStatus = createServerFn({ method: "POST" })
       }
     }
 
-    if (alloc.campaign_id && (data.status === "delivered" || data.status === "picked_up")) {
+    if ((data.status === "delivered" || data.status === "picked_up") && !alloc.dre_posted_at) {
       const realizedCents = alloc.unit_cost_snapshot_cents * alloc.quantity + (alloc.shipping_cost_cents || 0);
-      const { data: camp } = await supabase
-        .from("gift_campaigns")
-        .select("spent_cost_cents")
-        .eq("id", alloc.campaign_id)
-        .eq("store_id", storeId)
-        .single();
-      if (camp) {
-        await supabase
+      if (alloc.campaign_id) {
+        const { data: camp } = await supabase
           .from("gift_campaigns")
-          .update({ spent_cost_cents: Number(camp.spent_cost_cents || 0) + realizedCents })
+          .select("spent_cost_cents")
           .eq("id", alloc.campaign_id)
-          .eq("store_id", storeId);
+          .eq("store_id", storeId)
+          .single();
+        if (camp) {
+          await supabase
+            .from("gift_campaigns")
+            .update({ spent_cost_cents: Number(camp.spent_cost_cents || 0) + realizedCents })
+            .eq("id", alloc.campaign_id)
+            .eq("store_id", storeId);
+        }
+      }
+      if (realizedCents > 0) {
+        await supabase.from("financial_transactions").insert({
+          store_id: storeId,
+          type: "expense_other",
+          amount_cents: -realizedCents,
+          category: "marketing_brindes",
+          description: `Custo de brinde (${giftItem?.name || "Brinde"} x${alloc.quantity}) — ${alloc.source_reference || alloc.source_id.slice(0, 8)}`,
+          reference_date: nowIso.slice(0, 10),
+          created_by: identity.id,
+        });
       }
     }
 
@@ -569,10 +582,20 @@ export const getPublicGiftClaimByToken = createServerFn({ method: "GET" })
       .maybeSingle();
     if (error || !alloc) return null;
 
-    const [{ data: store }, campaigns] = await Promise.all([
-      supabase.from("stores").select("id, name, logo_url, brand_color, whatsapp_phone").eq("id", alloc.store_id).maybeSingle(),
+    const [{ data: rawStore }, campaigns] = await Promise.all([
+      supabase.from("stores").select("id, name, logo_url, phone, settings").eq("id", alloc.store_id).maybeSingle(),
       alloc.campaign_id ? loadStoreCampaignsWithTiers(supabase, alloc.store_id) : Promise.resolve([]),
     ]);
+    const rawSettings = (rawStore?.settings && typeof rawStore.settings === "object" ? rawStore.settings : {}) as Record<string, any>;
+    const store = rawStore
+      ? {
+          id: rawStore.id,
+          name: rawStore.name,
+          logo_url: rawStore.logo_url,
+          brand_color: (rawSettings.brand_color || rawSettings.primary_color || null) as string | null,
+          whatsapp_phone: (rawStore.phone || rawSettings.whatsapp_phone || rawSettings.contact_whatsapp || null) as string | null,
+        }
+      : null;
 
     const campaign = campaigns.find((c) => c.id === alloc.campaign_id) || null;
     const evaluation = campaign
@@ -1128,4 +1151,46 @@ export const allocatePublicProposalAcceptedGifts = createServerFn({ method: "POS
     }
 
     return { claims };
+  });
+
+/**
+ * Lista brindes alocados para um pedido/proposta/viagem específico + catálogo ativo da loja
+ * para permitir alocação automática, vinculação manual e envio do link `/brinde/:claimToken`
+ * diretamente de dentro da tela da venda.
+ */
+export const listGiftsForSource = createServerFn({ method: "GET" })
+  .validator(
+    z.object({
+      sourceType: z.enum(["order", "travel_proposal", "tourism_trip"]),
+      sourceId: z.string().uuid(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await requireStaff();
+    const storeId = identity.store_id;
+    if (!storeId) throw new Error("Loja não selecionada.");
+    assertStoreAccess(identity, undefined, storeId);
+
+    const supabase = getServerClient();
+    const [{ data: allocations }, { data: catalog }] = await Promise.all([
+      supabase
+        .from("order_gift_allocations")
+        .select("*, gift_item:gift_catalog_items(id, name, sku, variant_label), campaign:gift_campaigns(id, name)")
+        .eq("store_id", storeId)
+        .eq("source_type", data.sourceType)
+        .eq("source_id", data.sourceId)
+        .neq("status", "cancelled")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("gift_catalog_items")
+        .select("id, sku, name, variant_label, stock_available, stock_reserved, unit_cost_cents")
+        .eq("store_id", storeId)
+        .eq("is_active", true)
+        .order("name", { ascending: true }),
+    ]);
+
+    return {
+      allocations: allocations || [],
+      catalog: catalog || [],
+    };
   });

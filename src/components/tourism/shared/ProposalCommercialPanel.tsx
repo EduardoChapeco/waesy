@@ -89,6 +89,7 @@ export interface ProposalCommercialPanelProps {
   onAskAdvisorClick?: () => void;
   whatsappHref?: string | null;
   isDarkTheme?: boolean;
+  compact?: boolean;
   accentStyle?: React.CSSProperties;
   cardSurfaceClassName?: string;
   cardSurfaceStyle?: React.CSSProperties;
@@ -126,6 +127,7 @@ export function ProposalCommercialPanel({
   onAskAdvisorClick,
   whatsappHref,
   isDarkTheme = false,
+  compact = false,
   accentStyle,
   cardSurfaceClassName,
   cardSurfaceStyle,
@@ -239,7 +241,7 @@ export function ProposalCommercialPanel({
           (isDarkTheme
             ? "rounded-2xl border bg-card text-card-foreground border-border"
             : "rounded-2xl border bg-background text-foreground border-border"),
-        "p-5 space-y-4",
+        "p-4 sm:p-5 space-y-4 min-w-0 overflow-hidden",
       )}
     >
       {/* 1. Cabecalho do bloco + Spots reais (se habilitado) */}
@@ -282,7 +284,7 @@ export function ProposalCommercialPanel({
             className={cn(
               "p-3 border gap-2",
               fmt === "banner_split"
-                ? "flex flex-col sm:flex-row sm:items-center justify-between rounded-xl"
+                ? cn("flex flex-col justify-between rounded-xl", !compact && "sm:flex-row sm:items-center")
                 : "flex flex-wrap items-center justify-between",
               !countdownConfig?.bg_color && preset.containerClass,
               fmt === "compact_pill" ? "rounded-full px-4" : "rounded-xl",
@@ -329,8 +331,8 @@ export function ProposalCommercialPanel({
       })()}
 
       {/* 3. Preco principal & PIX destacado */}
-      <div className="space-y-1">
-        <p className="text-3xl font-bold font-mono tabular-nums tracking-tight text-foreground">
+      <div className="space-y-1 min-w-0">
+        <p className="text-2xl sm:text-3xl font-bold font-mono tabular-nums tracking-tight leading-tight text-foreground break-words">
           {offer.totalCents > 0 ? formatMoney(offer.totalCents, currency) : "Sob consulta"}
         </p>
         {offer.pixEnabled && offer.pixDiscountPercent > 0 && offer.pixFinalCents > 0 && (
@@ -476,13 +478,14 @@ export function ProposalCommercialPanel({
             <div
               className={cn(
                 "grid gap-2",
-                offer.paymentMethodsLayout === "stack" || acceptedMethods.length === 1
+                compact || offer.paymentMethodsLayout === "stack" || acceptedMethods.length === 1
                   ? "grid-cols-1"
-                  : "grid-cols-2",
+                  : "grid-cols-1 sm:grid-cols-2",
               )}
             >
               {acceptedMethods.map((method, idx) => {
                 const isOddLast =
+                  !compact &&
                   offer.paymentMethodsLayout !== "grid_2" &&
                   offer.paymentMethodsLayout !== "stack" &&
                   acceptedMethods.length > 1 &&
@@ -495,18 +498,18 @@ export function ProposalCommercialPanel({
                     aria-pressed={method.pressed}
                     onClick={method.onClick}
                     className={cn(
-                      "p-3 min-h-11 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      isOddLast && "col-span-2 flex items-center justify-between gap-3",
+                      "min-w-0 p-3 min-h-11 rounded-xl border text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring overflow-hidden",
+                      isOddLast && "sm:col-span-2 flex flex-wrap items-center justify-between gap-2",
                       method.pressed
                         ? "border-primary bg-primary/10"
                         : "border-transparent bg-muted/45 hover:bg-muted/70",
                     )}
                   >
-                    <div className={cn("flex items-center gap-2 text-xs font-bold", method.titleClass)}>
+                    <div className={cn("flex items-center gap-2 text-xs font-bold min-w-0", method.titleClass)}>
                       {method.icon}
-                      <span>{method.title}</span>
+                      <span className="truncate">{method.title}</span>
                     </div>
-                    <p className={cn("text-xs text-muted-foreground", isOddLast ? "mt-0 shrink-0 font-medium" : "mt-1")}>
+                    <p className={cn("text-xs text-muted-foreground break-words", isOddLast ? "mt-0 shrink-0 font-medium" : "mt-1")}>
                       {method.subtitle}
                     </p>
                   </button>
@@ -672,7 +675,7 @@ export function ProposalCommercialPanel({
             </div>
           </div>
           {offer.agencyReputationHighlights.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center bg-muted/30 rounded-xl p-2">
+            <div className={cn("grid grid-cols-1 gap-2 text-center bg-muted/30 rounded-xl p-2", !compact && "sm:grid-cols-3")}>
               {offer.agencyReputationHighlights.map((hl, idx) => (
                 <div key={`${hl}-${idx}`} className="px-1">
                   <CheckCircle2 className="size-3.5 text-success mx-auto mb-1" />
@@ -702,7 +705,7 @@ export function ProposalCommercialPanel({
           <div
             className={cn(
               "grid gap-2",
-              onAskAdvisorClick && whatsappHref ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1",
+              !compact && onAskAdvisorClick && whatsappHref ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1",
             )}
           >
             {onAskAdvisorClick && (

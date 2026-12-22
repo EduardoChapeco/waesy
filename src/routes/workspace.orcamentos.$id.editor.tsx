@@ -6,10 +6,16 @@ import {
   Copy,
   FileCheck2,
   Loader2,
+  Package,
   Plus,
+  Receipt,
   Send,
   Trash2,
+  Wrench,
+  LayoutTemplate,
 } from "lucide-react";
+import { MasterCatalogSearchDialog } from "@/components/admin/catalog/master-catalog-search-dialog";
+import { ServiceSearchDialog } from "@/components/admin/services/service-search-dialog";
 import { WaesyStudioShell } from "@/components/studio/WaesyStudioShell";
 import {
   WaesyDocumentEditor,
@@ -121,6 +127,8 @@ function QuoteFullPageStudioEditor() {
   const [isSaving, setIsSaving] = useState(false);
   const [isConverting, setIsConverting] = useState(false);
   const [currentStatus, setCurrentStatus] = useState<string>(quote?.status || "draft");
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [serviceOpen, setServiceOpen] = useState(false);
 
   const totals = useMemo(() => {
     const subtotal = items.reduce(
@@ -200,6 +208,50 @@ function QuoteFullPageStudioEditor() {
       },
     ]);
     setHasUnsavedChanges(true);
+  };
+
+  const appendCatalogProduct = (product: any) => {
+    const unitPriceCents = Math.max(
+      0,
+      Math.round(Number(product?.price_cents ?? product?.suggested_price_cents ?? 0)),
+    );
+    setItems((prev) => [
+      ...prev.filter((r) => r.name.trim().length > 0 || r.unit_price_cents > 0),
+      {
+        localId: `prod-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        item_type: "product_variant",
+        name: String(product?.name || product?.title || "Produto"),
+        description: String(product?.description || product?.brand || ""),
+        quantity: 1,
+        unit_price_cents: unitPriceCents,
+        discount_cents: 0,
+      },
+    ]);
+    setHasUnsavedChanges(true);
+    setCatalogOpen(false);
+    toast.success("Produto adicionado ao orçamento.");
+  };
+
+  const appendCatalogService = (service: any) => {
+    const unitPriceCents = Math.max(
+      0,
+      Math.round(Number(service?.price_cents ?? service?.base_price_cents ?? 0)),
+    );
+    setItems((prev) => [
+      ...prev.filter((r) => r.name.trim().length > 0 || r.unit_price_cents > 0),
+      {
+        localId: `svc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        item_type: "service",
+        name: String(service?.name || service?.title || "Serviço"),
+        description: String(service?.description || ""),
+        quantity: 1,
+        unit_price_cents: unitPriceCents,
+        discount_cents: 0,
+      },
+    ]);
+    setHasUnsavedChanges(true);
+    setServiceOpen(false);
+    toast.success("Serviço adicionado ao orçamento.");
   };
 
   const removeRow = (localId: string) => {
@@ -439,6 +491,26 @@ function QuoteFullPageStudioEditor() {
             )}
             <span className="hidden sm:inline">Converter em Contrato</span>
           </Button>
+          <Button
+            asChild
+            variant="outline"
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2"
+          >
+            <Link to="/workspace/financeiro/faturas">
+              <Receipt className="size-4" />
+              <span className="hidden sm:inline">Faturas</span>
+            </Link>
+          </Button>
+          <Button
+            asChild
+            variant="outline"
+            className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2"
+          >
+            <Link to="/workspace/builder" search={{ doc: undefined }}>
+              <LayoutTemplate className="size-4" />
+              <span className="hidden sm:inline">Builder</span>
+            </Link>
+          </Button>
           <DocumentExportMenu
             elementId="quote-printable-sheet"
             filenameBase={sanitizeProposalFilename(title || quote.quote_number || "orcamento", "pdf").replace(/\.pdf$/i, "")}
@@ -459,21 +531,43 @@ function QuoteFullPageStudioEditor() {
         </>
       }
     >
-      <div className="max-w-4xl mx-auto space-y-6">
+      <div className="w-full space-y-6">
         {/* Grade Editável de Itens */}
         <section className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-foreground">Itens do Orçamento</h2>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={addRow}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-1"
-            >
-              <Plus className="size-4" />
-              <span>Adicionar Item</span>
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setCatalogOpen(true)}
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-1"
+              >
+                <Package className="size-4" />
+                <span>Produto</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setServiceOpen(true)}
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-1"
+              >
+                <Wrench className="size-4" />
+                <span>Serviço</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addRow}
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-1"
+              >
+                <Plus className="size-4" />
+                <span>Item Manual</span>
+              </Button>
+            </div>
           </div>
 
           <div className="overflow-x-auto scroll-area border-y border-border">
@@ -634,6 +728,16 @@ function QuoteFullPageStudioEditor() {
           />
         </div>
       </div>
+      <MasterCatalogSearchDialog
+        open={catalogOpen}
+        onOpenChange={setCatalogOpen}
+        onSelectProduct={appendCatalogProduct}
+      />
+      <ServiceSearchDialog
+        open={serviceOpen}
+        onOpenChange={setServiceOpen}
+        onSelectService={appendCatalogService}
+      />
     </WaesyStudioShell>
   );
 }

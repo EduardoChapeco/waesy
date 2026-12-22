@@ -333,7 +333,7 @@ function CmsPagesPage() {
                     ? "Instalando Serviços..."
                     : provisioningSuite === "news_portal"
                     ? "Instalando Portal..."
-                    : "Instalar Suíte Wix App"}
+                    : "Instalar Suíte App"}
                 </span>
                 <ChevronDown className="size-4 text-muted-foreground ml-1" />
               </Button>

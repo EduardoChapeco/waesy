@@ -889,7 +889,7 @@ function PainelEmpresaPage() {
 
       {/* Modal de Comprovante Timbrado Imprimível */}
       <Dialog open={isReceiptModalOpen} onOpenChange={setIsReceiptModalOpen}>
-        <DialogContent className="sm:max-w-lg p-0 overflow-hidden border-border/60 bg-card rounded-lg">
+        <DialogContent className="sm:max-w-lg max-h-overlay-max p-0 overflow-y-auto scrollbar-waesy border-border/60 bg-card rounded-lg">
           <DialogHeader className="p-4 border-b border-border/40 bg-muted/20 flex flex-row items-center justify-between">
             <DialogTitle className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-2">
               <FileText className="size-4 text-primary" />

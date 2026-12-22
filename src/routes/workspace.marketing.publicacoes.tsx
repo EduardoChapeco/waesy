@@ -4,7 +4,9 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Clock, CheckCircle2, AlertCircle, Globe, Trash2, Image as ImageIcon, CalendarCheck, Send, Users, Loader2 } from "lucide-react";
 import { InstagramLogo, FacebookLogo, TiktokLogo, TwitterLogo, ThreadsLogo } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -83,6 +85,7 @@ function SocialPublicacoesPage() {
     }
   };
   const [content, setContent] = useState("");
+  const [scheduledAt, setScheduledAt] = useState("");
   const [selectedNetworks, setSelectedNetworks] = useState<SocialNetwork[]>(["instagram"]);
 
   const { data: posts = initialPosts, isLoading } = useQuery({
@@ -100,8 +103,9 @@ function SocialPublicacoesPage() {
       qc.invalidateQueries({ queryKey: ["social-posts"] });
       setIsOpen(false);
       setContent("");
+      setScheduledAt("");
       setSelectedNetworks(["instagram"]);
-      toast.success("Rascunho criado.");
+      toast.success(scheduledAt ? "Publicação agendada." : "Rascunho criado.");
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -189,10 +193,10 @@ function SocialPublicacoesPage() {
         <AlertCircle className="w-4 h-4 mt-1 shrink-0 text-warning-strong" />
         <span>
           Para publicar automaticamente, configure as credenciais OAuth de cada rede em{" "}
-          <Link to="/workspace/configuracoes/integracoes" className="font-medium underline">
+          <Link to="/workspace/configuracoes/integracoes" search={{ tab: undefined }} className="font-medium underline">
             Configurações → Integrações
           </Link>
-          . Por enquanto, use o botão de download para postar manualmente.
+          .
         </span>
       </div>
 
@@ -201,11 +205,13 @@ function SocialPublicacoesPage() {
         {statusFilters.map(({ key, label }) => (
           <button
             key={key}
+            type="button"
             onClick={() => setFilterStatus(key)}
-            className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-              "text-xs font-medium px-3 py-2 rounded-lg border transition-colors",
+            className={cn(
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "text-xs font-medium px-3 h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg border transition-colors motion-reduce:transition-none",
               filterStatus === key
-                ? "bg-foreground text-background border-foreground"
+                ? "bg-primary text-primary-foreground border-primary"
                 : "bg-transparent text-muted-foreground border-border/60 hover:border-foreground/30"
             )}
           >
@@ -216,7 +222,11 @@ function SocialPublicacoesPage() {
 
       {/* Lista de posts */}
       {isLoading ? (
-        <div className="text-sm text-muted-foreground py-12 text-center">Carregando...</div>
+        <div className="space-y-2">
+          <Skeleton className="h-20 w-full rounded-lg" />
+          <Skeleton className="h-20 w-full rounded-lg" />
+          <Skeleton className="h-20 w-full rounded-lg" />
+        </div>
       ) : filteredPosts.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 gap-3 text-center">
           <ImageIcon className="w-8 h-8 text-muted-foreground/30" />
@@ -290,9 +300,11 @@ function SocialPublicacoesPage() {
                   )}
                   {["draft", "failed", "scheduled"].includes(post.status) && (
                     <Button
+                      type="button"
                       size="icon"
                       variant="ghost"
-                      className="h-8 w-8 text-muted-foreground hover:text-red-600 min-h-11 sm:min-h-0"
+                      aria-label="Excluir publicação"
+                      className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-0 sm:min-w-0 text-muted-foreground hover:text-destructive"
                       onClick={() => deleteMut.mutate(post.id)}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -358,22 +370,38 @@ function SocialPublicacoesPage() {
               </div>
             </div>
 
+            {/* Agendamento opcional */}
+            <div className="space-y-2">
+              <Label htmlFor="social-post-schedule" className="text-xs text-muted-foreground">
+                Agendar para (opcional)
+              </Label>
+              <Input
+                id="social-post-schedule"
+                type="datetime-local"
+                value={scheduledAt}
+                onChange={(e) => setScheduledAt(e.target.value)}
+                className="h-11 rounded-lg text-xs"
+              />
+            </div>
+
             <div className="flex gap-2 justify-end pt-2">
-              <Button variant="outline" size="sm" onClick={() => setIsOpen(false)}>
+              <Button variant="outline" size="sm" className="h-11 sm:h-9" onClick={() => setIsOpen(false)}>
                 Cancelar
               </Button>
               <Button
                 size="sm"
+                className="h-11 sm:h-9"
                 disabled={!content.trim() || selectedNetworks.length === 0 || createMut.isPending}
                 onClick={() =>
                   createMut.mutate({
                     content: content.trim(),
                     networks: selectedNetworks,
+                    ...(scheduledAt ? { scheduledAt: new Date(scheduledAt).toISOString() } : {}),
                   })
                 }
               >
                 <CalendarCheck className="w-3.5 h-3.5 mr-2" />
-                Salvar rascunho
+                {scheduledAt ? "Agendar publicação" : "Salvar rascunho"}
               </Button>
             </div>
           </div>

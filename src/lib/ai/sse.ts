@@ -38,6 +38,17 @@ export type AiSseEvent =
       title: string;
       partialPayload?: Record<string, unknown>;
     }
+  | {
+      type: "skeleton_block";
+      blockId: string;
+      component: string;
+    }
+  | {
+      type: "hydrated_block";
+      blockId: string;
+      block: Record<string, unknown>;
+      places?: Record<string, unknown>;
+    }
   | { type: "artifact_ready"; artifact: Record<string, unknown> }
   | { type: "widget"; widgetType: string; payload: Record<string, unknown> }
   | { type: "delta"; text: string; final: boolean }

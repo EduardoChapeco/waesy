@@ -33,6 +33,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { PageHeader } from "@/components/commerce/page-header";
+import { FullViewportKanban } from "@/components/workspace/kanban/full-viewport-kanban";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CurrencyField } from "@/components/ui/currency-field";
@@ -409,7 +410,7 @@ function WorkspaceCandidatesPage() {
 
         <div className="flex items-center gap-2 shrink-0">
           {isPro ? (
-            <Badge variant="secondary" className="text-xs px-2 py-1 text-emerald-600 bg-emerald-500/15 border-0 font-medium">
+            <Badge variant="secondary" className="text-xs px-2 py-1 text-success bg-success/15 border-0 font-medium">
               Plano PRO 
             </Badge>
           ) : (
@@ -593,7 +594,7 @@ function WorkspaceCandidatesPage() {
                       <div className="flex items-center gap-2">
                         <h4 className="text-xs font-bold text-foreground truncate">{candidate.fullName}</h4>
                         {candidate.openToWork && (
-                          <Badge variant="secondary" className="text-xs text-emerald-600 bg-emerald-500/15 border-0 px-2 py-0">
+                          <Badge variant="secondary" className="text-xs text-success bg-success/15 border-0 px-2 py-0">
                             Disponível
                           </Badge>
                         )}
@@ -625,141 +626,148 @@ function WorkspaceCandidatesPage() {
           )}
         </div>
       ) : viewMode === "kanban" ? (
-        <div className="flex gap-4 overflow-x-auto sm:overflow-y-hidden scroll-area-kanban waesy-kanban-strip waesy-kanban-viewport pb-2 items-stretch">
-          {[
+        <FullViewportKanban
+          fitViewport
+          columns={[
             {
               id: "pending",
               title: "Novos / Em Triagem",
-              dotClass: "bg-primary",
+              color: "var(--primary)",
               items: filteredApps.filter((a) => !a.status || a.status === "pending" || a.status === "reviewing"),
             },
             {
               id: "interview_scheduled",
               title: "Entrevistas Agendadas",
-              dotClass: "bg-warning",
+              color: "var(--warning)",
               items: filteredApps.filter((a) => a.status === "interview_scheduled"),
             },
             {
               id: "hired",
               title: "Contratados",
-              dotClass: "bg-emerald-500",
+              color: "var(--success)",
               items: filteredApps.filter((a) => a.status === "hired"),
             },
             {
               id: "rejected",
               title: "Arquivados",
-              dotClass: "bg-muted-foreground",
+              color: "var(--muted-foreground)",
               items: filteredApps.filter((a) => a.status === "rejected"),
             },
-          ].map((col) => (
-            <div
-              key={col.id}
-              className="flex-none w-80 h-full min-h-0 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 flex flex-col overflow-hidden"
-            >
-              <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 shrink-0">
-                <div className="flex items-center gap-2">
-                  <span className={`size-2 rounded-full shrink-0 ${col.dotClass}`} />
-                  <h4 className="text-xs font-semibold text-foreground">{col.title}</h4>
-                </div>
-                <span className="text-2xs font-mono tabular-nums font-semibold px-2 py-0 h-5 inline-flex items-center rounded-md border border-border/50 bg-background/80 text-muted-foreground">
-                  {col.items.length}
-                </span>
+          ].map((col) => ({
+            id: col.id,
+            title: col.title,
+            color: col.color,
+            items: col.items,
+            emptyState: (
+              <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
+                Sem candidatos
               </div>
-              <div className="flex-1 min-h-0 p-3 space-y-3 overflow-y-auto overscroll-contain scrollbar-waesy">
-                {col.items.length === 0 ? (
-                  <div className="min-h-24 flex items-center justify-center text-xs text-muted-foreground/70 py-6 px-3 text-center select-none">
-                    Sem candidatos
+            ),
+            renderItem: (app) => (
+              <div
+                key={app.id}
+                role="button"
+                tabIndex={0}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("text/waesy-kanban-id", app.id);
+                  e.dataTransfer.setData("text/plain", app.id);
+                  e.dataTransfer.effectAllowed = "move";
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    handleOpenDossier(app);
+                  }
+                }}
+                onClick={() => handleOpenDossier(app)}
+                className="rounded-2xl bg-card p-4 space-y-3 cursor-grab active:cursor-grabbing transition-colors overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <span className="text-2xs font-mono text-muted-foreground uppercase block truncate">
+                      {app.job_title || "Candidatura"}
+                    </span>
+                    <h5 className="text-xs font-bold text-foreground leading-snug truncate">
+                      {app.candidate_name}
+                    </h5>
                   </div>
-                ) : (
-                  col.items.map((app) => (
-                    <div
-                      key={app.id}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          handleOpenDossier(app);
-                        }
-                      }}
-                      onClick={() => handleOpenDossier(app)}
-                      className="rounded-2xl bg-card p-4 space-y-3 cursor-pointer transition-colors overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <span className="text-2xs font-mono text-muted-foreground uppercase block truncate">
-                            {app.job_title || "Candidatura"}
-                          </span>
-                          <h5 className="text-xs font-bold text-foreground leading-snug truncate">
-                            {app.candidate_name}
-                          </h5>
-                        </div>
-                        {app.rating ? (
-                          <span className="inline-flex items-center gap-1 text-2xs font-bold text-warning-strong px-2 py-1 rounded-md bg-muted">
-                            <Star className="size-3 fill-warning" />
-                            {app.rating}.0
-                          </span>
-                        ) : null}
-                      </div>
+                  {app.rating ? (
+                    <span className="inline-flex items-center gap-1 text-2xs font-bold text-warning-strong px-2 py-1 rounded-md bg-muted">
+                      <Star className="size-3 fill-warning" />
+                      {app.rating}.0
+                    </span>
+                  ) : null}
+                </div>
 
-                      <div className="rounded-xl bg-muted p-3 text-2xs space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-muted-foreground">Pretensão:</span>
-                          <span className="font-mono font-bold text-foreground">
-                            {app.salary_expectation_cents ? formatMoney(app.salary_expectation_cents) : "A combinar"}
-                          </span>
-                        </div>
-                        {app.previous_company_name && (
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-muted-foreground">Última:</span>
-                            <span className="font-semibold text-foreground truncate max-w-36">{app.previous_company_name}</span>
-                          </div>
-                        )}
-                      </div>
-
-                      <div
-                        className="grid grid-cols-2 gap-2 pt-1"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setInterviewModalApp(app);
-                            setInterviewDate("");
-                          }}
-                          className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold gap-1"
-                        >
-                          <Calendar className="size-3" />
-                          <span>Entrevista</span>
-                        </Button>
-                        {app.status !== "hired" ? (
-                          <Button
-                            size="sm"
-                            onClick={() => handleOpenHireModal(app)}
-                            className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold gap-1 bg-primary text-primary-foreground"
-                          >
-                            <UserCheck className="size-3" />
-                            <span>Contratar</span>
-                          </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleOpenDossier(app)}
-                            className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold"
-                          >
-                            Dossiê
-                          </Button>
-                        )}
-                      </div>
+                <div className="rounded-xl bg-muted p-3 text-2xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-muted-foreground">Pretensão:</span>
+                    <span className="font-mono font-bold text-foreground">
+                      {app.salary_expectation_cents ? formatMoney(app.salary_expectation_cents) : "A combinar"}
+                    </span>
+                  </div>
+                  {app.previous_company_name && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-muted-foreground">Última:</span>
+                      <span className="font-semibold text-foreground truncate max-w-36">{app.previous_company_name}</span>
                     </div>
-                  ))
-                )}
+                  )}
+                </div>
+
+                <div
+                  /* design-lint-ignore DL-15 reason:"Conteiner de acoes isola stopPropagation do card clicavel" expiry:"2027-12-31" */
+                  className="grid grid-cols-2 gap-2 pt-1"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setInterviewModalApp(app);
+                      setInterviewDate("");
+                    }}
+                    className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold gap-1"
+                  >
+                    <Calendar className="size-3" />
+                    <span>Entrevista</span>
+                  </Button>
+                  {app.status !== "hired" ? (
+                    <Button
+                      size="sm"
+                      onClick={() => handleOpenHireModal(app)}
+                      className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold gap-1 bg-primary text-primary-foreground"
+                    >
+                      <UserCheck className="size-3" />
+                      <span>Contratar</span>
+                    </Button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => handleOpenDossier(app)}
+                      className="h-9 min-h-11 sm:min-h-0 min-w-0 rounded-lg text-2xs font-semibold"
+                    >
+                      Dossiê
+                    </Button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
+            ),
+          }))}
+          onDropItem={(appId, targetColId) => {
+            const app = filteredApps.find((a) => a.id === appId);
+            if (!app || app.status === targetColId) return;
+            if (targetColId === "interview_scheduled") {
+              setInterviewModalApp(app);
+              setInterviewDate("");
+            } else if (targetColId === "hired") {
+              handleOpenHireModal(app);
+            } else {
+              handleOpenDossier(app);
+            }
+          }}
+        />
       ) : filteredApps.length === 0 ? (
         <div className="py-16 text-center rounded-2xl bg-card space-y-2">
           <Briefcase className="size-10 text-muted-foreground/40 mx-auto" />
@@ -794,9 +802,9 @@ function WorkspaceCandidatesPage() {
                         }
                         className={`text-xs px-2 py-0 shrink-0 ${
                           app.status === "hired"
-                            ? "border-emerald-500/40 text-emerald-600 bg-emerald-500/10"
+                            ? "border-success/40 text-success bg-success/10"
                             : app.status === "interview_scheduled"
-                            ? "border-blue-500/40 text-blue-600 bg-blue-500/10"
+                            ? "border-info/40 text-info bg-info/10"
                             : ""
                         }`}
                       >
@@ -850,9 +858,9 @@ function WorkspaceCandidatesPage() {
                       variant="outline"
                       className={`text-xs font-semibold shrink-0 ${
                         app.status === "hired"
-                          ? "border-emerald-500/40 text-emerald-600 bg-emerald-500/10"
+                          ? "border-success/40 text-success bg-success/10"
                           : app.status === "interview_scheduled"
-                          ? "border-blue-500/40 text-blue-600 bg-blue-500/10"
+                          ? "border-info/40 text-info bg-info/10"
                           : app.status === "rejected"
                           ? "border-border text-muted-foreground"
                           : "border-border text-foreground"
@@ -964,10 +972,10 @@ function WorkspaceCandidatesPage() {
 
                   {/* Detalhe de Contratado */}
                   {app.status === "hired" && (
-                    <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs space-y-1">
-                      <p className="font-bold text-emerald-700">Contratado como: {app.hired_role}</p>
+                    <div className="p-3 rounded-lg bg-success/10 border border-success/20 text-xs space-y-1">
+                      <p className="font-bold text-success">Contratado como: {app.hired_role}</p>
                       {app.hired_salary_cents && (
-                        <p className="text-xs text-emerald-600 font-mono">
+                        <p className="text-xs text-success font-mono">
                           Salário: {formatMoney(app.hired_salary_cents)}
                         </p>
                       )}
@@ -1056,7 +1064,7 @@ function WorkspaceCandidatesPage() {
                     variant="outline"
                     className={`text-xs font-semibold ${
                       dossierCandidate.status === "hired"
-                        ? "border-emerald-500/40 text-emerald-600 bg-emerald-500/10"
+                        ? "border-success/40 text-success bg-success/10"
                         : "border-border text-foreground"
                     }`}
                   >
@@ -1298,7 +1306,7 @@ function WorkspaceCandidatesPage() {
         <DialogContent className="sm:max-w-lg sm:p-6 sm:rounded-lg bg-card">
           <DialogHeader>
             <div className="flex items-center gap-2">
-              <span className="p-1 rounded-lg bg-emerald-500/10 text-emerald-600">
+              <span className="p-1 rounded-lg bg-success/10 text-success">
                 <UserCheck className="size-4" />
               </span>
               <DialogTitle className="text-base font-bold">
@@ -1403,7 +1411,7 @@ function WorkspaceCandidatesPage() {
             <Button
               onClick={handleConfirmHire}
               disabled={isProcessing}
-              className="rounded-lg font-semibold text-xs h-11 min-h-11 bg-emerald-600 text-foreground hover:bg-emerald-700 cursor-pointer"
+              className="rounded-lg font-semibold text-xs h-11 min-h-11 bg-success text-success-foreground hover:bg-success/90 cursor-pointer"
             >
               {isProcessing ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none mr-1" /> : <UserCheck className="size-4 mr-1" />}
               <span>Efetivar Admissão</span>
@@ -1415,7 +1423,7 @@ function WorkspaceCandidatesPage() {
       {/* ── 8. DIALOG: CONFIRMAÇÃO DE ADMISSÃO COM PIN DE PONTO ── */}
       <Dialog open={!!hireSuccessData} onOpenChange={(open) => !open && setHireSuccessData(null)}>
         <DialogContent className="sm:max-w-md sm:p-6 sm:rounded-lg bg-card text-center space-y-4">
-          <div className="size-12 rounded-lg bg-emerald-500/10 text-emerald-600 border border-emerald-500/30 flex items-center justify-center mx-auto">
+          <div className="size-12 rounded-lg bg-success/10 text-success border border-success/30 flex items-center justify-center mx-auto">
             <CheckCircle2 className="size-6" />
           </div>
 
@@ -1455,7 +1463,7 @@ function WorkspaceCandidatesPage() {
               }}
               className="w-full sm:w-auto flex-1 rounded-lg h-11 min-h-11 text-xs font-semibold gap-2"
             >
-              {copiedPin ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+              {copiedPin ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
               <span>{copiedPin ? "Copiado!" : "Copiar Dados"}</span>
             </Button>
 

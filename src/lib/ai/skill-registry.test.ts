@@ -7,6 +7,8 @@ describe("Waesy runtime skill registry", () => {
     expect(getRuntimeSkill("waesy-copilot-orchestration", "builder")).toBeDefined();
     expect(getRuntimeSkill("waesy-copilot-orchestration", "editor")).toBeDefined();
     expect(canUseRuntimeSkill("waesy-copilot-orchestration", "copilot")).toBe(true);
-    expect(listRuntimeSkills("mining")).toHaveLength(1);
+    expect(listRuntimeSkills("mining").map((s) => s.slug)).toContain("waesy-copilot-orchestration");
+    expect(listRuntimeSkills("mining").map((s) => s.slug)).toContain("travel-canonical-research");
+    expect(listRuntimeSkills("copilot").map((s) => s.slug)).toContain("genui-visual-composition");
   });
 });

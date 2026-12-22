@@ -69,7 +69,13 @@ export default function AgencyCorporateCockpitPage() {
   const [searchTerm, setSearchTerm] = useState("");
 
   // 1. Checagem do Gate Master da Agência
-  const { data: capability, isLoading: isCapLoading, refetch: refetchCapability } = useQuery({
+  const {
+    data: capability,
+    isLoading: isCapLoading,
+    isPending: isCapPending,
+    isError: isCapError,
+    refetch: refetchCapability,
+  } = useQuery({
     queryKey: ["agency-corporate-capability", agencyId],
     queryFn: () => getAgencyCorporateCapability({ data: { storeId: agencyId } }),
     enabled: Boolean(agencyId),
@@ -266,8 +272,20 @@ export default function AgencyCorporateCockpitPage() {
     );
   }, [accounts, searchTerm]);
 
+  // Não renderizar conteúdo protegido (nem zeros) antes de confirmar autorização
+  if (!agencyId || isCapPending || isCapLoading) {
+    return (
+      <div className="flex flex-col min-h-dvh bg-background text-foreground">
+        <WorkspaceCanonicalToolbar title="Viagens Corporativas B2B" />
+        <div className="p-6 max-w-2xl mx-auto w-full my-auto text-center text-xs text-muted-foreground">
+          Verificando habilitação corporativa...
+        </div>
+      </div>
+    );
+  }
+
   // Se agência não foi aprovada pelo Admin Master
-  if (!isCapLoading && (!capability || capability.status !== "approved")) {
+  if (isCapError || !capability || capability.status !== "approved") {
     return (
       <div className="flex flex-col min-h-dvh bg-background text-foreground">
         <WorkspaceCanonicalToolbar title="Viagens Corporativas B2B" />

@@ -333,9 +333,16 @@ function AfiliadosPage() {
           {partner && (
             <div className="flex items-center gap-2 shrink-0">
               <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 rounded-lg text-xs gap-2 focus-visible:ring-2 focus-visible:ring-primary">
-                <Link to="/workspace/afiliados/conciliacao">
+                <Link to="/conta/criadores">
+                  <Layers className="size-4" />
+                  <span>Meus Perfis</span>
+                </Link>
+              </Button>
+
+              <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-3 rounded-lg text-xs gap-2 focus-visible:ring-2 focus-visible:ring-primary">
+                <Link to="/conta/comissoes">
                   <Coins className="size-4" />
-                  <span>Conciliação de Faturas</span>
+                  <span>Meus Saques PIX</span>
                 </Link>
               </Button>
 
@@ -1353,9 +1360,9 @@ function AfiliadosPage() {
                       </div>
                     </div>
                     <Button asChild variant="outline" size="sm" className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 shrink-0">
-                      <Link to="/workspace/afiliados/conciliacao">
+                      <Link to="/conta/comissoes">
                         <Coins className="size-4" />
-                        <span>Abrir Conciliação de Faturas</span>
+                        <span>Solicitar Saque PIX</span>
                       </Link>
                     </Button>
                   </div>

@@ -10,6 +10,7 @@ import { getServerClient } from "@/lib/supabase";
 import { decryptSecret } from "@/lib/crypto-vault.server";
 import { formatMoney } from "@/lib/money";
 import { calculateNormalizedPricing, detectApiOfferPricingMode } from "@/lib/travel-pricing";
+import { classifyFlightJourneyDirections } from "@/lib/tourism/proposal-normalization";
 import type { TravelOfferDTO, TravelOfferPricing } from "@/types/corporate-travel";
 
 // ─── 1. Schemas de Credenciais e Configuração do Cofre ──────────────────────
@@ -268,7 +269,23 @@ export async function searchWoobaFlights(
               .map((s: any) => String(s?.Destination || s?.destination || s?.To || "").trim().toUpperCase())
               .filter((c: string) => c.length === 3)
           : undefined,
-        segments: flight.Segments || [],
+        segments: (() => {
+          const segs = Array.isArray(flight.Segments) ? flight.Segments : [];
+          const dirs = classifyFlightJourneyDirections(
+            segs.map((s: any) => ({
+              origin_iata: s?.Origin || s?.origin || s?.From,
+              destination_iata: s?.Destination || s?.destination || s?.To,
+              departure_date: s?.DepartureDate || s?.departure_date,
+              departure_time: s?.DepartureTime || s?.departure_time,
+              arrival_time: s?.ArrivalTime || s?.arrival_time,
+            })),
+          );
+          return segs.map((s: any, sIdx: number) => ({
+            ...s,
+            direction: dirs[sIdx]?.direction || "ida",
+            leg_in_journey: dirs[sIdx]?.legInJourney ?? sIdx,
+          }));
+        })(),
       },
       raw_snapshot_ref: providerFlightId,
     }];

@@ -3,15 +3,19 @@ import { classifyVoucherFlights } from "@/lib/tourism/voucher-emergency-defaults
 
 export type PortalTabKey =
   | "resumo"
+  | "infos"
+  | "etapas"
   | "vouchers"
   | "vistos"
   | "pre_embarque"
   | "roteiro"
+  | "memorias"
   | "politicas"
   | "financeiro"
   | "grupo"
   | "copilot"
-  | "emergencia";
+  | "emergencia"
+  | "mais";
 
 export interface NormalizedPortalFlight {
   id: string;

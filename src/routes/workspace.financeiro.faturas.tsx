@@ -217,7 +217,7 @@ function WorkspaceFaturasPage() {
       <SubscriptionModuleNav openInvoicesCount={kpis.pendingCount} />
       <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/60 pb-4">
         <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
-          Faturas
+          Faturas da Plataforma
         </h1>
 
         <div className="flex items-center gap-2 p-1 bg-muted/40 rounded-lg border border-border/60">
@@ -567,7 +567,7 @@ function WorkspaceFaturasPage() {
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground pt-1">
-                    Trigger no PostgreSQL garante integridade centavo por centavo.
+                    Conferência automática garante integridade centavo por centavo.
                   </p>
                 </div>
 

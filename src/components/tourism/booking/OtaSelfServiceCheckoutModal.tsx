@@ -244,7 +244,7 @@ export function OtaSelfServiceCheckoutModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-screen overflow-y-auto p-4 sm:p-6 bg-card text-foreground border border-border rounded-xl">
+      <DialogContent size="lg" className="max-h-screen overflow-y-auto p-4 sm:p-6 bg-card text-foreground border border-border rounded-xl">
         <DialogHeader className="space-y-1">
           <div className="flex items-center gap-2">
             <Badge variant="outline" className="text-xs uppercase font-extrabold text-primary border-primary/30">

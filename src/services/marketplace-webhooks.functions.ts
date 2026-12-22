@@ -178,12 +178,38 @@ async function syncOrderToMaster(input: MasterOrderSyncInput): Promise<string | 
       : "provider";
     const netPayoutCents = input.netPayoutCents || (input.totalAmountCents - (input.marketplaceFeeCents || 0));
 
+    // Resolve unidade operacional (store_locations) vinculada ao armazém padrão ou unidade primária
+    const [{ data: defaultInvLoc }, { data: primaryStoreLoc }] = await Promise.all([
+      supabase
+        .from("inventory_locations")
+        .select("id")
+        .eq("store_id", input.storeId)
+        .eq("is_default", true)
+        .maybeSingle(),
+      supabase
+        .from("store_locations")
+        .select("id, inventory_location_id, auto_accept_orders")
+        .eq("store_id", input.storeId)
+        .eq("is_active", true)
+        .order("is_primary", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+        .then((r) => r, () => ({ data: null })),
+    ]);
+
+    const resolvedStoreLocationId = primaryStoreLoc?.id || null;
+    const effectiveOrderStatus =
+      primaryStoreLoc?.auto_accept_orders && (orderStatus === "paid" || orderStatus === "awaiting_payment")
+        ? "processing"
+        : orderStatus;
+
     const { data: createdOrder, error: orderErr } = await supabase
       .from("orders")
       .insert({
         store_id: input.storeId,
+        location_id: resolvedStoreLocationId,
         customer_id: null,
-        status: orderStatus as any,
+        status: effectiveOrderStatus as any,
         origin_type: "ecommerce",
         channel_origin: normalizedPlatformKey,
         origin_channel: resolvedOriginChannel,
@@ -219,15 +245,7 @@ async function syncOrderToMaster(input: MasterOrderSyncInput): Promise<string | 
 
     masterOrderId = createdOrder.id;
 
-    // Busca armazém padrão para conciliação multi-galpão (Omni-Hub ERP)
-    const { data: defaultLocation } = await supabase
-      .from("inventory_locations")
-      .select("id")
-      .eq("store_id", input.storeId)
-      .eq("is_default", true)
-      .maybeSingle();
-
-    const activeLocationId = defaultLocation?.id || null;
+    const activeLocationId = primaryStoreLoc?.inventory_location_id || defaultInvLoc?.id || null;
 
     // 4. Insere os itens na tabela `public.order_items`
     for (const item of sanitizedItems) {
@@ -771,7 +789,16 @@ async function processIfoodEvent(resourceId?: string, payload: any = {}, storeId
       platform: "ifood",
     });
     activeToken = creds.accessToken;
-    autoAcceptEnabled = Boolean(creds.settings?.auto_accept_orders);
+    const { data: unitAutoAccept } = await supabase
+      .from("store_locations")
+      .select("auto_accept_orders")
+      .eq("store_id", targetStoreId)
+      .eq("is_active", true)
+      .order("is_primary", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+      .then((r) => r, () => ({ data: null }));
+    autoAcceptEnabled = Boolean(creds.settings?.auto_accept_orders || unitAutoAccept?.auto_accept_orders);
 
     // Webhook fino iFood (`{ id, code, fullCode, orderId }`) exige GET /order/v1.0/orders/{orderId}
     if (activeToken && !enriched.total && !Array.isArray(enriched.items)) {

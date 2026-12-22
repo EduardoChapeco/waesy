@@ -178,32 +178,59 @@ export function VoucherCanvasRenderer({
           </div>
         )}
 
-        {/* Passageiros */}
-        {passengers.length > 0 && (
+        {/* Passageiros (Agrupados por Quarto / Família) */}
+        {!hiddenSections.has("passengers") && passengers.length > 0 && (
           <div className="space-y-3 break-inside-avoid" data-pdf-block="passengers">
             <div className="flex items-center gap-2">
               <Users className="size-4" style={{ color: theme.accentHex }} />
-              <span className="text-xs font-mono font-bold uppercase tracking-wider">Passageiros</span>
+              <span className="text-xs font-mono font-bold uppercase tracking-wider">Viajantes & Grupos Familiares</span>
             </div>
             <div className={cn("grid gap-3", isStory ? "grid-cols-1" : "grid-cols-2")}>
-              {passengers.map((p: any, i: number) => (
-                <div
-                  key={i}
-                  className="p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 min-w-0"
-                  style={{
-                    backgroundColor: cardSurfaceBg,
-                    borderColor,
-                  }}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="font-bold text-sm break-words">{p.name || p}</div>
-                    {p.document && (
-                      <div className="break-words" style={{ color: mutedText }}>Doc: {p.document}</div>
-                    )}
+              {passengers.map((p: any, i: number) => {
+                const roleLabel =
+                  p.traveler_role === "titular" || p.is_lead
+                    ? "Titular"
+                    : p.traveler_role === "crianca"
+                      ? "Criança"
+                      : p.traveler_role === "bebe"
+                        ? "Bebê"
+                        : p.traveler_role === "pet"
+                          ? "Pet"
+                          : null;
+                return (
+                  <div
+                    key={i}
+                    className="p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 min-w-0"
+                    style={{
+                      backgroundColor: cardSurfaceBg,
+                      borderColor,
+                    }}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-sm break-words">{p.name || p}</span>
+                        {roleLabel && (
+                          <span className="text-2xs font-bold px-2 py-0 rounded border" style={{ borderColor }}>
+                            {roleLabel}
+                          </span>
+                        )}
+                        {(p.room_number || p.family_group) && (
+                          <span className="text-2xs" style={{ color: mutedText }}>
+                            {[p.room_number, p.family_group].filter(Boolean).join(" · ")}
+                          </span>
+                        )}
+                      </div>
+                      {p.document && (
+                        <div className="break-words" style={{ color: mutedText }}>Doc: {p.document}</div>
+                      )}
+                      {p.guardian_name && (
+                        <div className="break-words" style={{ color: mutedText }}>Responsável: {p.guardian_name}</div>
+                      )}
+                    </div>
+                    {p.seat && <span className="font-mono tabular-nums font-bold shrink-0 whitespace-nowrap">Assento {p.seat}</span>}
                   </div>
-                  {p.seat && <span className="font-mono tabular-nums font-bold shrink-0 whitespace-nowrap">Assento {p.seat}</span>}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -417,27 +444,73 @@ export function VoucherCanvasRenderer({
               </div>
             )}
 
-            {tours.length > 0 && (
+            {!hiddenSections.has("tours") && tours.length > 0 && (
               <div className="space-y-2 min-w-0">
                 <div className="flex items-center gap-2">
                   <Ticket className="size-4 shrink-0" style={{ color: theme.accentHex }} />
-                  <span className="text-xs font-mono font-bold uppercase tracking-wider">Passeios</span>
+                  <span className="text-xs font-mono font-bold uppercase tracking-wider">Passeios & Experiências</span>
                 </div>
-                {tours.map((tour: any, i: number) => (
-                  <div
-                    key={i}
-                    className="p-3 rounded-xl border text-xs space-y-1 break-inside-avoid min-w-0"
-                    style={{
-                      backgroundColor: cardSurfaceBg,
-                      borderColor,
-                    }}
-                  >
-                    <div className="font-bold break-words">{tour.title || "Passeio"}</div>
-                    <div className="opacity-75 break-words">
-                      {[formatDateBr(tour.date), tour.duration, tour.location].filter(Boolean).join(" · ")}
+                {tours.map((tour: any, i: number) => {
+                  const incList: string[] = Array.isArray(tour.inclusions)
+                    ? tour.inclusions
+                    : Array.isArray(tour.included)
+                      ? tour.included
+                      : [];
+                  const tipList: string[] = Array.isArray(tour.recommendations)
+                    ? tour.recommendations
+                    : Array.isArray(tour.what_to_bring)
+                      ? tour.what_to_bring
+                      : [];
+                  return (
+                    <div
+                      key={i}
+                      className="p-3 rounded-xl border text-xs space-y-1 break-inside-avoid min-w-0"
+                      style={{
+                        backgroundColor: cardSurfaceBg,
+                        borderColor,
+                      }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold break-words">{tour.title || "Passeio"}</span>
+                        {tour.confirmation_code && (
+                          <span className="font-mono text-2xs font-bold">#{tour.confirmation_code}</span>
+                        )}
+                      </div>
+                      <div className="opacity-80 break-words">
+                        {[
+                          formatDateBr(tour.date),
+                          tour.pickup_time ? `Busca ${tour.pickup_time}` : null,
+                          tour.start_time ? `Início ${tour.start_time}` : null,
+                          tour.end_time ? `Fim ${tour.end_time}` : null,
+                          tour.duration,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                      {(tour.meeting_point || tour.address || tour.location) && (
+                        <div className="opacity-80 break-words">
+                          Local: {[tour.meeting_point, tour.address || tour.location, tour.city].filter(Boolean).join(" — ")}
+                        </div>
+                      )}
+                      {(tour.supplier || tour.contact_name || tour.contact_phone) && (
+                        <div className="opacity-80 break-words">
+                          Contato: {[tour.supplier, tour.contact_name, tour.contact_phone].filter(Boolean).join(" · ")}
+                        </div>
+                      )}
+                      {(tour.full_itinerary || tour.description) && (
+                        <div className="opacity-75 whitespace-pre-line pt-1">
+                          {tour.full_itinerary || tour.description}
+                        </div>
+                      )}
+                      {incList.length > 0 && (
+                        <div className="opacity-80">Incluso: {incList.join(" · ")}</div>
+                      )}
+                      {tipList.length > 0 && (
+                        <div className="opacity-80">O que levar: {tipList.join(" · ")}</div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

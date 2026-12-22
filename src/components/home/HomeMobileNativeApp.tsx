@@ -36,19 +36,19 @@ import { NewsCard } from "@/components/news/news-card";
 import { PlacesHighlightBadge } from "@/components/shell/places-highlight-badge";
 import { AdTelemetryBeacon } from "@/components/commerce/ad-telemetry-beacon";
 import { ProceduralInfiniteFeed } from "@/components/commerce/procedural-infinite-feed";
-import { MultiVitrineDock } from "@/components/commerce/ifood/MultiVitrineDock";
-import { IFoodHeader } from "@/components/commerce/ifood/IFoodHeader";
-import { IFoodFloatingCartBar } from "@/components/commerce/ifood/IFoodFloatingCartBar";
-import { IFoodRecentStoresRail, type RecentStoreItem } from "@/components/commerce/ifood/IFoodRecentStoresRail";
-import { IFoodFeatureMiniBannersRail, type FeatureMiniBannerItem } from "@/components/commerce/ifood/IFoodFeatureMiniBannersRail";
-import { IFoodFilterChipsBar } from "@/components/commerce/ifood/IFoodFilterChipsBar";
-import { IFoodStoreFeedCard, type IFoodStoreCardData } from "@/components/commerce/ifood/IFoodStoreFeedCard";
-import { IFoodVisualSpotlightRail } from "@/components/commerce/ifood/IFoodVisualSpotlightRail";
+import { MultiVitrineDock } from "@/components/commerce/delivery/MultiVitrineDock";
+import { IFoodHeader } from "@/components/commerce/delivery/DeliveryHeader";
+import { IFoodFloatingCartBar } from "@/components/commerce/delivery/DeliveryFloatingCartBar";
+import { IFoodRecentStoresRail, type RecentStoreItem } from "@/components/commerce/delivery/DeliveryRecentStoresRail";
+import { IFoodFeatureMiniBannersRail, type FeatureMiniBannerItem } from "@/components/commerce/delivery/DeliveryFeatureMiniBannersRail";
+import { IFoodFilterChipsBar } from "@/components/commerce/delivery/DeliveryFilterChipsBar";
+import { IFoodStoreFeedCard, type IFoodStoreCardData } from "@/components/commerce/delivery/DeliveryStoreFeedCard";
+import { IFoodVisualSpotlightRail } from "@/components/commerce/delivery/DeliveryVisualSpotlightRail";
 import { PromoCouponBanner } from "@/components/home/PromoCouponBanner";
 import { DualLineFilterPills } from "@/components/home/DualLineFilterPills";
 import { MetamorphicBannerSlider } from "@/components/home/MetamorphicBannerSlider";
-import { NoorNativeCategoryDock } from "@/components/home/NoorNativeCategoryDock";
-import { IFoodSquareCategoryButton } from "@/components/home/IFoodSquareCategoryButton";
+import { NativeCategoryDock } from "@/components/home/NativeCategoryDock";
+import { SquareCategoryButton } from "@/components/home/SquareCategoryButton";
 import { BentoGridTetris } from "@/components/home/BentoGridTetris";
 import { HomePostsShowcase } from "@/components/home/HomePostsShowcase";
 import { resolveStoreLogo, resolveStoreCover } from "@/lib/store-visuals";
@@ -624,7 +624,7 @@ export function HomeMobileNativeApp({
           )}
           {quickCategoriesSection?.layout_variant === "horizontal_scroll" ||
           (quickCategoriesSection?.layout_variant as string) === "native_dock" ? (
-            <NoorNativeCategoryDock items={quickCategoriesSection?.items || []} />
+            <NativeCategoryDock items={quickCategoriesSection?.items || []} />
           ) : (
             /* design-lint-ignore DL-29 reason:"Dock canônico 5x2 de categorias iFood" expiry:"2027-12-31" */
             <div className="grid grid-cols-5 gap-y-2 gap-x-2">
@@ -911,7 +911,7 @@ export function HomeMobileNativeApp({
               />
             )}
             {sec.layout_variant === "horizontal_scroll" && (
-              <NoorNativeCategoryDock items={activeSecItems} />
+              <NativeCategoryDock items={activeSecItems} />
             )}
             {(sec.layout_variant === "grid_2d" ||
               sec.layout_variant === "cards_action_grid" ||
@@ -926,7 +926,7 @@ export function HomeMobileNativeApp({
                 )}
               >
                 {activeSecItems.map((it) => (
-                  <IFoodSquareCategoryButton
+                  <SquareCategoryButton
                     key={it.id}
                     id={it.id}
                     title={it.title}

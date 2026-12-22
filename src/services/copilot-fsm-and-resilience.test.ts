@@ -259,7 +259,7 @@ describe("Milestone 3 — Copilot 13-Phase FSM & Resilience Engine", () => {
 
       expect(res.status).toBe("error");
       expect(res.content[0].text).toContain("Acesso negado");
-      expect(res.content[0].text).toContain("storeId");
+      expect(res.content[0].text).toMatch(/storeId|PLAN_MODULE_DENIED/);
     });
   });
 

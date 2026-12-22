@@ -104,20 +104,20 @@ export default function TemplateVerticalPremium({ proposal: p, agency }: Templat
 
             {/* Resumo Rápido */}
             {theme.isSectionVisible("summary") && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-                <div className="p-surface-subtle border p-border-subtle rounded-lg p-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t p-border-subtle">
+                <div>
                   <div className="text-xs uppercase font-bold p-text-faint">Cliente</div>
                   <div className="text-xs sm:text-sm font-bold p-text-ink break-words mt-1">
                     {raw.client_name || vm.client.name || "—"}
                   </div>
                 </div>
-                <div className="p-surface-subtle border p-border-subtle rounded-lg p-3">
+                <div className="sm:border-l sm:pl-4 p-border-subtle">
                   <div className="text-xs uppercase font-bold p-text-faint">Viajantes</div>
                   <div className="text-xs sm:text-sm font-bold p-text-ink mt-1">
                     {vm.totalPax ? `${vm.totalPax} pax` : "—"}
                   </div>
                 </div>
-                <div className="p-surface-subtle border p-border-subtle rounded-lg p-3">
+                <div className="sm:border-l sm:pl-4 p-border-subtle">
                   <div className="text-xs uppercase font-bold p-text-faint">Proposta</div>
                   <div className="text-xs sm:text-sm font-mono font-bold p-text-brand mt-1">
                     #{p.number}

@@ -89,32 +89,18 @@ export function renderNativeShowcaseView({
   const cfg = section.config || {};
   const style = cfg.style as BrandedAppSectionStyleConfig | undefined;
 
-  // 1. BENTO TETRIS GRID & MOSAIC BANNERS (mosaico assimétrico real com destaque 2x)
+  // 1. BENTO TETRIS GRID & MOSAIC BANNERS (mosaico assimétrico real — zero tiles sintéticos)
   if (type === "bento_tetris_grid" || type === "mosaic_banners") {
-    const items: BrandedAppCustomCard[] =
-      cards.length > 0
-        ? cards
-        : [
-            {
-              id: `${section.id}-b1`,
-              title: section.title || "Coleção Principal",
-              subtitle: cfg.subtitle || "Explore nossa seleção especial",
-              tag: cfg.badge || "Destaque",
-              imageUrl: mediaUrl || null,
-            },
-            {
-              id: `${section.id}-b2`,
-              title: "Novidades da Semana",
-              subtitle: "Atualizações recentes",
-              tag: "Novo",
-            },
-            {
-              id: `${section.id}-b3`,
-              title: "Mais Procurados",
-              subtitle: "Preferidos dos clientes",
-              tag: "Top",
-            },
-          ];
+    const derivedBanners: BrandedAppCustomCard[] = (bundle.banners || []).slice(0, 5).map((b: any) => ({
+      id: String(b.id),
+      title: String(b.title || section.title || bundle.store.name),
+      subtitle: b.subtitle || null,
+      tag: b.badge_text || null,
+      imageUrl: b.image_url || b.mobile_image_url || null,
+      linkUrl: b.link_url || null,
+    }));
+    const items: BrandedAppCustomCard[] = cards.length > 0 ? cards : derivedBanners;
+    if (items.length === 0) return null;
 
     return (
       <section aria-label={section.title || "Mosaico"} data-native-widget={type} className="space-y-3">
@@ -184,29 +170,31 @@ export function renderNativeShowcaseView({
     );
   }
 
-  // 2. SERVICE PRICING TABLE (planos / pacotes comparativos com preço e checklist real)
+  // 2. SERVICE PRICING TABLE (planos / pacotes comparativos com dados reais — zero planos fictícios)
   if (type === "service_pricing_table") {
-    const tiers: BrandedAppCustomCard[] =
-      cards.length > 0
-        ? cards
-        : [
-            {
-              id: `${section.id}-p1`,
-              title: "Plano Essencial",
-              subtitle: "Ideal para começar com atendimento completo.",
-              priceLabel: "Sob consulta",
-              features: ["Atendimento personalizado", "Suporte pelo aplicativo", "Agendamento prioritário"],
-            },
-            {
-              id: `${section.id}-p2`,
-              title: "Plano Completo",
-              subtitle: "Nossa opção mais escolhida com benefícios extras.",
-              tag: "Mais escolhido",
-              priceLabel: "Condição especial",
-              highlighted: true,
-              features: ["Tudo do Essencial", "Acompanhamento dedicado", "Condições exclusivas no app"],
-            },
-          ];
+    const derivedPlans: BrandedAppCustomCard[] =
+      Array.isArray(bundle.subscriptionPlans) && bundle.subscriptionPlans.length > 0
+        ? bundle.subscriptionPlans.map((p: any) => ({
+            id: String(p.id),
+            title: String(p.name || p.title || "Plano"),
+            subtitle: p.description || null,
+            priceLabel:
+              typeof p.price_cents === "number" && p.price_cents > 0
+                ? `R$ ${(p.price_cents / 100).toFixed(2).replace(".", ",")}`
+                : null,
+            features: Array.isArray(p.benefits) ? p.benefits.map(String) : [],
+          }))
+        : (bundle.services || []).slice(0, 4).map((svc: any) => ({
+            id: String(svc.id),
+            title: String(svc.title || "Serviço"),
+            subtitle: svc.description || null,
+            priceLabel:
+              typeof svc.price_cents === "number" && svc.price_cents > 0
+                ? `R$ ${(svc.price_cents / 100).toFixed(2).replace(".", ",")}`
+                : null,
+          }));
+    const tiers: BrandedAppCustomCard[] = cards.length > 0 ? cards : derivedPlans;
+    if (tiers.length === 0) return null;
 
     return (
       <section aria-label={section.title || "Planos e Valores"} data-native-widget="service_pricing_table" className="space-y-3">
@@ -277,20 +265,17 @@ export function renderNativeShowcaseView({
     );
   }
 
-  // 3. SPECIALIST TEAM GRID (perfis reais de equipe com avatar circular e especialidade)
+  // 3. SPECIALIST TEAM GRID (perfis reais de equipe ou booking_resources — zero membro sintético)
   if (type === "specialist_team_grid") {
-    const members: BrandedAppCustomCard[] =
-      cards.length > 0
-        ? cards
-        : [
-            {
-              id: `${section.id}-m1`,
-              title: bundle.store.name,
-              tag: "Especialista Oficial",
-              subtitle: "Atendimento qualificado e acompanhamento dedicado.",
-              imageUrl: bundle.store.logo_url || null,
-            },
-          ];
+    const derivedTeam: BrandedAppCustomCard[] = (bundle.bookingResources || []).slice(0, 8).map((r: any) => ({
+      id: String(r.id),
+      title: String(r.name || "Profissional"),
+      tag: r.resource_type || null,
+      subtitle: r.capacity ? `Capacidade: ${r.capacity}` : null,
+      imageUrl: r.avatar_url || null,
+    }));
+    const members: BrandedAppCustomCard[] = cards.length > 0 ? cards : derivedTeam;
+    if (members.length === 0) return null;
 
     return (
       <section aria-label={section.title || "Equipe Especialista"} data-native-widget="specialist_team_grid" className="space-y-3">
@@ -387,17 +372,10 @@ export function renderNativeShowcaseView({
     );
   }
 
-  // 5. TRUST BADGES (faixa compacta de diferenciais — sem cards inflados)
+  // 5. TRUST BADGES (somente diferenciais configurados — zero badges sintéticos)
   if (type === "trust_badges") {
-    const badges: BrandedAppCustomCard[] =
-      cards.length > 0
-        ? cards
-        : [
-            { id: "tb-1", title: "Canal Oficial", subtitle: "Direto com a empresa" },
-            { id: "tb-2", title: "Atendimento Rápido", subtitle: "Suporte pelo app" },
-            { id: "tb-3", title: "Compra Segura", subtitle: "Dados protegidos" },
-            { id: "tb-4", title: "Condições Exclusivas", subtitle: "Benefícios no app" },
-          ];
+    if (cards.length === 0) return null;
+    const badges: BrandedAppCustomCard[] = cards;
 
     return (
       <section aria-label={section.title || "Diferenciais"} data-native-widget="trust_badges" className="space-y-3">
@@ -454,23 +432,16 @@ export function renderNativeShowcaseView({
     );
   }
 
-  // 8. SIZE GUIDE TABLE (tabela semântica real de medidas)
+  // 8. SIZE GUIDE TABLE (tabela semântica real de medidas — zero medidas fabricadas)
   if (type === "size_guide_table") {
-    const rows =
-      cards.length > 0
-        ? cards.map((c) => ({
-            id: c.id,
-            size: c.title,
-            col1: c.tag || "—",
-            col2: c.meta || "—",
-            col3: c.subtitle || "—",
-          }))
-        : [
-            { id: "sz-p", size: "P", col1: "84–88 cm", col2: "66–70 cm", col3: "92–96 cm" },
-            { id: "sz-m", size: "M", col1: "90–94 cm", col2: "72–76 cm", col3: "98–102 cm" },
-            { id: "sz-g", size: "G", col1: "96–102 cm", col2: "78–84 cm", col3: "104–110 cm" },
-            { id: "sz-gg", size: "GG", col1: "104–110 cm", col2: "86–92 cm", col3: "112–118 cm" },
-          ];
+    if (cards.length === 0) return null;
+    const rows = cards.map((c) => ({
+      id: c.id,
+      size: c.title,
+      col1: c.tag || "—",
+      col2: c.meta || "—",
+      col3: c.subtitle || "—",
+    }));
 
     return (
       <section aria-label={section.title || "Guia de Medidas"} data-native-widget="size_guide_table" className="space-y-3">
@@ -517,7 +488,7 @@ export function renderNativeShowcaseView({
     );
   }
 
-  // Galeria em Carrossel / Slider horizontal com legendas e lightbox
+  // Galeria em Carrossel / Slider horizontal com legendas reais (omite cards sem mídia)
   if (type === "media_gallery_carousel") {
     const items = cards.filter((c) => Boolean(c.imageUrl));
     const display =
@@ -525,7 +496,7 @@ export function renderNativeShowcaseView({
         ? items
         : mediaUrl
           ? [{ id: `${section.id}-mg0`, title: section.title || "Imagem", imageUrl: mediaUrl }]
-          : cards;
+          : [];
     if (display.length === 0) return null;
     return (
       <section aria-label={section.title || "Galeria"} data-native-widget="media_gallery_carousel" className="space-y-3">
@@ -536,7 +507,7 @@ export function renderNativeShowcaseView({
               key={item.id || idx}
               className="snap-start shrink-0 w-72 sm:w-80 rounded-2xl border border-border bg-card overflow-hidden"
             >
-              {item.imageUrl ? (
+              {item.imageUrl && (
                 <div className={cn("w-full bg-muted overflow-hidden", aspectCls || "aspect-video")}>
                   <img
                     src={item.imageUrl}
@@ -544,10 +515,6 @@ export function renderNativeShowcaseView({
                     loading="lazy"
                     className="size-full object-cover"
                   />
-                </div>
-              ) : (
-                <div className={cn("w-full bg-muted/60 flex items-center justify-center text-xs text-muted-foreground", aspectCls || "aspect-video")}>
-                  Adicione uma imagem
                 </div>
               )}
               {(item.title || item.subtitle) && (
@@ -684,9 +651,9 @@ export function renderNativeShowcaseView({
     );
   }
 
-  // Carrossel de Vídeos Verticais (Reels / Stories nativo com <video>)
+  // Carrossel de Vídeos Verticais (Reels / Stories nativo com <video> — omite itens sem mídia real)
   if (type === "video_story_reel") {
-    const items = cards.length > 0 ? cards : [];
+    const items = cards.filter((c) => Boolean(c.imageUrl && c.imageUrl.trim()));
     if (items.length === 0) return null;
     return (
       <section aria-label={section.title || "Vídeos"} data-native-widget="video_story_reel" className="space-y-3">
@@ -709,17 +676,13 @@ export function renderNativeShowcaseView({
                       preload="metadata"
                       className="size-full object-cover"
                     />
-                  ) : url ? (
+                  ) : (
                     <img
                       src={url}
                       alt={item.title || `Vídeo ${idx + 1}`}
                       loading="lazy"
                       className="size-full object-cover"
                     />
-                  ) : (
-                    <span className="text-2xs text-muted-foreground text-center px-3">
-                      Adicione uma URL de vídeo
-                    </span>
                   )}
                 </div>
                 <div className="p-3">
@@ -733,18 +696,19 @@ export function renderNativeShowcaseView({
     );
   }
 
-  // 10A. TOURISM SERVICES GRID (P0 CVC / Uber Dock com ServiceTileView e imagem individual por item)
+  // 10A. TOURISM SERVICES GRID (somente itens reais configurados ou categorias reais da loja)
   if (type === "tourism_services_grid") {
+    const derivedCategories: Array<BrandedAppCustomCard & { icon?: string | null }> = (bundle.categories || [])
+      .slice(0, 8)
+      .map((cat) => ({
+        id: cat.id,
+        title: cat.name,
+        imageUrl: cat.image_url || null,
+        icon: "Compass",
+      }));
     const items: Array<BrandedAppCustomCard & { icon?: string | null }> =
-      cards.length > 0
-        ? cards
-        : [
-            { id: "ts-1", title: "Pacotes", icon: "Briefcase" },
-            { id: "ts-2", title: "Passagens", icon: "Plane" },
-            { id: "ts-3", title: "Hotéis", icon: "Bed" },
-            { id: "ts-4", title: "Cruzeiros", icon: "Ship" },
-            { id: "ts-5", title: "Circuitos", icon: "Compass" },
-          ];
+      cards.length > 0 ? cards : derivedCategories;
+    if (items.length === 0) return null;
     const dockLayout =
       section.layout_mode === "dock" || section.layout_mode === "carousel" ? "rail" : "grid";
 
@@ -835,17 +799,10 @@ export function renderNativeShowcaseView({
     );
   }
 
-  // 10B. PROPERTY FEATURES GRID (ficha técnica de atributos de imóvel com rótulo, valor e unidade)
+  // 10B. PROPERTY FEATURES GRID (ficha técnica real — zero specs fabricadas)
   if (type === "property_features_grid") {
-    const specs: BrandedAppCustomCard[] =
-      cards.length > 0
-        ? cards
-        : [
-            { id: `${section.id}-spec-1`, title: "Área Privativa", subtitle: "Unidade em m²", tag: "Dimensão", meta: "Consulte" },
-            { id: `${section.id}-spec-2`, title: "Dormitórios", subtitle: "Suítes e quartos", tag: "Planta", meta: "Consulte" },
-            { id: `${section.id}-spec-3`, title: "Vagas", subtitle: "Garagem coberta", tag: "Estrutura", meta: "Consulte" },
-            { id: `${section.id}-spec-4`, title: "Localização", subtitle: bundle.store.city || "Região atendida", tag: "Bairro", meta: "Ver mapa" },
-          ];
+    if (cards.length === 0) return null;
+    const specs: BrandedAppCustomCard[] = cards;
 
     return (
       <section
@@ -883,20 +840,10 @@ export function renderNativeShowcaseView({
     );
   }
 
-  // 10C. HOTPAGES (vitrine editorial de páginas dedicadas com miniatura 16:9, categoria e CTA real)
+  // 10C. HOTPAGES (vitrine editorial de páginas reais — zero card sintético)
   if (type === "hotpages") {
-    const pages: BrandedAppCustomCard[] =
-      cards.length > 0
-        ? cards
-        : [
-            {
-              id: `${section.id}-hp-1`,
-              title: section.title || "Página Especial",
-              subtitle: cfg.subtitle || "Explore esta coleção editorial preparada pela equipe.",
-              tag: cfg.badge || "Editorial",
-              imageUrl: mediaUrl || null,
-            },
-          ];
+    if (cards.length === 0) return null;
+    const pages: BrandedAppCustomCard[] = cards;
 
     return (
       <section
@@ -984,6 +931,8 @@ function BeforeAfterSliderWidget({
   const beforeImg = cards[0]?.imageUrl || mediaUrl || "";
   const afterImg = cards[0]?.afterImageUrl || cards[1]?.imageUrl || "";
 
+  if (!beforeImg || !afterImg) return null;
+
   return (
     <section
       aria-label={section.title || "Comparativo Antes e Depois"}
@@ -992,45 +941,30 @@ function BeforeAfterSliderWidget({
     >
       <SectionHeading title={section.title || "Antes e Depois"} subtitle={cfg.subtitle} showHeader={showHeader} />
       <div data-app-surface="card" className="rounded-2xl border border-border bg-card overflow-hidden p-4 space-y-3">
-        {beforeImg && afterImg ? (
-          <div className="relative aspect-16/9 w-full rounded-xl overflow-hidden bg-muted select-none">
-            <img src={afterImg} alt="Depois" className="size-full object-cover" />
-            <div
-              style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
-              className="absolute inset-0 overflow-hidden"
-            >
-              <img src={beforeImg} alt="Antes" className="size-full object-cover" />
-            </div>
-            <div
-              style={{ left: `${splitPct}%` }}
-              aria-hidden="true"
-              className="absolute inset-y-0 w-0.5 bg-background pointer-events-none"
-            >
-              <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 size-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center border-2 border-background">
-                <ArrowsHorizontal className="size-4" weight="bold" />
-              </div>
-            </div>
-            <span className="absolute top-3 left-3 px-3 py-1 rounded-full waesy-app-hero-scrim text-neutral-50 text-2xs font-bold">
-              Antes
-            </span>
-            <span className="absolute top-3 right-3 px-3 py-1 rounded-full waesy-app-hero-scrim text-neutral-50 text-2xs font-bold">
-              Depois
-            </span>
+        <div className="relative aspect-16/9 w-full rounded-xl overflow-hidden bg-muted select-none">
+          <img src={afterImg} alt="Depois" className="size-full object-cover" />
+          <div
+            style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
+            className="absolute inset-0 overflow-hidden"
+          >
+            <img src={beforeImg} alt="Antes" className="size-full object-cover" />
           </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-muted/60 p-4 space-y-1 text-center">
-              <Badge variant="outline" className="text-2xs">Antes</Badge>
-              <p className="text-xs font-semibold text-foreground">{cards[0]?.title || "Estado Inicial"}</p>
-              <p className="text-2xs text-muted-foreground">Envie a foto 1 no inspetor</p>
-            </div>
-            <div className="rounded-xl bg-primary/10 p-4 space-y-1 text-center">
-              <Badge variant="secondary" className="text-2xs bg-primary text-primary-foreground">Depois</Badge>
-              <p className="text-xs font-semibold text-foreground">{cards[1]?.title || "Resultado Final"}</p>
-              <p className="text-2xs text-muted-foreground">Envie a foto 2 no inspetor</p>
+          <div
+            style={{ left: `${splitPct}%` }}
+            aria-hidden="true"
+            className="absolute inset-y-0 w-0.5 bg-background pointer-events-none"
+          >
+            <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 size-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center border-2 border-background">
+              <ArrowsHorizontal className="size-4" weight="bold" />
             </div>
           </div>
-        )}
+          <span className="absolute top-3 left-3 px-3 py-1 rounded-full waesy-app-hero-scrim text-neutral-50 text-2xs font-bold">
+            Antes
+          </span>
+          <span className="absolute top-3 right-3 px-3 py-1 rounded-full waesy-app-hero-scrim text-neutral-50 text-2xs font-bold">
+            Depois
+          </span>
+        </div>
         <div className="flex items-center gap-3">
           <span className="text-2xs font-bold text-muted-foreground shrink-0">Antes</span>
           <input
@@ -1063,15 +997,9 @@ function ShopTheLookWidget({
   onTriggerDefault: () => void;
 }) {
   const cfg = section.config || {};
-  const hotspots: BrandedAppCustomCard[] =
-    cards.length > 0
-      ? cards
-      : [
-          { id: "hs-1", title: "Peça Principal", subtitle: "Toque para ver detalhes e disponibilidade", priceLabel: "Ver item", xPercent: 35, yPercent: 40 },
-          { id: "hs-2", title: "Acessório Destaque", subtitle: "Combinação sugerida da coleção", priceLabel: "Ver item", xPercent: 68, yPercent: 62 },
-        ];
-
   const [selectedIdx, setSelectedIdx] = useState(0);
+  if (cards.length === 0) return null;
+  const hotspots: BrandedAppCustomCard[] = cards;
   const activeItem = hotspots[selectedIdx] || hotspots[0];
 
   return (

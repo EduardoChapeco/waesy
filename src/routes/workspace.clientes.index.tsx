@@ -1,7 +1,7 @@
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
 import { Users, Search, Plus, ArrowRight, TrendingUp, Building2, User, Phone, Mail, MapPin, Tag, AlertTriangle, Clock, CheckCircle2, Archive, ExternalLink, MessageCircle, MoreVertical, Filter, DollarSign, ShieldCheck, FileText, Plane, Ticket, LayoutGrid, Kanban, Table as TableIcon } from "lucide-react";
 import { UniversalViewManager, useWorkspaceViewMode, type WorkspaceViewMode } from "@/components/workspace/view-modes";
@@ -29,11 +29,16 @@ export const Route = createFileRoute("/workspace/clientes/")({
  staleTime: 60_000,
  gcTime: 300_000,
  head: () => ({ meta: [{ title: "Clientes | Workspace Waesy" }] }),
+ validateSearch: (raw: Record<string, unknown>) => ({
+   novo: raw.novo === true || raw.novo === "true" ? true : undefined,
+   search: typeof raw.search === "string" && raw.search.trim() ? raw.search.trim() : undefined,
+   status: typeof raw.status === "string" && raw.status.trim() ? raw.status.trim() : undefined,
+ }),
  loader: async ({ context }) => {
    try {
  let loadError: string | null = null;
  const [customers, teamRes, store, whatsAppStatus] = await Promise.all([
- listCustomers().catch((err: any) => {
+ listCustomers({ data: {} }).catch((err: any) => {
    loadError = err?.message || "Falha ao carregar carteira de clientes.";
    return [];
  }),
@@ -69,13 +74,21 @@ function CarteiraClientesPage() {
 
  const isTourism = nicheId === "tourism";
 
- const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const routeSearch = (Route.useSearch as any)?.() || {};
+ const [isWizardOpen, setIsWizardOpen] = useState(() => Boolean(routeSearch?.novo));
  const [isImporterOpen, setIsImporterOpen] = useState(false);
  const [selectedDrawerCustomer, setSelectedDrawerCustomer] = useState<any | null>(null);
- const [searchTerm, setSearchTerm] = useState("");
- const [statusFilter, setStatusFilter] = useState("all");
+ const [searchTerm, setSearchTerm] = useState(() => String(routeSearch?.search || ""));
+ const [statusFilter, setStatusFilter] = useState(() => String(routeSearch?.status || "all"));
  const [kindFilter, setKindFilter] = useState("all");
  const [channelFilter, setChannelFilter] = useState("all");
+ const [docAlertOnly, setDocAlertOnly] = useState(false);
+
+ useEffect(() => {
+   if (routeSearch?.novo) setIsWizardOpen(true);
+   if (routeSearch?.search !== undefined) setSearchTerm(String(routeSearch.search || ""));
+   if (routeSearch?.status) setStatusFilter(String(routeSearch.status));
+ }, [routeSearch?.novo, routeSearch?.search, routeSearch?.status]);
   const { currentView: viewMode, setViewMode } = useWorkspaceViewMode({
     module: "clientes",
     defaultMode: "table",
@@ -113,9 +126,14 @@ function CarteiraClientesPage() {
  return false;
  }
 
+ // Alertas de documento vencido ou próximo do vencimento
+ if (docAlertOnly && !((c.docAlerts?.expired || 0) > 0 || (c.docAlerts?.soon || 0) > 0)) {
+ return false;
+ }
+
  return true;
  });
- }, [customers, searchTerm, statusFilter, kindFilter, channelFilter]);
+ }, [customers, searchTerm, statusFilter, kindFilter, channelFilter, docAlertOnly]);
 
  // Contagens para métricas
  const totalCount = customers.length;
@@ -242,7 +260,9 @@ function CarteiraClientesPage() {
           { id: "alert", label: "Alertas Doc", icon: AlertTriangle, count: docsExpiringCount },
         ]}
         activeTab={
-          kindFilter === "company"
+          docAlertOnly
+            ? "alert"
+            : kindFilter === "company"
             ? "company"
             : kindFilter === "individual"
             ? "individual"
@@ -252,18 +272,23 @@ function CarteiraClientesPage() {
         }
         onTabChange={(tabId) => {
           if (tabId === "all") {
+            setDocAlertOnly(false);
             setStatusFilter("all");
             setKindFilter("all");
           } else if (tabId === "active") {
+            setDocAlertOnly(false);
             setStatusFilter("active");
             setKindFilter("all");
           } else if (tabId === "individual") {
+            setDocAlertOnly(false);
             setStatusFilter("all");
             setKindFilter("individual");
           } else if (tabId === "company") {
+            setDocAlertOnly(false);
             setStatusFilter("all");
             setKindFilter("company");
           } else if (tabId === "alert") {
+            setDocAlertOnly(true);
             setStatusFilter("all");
             setKindFilter("all");
           }
@@ -748,7 +773,7 @@ function CarteiraClientesPage() {
               {funnelStages.map((stage) => {
                 const stageItems = items.filter(stage.filter);
                 return (
-                  <div key={stage.id} className="p-3 rounded-lg bg-card border border-border/80 flex flex-col gap-3 min-w-64">
+                  <div key={stage.id} className="p-3 rounded-lg bg-muted/30 flex flex-col gap-3 min-w-64">
                     <div className="flex items-center justify-between pb-1 border-b border-border/40">
                       <span className="text-xs font-bold text-foreground">{stage.title}</span>
                       <Badge variant="outline" className="text-xs font-mono">{stageItems.length}</Badge>
@@ -760,7 +785,7 @@ function CarteiraClientesPage() {
                         stageItems.map((c: any) => (
                           <div
                             key={c.id}
-                            className="p-3 rounded-lg bg-background border border-border/60 space-y-2 hover:border-primary/40 transition-colors"
+                            className="p-3 rounded-lg bg-card border border-border/70 space-y-2 hover:border-primary/40 transition-colors motion-reduce:transition-none"
                           >
                             <div className="flex items-start justify-between gap-1">
                               <span className="text-xs font-bold text-foreground truncate block">{c.fullName}</span>
