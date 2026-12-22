@@ -134,6 +134,7 @@ import { Route as AssinaturaTokenRouteImport } from './routes/assinatura.$token'
 import { Route as AuthPortalSelectorRouteImport } from './routes/auth.portal-selector'
 import { Route as CStoreSlugRouteImport } from './routes/c.$storeSlug'
 import { Route as GSlugRouteImport } from './routes/g.$slug'
+import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
 import { Route as OnboardingEmpresaRouteImport } from './routes/onboarding.empresa'
 import { Route as ReclamarNovoRouteImport } from './routes/reclamar.novo'
 import { Route as VerificarSerialRouteImport } from './routes/verificar.$serial'
@@ -460,6 +461,7 @@ import { Route as ApiAuthGovbrCallbackRouteImport } from './routes/api.auth.govb
 import { Route as ApiAuthLinkedinCallbackRouteImport } from './routes/api.auth.linkedin.callback'
 import { Route as ApiAuthMarketplaceCallbackRouteImport } from './routes/api.auth.marketplace.callback'
 import { Route as ApiAuthMcpCallbackRouteImport } from './routes/api.auth.mcp.callback'
+import { Route as ApiMcpV1ChatgptRouteImport } from './routes/api.mcp.v1.chatgpt'
 import { Route as ApiV1ExtensionsDownloadRouteImport } from './routes/api.v1.extensions.download'
 import { Route as ApiV1IngestInfotravelQuotesRouteImport } from './routes/api.v1.ingest.infotravel-quotes'
 import { Route as ApiV1IngestInfotravelReservationsRouteImport } from './routes/api.v1.ingest.infotravel-reservations'
@@ -510,6 +512,7 @@ import { Route as ApiMcpV1ToolsCallRouteImport } from './routes/api.mcp.v1.tools
 import { Route as ApiWebhooksWhatsappEvolutionInstanceRouteImport } from './routes/api.webhooks.whatsapp.evolution.$instance'
 import { Route as ApiWebhooksWhatsappWasenderInstanceRouteImport } from './routes/api.webhooks.whatsapp.wasender.$instance'
 import { Route as WorkspaceTurismoGruposIdEmbarqueRouteImport } from './routes/workspace.turismo.grupos.$id.embarque'
+import { Route as DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRouteImport } from './routes/[.]well-known.oauth-protected-resource.api.mcp.v1.chatgpt'
 
 const StoreRoute = StoreRouteImport.update({
   id: '/_store',
@@ -1137,6 +1140,11 @@ const CStoreSlugRoute = CStoreSlugRouteImport.update({
 const GSlugRoute = GSlugRouteImport.update({
   id: '/g/$slug',
   path: '/g/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthConsentRoute = OauthConsentRouteImport.update({
+  id: '/oauth/consent',
+  path: '/oauth/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OnboardingEmpresaRoute = OnboardingEmpresaRouteImport.update({
@@ -2877,6 +2885,11 @@ const ApiAuthMcpCallbackRoute = ApiAuthMcpCallbackRouteImport.update({
   path: '/api/auth/mcp/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMcpV1ChatgptRoute = ApiMcpV1ChatgptRouteImport.update({
+  id: '/api/mcp/v1/chatgpt',
+  path: '/api/mcp/v1/chatgpt',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiV1ExtensionsDownloadRoute = ApiV1ExtensionsDownloadRouteImport.update({
   id: '/api/v1/extensions/download',
   path: '/api/v1/extensions/download',
@@ -3172,6 +3185,12 @@ const WorkspaceTurismoGruposIdEmbarqueRoute =
     path: '/embarque',
     getParentRoute: () => WorkspaceTurismoGruposIdRoute,
   } as any)
+const DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute =
+  DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRouteImport.update({
+    id: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt',
+    path: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof StoreIndexRoute
@@ -3297,6 +3316,7 @@ export interface FileRoutesByFullPath {
   '/auth/portal-selector': typeof AuthPortalSelectorRoute
   '/c/$storeSlug': typeof CStoreSlugRoute
   '/g/$slug': typeof GSlugRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/onboarding/empresa': typeof OnboardingEmpresaRoute
   '/reclamar/novo': typeof ReclamarNovoRoute
   '/verificar/$serial': typeof VerificarSerialRoute
@@ -3621,6 +3641,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/linkedin/callback': typeof ApiAuthLinkedinCallbackRoute
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
+  '/api/mcp/v1/chatgpt': typeof ApiMcpV1ChatgptRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -3674,6 +3695,7 @@ export interface FileRoutesByFullPath {
   '/api/webhooks/whatsapp/evolution/$instance': typeof ApiWebhooksWhatsappEvolutionInstanceRoute
   '/api/webhooks/whatsapp/wasender/$instance': typeof ApiWebhooksWhatsappWasenderInstanceRoute
   '/workspace/turismo/grupos/$id/embarque': typeof WorkspaceTurismoGruposIdEmbarqueRoute
+  '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 export interface FileRoutesByTo {
   '/home': typeof HomeRoute
@@ -3791,6 +3813,7 @@ export interface FileRoutesByTo {
   '/auth/portal-selector': typeof AuthPortalSelectorRoute
   '/c/$storeSlug': typeof CStoreSlugRoute
   '/g/$slug': typeof GSlugRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/onboarding/empresa': typeof OnboardingEmpresaRoute
   '/reclamar/novo': typeof ReclamarNovoRoute
   '/verificar/$serial': typeof VerificarSerialRoute
@@ -4114,6 +4137,7 @@ export interface FileRoutesByTo {
   '/api/auth/linkedin/callback': typeof ApiAuthLinkedinCallbackRoute
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
+  '/api/mcp/v1/chatgpt': typeof ApiMcpV1ChatgptRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -4167,6 +4191,7 @@ export interface FileRoutesByTo {
   '/api/webhooks/whatsapp/evolution/$instance': typeof ApiWebhooksWhatsappEvolutionInstanceRoute
   '/api/webhooks/whatsapp/wasender/$instance': typeof ApiWebhooksWhatsappWasenderInstanceRoute
   '/workspace/turismo/grupos/$id/embarque': typeof WorkspaceTurismoGruposIdEmbarqueRoute
+  '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -4293,6 +4318,7 @@ export interface FileRoutesById {
   '/auth/portal-selector': typeof AuthPortalSelectorRoute
   '/c/$storeSlug': typeof CStoreSlugRoute
   '/g/$slug': typeof GSlugRoute
+  '/oauth/consent': typeof OauthConsentRoute
   '/onboarding/empresa': typeof OnboardingEmpresaRoute
   '/reclamar/novo': typeof ReclamarNovoRoute
   '/verificar/$serial': typeof VerificarSerialRoute
@@ -4618,6 +4644,7 @@ export interface FileRoutesById {
   '/api/auth/linkedin/callback': typeof ApiAuthLinkedinCallbackRoute
   '/api/auth/marketplace/callback': typeof ApiAuthMarketplaceCallbackRoute
   '/api/auth/mcp/callback': typeof ApiAuthMcpCallbackRoute
+  '/api/mcp/v1/chatgpt': typeof ApiMcpV1ChatgptRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -4671,6 +4698,7 @@ export interface FileRoutesById {
   '/api/webhooks/whatsapp/evolution/$instance': typeof ApiWebhooksWhatsappEvolutionInstanceRoute
   '/api/webhooks/whatsapp/wasender/$instance': typeof ApiWebhooksWhatsappWasenderInstanceRoute
   '/workspace/turismo/grupos/$id/embarque': typeof WorkspaceTurismoGruposIdEmbarqueRoute
+  '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -4798,6 +4826,7 @@ export interface FileRouteTypes {
     | '/auth/portal-selector'
     | '/c/$storeSlug'
     | '/g/$slug'
+    | '/oauth/consent'
     | '/onboarding/empresa'
     | '/reclamar/novo'
     | '/verificar/$serial'
@@ -5122,6 +5151,7 @@ export interface FileRouteTypes {
     | '/api/auth/linkedin/callback'
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
+    | '/api/mcp/v1/chatgpt'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -5175,6 +5205,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/whatsapp/evolution/$instance'
     | '/api/webhooks/whatsapp/wasender/$instance'
     | '/workspace/turismo/grupos/$id/embarque'
+    | '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/home'
@@ -5292,6 +5323,7 @@ export interface FileRouteTypes {
     | '/auth/portal-selector'
     | '/c/$storeSlug'
     | '/g/$slug'
+    | '/oauth/consent'
     | '/onboarding/empresa'
     | '/reclamar/novo'
     | '/verificar/$serial'
@@ -5615,6 +5647,7 @@ export interface FileRouteTypes {
     | '/api/auth/linkedin/callback'
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
+    | '/api/mcp/v1/chatgpt'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -5668,6 +5701,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/whatsapp/evolution/$instance'
     | '/api/webhooks/whatsapp/wasender/$instance'
     | '/workspace/turismo/grupos/$id/embarque'
+    | '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
   id:
     | '__root__'
     | '/_store'
@@ -5793,6 +5827,7 @@ export interface FileRouteTypes {
     | '/auth/portal-selector'
     | '/c/$storeSlug'
     | '/g/$slug'
+    | '/oauth/consent'
     | '/onboarding/empresa'
     | '/reclamar/novo'
     | '/verificar/$serial'
@@ -6118,6 +6153,7 @@ export interface FileRouteTypes {
     | '/api/auth/linkedin/callback'
     | '/api/auth/marketplace/callback'
     | '/api/auth/mcp/callback'
+    | '/api/mcp/v1/chatgpt'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -6171,6 +6207,7 @@ export interface FileRouteTypes {
     | '/api/webhooks/whatsapp/evolution/$instance'
     | '/api/webhooks/whatsapp/wasender/$instance'
     | '/workspace/turismo/grupos/$id/embarque'
+    | '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -6197,6 +6234,7 @@ export interface RootRouteChildren {
   AuthPortalSelectorRoute: typeof AuthPortalSelectorRoute
   CStoreSlugRoute: typeof CStoreSlugRoute
   GSlugRoute: typeof GSlugRoute
+  OauthConsentRoute: typeof OauthConsentRoute
   OnboardingEmpresaRoute: typeof OnboardingEmpresaRoute
   ReclamarNovoRoute: typeof ReclamarNovoRoute
   VerificarSerialRoute: typeof VerificarSerialRoute
@@ -6242,6 +6280,7 @@ export interface RootRouteChildren {
   ApiAuthLinkedinCallbackRoute: typeof ApiAuthLinkedinCallbackRoute
   ApiAuthMarketplaceCallbackRoute: typeof ApiAuthMarketplaceCallbackRoute
   ApiAuthMcpCallbackRoute: typeof ApiAuthMcpCallbackRoute
+  ApiMcpV1ChatgptRoute: typeof ApiMcpV1ChatgptRoute
   ApiV1ExtensionsDownloadRoute: typeof ApiV1ExtensionsDownloadRoute
   ApiV1IngestInfotravelQuotesRoute: typeof ApiV1IngestInfotravelQuotesRoute
   ApiV1IngestInfotravelReservationsRoute: typeof ApiV1IngestInfotravelReservationsRoute
@@ -6250,6 +6289,7 @@ export interface RootRouteChildren {
   ApiV1PublicDiscoveryRoute: typeof ApiV1PublicDiscoveryRoute
   WorkspacePedidosIdReciboRoute: typeof WorkspacePedidosIdReciboRoute
   ApiMcpV1ToolsCallRoute: typeof ApiMcpV1ToolsCallRoute
+  DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute: typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -7127,6 +7167,13 @@ declare module '@tanstack/react-router' {
       path: '/g/$slug'
       fullPath: '/g/$slug'
       preLoaderRoute: typeof GSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/consent': {
+      id: '/oauth/consent'
+      path: '/oauth/consent'
+      fullPath: '/oauth/consent'
+      preLoaderRoute: typeof OauthConsentRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/onboarding/empresa': {
@@ -9411,6 +9458,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthMcpCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mcp/v1/chatgpt': {
+      id: '/api/mcp/v1/chatgpt'
+      path: '/api/mcp/v1/chatgpt'
+      fullPath: '/api/mcp/v1/chatgpt'
+      preLoaderRoute: typeof ApiMcpV1ChatgptRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/v1/extensions/download': {
       id: '/api/v1/extensions/download'
       path: '/api/v1/extensions/download'
@@ -9760,6 +9814,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/workspace/turismo/grupos/$id/embarque'
       preLoaderRoute: typeof WorkspaceTurismoGruposIdEmbarqueRouteImport
       parentRoute: typeof WorkspaceTurismoGruposIdRoute
+    }
+    '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt': {
+      id: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
+      path: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
+      fullPath: '/.well-known/oauth-protected-resource/api/mcp/v1/chatgpt'
+      preLoaderRoute: typeof DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRouteImport
+      parentRoute: typeof rootRouteImport
     }
   }
 }
@@ -10880,6 +10941,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthPortalSelectorRoute: AuthPortalSelectorRoute,
   CStoreSlugRoute: CStoreSlugRoute,
   GSlugRoute: GSlugRoute,
+  OauthConsentRoute: OauthConsentRoute,
   OnboardingEmpresaRoute: OnboardingEmpresaRoute,
   ReclamarNovoRoute: ReclamarNovoRoute,
   VerificarSerialRoute: VerificarSerialRoute,
@@ -10925,6 +10987,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthLinkedinCallbackRoute: ApiAuthLinkedinCallbackRoute,
   ApiAuthMarketplaceCallbackRoute: ApiAuthMarketplaceCallbackRoute,
   ApiAuthMcpCallbackRoute: ApiAuthMcpCallbackRoute,
+  ApiMcpV1ChatgptRoute: ApiMcpV1ChatgptRoute,
   ApiV1ExtensionsDownloadRoute: ApiV1ExtensionsDownloadRoute,
   ApiV1IngestInfotravelQuotesRoute: ApiV1IngestInfotravelQuotesRoute,
   ApiV1IngestInfotravelReservationsRoute:
@@ -10934,6 +10997,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiV1PublicDiscoveryRoute: ApiV1PublicDiscoveryRoute,
   WorkspacePedidosIdReciboRoute: WorkspacePedidosIdReciboRoute,
   ApiMcpV1ToolsCallRoute: ApiMcpV1ToolsCallRoute,
+  DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute:
+    DotwellKnownOauthProtectedResourceApiMcpV1ChatgptRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

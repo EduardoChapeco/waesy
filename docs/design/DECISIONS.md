@@ -13478,3 +13478,10 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   4. **OCR / Normalizador (`travel-operator-ocr.functions.ts`, `quote-ocr-normalizer.ts`):** schema Zod e prompt atualizados para extração integral de pernas (incluindo terminais, aeronave, companhia operadora e bagagem por perna) sem truncar em 2 paradas; adicionada consolidação automática de pernas encadeadas da mesma direção (ex.: XAP→GRU, GRU→LIS, LIS→MAD, MAD→FCO).
 - **Fundamentação Teórica:** `AGENTS.md` (B.4, B.8, B.25, B.33).
 - **Consequências:** 37/37 testes Vitest aprovados em 6 suítes e `design-lint --ratchet` com 0 violações em 2.738 arquivos.
+
+## DEC-MCP-20261222: Gateway MCP externo por licença
+- Data: 2026-12-22; base: f40b1b0db52c39e1114849a5a17e0f56a529bd8c.
+- Contexto: integração do ChatGPT com o ERP, distinguindo leitura, operações e execução completa.
+- Decisão: gateway OAuth isolado e desativado por padrão; autorização é interseção de plano atual, concessão expirá­vel, membro/papel, módulos e allowlist explícita.
+- Consequências: sem mudança de preços, sem deploy; a expansão do catálogo e o release dependem dos gates de segurança da spec.
+- Referência: docs/specs/SPEC-20261222-WAESY-CHATGPT-MCP.md.

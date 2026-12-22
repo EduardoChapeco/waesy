@@ -42,6 +42,7 @@ import {
 } from "@/services/travel-gds-workbench.functions";
 import { TravelGdsConnectorsPanel } from "@/components/settings/travel-gds-connectors-panel";
 import { MarketingByokVaultPanel } from "@/components/marketing/MarketingByokVaultPanel";
+import { ChatGptMcpPanel } from "@/components/settings/chatgpt-mcp-panel";
 import { CommercialPoliciesPanel } from "@/components/commercial/commercial-governance-drawer";
 
 export const Route = createFileRoute("/workspace/configuracoes/integracoes")({
@@ -1446,7 +1447,7 @@ function UnifiedIntegrationsHubPage() {
   }
 
   const workspaceLoaderData = useLoaderData({ strict: false }) as
-    | { session?: { store?: any; onboardingData?: { store?: any } }; onboardingData?: { store?: any } }
+    | { session?: { id?: string; store?: any; onboardingData?: { store?: any } }; onboardingData?: { store?: any } }
     | undefined;
   const activeStore =
     workspaceLoaderData?.session?.store ??
@@ -1772,6 +1773,7 @@ function UnifiedIntegrationsHubPage() {
 
         {/* 1. ABA COFRE DE IA & BYOK */}
         <TabsContent value="ai_vault" className="space-y-4 outline-none">
+          {activeStore?.id && workspaceLoaderData?.session?.id && <ChatGptMcpPanel key={activeStore.id + workspaceLoaderData.session.id} storeId={activeStore.id} userId={workspaceLoaderData.session.id} />}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
             <Badge variant="outline" className="text-xs border-border bg-muted text-foreground">
               Pool de IA Ativo
