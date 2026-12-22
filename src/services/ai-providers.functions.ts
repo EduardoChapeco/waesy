@@ -230,7 +230,8 @@ export const testAiProviderConnection = createServerFn({ method: "POST" })
         }
       } else if (row.provider === "gemini") {
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models?key=${apiKey}`,
+          `https://generativelanguage.googleapis.com/v1beta/models`,
+          { headers: { "x-goog-api-key": apiKey } },
         );
         if (res.ok) {
           isSuccess = true;

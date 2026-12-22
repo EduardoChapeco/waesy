@@ -65,20 +65,26 @@ export function VerticalLandingView({ landing, subsystem }: VerticalLandingViewP
         }}
       />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+      <footer className="max-w-7xl mx-auto px-4 sm:px-6 py-6 border-t border-border/40 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
         <span>Waesy — Sistemas Verticais</span>
-        <div className="flex flex-wrap items-center gap-4">
-          <Link to="/sistemas" className="hover:text-foreground underline-offset-4 hover:underline">
+        <nav aria-label="Links institucionais e legais" className="flex flex-wrap items-center gap-4">
+          <Link to="/privacidade" className="min-h-11 inline-flex items-center px-1 rounded-md hover:text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Privacidade &amp; LGPD
+          </Link>
+          <Link to="/termos" className="min-h-11 inline-flex items-center px-1 rounded-md hover:text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            Termos de Uso
+          </Link>
+          <Link to="/sistemas" className="min-h-11 inline-flex items-center px-1 rounded-md hover:text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Todos os Sistemas
           </Link>
-          <Link to="/explorer" className="hover:text-foreground underline-offset-4 hover:underline">
+          <Link to="/explorer" className="min-h-11 inline-flex items-center px-1 rounded-md hover:text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Explorar Cidade
           </Link>
-          <Link to="/" className="hover:text-foreground underline-offset-4 hover:underline">
+          <Link to="/" className="min-h-11 inline-flex items-center px-1 rounded-md hover:text-foreground underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Waesy Hub
           </Link>
-        </div>
-      </div>
+        </nav>
+      </footer>
     </div>
   );
 }

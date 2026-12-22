@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "fs";
 import path from "path";
+import { normalizeInternalReturnPath, resolveCanonicalOAuthOrigin } from "@/lib/return-path";
 
 describe("Painel Corporativo & Encadeamento de Onboarding (SPEC-PAINEL-EMPRESAS-DIRECT-AUTH)", () => {
   const painelRoutePath = path.resolve(process.cwd(), "src/routes/painel.tsx");
@@ -62,6 +63,45 @@ describe("Painel Corporativo & Encadeamento de Onboarding (SPEC-PAINEL-EMPRESAS-
       const ssrContent = fs.readFileSync(ssrPath, "utf8");
       expect(ssrContent).toContain('cookieDomain = ".waesy.com.br"');
       expect(ssrContent).toContain("domain: cookieDomain");
+    });
+  });
+
+  describe("OAuth Google Multi-Host & Blindagem de returnUrl", () => {
+    it("envia origin explícito no OAuth Google em /painel e /cadastro", () => {
+      const painelContent = fs.readFileSync(painelRoutePath, "utf8");
+      const cadastroContent = fs.readFileSync(
+        path.resolve(process.cwd(), "src/routes/_store.cadastro.tsx"),
+        "utf8",
+      );
+
+      expect(painelContent).toContain('origin: typeof window !== "undefined" ? window.location.origin : undefined');
+      expect(painelContent).toContain("normalizeInternalReturnPath(search.returnUrl");
+      expect(cadastroContent).toContain('origin: typeof window !== "undefined" ? window.location.origin : undefined');
+    });
+
+    it("prioriza clientOrigin turis.waesy.com.br sobre envSiteUrl e bloqueia open redirect", () => {
+      expect(
+        resolveCanonicalOAuthOrigin({
+          clientOrigin: "https://turis.waesy.com.br",
+          requestOrigin: null,
+          forwardedHost: null,
+          envSiteUrl: "https://waesy.com.br",
+        }),
+      ).toBe("https://turis.waesy.com.br");
+
+      expect(
+        resolveCanonicalOAuthOrigin({
+          clientOrigin: null,
+          requestOrigin: null,
+          forwardedHost: "turis.waesy.com.br",
+          forwardedProto: "https",
+          envSiteUrl: "https://waesy.com.br",
+        }),
+      ).toBe("https://turis.waesy.com.br");
+
+      expect(normalizeInternalReturnPath("//evil.example/phish", "")).toBe("");
+      expect(normalizeInternalReturnPath("/\\evil.example", "")).toBe("");
+      expect(normalizeInternalReturnPath("/workspace/turismo", "")).toBe("/workspace/turismo");
     });
   });
 });

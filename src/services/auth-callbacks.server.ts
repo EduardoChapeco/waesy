@@ -10,7 +10,33 @@ export async function findMemberStoreIdForUser(userId: string): Promise<string |
     .or(`profile_id.eq.${userId},user_id.eq.${userId}`)
     .limit(1)
     .maybeSingle();
+  if (wmRes?.error) {
+    console.error("[auth-callbacks] Falha ao consultar workspace_members:", wmRes.error.code || wmRes.error.message);
+    return null;
+  }
   return wmRes?.data?.store_id ? String(wmRes.data.store_id) : null;
+}
+
+export async function ensureOAuthCustomerProfile(params: {
+  userId: string;
+  fullName?: string | null;
+  avatarUrl?: string | null;
+}): Promise<void> {
+  const adminDb = getServerClient();
+  const { error } = await adminDb
+    .from("profiles")
+    .upsert(
+      {
+        id: params.userId,
+        full_name: params.fullName || "Membro Waesy",
+        avatar_url: params.avatarUrl || null,
+        role: "customer",
+      },
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+  if (error) {
+    console.error("[auth-callbacks] Falha ao provisionar profile OAuth customer:", error.code || error.message);
+  }
 }
 
 export async function findMcpServerForUser(serverId: string, userId: string) {

@@ -33,7 +33,15 @@ export const Route = createFileRoute("/api/auth/callback")({
             let resolvedDestination = next;
             let memberStoreId: string | null = null;
             try {
-              const { findMemberStoreIdForUser } = await import("@/services/auth-callbacks.server");
+              const { ensureOAuthCustomerProfile, findMemberStoreIdForUser } = await import(
+                "@/services/auth-callbacks.server"
+              );
+              const userMeta = (data.session.user?.user_metadata || {}) as Record<string, any>;
+              await ensureOAuthCustomerProfile({
+                userId: data.session.user.id,
+                fullName: userMeta.full_name || userMeta.name || null,
+                avatarUrl: userMeta.avatar_url || userMeta.picture || null,
+              });
               memberStoreId = await findMemberStoreIdForUser(data.session.user.id);
               if (memberStoreId && (!resolvedDestination || resolvedDestination === "/")) {
                 resolvedDestination = "/auth/portal-selector";
@@ -81,7 +89,7 @@ export const Route = createFileRoute("/api/auth/callback")({
                   }
                 } else {
                   const sc = resHeaders.get("set-cookie");
-                  if (sc) headers.set("Set-Cookie", sc);
+                  if (sc) headers.append("Set-Cookie", sc);
                 }
               }
             } catch (headerErr) {

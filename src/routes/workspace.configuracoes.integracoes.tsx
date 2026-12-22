@@ -2267,7 +2267,11 @@ function UnifiedIntegrationsHubPage() {
                       onClick={async () => {
                         try {
                           const res = await getExternalAdsOAuthUrl({
-                            data: { platform: "meta_ads", returnTo: "/workspace/marketing/anuncios" },
+                            data: {
+                              platform: "meta_ads",
+                              returnTo: "/workspace/marketing/anuncios",
+                              originUrl: typeof window !== "undefined" ? window.location.origin : undefined,
+                            },
                           });
                           if (res?.configured && res.authUrl) {
                             window.location.href = res.authUrl;
@@ -2289,7 +2293,11 @@ function UnifiedIntegrationsHubPage() {
                       onClick={async () => {
                         try {
                           const res = await getExternalAdsOAuthUrl({
-                            data: { platform: "google_ads", returnTo: "/workspace/marketing/anuncios" },
+                            data: {
+                              platform: "google_ads",
+                              returnTo: "/workspace/marketing/anuncios",
+                              originUrl: typeof window !== "undefined" ? window.location.origin : undefined,
+                            },
                           });
                           if (res?.configured && res.authUrl) {
                             window.location.href = res.authUrl;

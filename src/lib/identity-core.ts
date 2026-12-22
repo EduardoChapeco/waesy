@@ -52,6 +52,8 @@ export interface ServerIdentity {
   isCivilContext?: boolean;
   activeContext?: string | null;
   authVia?: string;
+  membershipResolutionStatus?: "resolved" | "degraded_error";
+  membershipResolutionError?: string;
   mcpScopes?: string[];
   mcpAudience?: "waesy-mcp-tenant" | "waesy-mcp-admin";
   /** @deprecated use identity.id instead */
