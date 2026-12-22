@@ -312,12 +312,16 @@ function RootShell({ children }: { children: ReactNode }) {
   const themeStyleAttr = resolveThemeStyleAttr(brand?.theme_style);
 
   const metaPixel = pixels?.find((p: any) => p.provider === "meta_pixel")?.pixelId;
-  const gaPixel = pixels?.find((p: any) => p.provider === "google_analytics")?.measurementId;
+  const rawGaPixel = pixels?.find((p: any) => p.provider === "google_analytics")?.measurementId;
+  const gaPixel = typeof rawGaPixel === "string" && /^G-[A-Z0-9]+$/i.test(rawGaPixel.trim()) ? rawGaPixel.trim() : undefined;
   const googleAdsEntry = pixels?.find((p: any) => p.provider === "google_ads");
-  const googleAdsId = googleAdsEntry?.conversionId;
-  const googleAdsLabel = googleAdsEntry?.conversionLabel;
+  const rawGoogleAdsId = googleAdsEntry?.conversionId;
+  const googleAdsId = typeof rawGoogleAdsId === "string" && /^AW-\d+$/.test(rawGoogleAdsId.trim()) ? rawGoogleAdsId.trim() : undefined;
+  const rawGoogleAdsLabel = googleAdsEntry?.conversionLabel;
+  const googleAdsLabel = typeof rawGoogleAdsLabel === "string" && /^[A-Za-z0-9_-]+$/.test(rawGoogleAdsLabel.trim()) ? rawGoogleAdsLabel.trim() : undefined;
   const primaryGtagId = gaPixel || googleAdsId;
-  const gtmId = pixels?.find((p: any) => p.provider === "gtm")?.pixelId;
+  const rawGtmId = pixels?.find((p: any) => p.provider === "gtm")?.pixelId;
+  const gtmId = typeof rawGtmId === "string" && /^GTM-[A-Z0-9]+$/i.test(rawGtmId.trim()) ? rawGtmId.trim() : undefined;
   const tiktokPixel = pixels?.find((p: any) => p.provider === "tiktok_pixel")?.pixelId;
 
   return (

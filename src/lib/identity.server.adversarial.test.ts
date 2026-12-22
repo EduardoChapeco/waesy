@@ -409,4 +409,58 @@ describe("CHALLENGER STRESS-TEST — Builder Platform & Store Guessing Eliminati
     expect(identity.isCivilContext).toBe(false);
     expect(identity.activeContext).toBe("store");
   });
+
+  it("FAIL-LOUD-01: erro em workspace_members marca degraded_error em vez de fingir ausência de vínculo", async () => {
+    Object.keys(mockHeaders).forEach((k) => delete mockHeaders[k]);
+    Object.keys(mockCookies).forEach((k) => delete mockCookies[k]);
+    mockHeaders["host"] = `fail-loud-1-${Math.random()}.waesy.com`;
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: "user-err-1", email: "err1@test.com" } },
+    });
+    mockDbProfilesResult = { data: { id: "user-err-1", full_name: "Lojista", role: "customer" }, error: null };
+    mockDbMembersResult = { data: null, error: { code: "PGRST301", message: "db error" } };
+    mockDbStoresResult = { data: [], error: null };
+
+    const identity = await getServerIdentity();
+    expect(identity.membershipResolutionStatus).toBe("degraded_error");
+    expect(identity.membershipResolutionError).toBe("workspace_members_profile_id_failed");
+  });
+
+  it("FAIL-LOUD-02: erro em stores.in() marca degraded_error e nunca mascara como resolved", async () => {
+    Object.keys(mockHeaders).forEach((k) => delete mockHeaders[k]);
+    Object.keys(mockCookies).forEach((k) => delete mockCookies[k]);
+    mockHeaders["host"] = `fail-loud-2-${Math.random()}.waesy.com`;
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: "user-err-2", email: "err2@test.com" } },
+    });
+    mockDbProfilesResult = { data: { id: "user-err-2", full_name: "Lojista", role: "customer" }, error: null };
+    mockDbMembersResult = { data: [{ store_id: "store-x", role: "owner" }], error: null };
+    mockDbStoresResult = { data: null, error: { code: "500", message: "stores lookup failed" } };
+
+    const identity = await getServerIdentity();
+    expect(identity.membershipResolutionStatus).toBe("degraded_error");
+    expect(identity.membershipResolutionError).toBe("stores_lookup_failed");
+  });
+
+  it("FAIL-LOUD-03: fallback profiles.store_id resolve vínculo quando workspace_members está vazio", async () => {
+    Object.keys(mockHeaders).forEach((k) => delete mockHeaders[k]);
+    Object.keys(mockCookies).forEach((k) => delete mockCookies[k]);
+    mockHeaders["host"] = `fail-loud-3-${Math.random()}.waesy.com`;
+    mockGetUser.mockResolvedValue({
+      data: { user: { id: "user-profile-store-3", email: "owner3@test.com" } },
+    });
+    mockDbProfilesResult = {
+      data: { id: "user-profile-store-3", store_id: "store-fallback-3", full_name: "Titular", role: "owner" },
+      error: null,
+    };
+    mockDbMembersResult = { data: [], error: null };
+    mockDbStoresResult = {
+      data: [{ id: "store-fallback-3", name: "Loja Fallback", slug: "loja-fallback", settings: {} }],
+      error: null,
+    };
+
+    const identity = await getServerIdentity();
+    expect(identity.membershipResolutionStatus).toBe("resolved");
+    expect(identity.memberships.map((m) => m.store_id)).toContain("store-fallback-3");
+  });
 });

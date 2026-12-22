@@ -2,41 +2,80 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getLegalDocumentBySlug } from "@/services/legal.functions";
 import { LegalDocumentViewer } from "@/components/legal/legal-document-viewer";
 
-const DEFAULT_PRIVACIDADE = {
-  title: "Política de Privacidade e Governança de Dados Pessoais (LGPD)",
+export const DEFAULT_PRIVACIDADE = {
+  title: "Política de Privacidade, LGPD e Uso de Dados de APIs Google",
   slug: "privacidade",
-  version: "3.0",
+  version: "4.0",
   summary:
-    "Diretrizes de coleta, tratamento, armazenamento e proteção de dados pessoais de clientes, lojistas, viajantes e parceiros no ecossistema Waesy, em estrita conformidade com a Lei nº 13.709/2018.",
+    "Diretrizes transparentes de acesso, uso, armazenamento, compartilhamento, retenção e exclusão de dados pessoais, cookies, rastreamento de terceiros, dados de teste e integrações Google (OAuth, Ads e Data Manager), conforme a Lei nº 13.709/2018 (LGPD).",
   content_markdown: `## 1. Compromisso com a Privacidade e Princípio Zero-Trust
-A Waesy adota privacidade por padrão e proteção avançada de acesso como pilares fundamentais. Tratamos apenas as informações estritamente necessárias para a prestação dos serviços contratados, segurança operacional e cumprimento de exigências legais e regulatórias.
+A Waesy ("Plataforma", acessível em \`waesy.com.br\` e subdomínios oficiais como \`turis.waesy.com.br\`) trata apenas os dados necessários para a prestação dos serviços solicitados, segurança operacional e cumprimento de obrigações legais, em conformidade com a Lei Geral de Proteção de Dados Pessoais (Lei nº 13.709/2018 — LGPD).
 
 ## 2. Categorias de Dados Pessoais Coletados
-- **Dados Cadastrais e de Identificação:** Nome civil, CPF, e-mail, telefone e endereço físico para faturamento e entregas.
-- **Dados Profissionais e Corporativos:** Razão social, CNPJ, registro no CADASTUR (para operadores de turismo parceiros), registro de ponto eletrônico (conforme Portaria MTE 671/2021) e contratos corporativos.
-- **Dados de Geolocalização:** Coordenadas GPS coletadas com consentimento prévio para roteamento de entregadores, despacho imediato e confirmação de chegada no destino.
-- **Dados Transacionais e Financeiros:** Chaves Pix, histórico de compras, faturas e registros contábeis. Informações sensíveis de cartão são tokenizadas diretamente por gateways homologados PCI-DSS, nunca sendo armazenadas em servidores locais da Waesy.
+- **Dados Cadastrais e de Identificação:** Nome, e-mail, telefone, CPF (quando exigido para emissão fiscal, contrato ou verificação antifraude) e endereço para entregas/faturamento.
+- **Dados Profissionais e Corporativos:** Razão social, CNPJ, CADASTUR (módulo Turis), registros de jornada/ponto eletrônico (Portaria MTE nº 671/2021) e contratos.
+- **Dados de Geolocalização:** Coordenadas GPS coletadas apenas mediante consentimento/ação do usuário para roteamento, entregas e confirmação de coleta.
+- **Dados Transacionais e Financeiros:** Histórico de pedidos, faturas e registros contábeis. Dados completos de cartão são processados diretamente por gateways de pagamento homologados (PCI-DSS).
+- **Logs Técnicos e de Segurança:** Endereço IP (hash/registro de auditoria), agente de navegador, data/hora de acesso e eventos de autenticação.
 
 ## 3. Bases Legais para o Tratamento (LGPD Art. 7º)
-O tratamento de dados pessoais pela Waesy fundamenta-se nas seguintes bases:
-- **Execução de Contrato (Inciso V):** Viabilizar compras, despachos de encomendas, emissão de bilhetes turísticos e prestação de suporte ao cliente.
-- **Cumprimento de Obrigação Legal ou Regulatória (Inciso II):** Emissão de notas fiscais (NFe/NFCe), relatórios contábeis e registros de ponto eletrônico.
-- **Legítimo Interesse (Inciso IX):** Prevenção a fraudes, segurança do ecossistema e melhoria contínua da experiência de uso.
-- **Consentimento (Inciso I):** Envio de novidades, comunicações via WhatsApp e tratamentos específicos quando exigidos por lei.
+- **Execução de Contrato (Inciso V):** Viabilizar contas, compras, entregas, reservas turísticas e operação do workspace.
+- **Obrigação Legal ou Regulatória (Inciso II):** Documentos fiscais, escrituração contábil e ponto eletrônico.
+- **Legítimo Interesse (Inciso IX):** Prevenção a fraudes, estabilidade, segurança e auditoria de acesso.
+- **Consentimento (Inciso I):** Cookies não essenciais, rastreamento publicitário de terceiros, envio de conversões offline e comunicações opcionais.
 
-## 4. Compartilhamento Seguro com Parceiros
-Os dados pessoais são compartilhados exclusivamente com:
-- **Estabelecimentos Comerciais e Agências Parceiras:** Dados de destinatário e passageiro compartilhados estritamente com a loja ou agência parceira responsável pelo cumprimento do pedido (ex.: emissão de passagens ou montagem de pacotes com a Excelência Tour).
-- **Operadores de Pagamento e Bancos:** Processamento e liquidação de recebíveis e Pix.
-- **Autoridades Governamentais:** Quando exigido por ordem judicial ou disposição legal expressa.
+## 4. Integrações com Serviços e APIs do Google
+Quando o usuário ou a empresa opta voluntariamente por conectar uma conta Google, a Waesy acessa, usa, armazena e compartilha apenas os dados abaixo:
 
-## 5. Medidas Técnicas de Segurança e Isolamento
-- Isolamento multitenant no banco de dados via Row-Level Security (RLS) impedindo acesso cruzado entre organizações.
-- Criptografia de ponta a ponta em repouso (AES-256) e em trânsito (TLS 1.3).
-- Logs imutáveis de auditoria forense registrando todas as ações de leitura e modificação em dados sensíveis.
+### 4.1 Login com Google (Autenticação Social)
+- **Escopos solicitados:** escopos padrão OpenID (\`openid\`, \`email\`, \`profile\`), gerenciados via Supabase Auth (fluxo PKCE).
+- **Dados acessados:** identificador único da conta Google, e-mail, indicador de e-mail verificado, nome completo e URL da foto de perfil.
+- **Uso:** autenticar o usuário, manter a sessão ativa, exibir nome/foto no perfil e registrar logs de segurança de autenticação.
+- **Armazenamento e segurança:** mantidos no provedor de autenticação (**Supabase**) e em cookies de sessão (\`SameSite=Lax\`, \`Secure\` em HTTPS) no domínio \`.waesy.com.br\` (ou host-only em ambientes de preview/localhost).
+- **Compartilhamento:** não são vendidos nem utilizados para publicidade comportamental. São processados apenas pelos operadores de infraestrutura necessários (Supabase e Cloudflare).
 
-## 6. Direitos do Titular de Dados e Canal do Encarregado (DPO)
-Nos termos do Art. 18 da LGPD, o titular poderá solicitar acesso, correção, anonimização, portabilidade ou eliminação de seus dados pessoais através do canal oficial do Encarregado de Proteção de Dados: **dpo@usewaesy.com**. As solicitações são atendidas dentro dos prazos legais estabelecidos pela Autoridade Nacional de Proteção de Dados (ANPD).`,
+### 4.2 Google Ads OAuth 2.0 e Google Ads API (Somente Empresas/Lojas)
+- **Escopo solicitado:** \`https://www.googleapis.com/auth/adwords\` (\`access_type=offline\`).
+- **Dados acessados:** identificadores e nomes de contas Google Ads acessíveis (\`listAccessibleCustomers\`), identificadores/status de campanhas e métricas agregadas de desempenho (custo, impressões, cliques, CTR, CPC médio, conversões e parcela de impressões perdidas por orçamento).
+- **Uso:** permitir que a empresa conecte sua conta, crie/pause/gerencie campanhas solicitadas e visualize métricas consolidadas exclusivamente dentro do seu próprio workspace isolado (\`store_id\`).
+- **Armazenamento e segurança:** tokens de acesso e atualização (*refresh tokens*) são criptografados em repouso (**AES-256-GCM**) em \`store_ad_accounts\`; métricas agregadas são vinculadas apenas à respectiva loja.
+- **Compartilhamento:** isolados por empresa (multi-tenant); não são compartilhados com outros anunciantes, lojas ou terceiros para venda ou perfilamento.
+
+### 4.3 Google Data Manager API v1 (Conversões Offline)
+- Quando a empresa habilita o envio de conversões offline **e há consentimento aplicável (\`consentGranted\`)**, a plataforma envia à Google Data Manager API v1: identificador da transação, valor/moeda, e-mail e/ou telefone **em formato hash SHA-256**, além de identificadores de clique (\`gclid\`, \`gbraid\`, \`wbraid\`) quando disponíveis.
+- Quando o consentimento não está explicitamente concedido, os sinais \`adUserData\` e \`adPersonalization\` são enviados como \`DENIED\`.
+
+### 4.4 Uso Limitado (*Google API Services User Data Policy*)
+O uso e a transferência pela Waesy de informações recebidas das APIs do Google para qualquer outro aplicativo seguem a **Política de Dados do Usuário dos Serviços de API do Google** (*Google API Services User Data Policy*), incluindo os requisitos de **Uso Limitado (*Limited Use*)**. A Waesy não vende dados obtidos de APIs Google, não os usa para exibir anúncios direcionados a terceiros e não os utiliza para treinar modelos generalizados de inteligência artificial.
+
+### 4.5 Revogação e Exclusão de Dados Google
+O usuário ou administrador pode revogar o acesso a qualquer momento diretamente em **https://myaccount.google.com/permissions** e solicitar a exclusão dos tokens e dados associados pelo canal de privacidade indicado na Seção 9.
+
+## 5. Rastreamento de Terceiros, Analytics e Cookies
+Vitrines comerciais individuais podem configurar tags opcionais próprias, sujeitas ao **Consent Mode v2** e à escolha registrada no banner de cookies (\`waesy_cookie_consent\`):
+- **Google Analytics 4 (\`gtag.js\`) / Google Tag Manager (GTM):** medição de audiência e eventos de comércio.
+- **Meta Pixel / Conversions API (CAPI):** mensuração de campanhas Meta Ads (quando ativado pela loja).
+- **TikTok Pixel:** mensuração de campanhas TikTok (quando ativado pela loja).
+Por padrão, enquanto o visitante não aceitar cookies, os sinais de armazenamento/publicidade permanecem definidos como **\`denied\`**. Consulte detalhes completos em \`/politicas/cookies\`.
+
+## 6. Subprocessadores e Compartilhamento
+- **Supabase:** banco de dados PostgreSQL, autenticação (Auth) e armazenamento de arquivos.
+- **Cloudflare:** hospedagem, rede de entrega (CDN), proteção de borda e execução server-side (Workers/Pages).
+- **Google / Meta:** apenas quando o usuário ou a loja ativa integrações/tags correspondentes.
+- **Estabelecimentos e Agências Parceiras:** estritamente para execução de pedidos, entregas ou reservas contratadas.
+- **Autoridades Competentes:** mediante obrigação legal ou ordem judicial.
+
+## 7. Inteligência Artificial e Dados em Ambientes de Teste
+- Recursos opcionais de IA podem encaminhar apenas o conteúdo da solicitação do usuário a provedores configurados (ex.: Gemini, Groq, OpenRouter). Para dados pessoais reais em produção, recomenda-se exclusivamente **planos pagos com garantia contratual de não uso para treinamento**. Em planos gratuitos de provedores externos, não devem ser enviados dados pessoais sensíveis.
+- **Dados de Teste e Homologação:** contas de teste em modo *Testing* (Google OAuth) e contas de teste do Google Ads (*Test Access*) destinam-se exclusivamente à validação técnica e devem utilizar **dados fictícios/sintéticos**, nunca dados reais de clientes, CPF ou documentos de terceiros.
+
+## 8. Medidas de Segurança e Isolamento
+- Isolamento multi-tenant via **Row-Level Security (RLS)** no PostgreSQL.
+- Criptografia em trânsito (**HTTPS/TLS**) e criptografia de credenciais/tokens em repouso (**AES-256-GCM**).
+- Validação de origem OAuth, sanitização de URLs de retorno, proteção XSS em scripts de medição e logs de auditoria.
+
+## 9. Direitos do Titular (LGPD Art. 18) e Canal do DPO
+O titular pode solicitar confirmação de tratamento, acesso, correção, anonimização, portabilidade, revogação de consentimento ou eliminação de seus dados pelo canal **dpo@usewaesy.com** ou pela página de contato (\`/contato\`).`,
 };
 
 export const Route = createFileRoute("/_store/privacidade")({

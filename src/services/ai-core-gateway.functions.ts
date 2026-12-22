@@ -161,8 +161,12 @@ const MODEL_PRICING: Record<string, { inPer1M: number; outPer1M: number }> = {
   "groq:openai/gpt-oss-120b": { inPer1M: 0.50, outPer1M: 0.50 },
   "groq:llama-3.3-70b-versatile": { inPer1M: 0.59, outPer1M: 0.79 },
   "groq:llama-3.1-8b-instant": { inPer1M: 0.05, outPer1M: 0.08 },
-  "gemini:gemini-2.5-flash": { inPer1M: 0.075, outPer1M: 0.30 },
+  // gemini-2.5-flash redireciona automaticamente para gemini-3.5-flash-lite desde 01/12/2026 ($0.30/$2.50 por 1M).
+  "gemini:gemini-3.5-flash-lite": { inPer1M: 0.30, outPer1M: 2.50 },
+  "gemini:gemini-2.5-flash": { inPer1M: 0.30, outPer1M: 2.50 },
+  // gemini-2.5-pro redireciona automaticamente para gemini-3.8-flash desde 01/12/2026 (confirmar tarifa ao vivo no AI Studio).
   "gemini:gemini-2.5-pro": { inPer1M: 1.25, outPer1M: 5.00 },
+  "gemini:gemini-embedding-001": { inPer1M: 0.02, outPer1M: 0.00 },
   "gemini:text-embedding-004": { inPer1M: 0.02, outPer1M: 0.00 },
   "openai:gpt-4o-mini": { inPer1M: 0.15, outPer1M: 0.60 },
   "openai:gpt-4o": { inPer1M: 2.50, outPer1M: 10.00 },
@@ -490,8 +494,8 @@ export function buildProviderStreamRequest(params: {
       };
     });
     return {
-      endpoint: `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${rawKey}`,
-      headers: { "Content-Type": "application/json" },
+      endpoint: `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
+      headers: { "Content-Type": "application/json", "x-goog-api-key": rawKey },
       body: {
         contents,
         systemInstruction: { parts: [{ text: hardenedSystemPrompt || "" }] },
@@ -609,10 +613,10 @@ async function callProviderLowLevel(
     if (options?.task === "imagem") {
       if (provider === "gemini") {
         const res = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", "x-goog-api-key": key },
             body: JSON.stringify({
               contents: [{ role: "user", parts: [{ text: prompt }] }],
               generationConfig: {
@@ -772,7 +776,7 @@ async function callProviderLowLevel(
     }
 
     if (provider === "gemini") {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
       const historyContents = Array.isArray(options?.messages) && options.messages.length > 0
         ? options.messages
             .filter((m) => m.role !== "system" && m.content)
@@ -819,7 +823,7 @@ async function callProviderLowLevel(
 
       const res = await fetch(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify(bodyPayload),
         signal: controller.signal,
       });

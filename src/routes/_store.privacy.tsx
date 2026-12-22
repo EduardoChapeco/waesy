@@ -110,17 +110,35 @@ function PrivacyTrustAnchorPage() {
         </p>
 
         <h2 className="text-base font-bold text-foreground">
-          5. Criptografia, Retenção e Governança de Agentes Autônomos (WebMCP)
+          5. Integrações Google (OAuth, Ads e Data Manager), Uso Limitado e Rastreamento de Terceiros
         </h2>
         <p>
-          Todas as comunicações utilizam TLS 1.3 em trânsito e criptografia AES-256 em repouso. O acesso de
-          agentes de inteligência artificial via protocolo WebMCP e REST API é restrito às ferramentas de
-          leitura pública sanitizada (Tier 1) ou a sessões autenticadas com escopo explícito por loja (Tier 2),
-          registradas em trilha de auditoria imutável e protegidas por controle de taxa (RFC RateLimit).
+          No <strong>Login com Google</strong> (OpenID via Supabase Auth, hospedado sobre infraestrutura
+          Supabase e Cloudflare), acessamos apenas identificador, e-mail,
+          verificação, nome e avatar para autenticação e sessão. Na integração opcional com{" "}
+          <strong>Google Ads</strong> (escopo <code className="font-mono">adwords</code>), acessamos contas,
+          campanhas e métricas agregadas para gestão no workspace isolado da loja, armazenando tokens cifrados em
+          repouso (AES-256-GCM). Envios opcionais à <strong>Google Data Manager API v1</strong> usam e-mail/telefone
+          em hash SHA-256 com respeito ao estado de consentimento (<code className="font-mono">denied</code> por
+          padrão). O uso de dados recebidos de APIs do Google segue a{" "}
+          <strong>Google API Services User Data Policy</strong>, incluindo requisitos de{" "}
+          <strong>Uso Limitado (Limited Use)</strong>. Você pode revogar o acesso a qualquer momento em{" "}
+          <span className="font-mono">myaccount.google.com/permissions</span>.
         </p>
 
         <h2 className="text-base font-bold text-foreground">
-          6. Contato do Encarregado pelo Tratamento de Dados Pessoais (DPO)
+          6. Cookies, Ambientes de Teste e Governança de Agentes (WebMCP)
+        </h2>
+        <p>
+          Tags de terceiros (GA4, GTM, Meta Pixel, TikTok Pixel) respeitam o banner de cookies (
+          <code className="font-mono">waesy_cookie_consent</code>) com padrão <code className="font-mono">denied</code>{" "}
+          até aceite. Ambientes de teste/homologação (incluindo OAuth <em>Testing</em> e Google Ads{" "}
+          <em>Test Access</em>) utilizam apenas dados fictícios/sintéticos. Todas as comunicações utilizam HTTPS/TLS
+          e credenciais sensíveis são cifradas com AES-256-GCM.
+        </p>
+
+        <h2 className="text-base font-bold text-foreground">
+          7. Contato do Encarregado pelo Tratamento de Dados Pessoais (DPO)
         </h2>
         <p>
           Para esclarecimentos, auditoria de consentimento ou requisições previstas na LGPD, contate nosso

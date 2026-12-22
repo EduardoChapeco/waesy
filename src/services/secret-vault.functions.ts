@@ -663,7 +663,8 @@ export async function internalTestSecretKeyConnection(
 
   try {
     if (provider === "gemini") {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${keyToTest}`, {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models`, {
+        headers: { "x-goog-api-key": keyToTest },
         signal: AbortSignal.timeout(6000),
       });
       if (res.ok) return { success: true, message: "Conexão com Google Gemini estabelecida com sucesso!" };

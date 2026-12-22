@@ -350,7 +350,11 @@ function AnunciosWorkspacePage() {
     setIsStartingOAuthRedirect(true);
     try {
       const res = await getExternalAdsOAuthUrl({
-        data: { platform, returnTo: "/workspace/marketing/anuncios" },
+        data: {
+          platform,
+          returnTo: "/workspace/marketing/anuncios",
+          originUrl: typeof window !== "undefined" ? window.location.origin : undefined,
+        },
       });
       if (res?.configured && res.authUrl) {
         window.location.href = res.authUrl;

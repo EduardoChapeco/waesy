@@ -17,6 +17,8 @@ const FORBIDDEN = [
   { re: /tanstack-start:event-storage/, why: "TanStack Start server event storage (h3)" },
   { re: /new\s+[\w$.]*AsyncLocalStorage\b/, why: "AsyncLocalStorage instanciado no cliente" },
   { re: /h3\.internal\.event\./, why: "runtime h3 no cliente" },
+  { re: /\bVITE_(GEMINI|FIRECRAWL|STEEL|OPENAI|ANTHROPIC|GROQ|OPENROUTER)_API_KEY\b/, why: "nome de chave secreta de API com prefixo VITE_ no bundle cliente" },
+  { re: /\bAIza[0-9A-Za-z_-]{35}\b/, why: "possível Google API Key literal exposta no bundle cliente" },
 ];
 
 if (!existsSync(ASSETS)) {
