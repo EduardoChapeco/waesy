@@ -9,6 +9,7 @@ import { AtendimentoSubmoduleHeader } from "@/components/atendimento/Atendimento
 import { ErrorState } from "@/components/state/states";
 import { SegmentedControl } from "@/design-system/components/segmented-control";
 import { listUserNotifications, markNotificationAsRead, markAllNotificationsAsRead, type NotificationItemDTO } from "@/services/notifications.functions";
+import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { playMessageChime, isSoundMuted, setSoundMuted } from "@/lib/audio-chimes";
 import { cn } from "@/lib/utils";
 
@@ -16,22 +17,27 @@ export const Route = createFileRoute("/workspace/notificacoes")({
   head: () => ({
     meta: [{ title: "Notificações | Workspace Waesy" }],
   }),
-  loader: async () => {
+  loader: async ({ context }) => {
     try {
-      const data = await listUserNotifications({ data: { limit: 50 } });
-      return { initialNotifications: data };
+      const store = await ensureWorkspaceStoreSettings((context as any)?.queryClient);
+      const storeId = store?.id || null;
+      const data = await listUserNotifications({
+        data: { limit: 50, scope: "workspace", storeId },
+      });
+      return { initialNotifications: data, storeId };
     } catch (err: any) {
       console.error("[loader:workspace.notificacoes] error:", err);
-      return { initialNotifications: [] };
+      return { initialNotifications: [], storeId: null as string | null };
     }
   },
   component: WorkspaceNotificationsPage,
 });
 
 export default function WorkspaceNotificationsPage() {
-  const { initialNotifications } = Route.useLoaderData();
+  const { initialNotifications, storeId } = Route.useLoaderData();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const notificationsQueryKey = ["workspace-notifications-list", storeId || "none"];
 
   const [activeFilter, setActiveFilter] = useState<"all" | "order" | "interaction" | "system">("all");
   const [pushPermission, setPushPermission] = useState<NotificationPermission>("default");
@@ -47,23 +53,26 @@ export default function WorkspaceNotificationsPage() {
   }, []);
 
   const { data: notifications = initialNotifications, isError: isNotificationsError, error: notificationsError, refetch: refetchNotifications } = useQuery({
-    queryKey: ["workspace-notifications-list"],
-    queryFn: () => listUserNotifications({ data: { limit: 50 } }),
+    queryKey: notificationsQueryKey,
+    queryFn: () => listUserNotifications({ data: { limit: 50, scope: "workspace", storeId } }),
     initialData: initialNotifications,
   });
 
   const markAsReadMutation = useMutation({
-    mutationFn: (notificationId: string) => markNotificationAsRead({ data: { notificationId } }),
+    mutationFn: (notificationId: string) =>
+      markNotificationAsRead({ data: { notificationId, scope: "workspace", storeId } }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["workspace-notifications-list"] });
+      queryClient.invalidateQueries({ queryKey: notificationsQueryKey });
+      queryClient.invalidateQueries({ queryKey: ["workspace-notifications-bell"] });
     },
   });
 
   const markAllAsReadMutation = useMutation({
-    mutationFn: () => markAllNotificationsAsRead(),
+    mutationFn: () => markAllNotificationsAsRead({ data: { scope: "workspace", storeId } }),
     onSuccess: () => {
-      toast.success("Todas as notificações foram marcadas como lidas!");
-      queryClient.invalidateQueries({ queryKey: ["workspace-notifications-list"] });
+      toast.success("Todas as notificações desta loja foram marcadas como lidas!");
+      queryClient.invalidateQueries({ queryKey: notificationsQueryKey });
+      queryClient.invalidateQueries({ queryKey: ["workspace-notifications-bell"] });
     },
     onError: () => {
       toast.error("Erro ao marcar notificações como lidas.");
@@ -96,12 +105,12 @@ export default function WorkspaceNotificationsPage() {
 
   const handleTestNotification = () => {
     if (pushPermission === "granted") {
-      new Notification("Novo Pedido de Demonstração", {
-        body: "Pedido #94821 recebido no valor de R$ 149,90 via PIX.",
+      new Notification("Waesy Workspace", {
+        body: "Verificação de alerta local concluída neste navegador.",
         icon: "/favicon.ico",
       });
       playMessageChime();
-      toast.success("Alerta de teste enviado!");
+      toast.success("Verificação de alerta enviada!");
     } else {
       handleRequestPush();
     }
@@ -123,7 +132,7 @@ export default function WorkspaceNotificationsPage() {
     return notifications.filter((n: NotificationItemDTO) => {
       if (activeFilter === "all") return true;
       if (activeFilter === "order") return n.type === "order";
-      if (activeFilter === "interaction") return n.type === "interaction";
+      if (activeFilter === "interaction") return n.type === "interaction" || n.type === "new_lead";
       if (activeFilter === "system") return n.type === "system" || n.type === "opportunity";
       return true;
     });
@@ -235,7 +244,7 @@ export default function WorkspaceNotificationsPage() {
           options={[
             { id: "all", label: `Todas (${notifications.length})` },
             { id: "order", label: `Pedidos (${notifications.filter((n: any) => n.type === "order").length})` },
-            { id: "interaction", label: `Atendimento (${notifications.filter((n: any) => n.type === "interaction").length})` },
+            { id: "interaction", label: `Atendimento (${notifications.filter((n: any) => n.type === "interaction" || n.type === "new_lead").length})` },
             {
               id: "system",
               label: `Sistema (${notifications.filter((n: any) => n.type === "system" || n.type === "opportunity").length})`,

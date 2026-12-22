@@ -27,25 +27,16 @@ export async function notifyStoreStaff({
   try {
     const recipientIds = new Set<string>();
 
-    const { data: storeRow } = await db
-      .from("stores")
-      .select("owner_id")
-      .eq("id", storeId)
-      .maybeSingle();
-
-    if (storeRow?.owner_id) {
-      recipientIds.add(String(storeRow.owner_id));
-    }
-
     const { data: memberRows } = await db
       .from("workspace_members")
-      .select("profile_id")
+      .select("user_id, profile_id")
       .eq("store_id", storeId)
       .neq("role", "customer");
 
     if (Array.isArray(memberRows)) {
       for (const m of memberRows) {
-        if (m?.profile_id) recipientIds.add(String(m.profile_id));
+        const uid = m?.user_id || m?.profile_id;
+        if (uid) recipientIds.add(String(uid));
       }
     }
 
@@ -53,6 +44,7 @@ export async function notifyStoreStaff({
 
     const rows = Array.from(recipientIds).map((userId) => ({
       user_id: userId,
+      store_id: storeId,
       type,
       title,
       message,

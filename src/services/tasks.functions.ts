@@ -81,6 +81,7 @@ async function notifyProfileRecipients(
   db: ReturnType<typeof getServerClient>,
   params: {
     recipientIds: string[];
+    storeId?: string | null;
     actorId?: string | null;
     title: string;
     message: string;
@@ -94,6 +95,7 @@ async function notifyProfileRecipients(
     await db.from("notifications").insert(
       targets.map((userId) => ({
         user_id: userId,
+        store_id: params.storeId || null,
         type: "interaction",
         title: params.title,
         message: params.message,
@@ -745,6 +747,7 @@ export const createWorkspaceTask = createServerFn({ method: "POST" })
  if (normalizedAssigneeIds.length > 0) {
    await notifyProfileRecipients(db, {
      recipientIds: normalizedAssigneeIds,
+     storeId: created.store_id || identity.store_id || null,
      actorId: identity.id,
      title: `Nova tarefa atribuída (${taskCode})`,
      message: created.title,
@@ -951,6 +954,7 @@ async function executePhaseTransitionOnServer(params: {
         : watcherIds;
     await notifyProfileRecipients(db, {
       recipientIds: targets,
+      storeId: (fullTask as any)?.store_id || null,
       actorId,
       title: `Tarefa movida para ${targetTitle}`,
       message: `${(fullTask as any).task_code || ""} ${(fullTask as any).title}`.trim(),
@@ -1204,6 +1208,7 @@ async function executePhaseTransitionOnServer(params: {
         if (ticketWatchers.length > 0) {
           await notifyProfileRecipients(db, {
             recipientIds: ticketWatchers,
+            storeId: storeId || null,
             actorId,
             title: "Tarefa vinculada ao chamado concluída",
             message: internalText,
@@ -1237,6 +1242,7 @@ async function executePhaseTransitionOnServer(params: {
           if (isUuid((portalTicket as any).assigned_employee_id)) {
             await notifyProfileRecipients(db, {
               recipientIds: [(portalTicket as any).assigned_employee_id],
+              storeId: storeId || null,
               actorId,
               title: "Tarefa vinculada ao chamado concluída",
               message: internalText,
@@ -1559,6 +1565,7 @@ export const updateWorkspaceTask = createServerFn({ method: "POST" })
    if (dueNotificationRecipients.length > 0) {
      await notifyProfileRecipients(db, {
        recipientIds: dueNotificationRecipients,
+       storeId: (updated as any)?.store_id || identity.store_id || null,
        actorId: identity.id,
        title: `Prazo atualizado: ${(updated as any)?.title || "Tarefa"}`,
        message: parts.join(" · "),
@@ -1574,6 +1581,7 @@ export const updateWorkspaceTask = createServerFn({ method: "POST" })
    if (newlyAdded.length > 0) {
      await notifyProfileRecipients(db, {
        recipientIds: newlyAdded,
+       storeId: (updated as any)?.store_id || identity.store_id || null,
        actorId: identity.id,
        title: "Você foi atribuído a uma tarefa",
        message: updated.title,
@@ -1680,6 +1688,7 @@ export const processOverdueTaskAutomations = createServerFn({ method: "POST" })
              : `${minsLeft} min`;
        await notifyProfileRecipients(db, {
          recipientIds: recipients,
+         storeId: t.store_id || data.store_id || null,
          actorId: null,
          title: `Lembrete de prazo (${t.task_code || "Tarefa"})`,
          message: `"${t.title}" vence em ${humanLeft}.`,
@@ -1707,6 +1716,7 @@ export const processOverdueTaskAutomations = createServerFn({ method: "POST" })
    if (recipients.length > 0) {
      await notifyProfileRecipients(db, {
        recipientIds: recipients,
+       storeId: t.store_id || data.store_id || null,
        actorId: null,
        title: `Alerta de prazo (${t.task_code || "Tarefa"})`,
        message: `"${t.title}" está com ${reasonLabel}.`,
@@ -2344,6 +2354,7 @@ export const addTaskComment = createServerFn({ method: "POST" })
  if (mentionedSet.size > 0) {
    await notifyProfileRecipients(db, {
      recipientIds: Array.from(mentionedSet),
+     storeId: (task as any)?.store_id || identity.store_id || null,
      actorId: identity.id,
      title: `${authorName} mencionou você em uma tarefa`,
      message: `${(task as any).title}: "${data.comment_text.trim().slice(0, 120)}"`,
@@ -2372,6 +2383,7 @@ export const addTaskComment = createServerFn({ method: "POST" })
  if (passiveRecipients.length > 0) {
    await notifyProfileRecipients(db, {
      recipientIds: passiveRecipients,
+     storeId: (task as any)?.store_id || identity.store_id || null,
      actorId: identity.id,
      title: `Novo comentário em ${(task as any).title}`,
      message: `${authorName}: "${data.comment_text.trim().slice(0, 120)}"`,
@@ -2838,6 +2850,7 @@ export const recordTaskApproval = createServerFn({ method: "POST" })
     if (recipients.length > 0) {
       await notifyProfileRecipients(db, {
         recipientIds: recipients,
+        storeId: (current as any)?.store_id || identity.store_id || null,
         actorId: identity.id,
         title: `Governança: ${current.title}`,
         message: `${authorName} ${actionLabel}${data.notes ? ` — ${data.notes}` : ""}`,

@@ -13,6 +13,7 @@ export type NotificationType = "interaction" | "promotion" | "opportunity" | "or
 export interface NotificationItemDTO {
   id: string;
   userId: string;
+  storeId?: string | null;
   type: NotificationType;
   title: string;
   message: string;
@@ -29,6 +30,8 @@ export const listUserNotifications = createServerFn({ method: "GET" })
       .object({
         type: z.enum(["all", "interaction", "promotion", "opportunity", "order", "system", "new_lead"]).optional(),
         limit: z.number().int().min(1).max(100).optional(),
+        scope: z.enum(["workspace", "personal"]).optional(),
+        storeId: z.string().uuid().optional().nullable(),
       })
       .optional(),
   )
@@ -42,6 +45,14 @@ export const listUserNotifications = createServerFn({ method: "GET" })
       return [];
     }
 
+    const isWorkspaceScope = data?.scope === "workspace" || Boolean(data?.storeId);
+    const activeStoreId = data?.storeId || identity?.store_id || null;
+
+    // Fail-closed: em contexto de Workspace, nunca vazar alertas de outra loja ou sem store_id
+    if (isWorkspaceScope && !activeStoreId) {
+      return [];
+    }
+
     try {
       let query = supabase
         .from("notifications")
@@ -49,6 +60,10 @@ export const listUserNotifications = createServerFn({ method: "GET" })
         .eq("user_id", userId)
         .order("created_at", { ascending: false })
         .limit(limit);
+
+      if (isWorkspaceScope && activeStoreId) {
+        query = query.eq("store_id", activeStoreId);
+      }
 
       if (data?.type && data.type !== "all") {
         if (data.type === "interaction") {
@@ -80,6 +95,7 @@ export const listUserNotifications = createServerFn({ method: "GET" })
         return {
           id: r.id,
           userId: r.user_id,
+          storeId: r.store_id || null,
           type: (r.type as NotificationType) || "system",
           title: r.title,
           message: r.message,
@@ -97,19 +113,35 @@ export const listUserNotifications = createServerFn({ method: "GET" })
   });
 
 export const markNotificationAsRead = createServerFn({ method: "POST" })
-  .validator(z.object({ notificationId: z.string() }))
-  .handler(async ({ data: { notificationId } }) => {
+  .validator(
+    z.object({
+      notificationId: z.string(),
+      scope: z.enum(["workspace", "personal"]).optional(),
+      storeId: z.string().uuid().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data: { notificationId, scope, storeId } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity().catch(() => null);
     const userId = identity?.id || identity?.customer_id;
     if (!userId) return { success: false };
 
+    const isWorkspaceScope = scope === "workspace" || Boolean(storeId);
+    const activeStoreId = storeId || identity?.store_id || null;
+    if (isWorkspaceScope && !activeStoreId) return { success: false };
+
     try {
-      const { error } = await supabase
+      let query = supabase
         .from("notifications")
         .update({ is_read: true })
         .eq("id", notificationId)
         .eq("user_id", userId);
+
+      if (isWorkspaceScope && activeStoreId) {
+        query = query.eq("store_id", activeStoreId);
+      }
+
+      const { error } = await query;
 
       if (error) {
         console.warn("[notifications] Falha ao marcar lida:", error.message);
@@ -122,29 +154,48 @@ export const markNotificationAsRead = createServerFn({ method: "POST" })
     }
   });
 
-export const markAllNotificationsAsRead = createServerFn({ method: "POST" }).handler(async () => {
-  const supabase = getServerClient();
-  const identity = await getServerIdentity().catch(() => null);
-  const userId = identity?.id || identity?.customer_id;
-  if (!userId) return { success: false };
+export const markAllNotificationsAsRead = createServerFn({ method: "POST" })
+  .validator(
+    z
+      .object({
+        scope: z.enum(["workspace", "personal"]).optional(),
+        storeId: z.string().uuid().optional().nullable(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity().catch(() => null);
+    const userId = identity?.id || identity?.customer_id;
+    if (!userId) return { success: false };
 
-  try {
-    const { error } = await supabase
-      .from("notifications")
-      .update({ is_read: true })
-      .eq("user_id", userId)
-      .eq("is_read", false);
+    const isWorkspaceScope = data?.scope === "workspace" || Boolean(data?.storeId);
+    const activeStoreId = data?.storeId || identity?.store_id || null;
+    if (isWorkspaceScope && !activeStoreId) return { success: false };
 
-    if (error) {
-      console.warn("[notifications] Falha ao marcar todas lidas:", error.message);
+    try {
+      let query = supabase
+        .from("notifications")
+        .update({ is_read: true })
+        .eq("user_id", userId)
+        .eq("is_read", false);
+
+      if (isWorkspaceScope && activeStoreId) {
+        query = query.eq("store_id", activeStoreId);
+      }
+
+      const { error } = await query;
+
+      if (error) {
+        console.warn("[notifications] Falha ao marcar todas lidas:", error.message);
+        return { success: false };
+      }
+      return { success: true };
+    } catch (e: any) {
+      console.warn("[notifications] Exceção ao marcar todas lidas:", e?.message);
       return { success: false };
     }
-    return { success: true };
-  } catch (e: any) {
-    console.warn("[notifications] Exceção ao marcar todas lidas:", e?.message);
-    return { success: false };
-  }
-});
+  });
 
 // ---------------------------------------------------------------------------
 // 4. MOTOR DE MICRO-COPY DE NOTIFICAÇÕES & EMAILS POR NICHO (V138 REALITY CHECK)
@@ -333,10 +384,12 @@ export const sendNicheContextualNotification = createServerFn({ method: "POST" }
 
     const template = formatNicheNotification(data.nicheId || "retail", data.eventType, data.meta);
 
+    const targetStoreId = data.storeId || identity.store_id || null;
     const { data: record, error } = await supabase
       .from("notifications")
       .insert({
         user_id: data.userId,
+        store_id: targetStoreId,
         type: data.eventType === "lead_received" ? "new_lead" : "order",
         title: template.title,
         message: template.message,

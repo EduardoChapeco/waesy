@@ -645,6 +645,7 @@ export async function processDueCadencesAndFollowUpsAndOutbox(
           .from("notifications")
           .insert({
             user_id: lead.assigned_to,
+            store_id: lead.store_id,
             type: "crm_followup",
             title: "Follow-up comercial vencido",
             message: `Retornar contato com ${lead.full_name || "Lead"} (${lead.phone || "CRM"}).`,

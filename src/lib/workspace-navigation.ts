@@ -145,7 +145,6 @@ const GROUP_CRM_CLIENTS: NavGroup = {
   section: "master",
   items: [
     { path: "/workspace/clientes", label: "Clientes", icon: Users },
-    { path: "/workspace/avaliacoes", label: "Avaliações", icon: Star },
   ],
 };
 
@@ -156,7 +155,6 @@ const GROUP_TURISMO_CRM: NavGroup = {
   section: "niche",
   items: [
     { path: "/workspace/clientes", label: "Carteira de Viajantes", icon: Users },
-    { path: "/workspace/avaliacoes", label: "Avaliações", icon: Star },
   ],
 };
 

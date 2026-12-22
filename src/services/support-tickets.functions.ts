@@ -806,6 +806,7 @@ export const createSupportTicket = createServerFn({ method: "POST" })
      .from("notifications")
      .insert({
        user_id: routedAssigneeId,
+       store_id: ticket.store_id || identity.store_id || null,
        type: "support_ticket_assigned",
        title: `Novo chamado ${ticketCode} atribuído`,
        message: `${data.subject.trim()}${routedReason ? ` — ${routedReason}` : ""}`,
@@ -938,6 +939,7 @@ export const addSupportTicketMessage = createServerFn({ method: "POST" })
          .from("notifications")
          .insert({
            user_id: opTicket.customer_id,
+           store_id: opTicket.store_id || null,
            type: "system",
            title: `Nova resposta no chamado ${opTicket.ticket_code || ""}`.trim(),
            message: data.message.trim().slice(0, 180),
@@ -1390,6 +1392,7 @@ export const linkSupportTicketToTask = createServerFn({ method: "POST" })
      .from("notifications")
      .insert({
        user_id: data.assignee_id,
+       store_id: createdTask.store_id || identity.store_id || null,
        type: "task_assigned_from_ticket",
        title: `Nova tarefa ${createdTask.task_code} do chamado ${ticketLabel}`,
        message: createdTask.title,
@@ -3045,6 +3048,7 @@ export const createSupportTicketFromChatThread = createServerFn({ method: "POST"
         .from("notifications")
         .insert({
           user_id: routedAssigneeId,
+          store_id: created.store_id || identity.store_id || null,
           type: "support_ticket_from_chat",
           title: `Chamado ${ticketCode} aberto pelo Chat`,
           message: `${subjectText.slice(0, 140)} (${thread.guest_name || thread.primary_phone_e164 || "Cliente"})`,

@@ -192,6 +192,7 @@ export async function _updateOrderStatus(
  try {
  await db.from("notifications").insert({
  user_id: order.customer_id,
+ store_id: order.store_id || store_id || null,
  type: "order_cancelled",
  title: "Pedido Cancelado",
  message: `Seu pedido #${order.public_token.substring(0, 8)} foi cancelado e eventuais estornos foram processados.`,
@@ -417,6 +418,7 @@ export async function _updateOrderStatus(
  try {
  await db.from("notifications").insert({
  user_id: order.customer_id,
+ store_id: order.store_id || store_id || null,
  type: `order_${status}`,
  title: titlesMap[status],
  message: msgsMap[status],

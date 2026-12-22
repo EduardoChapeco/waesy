@@ -39,7 +39,9 @@ export function NotificationBell({ className, storeId, userId }: NotificationBel
   const { data: notifications = [], isError } = useQuery({
     queryKey,
     queryFn: async () => {
-      const res = await listNotificationsFn({ data: { limit: 10 } });
+      const res = await listNotificationsFn({
+        data: { limit: 10, scope: "workspace", storeId: storeId || undefined },
+      });
       return res || [];
     },
     staleTime: 30000,
@@ -47,22 +49,27 @@ export function NotificationBell({ className, storeId, userId }: NotificationBel
 
   const markReadMutation = useMutation({
     mutationFn: (notificationId: string) =>
-      markNotificationReadFn({ data: { notificationId } }),
+      markNotificationReadFn({
+        data: { notificationId, scope: "workspace", storeId: storeId || undefined },
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey });
     },
   });
 
   const markAllReadMutation = useMutation({
-    mutationFn: () => markAllNotificationsAsRead(),
+    mutationFn: () =>
+      markAllNotificationsAsRead({
+        data: { scope: "workspace", storeId: storeId || undefined },
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey });
     },
   });
 
-  // Escuta reativa do canal Supabase Realtime com escopo estrito por tenant/usuário
+  // Escuta reativa do canal Supabase Realtime com escopo estrito por tenant
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || !storeId) return;
     let supabase: any = null;
     try {
       supabase = getBrowserClient();
@@ -75,14 +82,10 @@ export function NotificationBell({ className, storeId, userId }: NotificationBel
       event: "INSERT",
       schema: "public",
       table: "notifications",
+      filter: `store_id=eq.${storeId}`,
     };
-    if (storeId) {
-      filterConfig.filter = `store_id=eq.${storeId}`;
-    } else if (userId) {
-      filterConfig.filter = `user_id=eq.${userId}`;
-    }
 
-    const channelName = `workspace_realtime_notifications_${storeId || userId || "global"}`;
+    const channelName = `workspace_realtime_notifications_${storeId}`;
     const channel = supabase
       .channel(channelName)
       .on("postgres_changes", filterConfig, () => {
