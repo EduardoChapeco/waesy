@@ -62,10 +62,13 @@ function McpOAuthAuthorizePage() {
   );
   const [selectedScopes, setSelectedScopes] = useState<string[]>(() => {
     if (!context) return [];
-    const availableSet = new Set(context.availableScopes.map((s) => s.scope));
-    const requested = context.requestedScopes.filter((s) => availableSet.has(s));
+    const availableSet = new Set(context.availableScopes.map((s: { scope: string }) => s.scope));
+    const requested = context.requestedScopes.filter((s: string) => availableSet.has(s));
     if (requested.length > 0) return requested;
-    return context.availableScopes.filter((s) => !s.write).slice(0, 4).map((s) => s.scope);
+    return context.availableScopes
+      .filter((s: { scope: string; write?: boolean }) => !s.write)
+      .slice(0, 4)
+      .map((s: { scope: string }) => s.scope);
   });
   const [isApproving, setIsApproving] = useState(false);
 
@@ -177,7 +180,7 @@ function McpOAuthAuthorizePage() {
               </p>
             ) : (
               <div className="space-y-2">
-                {context.stores.map((st) => {
+                {context.stores.map((st: { id: string; name: string; role: string; planTier: string }) => {
                   const active = selectedStoreId === st.id;
                   return (
                     <button
@@ -213,7 +216,7 @@ function McpOAuthAuthorizePage() {
             Permissões concedidas ({selectedScopes.length})
           </p>
           <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
-            {context.availableScopes.map((item) => {
+            {context.availableScopes.map((item: { scope: string; label: string; write?: boolean }) => {
               const checked = selectedScopes.includes(item.scope);
               return (
                 <button

@@ -358,6 +358,12 @@ export function BrandBriefingPage() {
       : score >= 50
       ? "bg-warning"
       : "bg-destructive";
+  const scoreColor =
+    score >= 80
+      ? "var(--success)"
+      : score >= 50
+      ? "var(--warning)"
+      : "var(--destructive)";
 
   // Dimensões do radar (transplantadas do satélite)
   const dimensions = [

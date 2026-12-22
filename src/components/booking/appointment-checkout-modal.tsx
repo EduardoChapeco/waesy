@@ -112,8 +112,8 @@ export function AppointmentCheckoutModal({
     return Number(appointment.booking_services?.price_cents || 0);
   }, [appointment]);
 
-  const discountCents = Math.max(0, parseReaisToCents(discountReais));
-  const tipCents = Math.max(0, parseReaisToCents(tipReais));
+  const discountCents = Math.max(0, parseReaisToCents(discountReais) ?? 0);
+  const tipCents = Math.max(0, parseReaisToCents(tipReais) ?? 0);
 
   const totals = useMemo(
     () =>

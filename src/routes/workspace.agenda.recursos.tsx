@@ -845,7 +845,7 @@ function AdminResourcesPage() {
                   <ImageUpload
                     value={avatarUrl}
                     onChange={(url) => setAvatarUrl(url || "")}
-                    folder="booking-resources"
+                    bucket="avatars"
                   />
                 </div>
               </div>

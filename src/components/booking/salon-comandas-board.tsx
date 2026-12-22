@@ -197,10 +197,8 @@ export function SalonComandasBoard() {
         <EmptyState
           title="Nenhuma comanda encontrada"
           description="Agendamentos de hoje e atendimentos de balcão aparecem aqui para lançamento de produtos homecare e fechamento."
-          action={{
-            label: "Abrir Nova Comanda",
-            onClick: () => setIsNewModalOpen(true),
-          }}
+          actionLabel="Abrir Nova Comanda"
+          onAction={() => setIsNewModalOpen(true)}
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">

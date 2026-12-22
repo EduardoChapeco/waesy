@@ -66,7 +66,7 @@ function PublicGiftClaimPage() {
 
   const { allocation, store, campaign, eligible_tier } = claim;
   const isFinalized = ["delivered", "picked_up", "cancelled"].includes(allocation.status);
-  const options = eligible_tier?.options?.filter((o) => o.in_stock) || [];
+  const options = eligible_tier?.options?.filter((o: any) => o.in_stock) || [];
   const allowChoice = Boolean(eligible_tier?.requires_customer_choice && options.length > 1);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -160,7 +160,7 @@ function PublicGiftClaimPage() {
               <div className="space-y-3">
                 <Label className="text-sm font-bold text-foreground">Escolha seu brinde</Label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {options.map((opt) => (
+                  {options.map((opt: any) => (
                     <button
                       key={opt.gift_item_id}
                       type="button"

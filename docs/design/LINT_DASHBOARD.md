@@ -1,12 +1,12 @@
 # LINT_DASHBOARD.md — Painel Canônico de Saúde Visual e Catraca
 
-> Gerado automaticamente pelo Design Lint V2 em: `2026-12-22T19:52:29.277Z`
+> Gerado automaticamente pelo Design Lint V2 em: `2026-12-22T20:27:12.603Z`
 
 ## 1. Resumo Executivo
 
 | Métrica | Atual | Baseline Congelada | Status Catraca |
 | :--- | :--- | :--- | :--- |
-| **Total de Arquivos** | 2883 | 2291 | Estável |
+| **Total de Arquivos** | 2884 | 2291 | Estável |
 | **Arquivos com Débito** | 64 | - | Monitorado |
 | **Total de Violações** | **422** | **0** | FAIL (Regressão) |
 | **P0 (Bloqueia Entrega)** | **0** | 0 | PASS |

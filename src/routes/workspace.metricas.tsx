@@ -29,7 +29,7 @@ export const Route = createFileRoute("/workspace/metricas")({
   head: () => ({ meta: [{ title: "Métricas | Workspace Waesy" }] }),
   validateSearch: (search: Record<string, unknown>) => {
     const rawMod = String(search.module || "projetos").toLowerCase();
-    const module = (CONTEXTUAL_METRICS_MODULES as readonly string[]).includes(rawMod)
+    const module: ContextualMetricsModule = (CONTEXTUAL_METRICS_MODULES as readonly string[]).includes(rawMod)
       ? (rawMod as ContextualMetricsModule)
       : "projetos";
     const projectId =
@@ -44,7 +44,8 @@ export const Route = createFileRoute("/workspace/metricas")({
 });
 
 function WorkspaceContextualMetricsPage() {
-  const { module, projectId, days } = Route.useSearch();
+  const { module: rawModule, projectId, days } = Route.useSearch();
+  const module: ContextualMetricsModule = rawModule;
   const navigate = Route.useNavigate();
 
   return (

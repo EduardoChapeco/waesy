@@ -257,7 +257,7 @@ function ClinicalRecordDrawer({
                 <ImageUpload
                   value={beforePhotoUrl}
                   onChange={(url) => setBeforePhotoUrl(url || "")}
-                  folder="clinical-before-after"
+                  bucket="store-assets"
                 />
               </div>
               <div className="space-y-1">
@@ -265,7 +265,7 @@ function ClinicalRecordDrawer({
                 <ImageUpload
                   value={afterPhotoUrl}
                   onChange={(url) => setAfterPhotoUrl(url || "")}
-                  folder="clinical-before-after"
+                  bucket="store-assets"
                 />
               </div>
             </div>
