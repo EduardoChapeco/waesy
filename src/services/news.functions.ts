@@ -1528,7 +1528,7 @@ export const getPublicSponsorReport = createServerFn({ method: "GET" })
         investment_cents: safeSponsorBase.show_investment_on_report
           ? safeSponsorBase.investment_cents
           : null,
-      } as SponsorDTO;
+      } as unknown as SponsorDTO;
 
       return {
         sponsor: safeSponsor,
