@@ -939,7 +939,9 @@ export function BrandedAppShell({
             showStoreName: resolvedChromeVariant !== "discovery_greeting",
             showLocation: Boolean(store.city),
             showCover: Boolean(coverUrl) && (resolvedChromeVariant === "cover_profile" || resolvedChromeVariant === "immersive_bleed"),
-            showGreeting: resolvedChromeVariant === "discovery_greeting",
+            showGreeting:
+              Boolean((appConfig.settings?.chromeOverrides?.greetingText as string | undefined)?.trim()) ||
+              resolvedChromeVariant === "discovery_greeting",
             greetingTemplate:
               (appConfig.settings?.chromeOverrides?.greetingText as string | undefined)?.trim() ||
               (portalClient?.userName ? "Olá, {nome}!" : "Olá!"),
@@ -977,6 +979,10 @@ export function BrandedAppShell({
                     ? "Agendar"
                     : "Explorar"
                 : undefined),
+            primaryCtaAction:
+              appConfig.template_id === "tourism_cvc"
+                ? { type: "open_sheet", sheetId: "quote" }
+                : { type: "open_sheet", sheetId: "search" },
             overlayOpacity: resolvedChromeVariant === "cover_profile" ? 28 : 48,
           }}
           storeName={appConfig.app_name || store.name}
@@ -992,7 +998,19 @@ export function BrandedAppShell({
           onOpenCart={() => setIsCartOpen(true)}
           onOpenSearch={() => {
             const catTab = activeTabs.find((t) => t.kind === "catalog");
-            if (catTab) handleTabClick(catTab);
+            if (catTab) {
+              handleTabClick(catTab);
+            } else if (appConfig.template_id === "tourism_cvc") {
+              setQuoteDestination("");
+              setQuotePrefill(null);
+              setQuoteModalOpen(true);
+            } else if (typeof document !== "undefined") {
+              const firstSearch = document.querySelector<HTMLInputElement>(
+                'input[type="search"], input[placeholder*="Buscar"], input[placeholder*="destino"]',
+              );
+              firstSearch?.focus();
+              firstSearch?.scrollIntoView({ behavior: "smooth", block: "center" });
+            }
           }}
           onAction={() => {
             if (appConfig.template_id === "tourism_cvc") {

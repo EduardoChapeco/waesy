@@ -173,6 +173,17 @@ export function BrandedAppChromeInspector({
                     />
                   </div>
                   <div className="space-y-1">
+                    <Label className="text-xs font-semibold">Subtítulo / Bio Curta</Label>
+                    <Input
+                      value={chromeOverrides?.taglineText || ""}
+                      onChange={(e) =>
+                        onChromeOverridesChange({ taglineText: e.target.value || null })
+                      }
+                      placeholder="Ex: Pacotes, roteiros e atendimento consultivo"
+                      className="h-11 min-h-11 rounded-xl text-xs bg-background"
+                    />
+                  </div>
+                  <div className="space-y-1">
                     <Label className="text-xs font-semibold">Texto do Botão Principal (CTA)</Label>
                     <Input
                       value={chromeOverrides?.primaryCtaLabel || ""}
