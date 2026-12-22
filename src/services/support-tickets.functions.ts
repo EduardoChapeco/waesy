@@ -233,6 +233,7 @@ export const CreateSupportTicketSchema = z.object({
  booking_id: z.string().uuid().optional().nullable(),
  tour_id: z.string().uuid().optional().nullable(),
  sla_minutes: z.number().int().min(15).optional(),
+ source_inquiry_id: z.string().uuid().optional().nullable(),
 });
 
 export const AddTicketMessageSchema = z.object({
@@ -758,10 +759,14 @@ export async function insertCanonicalSupportTicket(
       preferredAssigneeId: input.assigned_to_profile_id || null,
     });
     routedDeptSlug = routing.departmentSlug || routedDeptSlug;
-    routedAssigneeId = routing.assignedToProfileId || routedAssigneeId || input.created_by_profile_id || null;
+    routedAssigneeId =
+      routing.assignedToProfileId ||
+      routedAssigneeId ||
+      (input.is_staff_author ? input.created_by_profile_id || null : null);
     routedReason = routing.decision.reason;
   } catch {
-    routedAssigneeId = routedAssigneeId || input.created_by_profile_id || null;
+    routedAssigneeId =
+      routedAssigneeId || (input.is_staff_author ? input.created_by_profile_id || null : null);
   }
 
   const baseInsert: Record<string, any> = {
@@ -846,7 +851,7 @@ export async function insertCanonicalSupportTicket(
       .then(() => null, () => null);
   }
 
-  if (input.customer_id) {
+  if (isUuid(input.customer_id)) {
     await db
       .from("customers_crm")
       .update({ last_commercial_touch_at: nowIso })
@@ -855,14 +860,17 @@ export async function insertCanonicalSupportTicket(
       .then(() => null, () => null);
   }
 
-  const trimmedMessage = input.initial_message.trim();
+  const trimmedMessage = String(input.initial_message ?? "").trim();
   if (trimmedMessage) {
     const initialMsg = await db
       .from("operator_support_messages")
       .insert({
         ticket_id: ticket.id,
         sender_profile_id: input.created_by_profile_id || null,
-        author_name: input.author_name || input.customer_name || "Atendimento",
+        author_name:
+          input.author_name ||
+          input.customer_name ||
+          (input.is_staff_author ? "Atendimento" : "Cliente"),
         is_staff_reply: Boolean(input.is_staff_author),
         is_internal: false,
         message: trimmedMessage,
@@ -907,7 +915,7 @@ export const createSupportTicket = createServerFn({ method: "POST" })
    ]),
  );
 
- return insertCanonicalSupportTicket(db, {
+ const created = await insertCanonicalSupportTicket(db, {
    store_id: data.store_id,
    created_by_profile_id: identity.id,
    author_name: identity.name || identity.fullName || "Atendimento",
@@ -931,6 +939,37 @@ export const createSupportTicket = createServerFn({ method: "POST" })
    attachment_urls: attachmentUrls,
    attachments: data.attachments || [],
  });
+
+ if (data.source_inquiry_id) {
+   const { data: inqRow } = await db
+     .from("audit_logs")
+     .select("id, payload_snapshot")
+     .eq("id", data.source_inquiry_id)
+     .eq("store_id", data.store_id)
+     .eq("action", "contact_form_submission")
+     .maybeSingle();
+   if (inqRow?.id) {
+     const prevSnap =
+       inqRow.payload_snapshot && typeof inqRow.payload_snapshot === "object"
+         ? (inqRow.payload_snapshot as Record<string, any>)
+         : {};
+     await db
+       .from("audit_logs")
+       .update({
+         payload_snapshot: {
+           ...prevSnap,
+           ticket_id: created.id,
+           ticket_code: created.ticket_code,
+           status: "converted",
+         },
+       })
+       .eq("id", inqRow.id)
+       .eq("store_id", data.store_id)
+       .then(() => null, () => null);
+   }
+ }
+
+ return created;
  });
 
 export const addSupportTicketMessage = createServerFn({ method: "POST" })
@@ -2708,12 +2747,15 @@ export const getSupportCustomerDossier = createServerFn({ method: "GET" })
               .order("created_at", { ascending: false })
               .limit(8)
           : Promise.resolve({ data: [] }),
-        db
-          .from("travel_proposals")
-          .select("id, title, destination_city, status, created_at")
-          .eq("store_id", data.store_id)
-          .order("created_at", { ascending: false })
-          .limit(6),
+        customerId
+          ? db
+              .from("travel_proposals")
+              .select("id, title, destination_city, status, created_at")
+              .eq("store_id", data.store_id)
+              .eq("customer_id", customerId)
+              .order("created_at", { ascending: false })
+              .limit(6)
+          : Promise.resolve({ data: [] }),
         db
           .from("workspace_tasks")
           .select("id, task_code, title, status, priority, context_id, custom_fields")
@@ -3005,6 +3047,7 @@ export const getStoreSupportKnowledgeSettings = createServerFn({ method: "GET" }
       .maybeSingle();
 
     if (error) throw new Error(error.message || "Falha ao carregar base de conhecimento.");
+    if (!storeRow) throw new Error("Loja não encontrada.");
     return {
       knowledgeBase: String((storeRow as any)?.ai_knowledge_base || ""),
       faqs: normalizeStoreSupportFaqs((storeRow as any)?.settings?.support_faqs),
@@ -3028,13 +3071,18 @@ export const saveStoreSupportKnowledgeSettings = createServerFn({ method: "POST"
     }),
   )
   .handler(async ({ data }) => {
-    await requireSupportStoreAccess(data.store_id);
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "support"], data.store_id);
     const db = getServerClient();
-    const { data: current } = await db
+    const { data: current, error: readErr } = await db
       .from("stores")
       .select("settings")
       .eq("id", data.store_id)
       .maybeSingle();
+
+    if (readErr || !current) {
+      throw new Error(readErr?.message || "Não foi possível ler as configurações atuais da loja.");
+    }
 
     const mergedSettings = {
       ...((current as any)?.settings && typeof (current as any).settings === "object"

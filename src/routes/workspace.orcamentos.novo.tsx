@@ -1437,7 +1437,7 @@ function NovoOrcamentoTravelosPage({
  type="button"
  onClick={() => setItineraryEditorView("table")}
  className={cn(
- "px-3 h-9 rounded-lg text-xs font-semibold cursor-pointer",
+ "px-3 h-9 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
  itineraryEditorView === "table" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground",
  )}
  >
@@ -1447,7 +1447,7 @@ function NovoOrcamentoTravelosPage({
  type="button"
  onClick={() => setItineraryEditorView("cards")}
  className={cn(
- "px-3 h-9 rounded-lg text-xs font-semibold cursor-pointer",
+ "px-3 h-9 rounded-lg text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
  itineraryEditorView === "cards" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground",
  )}
  >

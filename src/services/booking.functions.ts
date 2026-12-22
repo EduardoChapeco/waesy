@@ -6,6 +6,15 @@ import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import { getWorkingIntervalsForDate } from "@/services/store.functions";
 import { sendWhatsAppNotification } from "./integrations.functions";
 import { assertStoreEntitlement } from "@/lib/architecture/module-plan-governance";
+import {
+  calculateAppointmentCheckoutTotals,
+  isMissingSchemaObjectError,
+  isSlotBlockedByResourceBlock,
+  resolveAppointmentCommissionBeneficiary,
+  sanitizeClinicalAttachmentUrl,
+  splitIntervalByBreak,
+  type BookingTimeInterval,
+} from "@/lib/booking/belasis-booking-rules";
 
 // --- SCHEMAS ---
 
@@ -41,6 +50,7 @@ export const createManualAppointmentSchema = z.object({
   service_id: z.string().uuid(),
   resource_id: z.string().uuid().optional(),
   location_id: z.string().uuid().optional().nullable(),
+  customer_id: z.string().uuid().optional().nullable(),
   guest_name: z.string().min(2, "Nome é obrigatório"),
   guest_phone: z.string().min(8, "Telefone é obrigatório"),
   scheduled_at: z.string().datetime(),
@@ -53,6 +63,8 @@ export const createManualAppointmentSchema = z.object({
   service_checklist: z.array(z.record(z.string(), z.unknown())).optional(),
   return_reminder_at: z.string().datetime().optional().nullable(),
   supplies_deducted: z.boolean().optional(),
+  allow_overbooking: z.boolean().optional(),
+  is_walk_in: z.boolean().optional(),
 });
 
 export const reconcilePastAppointmentsSchema = z.object({
@@ -255,12 +267,18 @@ export const listBookingServices = createServerFn({ method: "GET" })
  }
 
  if (params?.gender_target && params.gender_target !== "todos") {
- query = query.or(`gender_target.eq.${params.gender_target},gender_target.eq.unissex,gender_target.eq.todos`);
+ const safeGender = String(params.gender_target).replace(/[^a-z0-9_-]/gi, "").toLowerCase();
+ if (safeGender) {
+ query = query.or(`gender_target.eq.${safeGender},gender_target.eq.unissex,gender_target.eq.todos`);
+ }
  }
 
  if (params?.search && params.search.trim()) {
- const q = `%${params.search.trim()}%`;
+ const sanitized = params.search.trim().replace(/[,()."'\\*%]/g, "");
+ if (sanitized) {
+ const q = `%${sanitized}%`;
  query = query.or(`title.ilike.${q},description.ilike.${q}`);
+ }
  }
 
  const { data, error } = await query;
@@ -405,15 +423,31 @@ export const getAvailableSlots = createServerFn({ method: "GET" })
 
       // Se houver resource_id específico, carregar dados e disponibilidades do recurso
       let resourceCapacity = 1;
-      let effectiveIntervals = storeIntervals;
+      let effectiveIntervals: BookingTimeInterval[] = storeIntervals;
 
       if (resource_id) {
-        const { data: resData, error: resErr } = await db
+        let resData: any = null;
+        let resErr: any = null;
+        const richRes = await db
           .from("booking_resources")
-          .select("id, capacity, status, booking_resource_availabilities(day_of_week, start_time, end_time)")
+          .select("id, capacity, status, booking_resource_availabilities(day_of_week, start_time, end_time, break_start, break_end)")
           .eq("id", resource_id)
           .eq("store_id", storeId)
           .maybeSingle();
+
+        if (richRes.error && isMissingSchemaObjectError(richRes.error)) {
+          const fallbackRes = await db
+            .from("booking_resources")
+            .select("id, capacity, status, booking_resource_availabilities(day_of_week, start_time, end_time)")
+            .eq("id", resource_id)
+            .eq("store_id", storeId)
+            .maybeSingle();
+          resData = fallbackRes.data;
+          resErr = fallbackRes.error;
+        } else {
+          resData = richRes.data;
+          resErr = richRes.error;
+        }
 
         if (!resErr && resData) {
           if (resData.status === "inactive") {
@@ -433,46 +467,70 @@ export const getAvailableSlots = createServerFn({ method: "GET" })
             effectiveIntervals = avails.map((a: any) => ({
               from: a.start_time.slice(0, 5),
               to: a.end_time.slice(0, 5),
+              break_start: a.break_start ? String(a.break_start).slice(0, 5) : null,
+              break_end: a.break_end ? String(a.break_end).slice(0, 5) : null,
             }));
           }
         }
       }
 
+      // 3b. Carregar bloqueios pontuais (almoço avulso, folga, férias) para o dia
+      let activeBlocks: Array<{ starts_at: string; ends_at: string; resource_id?: string | null }> = [];
+      try {
+        const blocksRes = await db
+          .from("booking_resource_blocks")
+          .select("starts_at, ends_at, resource_id")
+          .eq("store_id", storeId)
+          .lte("starts_at", endOfDay.toISOString())
+          .gte("ends_at", startOfDay.toISOString());
+        if (!blocksRes.error && Array.isArray(blocksRes.data)) {
+          activeBlocks = blocksRes.data as any[];
+        }
+      } catch {
+        // Fallback silencioso se migration ainda não foi aplicada
+      }
+
       const duration = service.duration_minutes || 60;
       const slots: string[] = [];
 
-      // 4. Para cada intervalo configurado, calcular slots válidos
+      // 4. Para cada intervalo configurado (descontando pausa/almoço), calcular slots válidos
       for (const interval of effectiveIntervals) {
-        const [fromH, fromM] = interval.from.split(":").map(Number);
-        const [toH, toM] = interval.to.split(":").map(Number);
-        const intervalEndMinutes = toH * 60 + toM;
+        const subWindows = splitIntervalByBreak(interval);
+        for (const win of subWindows) {
+          let currentMinutes = win.fromMinutes;
+          const intervalEndMinutes = win.toMinutes;
 
-        let currentMinutes = fromH * 60 + fromM;
-
-        while (currentMinutes + duration <= intervalEndMinutes) {
-          const h = Math.floor(currentMinutes / 60);
-          const m = currentMinutes % 60;
-          const slotTime = new Date(
-            `${date}T${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:00.000Z`,
-          );
-
-          // Contar agendamentos sobrepostos
-          const overlapping = (existing || []).filter((appt: any) => {
-            if (resource_id && appt.resource_id && appt.resource_id !== resource_id) {
-              return false;
-            }
-            const apptStart = new Date(appt.scheduled_at);
-            const apptDuration = appt.booking_services?.duration_minutes || 60;
-            const apptEnd = new Date(apptStart.getTime() + apptDuration * 60000);
+          while (currentMinutes + duration <= intervalEndMinutes) {
+            const h = Math.floor(currentMinutes / 60);
+            const m = currentMinutes % 60;
+            const slotTime = new Date(
+              `${date}T${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}:00.000Z`,
+            );
             const proposedEnd = new Date(slotTime.getTime() + duration * 60000);
-            return slotTime < apptEnd && proposedEnd > apptStart;
-          });
 
-          if (overlapping.length < resourceCapacity) {
-            slots.push(slotTime.toISOString());
+            // Ignorar slot se houver bloqueio explícito do profissional ou da loja
+            if (isSlotBlockedByResourceBlock(slotTime, proposedEnd, activeBlocks, resource_id)) {
+              currentMinutes += duration;
+              continue;
+            }
+
+            // Contar agendamentos sobrepostos
+            const overlapping = (existing || []).filter((appt: any) => {
+              if (resource_id && appt.resource_id && appt.resource_id !== resource_id) {
+                return false;
+              }
+              const apptStart = new Date(appt.scheduled_at);
+              const apptDuration = appt.booking_services?.duration_minutes || 60;
+              const apptEnd = new Date(apptStart.getTime() + apptDuration * 60000);
+              return slotTime < apptEnd && proposedEnd > apptStart;
+            });
+
+            if (overlapping.length < resourceCapacity) {
+              slots.push(slotTime.toISOString());
+            }
+
+            currentMinutes += duration;
           }
-
-          currentMinutes += duration;
         }
       }
 
@@ -572,18 +630,35 @@ export const createAppointment = createServerFn({ method: "POST" })
  apptStatus = "confirmed";
  } else {
  // Fallback atômico relacional com trava estrita de predicado
+ const { data: currentPass } = await db
+ .from("customer_service_passes")
+ .select("id, remaining_credits, status")
+ .eq("id", input.pass_id)
+ .eq("customer_id", customer_id)
+ .eq("store_id", storeId)
+ .eq("status", "active")
+ .gte("remaining_credits", 1)
+ .maybeSingle();
+
+ if (!currentPass) {
+ throw new Error(
+ (passRes as any)?.message ||
+ "Créditos insuficientes no passe de serviço ou passe inválido para este agendamento."
+ );
+ }
+
  const { data: atomicPass, error: updateErr } = await db
  .from("customer_service_passes")
  .update({
- remaining_credits: (passRow?.remaining_credits ? passRow.remaining_credits - 1 : 0),
- status: "active",
+ remaining_credits: Math.max(0, Number(currentPass.remaining_credits) - 1),
+ status: Number(currentPass.remaining_credits) - 1 <= 0 ? "exhausted" : "active",
  updated_at: new Date().toISOString(),
  })
  .eq("id", input.pass_id)
  .eq("customer_id", customer_id)
  .eq("store_id", storeId)
  .eq("status", "active")
- .gte("remaining_credits", 1)
+ .eq("remaining_credits", currentPass.remaining_credits)
  .select("id, remaining_credits, status")
  .single();
 
@@ -703,6 +778,22 @@ export const listPublicStoreResources = createServerFn({ method: "GET" })
   .handler(async ({ data: { store_id } }) => {
     try {
       const db = getServerClient();
+      const richRes = await db
+        .from("booking_resources")
+        .select("id, name, resource_type, capacity, status, avatar_url, specialty, bio, online_booking_enabled")
+        .eq("store_id", store_id)
+        .eq("status", "active")
+        .order("name", { ascending: true });
+
+      if (!richRes.error) {
+        return (richRes.data || []).filter((r: any) => r.online_booking_enabled !== false);
+      }
+
+      if (!isMissingSchemaObjectError(richRes.error)) {
+        console.error("[booking.functions] listPublicStoreResources error:", richRes.error);
+        return [];
+      }
+
       const { data, error } = await db
         .from("booking_resources")
         .select("id, name, resource_type, capacity, status")
@@ -730,6 +821,32 @@ export const listResources = createServerFn({ method: "GET" }).handler(async () 
     if (!storeId) throw new Error("Loja não encontrada no contexto.");
 
     const db = getServerClient();
+    const richRes = await db
+      .from("booking_resources")
+      .select(
+        `
+        id, name, resource_type, capacity, status,
+        employee_id, avatar_url, specialty, phone, email, color_hex,
+        default_commission_rate, online_booking_enabled, bio,
+        booking_resource_availabilities (
+          id, day_of_week, start_time, end_time, break_start, break_end
+        ),
+        booking_service_resources (
+          service_id
+        )
+        `,
+      )
+      .eq("store_id", storeId)
+      .order("name", { ascending: true });
+
+    if (!richRes.error) {
+      return { status: "success" as const, data: richRes.data || [] };
+    }
+
+    if (!isMissingSchemaObjectError(richRes.error)) {
+      throw richRes.error;
+    }
+
     const { data, error } = await db
       .from("booking_resources")
       .select(
@@ -764,11 +881,22 @@ export const saveResource = createServerFn({ method: "POST" })
       resource_type: z.enum(["person", "room", "equipment"]),
       capacity: z.number().int().min(1).max(99).default(1),
       status: z.enum(["active", "inactive"]).default("active"),
+      employee_id: z.string().uuid().nullable().optional(),
+      avatar_url: z.string().trim().max(2048).nullable().optional(),
+      specialty: z.string().trim().max(120).nullable().optional(),
+      phone: z.string().trim().max(40).nullable().optional(),
+      email: z.string().trim().max(160).nullable().optional(),
+      color_hex: z.string().trim().max(24).nullable().optional(),
+      default_commission_rate: z.number().min(0).max(100).nullable().optional(),
+      online_booking_enabled: z.boolean().optional(),
+      bio: z.string().trim().max(600).nullable().optional(),
       availabilities: z.array(
         z.object({
           day_of_week: z.number().int().min(0).max(6),
           start_time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/),
           end_time: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/),
+          break_start: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).nullable().optional(),
+          break_end: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).nullable().optional(),
         }),
       ),
       service_ids: z.array(z.string().uuid()).optional(),
@@ -785,42 +913,70 @@ export const saveResource = createServerFn({ method: "POST" })
         if (slot.start_time.slice(0, 5) >= slot.end_time.slice(0, 5)) {
           throw new Error("Horário de início deve ser anterior ao horário de término.");
         }
+        if (slot.break_start && slot.break_end && slot.break_start.slice(0, 5) >= slot.break_end.slice(0, 5)) {
+          throw new Error("Horário de início do intervalo deve ser anterior ao término.");
+        }
       }
 
       const db = getServerClient();
       let resourceId = input.id;
 
+      const baseFields = {
+        name: input.name,
+        resource_type: input.resource_type,
+        capacity: input.capacity,
+        status: input.status,
+      };
+      const richFields: Record<string, unknown> = {
+        ...baseFields,
+        employee_id: input.employee_id ?? null,
+        avatar_url: input.avatar_url || null,
+        specialty: input.specialty || null,
+        phone: input.phone || null,
+        email: input.email || null,
+        color_hex: input.color_hex || null,
+        default_commission_rate: input.default_commission_rate ?? null,
+        online_booking_enabled: input.online_booking_enabled ?? true,
+        bio: input.bio || null,
+      };
+
       if (!resourceId) {
-        const { data, error } = await db
+        let ins = await db
           .from("booking_resources")
-          .insert({
-            store_id: storeId,
-            name: input.name,
-            resource_type: input.resource_type,
-            capacity: input.capacity,
-            status: input.status,
-          })
+          .insert({ store_id: storeId, ...richFields })
           .select("id")
           .single();
 
-        if (error || !data) throw error || new Error("Falha ao criar recurso");
-        resourceId = data.id;
+        if (ins.error && isMissingSchemaObjectError(ins.error)) {
+          ins = await db
+            .from("booking_resources")
+            .insert({ store_id: storeId, ...baseFields })
+            .select("id")
+            .single();
+        }
+        if (ins.error || !ins.data) throw ins.error || new Error("Falha ao criar recurso");
+        resourceId = ins.data.id;
       } else {
-        const { data: updated, error } = await db
+        let upd = await db
           .from("booking_resources")
-          .update({
-            name: input.name,
-            resource_type: input.resource_type,
-            capacity: input.capacity,
-            status: input.status,
-          })
+          .update(richFields)
           .eq("id", resourceId)
           .eq("store_id", storeId)
           .select("id")
           .maybeSingle();
 
-        if (error) throw error;
-        if (!updated) throw new Error("Recurso não encontrado para esta loja.");
+        if (upd.error && isMissingSchemaObjectError(upd.error)) {
+          upd = await db
+            .from("booking_resources")
+            .update(baseFields)
+            .eq("id", resourceId)
+            .eq("store_id", storeId)
+            .select("id")
+            .maybeSingle();
+        }
+
+        if (upd.error) throw upd.error;
+        if (!upd.data) throw new Error("Recurso não encontrado para esta loja.");
       }
 
       const { error: delAvailErr } = await db
@@ -830,15 +986,26 @@ export const saveResource = createServerFn({ method: "POST" })
       if (delAvailErr) throw delAvailErr;
 
       if (input.availabilities.length > 0) {
-        const { error: vErr } = await db.from("booking_resource_availabilities").insert(
-          input.availabilities.map((a) => ({
-            resource_id: resourceId,
-            day_of_week: a.day_of_week,
-            start_time: a.start_time.slice(0, 5),
-            end_time: a.end_time.slice(0, 5),
-          })),
-        );
-        if (vErr) throw vErr;
+        const richAvailRows = input.availabilities.map((a) => ({
+          resource_id: resourceId,
+          day_of_week: a.day_of_week,
+          start_time: a.start_time.slice(0, 5),
+          end_time: a.end_time.slice(0, 5),
+          break_start: a.break_start ? a.break_start.slice(0, 5) : null,
+          break_end: a.break_end ? a.break_end.slice(0, 5) : null,
+        }));
+        let vRes = await db.from("booking_resource_availabilities").insert(richAvailRows);
+        if (vRes.error && isMissingSchemaObjectError(vRes.error)) {
+          vRes = await db.from("booking_resource_availabilities").insert(
+            input.availabilities.map((a) => ({
+              resource_id: resourceId,
+              day_of_week: a.day_of_week,
+              start_time: a.start_time.slice(0, 5),
+              end_time: a.end_time.slice(0, 5),
+            })),
+          );
+        }
+        if (vRes.error) throw vRes.error;
       }
 
       if (Array.isArray(input.service_ids)) {
@@ -946,10 +1113,31 @@ export const listAppointments = createServerFn({ method: "GET" })
 
       const db = getServerClient();
 
-      let query = db
-        .from("booking_appointments")
-        .select(
-          `
+      const buildApptQuery = (selectExpr: string) => {
+        let q = db
+          .from("booking_appointments")
+          .select(selectExpr)
+          .eq("store_id", storeId)
+          .order("scheduled_at", { ascending: true });
+        if (input?.date_from) q = q.gte("scheduled_at", input.date_from);
+        if (input?.date_to) q = q.lte("scheduled_at", input.date_to);
+        if (input?.resource_id) q = q.eq("resource_id", input.resource_id);
+        if (input?.location_id) q = q.eq("location_id", input.location_id);
+        return q;
+      };
+
+      const richSelect = `
+          id, store_id, service_id, resource_id, location_id, customer_id,
+          guest_name, guest_phone, scheduled_at, duration_minutes, status, notes,
+          pass_id, session_number, price_cents, service_title, cancellation_policy,
+          modality, payment_status, payment_method, reschedule_count, formula_notes,
+          return_reminder_at, supplies_deducted, discount_cents, tip_cents,
+          final_total_cents, is_overbooking_fit, extra_items, created_at,
+          booking_services(id, title, price_cents, duration_minutes, modality, guidelines, cancellation_policy, category),
+          booking_resources(id, name, resource_type, employee_id, avatar_url, specialty),
+          stores(id, name, slug, phone, logo_url)
+          `;
+      const baseSelect = `
           id, store_id, service_id, resource_id, location_id, customer_id,
           guest_name, guest_phone, scheduled_at, duration_minutes, status, notes,
           pass_id, session_number, price_cents, service_title, cancellation_policy,
@@ -958,27 +1146,14 @@ export const listAppointments = createServerFn({ method: "GET" })
           booking_services(id, title, price_cents, duration_minutes, modality, guidelines, cancellation_policy, category),
           booking_resources(id, name, resource_type),
           stores(id, name, slug, phone, logo_url)
-          `,
-        )
-        .eq("store_id", storeId)
-        .order("scheduled_at", { ascending: true });
+          `;
 
-      if (input?.date_from) {
-        query = query.gte("scheduled_at", input.date_from);
+      let res = await buildApptQuery(richSelect);
+      if (res.error && isMissingSchemaObjectError(res.error)) {
+        res = await buildApptQuery(baseSelect);
       }
-      if (input?.date_to) {
-        query = query.lte("scheduled_at", input.date_to);
-      }
-      if (input?.resource_id) {
-        query = query.eq("resource_id", input.resource_id);
-      }
-      if (input?.location_id) {
-        query = query.eq("location_id", input.location_id);
-      }
-
-      const { data, error } = await query;
-      if (error) throw error;
-      return { status: "success" as const, data: data || [] };
+      if (res.error) throw res.error;
+      return { status: "success" as const, data: res.data || [] };
     } catch (e: unknown) {
       console.error("[booking] listAppointments error:", e);
       throw new Error("Erro ao listar agendamentos.");
@@ -1130,8 +1305,11 @@ export const listWorkspaceBookingServices = createServerFn({ method: "GET" })
     }
 
     if (params?.search && params.search.trim()) {
-      const q = `%${params.search.trim()}%`;
-      query = query.or(`title.ilike.${q},description.ilike.${q},category.ilike.${q}`);
+      const sanitized = params.search.trim().replace(/[,()."'\\*%]/g, "");
+      if (sanitized) {
+        const q = `%${sanitized}%`;
+        query = query.or(`title.ilike.${q},description.ilike.${q},category.ilike.${q}`);
+      }
     }
 
     const { data: services, error } = await query;
@@ -1792,121 +1970,318 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
         "in_service",
       ]),
       completed_by: z.string().uuid().optional(),
+      professional_employee_id: z.string().uuid().optional().nullable(),
       no_show_marked_by: z.string().uuid().optional(),
       cancelled_by: z.string().uuid().optional(),
       cancellation_reason: z.string().optional(),
+      payment_method: z.enum(["pix", "credit_card", "debit_card", "cash", "package_credit", "at_location", "other"]).optional(),
+      discount_cents: z.number().int().min(0).optional(),
+      tip_cents: z.number().int().min(0).optional(),
+      extra_items: z
+        .array(
+          z.object({
+            id: z.string(),
+            item_type: z.enum(["service", "product"]),
+            reference_id: z.string().uuid().optional().nullable(),
+            title: z.string().min(1),
+            quantity: z.number().int().min(1).default(1),
+            unit_price_cents: z.number().int().min(0),
+            professional_resource_id: z.string().uuid().optional().nullable(),
+          }),
+        )
+        .optional(),
     }),
   )
-  .handler(async ({ data: { id, status, completed_by, no_show_marked_by, cancelled_by, cancellation_reason } }) => {
-    try {
-      const identity = await getServerIdentity();
-      assertStoreAccess(identity, ["owner", "admin", "manager", "professional"]);
-      const storeId = await resolveTenantStoreId();
+  .handler(
+    async ({
+      data: {
+        id,
+        status,
+        completed_by,
+        professional_employee_id,
+        no_show_marked_by,
+        cancelled_by,
+        cancellation_reason,
+        payment_method,
+        discount_cents,
+        tip_cents,
+        extra_items,
+      },
+    }) => {
+      try {
+        const identity = await getServerIdentity();
+        assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+        const storeId = await resolveTenantStoreId();
+        if (!storeId) throw new Error("Loja não selecionada.");
 
-      const db = getServerClient();
+        const db = getServerClient();
 
-      const { data: storeRow } = await db
-        .from("stores")
-        .select("id, slug, plan_tier, subscription_tier, subscription_status, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, is_platform_root, quota_overrides, settings")
-        .eq("id", storeId)
-        .maybeSingle();
-      if (storeRow) {
-        assertStoreEntitlement(storeRow, { capability: "agenda_services" });
-      }
+        const { data: storeRow } = await db
+          .from("stores")
+          .select("id, slug, plan_tier, subscription_tier, subscription_status, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, is_platform_root, quota_overrides, settings")
+          .eq("id", storeId)
+          .maybeSingle();
+        if (storeRow) {
+          assertStoreEntitlement(storeRow, { capability: "agenda_services" });
+        }
 
-      const { data: appt } = await db
-        .from("booking_appointments")
-        .select("id, pass_id, status, guest_name, service_id, booking_services(title, price_cents)")
-        .eq("id", id)
-        .eq("store_id", storeId)
-        .maybeSingle();
+        const { data: appt } = await db
+          .from("booking_appointments")
+          .select("id, pass_id, status, guest_name, service_id, resource_id, price_cents, booking_services(title, price_cents)")
+          .eq("id", id)
+          .eq("store_id", storeId)
+          .maybeSingle();
 
-      // Se for cancelado, estorno automático do passe de sessões se houver pass_id
-      if (status === "cancelled") {
-        if (appt && appt.status !== "cancelled" && appt.pass_id) {
-          const { data: passRow } = await db
-            .from("customer_service_passes")
-            .select("id, remaining_credits, total_credits")
-            .eq("id", appt.pass_id)
-            .maybeSingle();
+        if (!appt) {
+          throw new Error("Agendamento não encontrado para esta loja.");
+        }
 
-          if (passRow) {
-            const restoredBalance = Math.min(passRow.total_credits, passRow.remaining_credits + 1);
-            await db
+        // Se for cancelado, estorno automático do passe de sessões se houver pass_id
+        if (status === "cancelled") {
+          if (appt.status !== "cancelled" && appt.pass_id) {
+            const { data: passRow } = await db
               .from("customer_service_passes")
-              .update({
-                remaining_credits: restoredBalance,
-                status: "active",
-                updated_at: new Date().toISOString(),
-              })
-              .eq("id", appt.pass_id);
+              .select("id, remaining_credits, total_credits")
+              .eq("id", appt.pass_id)
+              .eq("store_id", storeId)
+              .maybeSingle();
 
-            await db.from("service_pass_ledger").insert({
-              pass_id: appt.pass_id,
-              appointment_id: appt.id,
-              movement_type: "session_cancelled_refund",
-              credits_delta: 1,
-              balance_after: restoredBalance,
-              reason: cancellation_reason || "Reembolso automático de crédito por cancelamento do agendamento pela recepção",
-            });
+            if (passRow) {
+              const restoredBalance = Math.min(passRow.total_credits, passRow.remaining_credits + 1);
+              await db
+                .from("customer_service_passes")
+                .update({
+                  remaining_credits: restoredBalance,
+                  status: "active",
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", appt.pass_id)
+                .eq("store_id", storeId);
+
+              await db.from("service_pass_ledger").insert({
+                pass_id: appt.pass_id,
+                appointment_id: appt.id,
+                movement_type: "session_cancelled_refund",
+                credits_delta: 1,
+                balance_after: restoredBalance,
+                reason: cancellation_reason || "Reembolso automático de crédito por cancelamento do agendamento pela recepção",
+              });
+            }
           }
         }
-      }
 
-      const nowIso = new Date().toISOString();
-      const updatePayload: Record<string, any> = {
-        status,
-        updated_at: nowIso,
-      };
+        const nowIso = new Date().toISOString();
+        const updatePayload: Record<string, any> = {
+          status,
+          updated_at: nowIso,
+        };
 
-      if (status === "completed") {
-        updatePayload.completed_at = nowIso;
-        updatePayload.completed_by = completed_by || identity?.id || null;
+        let checkoutTotals = null as ReturnType<typeof calculateAppointmentCheckoutTotals> | null;
 
-        // Invariante NC-006: Conclusão de atendimento sem passe gera recebível no caixa da loja (idempotente)
-        if (appt && !appt.pass_id && appt.status !== "completed") {
-          try {
-            const servicePriceCents = (appt.booking_services as any)?.price_cents || 0;
+        if (status === "completed") {
+          updatePayload.completed_at = nowIso;
+          updatePayload.completed_by = completed_by || identity?.id || null;
+
+          if (appt && appt.status !== "completed") {
+            const baseServiceCents =
+              Number((appt as any).price_cents) > 0
+                ? Number((appt as any).price_cents)
+                : Number((appt.booking_services as any)?.price_cents || 0);
             const serviceTitle = (appt.booking_services as any)?.title || "Serviço";
-            if (servicePriceCents > 0) {
-              const [{ data: openRegister }, { data: existingCashEntry }] = await Promise.all([
-                db
-                  .from("cash_registers")
-                  .select("id, opened_by")
-                  .eq("store_id", storeId)
-                  .eq("status", "open")
-                  .order("opened_at", { ascending: false })
-                  .limit(1)
-                  .maybeSingle(),
-                db
-                  .from("cash_register_entries")
-                  .select("id")
-                  .eq("external_reference_id", appt.id)
-                  .eq("channel_source", "appointments")
-                  .limit(1)
-                  .maybeSingle(),
-              ]);
 
-              if (openRegister && !existingCashEntry?.id) {
-                await db.from("cash_register_entries").insert({
-                  cash_register_id: openRegister.id,
-                  order_id: null,
-                  amount_cents: servicePriceCents,
-                  entry_type: "sale",
-                  payment_method: "other",
-                  notes: `Atendimento: ${serviceTitle} (${appt.guest_name || "Cliente"})`,
-                  created_by: identity?.id || openRegister.opened_by,
-                  channel_source: "appointments",
-                  marketplace_fee_cents: 0,
-                  net_payout_cents: servicePriceCents,
-                  external_reference_id: appt.id,
-                  created_at: nowIso,
+            // Resolver passe (se existir) para base justa de comissão do profissional
+            let passUnitPriceCents: number | null = null;
+            if (appt.pass_id) {
+              const { data: passInfo } = await db
+                .from("customer_service_passes")
+                .select("unit_price_cents")
+                .eq("id", appt.pass_id)
+                .eq("store_id", storeId)
+                .maybeSingle();
+              if (passInfo?.unit_price_cents != null) {
+                passUnitPriceCents = Number(passInfo.unit_price_cents);
+              }
+            }
+
+            checkoutTotals = calculateAppointmentCheckoutTotals({
+              baseServiceCents,
+              hasActivePass: Boolean(appt.pass_id),
+              passUnitPriceCents,
+              extraItems: extra_items || [],
+              discountCents: discount_cents || 0,
+              tipCents: tip_cents || 0,
+            });
+
+            const effectivePaymentMethod =
+              payment_method || (appt.pass_id && checkoutTotals.netChargeCents === 0 ? "package_credit" : "other");
+
+            updatePayload.payment_status = "paid";
+            updatePayload.payment_method = effectivePaymentMethod;
+
+            // 1. Baixa automática e idempotente de insumos/kits + cálculo de custo dos insumos consumidos
+            let consumedProductsCostCents = 0;
+            if (appt.service_id && storeId) {
+              try {
+                const { data: matRows } = await db
+                  .from("service_consumed_materials")
+                  .select("quantity, supplies:supply_id(cost_cents_per_unit)")
+                  .eq("store_id", storeId)
+                  .eq("service_id", appt.service_id);
+                for (const m of matRows || []) {
+                  const unitCost = Number((m as any)?.supplies?.cost_cents_per_unit || 0);
+                  const qty = Number((m as any)?.quantity || 1);
+                  consumedProductsCostCents += Math.round(unitCost * qty);
+                }
+
+                const { executeServiceSupplyDeduction } = await import("@/services/gastronomy-supplies.functions");
+                await executeServiceSupplyDeduction(db, storeId, {
+                  appointmentId: appt.id,
+                  bookingServiceId: appt.service_id,
+                  serviceTitle,
                 });
+                updatePayload.supplies_deducted = true;
+              } catch (supErr: any) {
+                console.warn("[booking] Supply deduction warning:", supErr?.message);
+              }
+            }
+
+            // 2. Baixa de estoque de produtos homecare vendidos na comanda do atendimento
+            const productExtras = (extra_items || []).filter(
+              (item) => item.item_type === "product" && Boolean(item.reference_id),
+            );
+            for (const prodItem of productExtras) {
+              try {
+                const { data: ownedProduct } = await db
+                  .from("products")
+                  .select("id")
+                  .eq("id", prodItem.reference_id!)
+                  .eq("store_id", storeId)
+                  .maybeSingle();
+                if (!ownedProduct?.id) {
+                  console.warn("[booking] Blocked cross-tenant homecare product stock deduction:", prodItem.reference_id);
+                  continue;
+                }
+                const { data: variants } = await db
+                  .from("product_variants")
+                  .select("id, stock_on_hand")
+                  .eq("product_id", ownedProduct.id)
+                  .order("created_at", { ascending: true })
+                  .limit(1);
+                const firstVar = variants?.[0];
+                if (firstVar?.id) {
+                  const nextStock = Math.max(0, Number(firstVar.stock_on_hand || 0) - prodItem.quantity);
+                  await db
+                    .from("product_variants")
+                    .update({ stock_on_hand: nextStock, updated_at: nowIso })
+                    .eq("id", firstVar.id)
+                    .eq("product_id", ownedProduct.id);
+                }
+              } catch (prodErr: any) {
+                console.warn("[booking] Homecare stock deduction warning:", prodErr?.message);
+              }
+            }
+
+            // 3. Lançamento financeiro idempotente: Caixa (se aberto) + DRE (financial_transactions)
+            try {
+              const chargeCents = checkoutTotals.netChargeCents;
+              if (chargeCents > 0) {
+                const [{ data: openRegister }, { data: existingCashEntry }] = await Promise.all([
+                  db
+                    .from("cash_registers")
+                    .select("id, opened_by")
+                    .eq("store_id", storeId)
+                    .eq("status", "open")
+                    .order("opened_at", { ascending: false })
+                    .limit(1)
+                    .maybeSingle(),
+                  db
+                    .from("cash_register_entries")
+                    .select("id")
+                    .eq("external_reference_id", appt.id)
+                    .eq("channel_source", "appointments")
+                    .limit(1)
+                    .maybeSingle(),
+                ]);
+
+                const extrasSuffix =
+                  (extra_items || []).length > 0
+                    ? ` + ${(extra_items || []).length} item(ns)`
+                    : "";
+
+                if (openRegister && !existingCashEntry?.id) {
+                  await db.from("cash_register_entries").insert({
+                    cash_register_id: openRegister.id,
+                    order_id: null,
+                    amount_cents: chargeCents,
+                    entry_type: "sale",
+                    payment_method: effectivePaymentMethod,
+                    notes: `Atendimento: ${serviceTitle}${extrasSuffix} (${appt.guest_name || "Cliente"})`,
+                    created_by: identity?.id || openRegister.opened_by,
+                    channel_source: "appointments",
+                    marketplace_fee_cents: 0,
+                    net_payout_cents: chargeCents,
+                    external_reference_id: appt.id,
+                    created_at: nowIso,
+                  });
+                }
+
+                // Alimentar DRE / Fluxo de Caixa (financial_transactions) de forma idempotente
+                const txNoteMarker = `[booking:${appt.id}]`;
+                const { data: existingFinTx } = await db
+                  .from("financial_transactions")
+                  .select("id")
+                  .eq("store_id", storeId)
+                  .ilike("description", `%${txNoteMarker}%`)
+                  .limit(1)
+                  .maybeSingle();
+
+                if (!existingFinTx?.id) {
+                  await db.from("financial_transactions").insert({
+                    store_id: storeId,
+                    type: "income",
+                    category: "Atendimentos & Serviços",
+                    description: `Atendimento: ${serviceTitle}${extrasSuffix} — ${appt.guest_name || "Cliente"} ${txNoteMarker}`,
+                    amount_cents: chargeCents,
+                    status: "paid",
+                    payment_method: effectivePaymentMethod,
+                    due_date: nowIso.slice(0, 10),
+                    paid_at: nowIso,
+                    created_by: identity?.id || null,
+                  });
+                }
+              }
+            } catch (cashErr: any) {
+              console.warn("[booking] Cash/DRE financial entry warning:", cashErr?.message);
+            }
+
+            // 4. Propagação de comissão do profissional REAL (inclusive em atendimentos via Passe/Pacote!)
+            try {
+              let resourceEmployeeId: string | null = null;
+              let resourceDefaultRate: number | null = null;
+              if (appt.resource_id) {
+                const resLookup = await db
+                  .from("booking_resources")
+                  .select("employee_id, default_commission_rate")
+                  .eq("id", appt.resource_id)
+                  .eq("store_id", storeId)
+                  .maybeSingle();
+                if (!resLookup.error && resLookup.data) {
+                  resourceEmployeeId = (resLookup.data as any).employee_id || null;
+                  resourceDefaultRate =
+                    (resLookup.data as any).default_commission_rate != null
+                      ? Number((resLookup.data as any).default_commission_rate)
+                      : null;
+                }
               }
 
-              // Propagação de comissão do profissional via service_collaborator_splits + Lei do Salão Parceiro (SSOT)
-              const beneficiaryId = completed_by || identity?.id;
-              if (beneficiaryId && storeId) {
+              const beneficiaryId = resolveAppointmentCommissionBeneficiary({
+                explicitProfessionalEmployeeId: professional_employee_id,
+                resourceEmployeeId,
+                completedBy: completed_by,
+                actorId: identity?.id,
+              });
+
+              if (beneficiaryId && storeId && checkoutTotals.commissionBaseCents > 0) {
                 const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
                 await recordTransactionalCommissionServer(db, {
                   storeId,
@@ -1914,171 +2289,259 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
                   sourceType: "booking",
                   sourceId: appt.id,
                   serviceId: appt.service_id,
-                  grossBaseCents: servicePriceCents,
+                  grossBaseCents: checkoutTotals.commissionBaseCents,
+                  discountCents: checkoutTotals.discountCents,
+                  consumedProductsCostCents,
+                  explicitRatePctOverride: resourceDefaultRate,
                   actorId: identity?.id,
                   actorRole: identity?.role ?? "professional",
                   idempotencyKey: `booking:${appt.id}:${beneficiaryId}`,
-                  metadata: { service_title: serviceTitle, guest_name: appt.guest_name || null },
+                  metadata: {
+                    service_title: serviceTitle,
+                    guest_name: appt.guest_name || null,
+                    paid_via_pass: Boolean(appt.pass_id),
+                    payment_method: effectivePaymentMethod,
+                    extra_items_count: (extra_items || []).length,
+                    tip_cents: checkoutTotals.tipCents,
+                  },
                 });
               }
+            } catch (commErr: any) {
+              console.warn("[booking] Commission orchestration warning:", commErr?.message);
             }
-          } catch (cashErr: any) {
-            console.warn("[booking] Cash register entry warning:", cashErr?.message);
+          }
+        } else if (status === "no_show") {
+          updatePayload.no_show_marked_at = nowIso;
+          updatePayload.no_show_marked_by = no_show_marked_by || identity?.id || null;
+        } else if (status === "cancelled") {
+          updatePayload.cancelled_at = nowIso;
+          updatePayload.cancelled_by = cancelled_by || identity?.id || null;
+          if (cancellation_reason) {
+            updatePayload.cancellation_reason = cancellation_reason;
           }
         }
 
-        // Baixa automática e idempotente de insumos/kits vinculados ao serviço concluído
-        if (appt && appt.service_id && storeId && appt.status !== "completed") {
+        const richUpdatePayload =
+          checkoutTotals && status === "completed"
+            ? {
+                ...updatePayload,
+                discount_cents: checkoutTotals.discountCents,
+                tip_cents: checkoutTotals.tipCents,
+                final_total_cents: checkoutTotals.netChargeCents,
+                extra_items: extra_items || [],
+              }
+            : updatePayload;
+
+        let updRes = await db
+          .from("booking_appointments")
+          .update(richUpdatePayload)
+          .eq("id", id)
+          .eq("store_id", storeId);
+
+        if (updRes.error && isMissingSchemaObjectError(updRes.error)) {
+          updRes = await db
+            .from("booking_appointments")
+            .update(updatePayload)
+            .eq("id", id)
+            .eq("store_id", storeId);
+        }
+
+        if (updRes.error) throw updRes.error;
+
+        // Estorno / clawback automático de comissão em cancelamento ou falta (no_show)
+        if ((status === "cancelled" || status === "no_show") && storeId) {
           try {
-            const { executeServiceSupplyDeduction } = await import("@/services/gastronomy-supplies.functions");
-            await executeServiceSupplyDeduction(db, storeId, {
-              appointmentId: appt.id,
-              bookingServiceId: appt.service_id,
-              serviceTitle: (appt.booking_services as any)?.title || undefined,
+            const { reverseTransactionalCommissionsServer } = await import("@/services/commission-orchestrator.server");
+            await reverseTransactionalCommissionsServer(db, {
+              storeId,
+              sourceType: "booking",
+              sourceId: id,
+              reason: cancellation_reason || `Agendamento marcado como ${status}`,
+              actorId: identity?.id,
+              actorRole: identity?.role ?? "manager",
             });
-          } catch (supErr: any) {
-            console.warn("[booking] Supply deduction warning:", supErr?.message);
+          } catch (revErr) {
+            console.warn("[booking] Falha ao reverter comissão do agendamento:", revErr);
           }
         }
-      } else if (status === "no_show") {
-        updatePayload.no_show_marked_at = nowIso;
-        updatePayload.no_show_marked_by = no_show_marked_by || identity?.id || null;
-      } else if (status === "cancelled") {
-        updatePayload.cancelled_at = nowIso;
-        updatePayload.cancelled_by = cancelled_by || identity?.id || null;
-        if (cancellation_reason) {
-          updatePayload.cancellation_reason = cancellation_reason;
-        }
-      }
 
-      const { error } = await db
+        return { success: true, totals: checkoutTotals };
+      } catch (e: unknown) {
+        console.error("[booking] updateAppointmentStatus error:", e);
+        throw new Error("Erro ao atualizar status do agendamento.");
+      }
+    },
+  );
+
+export const addClinicalRecord = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      appointment_id: z.string().uuid(),
+      record_type: z.enum(["anamnesis", "evolution", "allergy_warning", "general_note"]),
+      content: z.string().min(1),
+      attachments: z
+        .array(
+          z.object({
+            url: z.string().min(1),
+            label: z.enum(["before", "after", "exam", "other"]).default("other"),
+            caption: z.string().max(160).optional(),
+          }),
+        )
+        .max(12)
+        .optional(),
+      structured_data: z.record(z.string(), z.unknown()).optional(),
+      consent_signer_name: z.string().trim().max(140).optional(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    try {
+      const identity = await getServerIdentity();
+      assertStoreAccess(identity, ["owner", "admin", "manager", "professional"]);
+      const storeId = await resolveTenantStoreId();
+      if (!storeId) throw new Error("Loja não encontrada.");
+
+      const db = getServerClient();
+
+      const { data: appt, error: apptErr } = await db
         .from("booking_appointments")
-        .update(updatePayload)
-        .eq("id", id)
-        .eq("store_id", storeId);
+        .select("id, customer_id, guest_name, guest_phone, service_checklist")
+        .eq("id", input.appointment_id)
+        .eq("store_id", storeId)
+        .single();
 
-      if (error) throw error;
+      if (apptErr || !appt) throw apptErr || new Error("Agendamento não encontrado.");
 
-      // Estorno / clawback automático de comissão em cancelamento ou falta (no_show)
-      if ((status === "cancelled" || status === "no_show") && storeId) {
-        try {
-          const { reverseTransactionalCommissionsServer } = await import("@/services/commission-orchestrator.server");
-          await reverseTransactionalCommissionsServer(db, {
-            storeId,
-            sourceType: "booking",
-            sourceId: id,
-            reason: cancellation_reason || `Agendamento marcado como ${status}`,
-            actorId: identity?.id,
-            actorRole: identity?.role ?? "manager",
-          });
-        } catch (revErr) {
-          console.warn("[booking] Falha ao reverter comissão do agendamento:", revErr);
-        }
+      const safeAttachments = (input.attachments || [])
+        .map((att) => {
+          const url = sanitizeClinicalAttachmentUrl(att.url);
+          return url ? { url, label: att.label, caption: att.caption || null } : null;
+        })
+        .filter(Boolean);
+
+      const nowIso = new Date().toISOString();
+      const baseInsert: Record<string, unknown> = {
+        store_id: storeId,
+        customer_id: appt.customer_id || null,
+        appointment_id: input.appointment_id,
+        author_id: identity.id,
+        record_type: input.record_type,
+        content: input.content,
+        attachments: safeAttachments,
+      };
+      const richInsert: Record<string, unknown> = {
+        ...baseInsert,
+        guest_name: appt.guest_name || null,
+        guest_phone: appt.guest_phone || null,
+        structured_data: input.structured_data || {},
+        consent_signer_name: input.consent_signer_name || null,
+        consent_signed_at: input.consent_signer_name ? nowIso : null,
+      };
+
+      let insRes = await db.from("crm_clinical_records").insert(richInsert).select().single();
+
+      if (insRes.error && isMissingSchemaObjectError(insRes.error)) {
+        insRes = await db.from("crm_clinical_records").insert(baseInsert).select().single();
       }
 
-      return { success: true };
+      // Se a constraint NOT NULL antiga em customer_id ainda existir no banco remoto para clientes walk-in,
+      // persistir o registro estruturado em booking_appointments.service_checklist para zero bloqueio!
+      if (insRes.error && !appt.customer_id && /null value in column "customer_id"|23502/i.test(String(insRes.error.message || insRes.error.code || ""))) {
+        const existingChecklist = Array.isArray((appt as any).service_checklist) ? (appt as any).service_checklist : [];
+        const walkInRecord = {
+          id: `walkin_${crypto.randomUUID()}`,
+          kind: "clinical_record",
+          record_type: input.record_type,
+          content: input.content,
+          attachments: safeAttachments,
+          structured_data: input.structured_data || {},
+          consent_signer_name: input.consent_signer_name || null,
+          consent_signed_at: input.consent_signer_name ? nowIso : null,
+          author_id: identity.id,
+          created_at: nowIso,
+        };
+        const { error: fallbackErr } = await db
+          .from("booking_appointments")
+          .update({
+            service_checklist: [...existingChecklist, walkInRecord],
+            updated_at: nowIso,
+          })
+          .eq("id", input.appointment_id)
+          .eq("store_id", storeId);
+        if (fallbackErr) throw fallbackErr;
+        return { success: true, data: walkInRecord, persistedViaWalkInFallback: true };
+      }
+
+      if (insRes.error) throw insRes.error;
+      return { success: true, data: insRes.data };
     } catch (e: unknown) {
-      console.error("[booking] updateAppointmentStatus error:", e);
-      throw new Error("Erro ao atualizar status do agendamento.");
+      console.error("[booking] addClinicalRecord error:", e);
+      throw new Error(
+        (e instanceof Error ? e.message : String(e)) || "Erro ao adicionar prontuário.",
+      );
     }
   });
 
-export const addClinicalRecord = createServerFn({ method: "POST" })
- .validator(
- z.object({
- appointment_id: z.string().uuid(),
- record_type: z.enum(["anamnesis", "evolution", "allergy_warning", "general_note"]),
- content: z.string().min(1),
- }),
- )
- .handler(async ({ data: input }) => {
- try {
- const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager", "professional"]);
- const storeId = await resolveTenantStoreId();
-
- const db = getServerClient();
-
- // First get the customer_id from the appointment
- const { data: appt, error: apptErr } = await db
- .from("booking_appointments")
- .select("customer_id")
- .eq("id", input.appointment_id)
- .single();
-
- if (apptErr) throw apptErr;
-
- // If customer_id is null (guest booking), we might need to handle it.
- // But the schema says customer_id is NOT NULL for clinical records.
- // Wait, guest bookings might not have customer_id.
- // Let's check `booking_engine_v4.sql`.
- // `customer_id UUID NOT NULL REFERENCES auth.users(id)`
- // If it's a guest, the UI should warn that clinical records need registered users, or we use a fallback.
- if (!appt.customer_id) {
- throw new Error("Não é possível criar prontuário para cliente não cadastrado na base.");
- }
-
- const { data, error } = await db
- .from("crm_clinical_records")
- .insert({
- store_id: storeId,
- customer_id: appt.customer_id,
- appointment_id: input.appointment_id,
- author_id: identity.id,
- record_type: input.record_type,
- content: input.content,
- })
- .select()
- .single();
-
- if (error) throw error;
- return { success: true, data };
- } catch (e: unknown) {
- console.error("[booking] addClinicalRecord error:", e);
- throw new Error(
- (e instanceof Error ? e.message : String(e)) || "Erro ao adicionar prontuário.",
- );
- }
- });
-
 export const listClinicalRecords = createServerFn({ method: "GET" })
- .validator(z.object({ appointment_id: z.string().uuid() }))
- .handler(async ({ data: { appointment_id } }) => {
- try {
- const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager", "professional"]);
- const storeId = await resolveTenantStoreId();
+  .validator(z.object({ appointment_id: z.string().uuid() }))
+  .handler(async ({ data: { appointment_id } }) => {
+    try {
+      const identity = await getServerIdentity();
+      assertStoreAccess(identity, ["owner", "admin", "manager", "professional"]);
+      const storeId = await resolveTenantStoreId();
 
- const db = getServerClient();
- const { data, error } = await db
- .from("crm_clinical_records")
- .select("*")
- .eq("appointment_id", appointment_id)
- .eq("store_id", storeId)
- .order("created_at", { ascending: false });
+      const db = getServerClient();
+      const [{ data, error }, { data: apptMeta }] = await Promise.all([
+        db
+          .from("crm_clinical_records")
+          .select("*")
+          .eq("appointment_id", appointment_id)
+          .eq("store_id", storeId)
+          .order("created_at", { ascending: false }),
+        db
+          .from("booking_appointments")
+          .select("id, formula_notes, service_checklist, return_reminder_at, supplies_deducted")
+          .eq("id", appointment_id)
+          .eq("store_id", storeId)
+          .maybeSingle(),
+      ]);
 
- if (error) throw error;
- const rows = data || [];
- const authorIds = Array.from(new Set(rows.map((r: any) => r.author_id).filter(Boolean)));
- const authorMap = new Map<string, any>();
- if (authorIds.length > 0) {
-   const { data: authors } = await db
-     .from("profiles")
-     .select("id, full_name, avatar_url")
-     .in("id", authorIds);
-   for (const a of authors || []) {
-     authorMap.set(a.id, a);
-   }
- }
- return {
-   success: true,
-   data: rows.map((r: any) => ({ ...r, author: r.author_id ? authorMap.get(r.author_id) || null : null })),
- };
- } catch (e: unknown) {
- console.error("[booking] listClinicalRecords error:", e);
- throw new Error("Erro ao listar prontuários.");
- }
- });
+      if (error) throw error;
+      const walkInFallbackRows = Array.isArray((apptMeta as any)?.service_checklist)
+        ? ((apptMeta as any).service_checklist as any[]).filter((item) => item?.kind === "clinical_record")
+        : [];
+      const rows = [...(data || []), ...walkInFallbackRows].sort(
+        (a: any, b: any) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime(),
+      );
+      const authorIds = Array.from(new Set(rows.map((r: any) => r.author_id).filter(Boolean)));
+      const authorMap = new Map<string, any>();
+      if (authorIds.length > 0) {
+        const { data: authors } = await db
+          .from("profiles")
+          .select("id, full_name, avatar_url")
+          .in("id", authorIds);
+        for (const a of authors || []) {
+          authorMap.set(a.id, a);
+        }
+      }
+      return {
+        success: true,
+        data: rows.map((r: any) => ({ ...r, author: r.author_id ? authorMap.get(r.author_id) || null : null })),
+        clinicalMeta: apptMeta
+          ? {
+              formula_notes: (apptMeta as any).formula_notes || "",
+              service_checklist: Array.isArray((apptMeta as any).service_checklist)
+                ? ((apptMeta as any).service_checklist as any[]).filter((item) => item?.kind !== "clinical_record")
+                : [],
+              return_reminder_at: (apptMeta as any).return_reminder_at || null,
+              supplies_deducted: Boolean((apptMeta as any).supplies_deducted),
+            }
+          : null,
+      };
+    } catch (e: unknown) {
+      console.error("[booking] listClinicalRecords error:", e);
+      throw new Error("Erro ao listar prontuários.");
+    }
+  });
 
 
 // --- RESCHEDULING, MANUAL BOOKING, RECONCILIATION & DOSSIER (DEC-275) ---
@@ -2269,50 +2732,67 @@ export const createManualAppointment = createServerFn({ method: "POST" })
       const priceCents = input.price_cents !== undefined ? input.price_cents : (service.price_cents || 0);
       const apptEnd = new Date(apptStart.getTime() + duration * 60000);
 
-      // Trava de Anti-Double Booking no banco
-      const targetResourceId = input.resource_id || service.id;
-      const { data: holdRes, error: holdErr } = await db.rpc("hold_resource_slot", {
-        p_resource_id: targetResourceId,
-        p_resource_type: input.resource_id ? "booking_resource" : "booking_service",
-        p_start_at: apptStart.toISOString(),
-        p_end_at: apptEnd.toISOString(),
-      });
+      // Trava de Anti-Double Booking no banco (ignorada apenas quando recepção autoriza Encaixe)
+      if (!input.allow_overbooking) {
+        const targetResourceId = input.resource_id || service.id;
+        const { data: holdRes, error: holdErr } = await db.rpc("hold_resource_slot", {
+          p_resource_id: targetResourceId,
+          p_resource_type: input.resource_id ? "booking_resource" : "booking_service",
+          p_start_at: apptStart.toISOString(),
+          p_end_at: apptEnd.toISOString(),
+        });
 
-      if (holdErr || (holdRes && !(holdRes as any).success)) {
-        throw new Error((holdRes as any)?.message || "Este horário já está ocupado por outro atendimento.");
+        if (holdErr || (holdRes && !(holdRes as any).success)) {
+          throw new Error((holdRes as any)?.message || "Este horário já está ocupado por outro atendimento.");
+        }
       }
 
-      const { data: appt, error: insertErr } = await db
+      const manualTag = input.allow_overbooking ? "[Encaixe]" : "[Lançamento Manual]";
+      const baseInsertPayload = {
+        store_id: storeId,
+        location_id: input.location_id || null,
+        service_id: service.id,
+        resource_id: input.resource_id || null,
+        customer_id: input.customer_id || null,
+        guest_name: input.guest_name,
+        guest_phone: input.guest_phone,
+        scheduled_at: input.scheduled_at,
+        duration_minutes: duration,
+        price_cents: priceCents,
+        service_title: service.title,
+        cancellation_policy: service.cancellation_policy || null,
+        modality: service.modality || "in_store",
+        payment_status: input.payment_status || "pay_at_location",
+        payment_method: input.payment_method || "at_location",
+        notes: input.notes ? `${manualTag} ${input.notes}` : manualTag,
+        formula_notes: input.formula_notes || null,
+        service_checklist: input.service_checklist || [],
+        return_reminder_at: input.return_reminder_at || null,
+        supplies_deducted: Boolean(input.supplies_deducted),
+        status: "confirmed",
+      };
+
+      let insManual = await db
         .from("booking_appointments")
         .insert({
-          store_id: storeId,
-          location_id: input.location_id || null,
-          service_id: service.id,
-          resource_id: input.resource_id || null,
-          customer_id: null,
-          guest_name: input.guest_name,
-          guest_phone: input.guest_phone,
-          scheduled_at: input.scheduled_at,
-          duration_minutes: duration,
-          price_cents: priceCents,
-          service_title: service.title,
-          cancellation_policy: service.cancellation_policy || null,
-          modality: service.modality || "in_store",
-          payment_status: input.payment_status || "pay_at_location",
-          payment_method: input.payment_method || "at_location",
-          notes: input.notes ? `[Lançamento Manual] ${input.notes}` : "[Lançamento Manual]",
-          formula_notes: input.formula_notes || null,
-          service_checklist: input.service_checklist || [],
-          return_reminder_at: input.return_reminder_at || null,
-          supplies_deducted: Boolean(input.supplies_deducted),
-          status: "confirmed",
+          ...baseInsertPayload,
+          is_overbooking_fit: Boolean(input.allow_overbooking),
+          is_walk_in: Boolean(input.is_walk_in),
         })
         .select()
         .single();
 
-      if (insertErr) throw insertErr;
+      if (insManual.error && isMissingSchemaObjectError(insManual.error)) {
+        insManual = await db
+          .from("booking_appointments")
+          .insert(baseInsertPayload)
+          .select()
+          .single();
+      }
 
-      return { status: "success" as const, data: appt };
+      if (insManual.error) throw insManual.error;
+
+      return { status: "success" as const, data: insManual.data };
     } catch (e: unknown) {
       console.error("[booking.functions] createManualAppointment error:", e);
       throw new Error(
@@ -2359,6 +2839,13 @@ export const reconcilePastAppointments = createServerFn({ method: "POST" })
         updateData.no_show_marked_by = identity.id;
       }
 
+      // Buscar agendamentos elegíveis antes da atualização para propagar DRE, insumos e comissões sem duplicação
+      const { data: beforeRows } = await db
+        .from("booking_appointments")
+        .select("id, status, pass_id, guest_name, service_id, resource_id, price_cents, booking_services(title, price_cents)")
+        .in("id", input.appointment_ids)
+        .eq("store_id", storeId);
+
       const { data, error } = await db
         .from("booking_appointments")
         .update(updateData)
@@ -2367,6 +2854,150 @@ export const reconcilePastAppointments = createServerFn({ method: "POST" })
         .select("id, status");
 
       if (error) throw error;
+
+      if (input.action === "mark_completed" && Array.isArray(beforeRows) && beforeRows.length > 0) {
+        const [{ recordTransactionalCommissionServer }, { executeServiceSupplyDeduction }] = await Promise.all([
+          import("@/services/commission-orchestrator.server"),
+          import("@/services/gastronomy-supplies.functions"),
+        ]);
+
+        for (const appt of beforeRows as any[]) {
+          if (!appt?.id || appt.status === "completed") continue;
+          try {
+            const basePriceCents =
+              Number(appt.price_cents) > 0
+                ? Number(appt.price_cents)
+                : Number(appt.booking_services?.price_cents || 0);
+            const serviceTitle = appt.booking_services?.title || "Serviço";
+
+            let passUnitPriceCents: number | null = null;
+            if (appt.pass_id) {
+              const { data: passInfo } = await db
+                .from("customer_service_passes")
+                .select("unit_price_cents")
+                .eq("id", appt.pass_id)
+                .eq("store_id", storeId)
+                .maybeSingle();
+              if (passInfo?.unit_price_cents != null) {
+                passUnitPriceCents = Number(passInfo.unit_price_cents);
+              }
+            }
+
+            const totals = calculateAppointmentCheckoutTotals({
+              baseServiceCents: basePriceCents,
+              hasActivePass: Boolean(appt.pass_id),
+              passUnitPriceCents,
+            });
+
+            // 1. Baixa idempotente de insumos + custo
+            let consumedProductsCostCents = 0;
+            if (appt.service_id) {
+              const { data: matRows } = await db
+                .from("service_consumed_materials")
+                .select("quantity, supplies:supply_id(cost_cents_per_unit)")
+                .eq("store_id", storeId)
+                .eq("service_id", appt.service_id);
+              for (const m of matRows || []) {
+                consumedProductsCostCents += Math.round(
+                  Number((m as any)?.supplies?.cost_cents_per_unit || 0) * Number((m as any)?.quantity || 1),
+                );
+              }
+              await executeServiceSupplyDeduction(db, storeId, {
+                appointmentId: appt.id,
+                bookingServiceId: appt.service_id,
+                serviceTitle,
+              }).catch(() => {});
+            }
+
+            // 2. DRE idempotente
+            if (totals.netChargeCents > 0) {
+              const txMarker = `[booking:${appt.id}]`;
+              const { data: existingFinTx } = await db
+                .from("financial_transactions")
+                .select("id")
+                .eq("store_id", storeId)
+                .ilike("description", `%${txMarker}%`)
+                .limit(1)
+                .maybeSingle();
+
+              if (!existingFinTx?.id) {
+                await db.from("financial_transactions").insert({
+                  store_id: storeId,
+                  type: "income",
+                  category: "Atendimentos & Serviços",
+                  description: `Atendimento (Fechamento de Turno): ${serviceTitle} — ${appt.guest_name || "Cliente"} ${txMarker}`,
+                  amount_cents: totals.netChargeCents,
+                  status: "paid",
+                  payment_method: "other",
+                  due_date: nowIso.slice(0, 10),
+                  paid_at: nowIso,
+                  created_by: identity.id,
+                });
+              }
+            }
+
+            // 3. Comissão idempotente para o profissional real
+            let resourceEmployeeId: string | null = null;
+            let resourceDefaultRate: number | null = null;
+            if (appt.resource_id) {
+              const resLookup = await db
+                .from("booking_resources")
+                .select("employee_id, default_commission_rate")
+                .eq("id", appt.resource_id)
+                .eq("store_id", storeId)
+                .maybeSingle();
+              if (!resLookup.error && resLookup.data) {
+                resourceEmployeeId = (resLookup.data as any).employee_id || null;
+                resourceDefaultRate =
+                  (resLookup.data as any).default_commission_rate != null
+                    ? Number((resLookup.data as any).default_commission_rate)
+                    : null;
+              }
+            }
+
+            const beneficiaryId = resolveAppointmentCommissionBeneficiary({
+              resourceEmployeeId,
+              completedBy: identity.id,
+              actorId: identity.id,
+            });
+            if (beneficiaryId && totals.commissionBaseCents > 0) {
+              await recordTransactionalCommissionServer(db, {
+                storeId,
+                employeeId: beneficiaryId,
+                sourceType: "booking",
+                sourceId: appt.id,
+                serviceId: appt.service_id,
+                grossBaseCents: totals.commissionBaseCents,
+                consumedProductsCostCents,
+                explicitRatePctOverride: resourceDefaultRate,
+                actorId: identity.id,
+                actorRole: identity.role ?? "manager",
+                idempotencyKey: `booking:${appt.id}:${beneficiaryId}`,
+                metadata: {
+                  service_title: serviceTitle,
+                  guest_name: appt.guest_name || null,
+                  paid_via_pass: Boolean(appt.pass_id),
+                  reconciled_batch: true,
+                },
+              });
+            }
+          } catch (batchErr) {
+            console.warn("[booking] reconcilePastAppointments item sync warning:", appt.id, batchErr);
+          }
+        }
+      } else if (input.action === "mark_no_show") {
+        const { reverseTransactionalCommissionsServer } = await import("@/services/commission-orchestrator.server");
+        for (const apptId of input.appointment_ids) {
+          await reverseTransactionalCommissionsServer(db, {
+            storeId,
+            sourceType: "booking",
+            sourceId: apptId,
+            reason: "Falta (No-Show) registrada no fechamento de turno",
+            actorId: identity.id,
+            actorRole: identity.role ?? "manager",
+          }).catch(() => {});
+        }
+      }
       return { success: true, updated_count: data?.length || 0, target_status: targetStatus };
     } catch (e: unknown) {
       console.error("[booking.functions] reconcilePastAppointments error:", e);
@@ -2417,6 +3048,10 @@ export const getAppointmentDossier = createServerFn({ method: "GET" })
         } catch {
           isStaff = false;
         }
+      }
+
+      if (!isCustomer && !isStaff) {
+        throw new Error("Acesso negado ao dossiê do agendamento.");
       }
 
       return {
@@ -2497,4 +3132,282 @@ export const updateAppointmentClinicalNotes = createServerFn({ method: "POST" })
         (e instanceof Error ? e.message : String(e)) || "Erro ao salvar ficha técnica do atendimento.",
       );
     }
+  });
+
+// --- BELASIS / BELEZA: EQUIPE, BLOQUEIOS DE HORÁRIO & LISTA DE ESPERA ---
+
+export const listWorkspaceTeamForBooking = createServerFn({ method: "GET" }).handler(async () => {
+  try {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) return [];
+
+    const db = getServerClient();
+    const { data: members, error } = await db
+      .from("workspace_members")
+      .select("profile_id, role, commission_enabled, store_commission_rate")
+      .eq("store_id", storeId);
+
+    if (error || !members || members.length === 0) return [];
+    const profileIds = Array.from(new Set(members.map((m: any) => m.profile_id).filter(Boolean)));
+    const { data: profiles } = await db
+      .from("profiles")
+      .select("id, full_name, email, avatar_url, phone")
+      .in("id", profileIds);
+    const pMap = new Map<string, any>();
+    for (const p of profiles || []) pMap.set(p.id, p);
+
+    return members.map((m: any) => {
+      const p = pMap.get(m.profile_id) || {};
+      return {
+        profile_id: m.profile_id,
+        full_name: p.full_name || p.email || "Colaborador",
+        email: p.email || null,
+        avatar_url: p.avatar_url || null,
+        phone: p.phone || null,
+        role: m.role,
+        commission_enabled: m.commission_enabled !== false,
+        store_commission_rate: m.store_commission_rate != null ? Number(m.store_commission_rate) : null,
+      };
+    });
+  } catch (e) {
+    console.warn("[booking.functions] listWorkspaceTeamForBooking warning:", e);
+    return [];
+  }
+});
+
+export const listResourceBlocks = createServerFn({ method: "GET" })
+  .validator(
+    z
+      .object({
+        date_from: z.string().optional(),
+        date_to: z.string().optional(),
+        resource_id: z.string().uuid().optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data: input }) => {
+    try {
+      const identity = await getServerIdentity();
+      assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+      const storeId = await resolveTenantStoreId();
+      if (!storeId) return { status: "success" as const, data: [] };
+
+      const db = getServerClient();
+      let query = db
+        .from("booking_resource_blocks")
+        .select("id, store_id, resource_id, starts_at, ends_at, block_type, reason, created_at, booking_resources(id, name)")
+        .eq("store_id", storeId)
+        .order("starts_at", { ascending: true });
+
+      if (input?.date_from) query = query.gte("ends_at", input.date_from);
+      if (input?.date_to) query = query.lte("starts_at", input.date_to);
+      if (input?.resource_id) query = query.eq("resource_id", input.resource_id);
+
+      const { data, error } = await query;
+      if (error && isMissingSchemaObjectError(error)) {
+        return { status: "success" as const, data: [], migrationPending: true };
+      }
+      if (error) throw error;
+      return { status: "success" as const, data: data || [] };
+    } catch (e: unknown) {
+      console.error("[booking.functions] listResourceBlocks error:", e);
+      return { status: "success" as const, data: [] };
+    }
+  });
+
+export const createResourceBlock = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      resource_id: z.string().uuid().nullable().optional(),
+      starts_at: z.string().datetime(),
+      ends_at: z.string().datetime(),
+      block_type: z.enum(["break", "day_off", "vacation", "maintenance", "meeting", "other"]).default("break"),
+      reason: z.string().trim().max(240).optional(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+    if (new Date(input.ends_at) <= new Date(input.starts_at)) {
+      throw new Error("O horário de término do bloqueio deve ser posterior ao início.");
+    }
+
+    const db = getServerClient();
+    if (input.resource_id) {
+      const { data: ownedRes } = await db
+        .from("booking_resources")
+        .select("id")
+        .eq("id", input.resource_id)
+        .eq("store_id", storeId)
+        .maybeSingle();
+      if (!ownedRes?.id) throw new Error("Profissional/recurso não encontrado para esta loja.");
+    }
+    const { data, error } = await db
+      .from("booking_resource_blocks")
+      .insert({
+        store_id: storeId,
+        resource_id: input.resource_id || null,
+        starts_at: input.starts_at,
+        ends_at: input.ends_at,
+        block_type: input.block_type,
+        reason: input.reason || null,
+        created_by: identity.id,
+      })
+      .select()
+      .single();
+
+    if (error) {
+      if (isMissingSchemaObjectError(error)) {
+        throw new Error("A tabela de bloqueios de agenda requer aplicação da migration SQL mais recente.");
+      }
+      throw new Error(error.message || "Erro ao criar bloqueio de horário.");
+    }
+    return { status: "success" as const, data };
+  });
+
+export const deleteResourceBlock = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data: { id } }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+    const db = getServerClient();
+    const { error } = await db
+      .from("booking_resource_blocks")
+      .delete()
+      .eq("id", id)
+      .eq("store_id", storeId);
+
+    if (error) throw new Error(error.message || "Erro ao remover bloqueio.");
+    return { status: "success" as const };
+  });
+
+export const listBookingWaitlist = createServerFn({ method: "GET" })
+  .validator(z.object({ status: z.string().optional() }).optional())
+  .handler(async ({ data: input }) => {
+    try {
+      const identity = await getServerIdentity();
+      assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+      const storeId = await resolveTenantStoreId();
+      if (!storeId) return { status: "success" as const, data: [] };
+
+      const db = getServerClient();
+      let query = db
+        .from("booking_waitlist")
+        .select("id, store_id, service_id, resource_id, guest_name, guest_phone, preferred_date, preferred_period, status, notes, notified_at, created_at, booking_services(id, title, price_cents, duration_minutes), booking_resources(id, name)")
+        .eq("store_id", storeId)
+        .order("preferred_date", { ascending: true })
+        .order("created_at", { ascending: true });
+
+      if (input?.status && input.status !== "all") {
+        query = query.eq("status", input.status);
+      }
+
+      const { data, error } = await query;
+      if (error && isMissingSchemaObjectError(error)) {
+        return { status: "success" as const, data: [], migrationPending: true };
+      }
+      if (error) throw error;
+      return { status: "success" as const, data: data || [] };
+    } catch (e) {
+      console.error("[booking.functions] listBookingWaitlist error:", e);
+      return { status: "success" as const, data: [] };
+    }
+  });
+
+export const addToBookingWaitlist = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      service_id: z.string().uuid().nullable().optional(),
+      resource_id: z.string().uuid().nullable().optional(),
+      guest_name: z.string().trim().min(2, "Informe o nome do cliente."),
+      guest_phone: z.string().trim().max(40).optional(),
+      preferred_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      preferred_period: z.enum(["any", "morning", "afternoon", "evening"]).default("any"),
+      notes: z.string().trim().max(300).optional(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+    const db = getServerClient();
+    if (input.service_id) {
+      const { data: ownedSvc } = await db
+        .from("booking_services")
+        .select("id")
+        .eq("id", input.service_id)
+        .eq("store_id", storeId)
+        .maybeSingle();
+      if (!ownedSvc?.id) throw new Error("Serviço não encontrado para esta loja.");
+    }
+    if (input.resource_id) {
+      const { data: ownedRes } = await db
+        .from("booking_resources")
+        .select("id")
+        .eq("id", input.resource_id)
+        .eq("store_id", storeId)
+        .maybeSingle();
+      if (!ownedRes?.id) throw new Error("Profissional/recurso não encontrado para esta loja.");
+    }
+    const { data, error } = await db
+      .from("booking_waitlist")
+      .insert({
+        store_id: storeId,
+        service_id: input.service_id || null,
+        resource_id: input.resource_id || null,
+        guest_name: input.guest_name,
+        guest_phone: input.guest_phone || null,
+        preferred_date: input.preferred_date,
+        preferred_period: input.preferred_period,
+        notes: input.notes || null,
+        status: "waiting",
+        created_by: identity.id,
+      })
+      .select()
+      .single();
+
+    if (error) {
+      if (isMissingSchemaObjectError(error)) {
+        throw new Error("A tabela de lista de espera requer aplicação da migration SQL mais recente.");
+      }
+      throw new Error(error.message || "Erro ao adicionar à lista de espera.");
+    }
+    return { status: "success" as const, data };
+  });
+
+export const updateBookingWaitlistStatus = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      id: z.string().uuid(),
+      status: z.enum(["waiting", "notified", "booked", "cancelled", "expired"]),
+    }),
+  )
+  .handler(async ({ data: { id, status } }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+    const db = getServerClient();
+    const patch: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
+    if (status === "notified") patch.notified_at = new Date().toISOString();
+
+    const { error } = await db
+      .from("booking_waitlist")
+      .update(patch)
+      .eq("id", id)
+      .eq("store_id", storeId);
+
+    if (error) throw new Error(error.message || "Erro ao atualizar lista de espera.");
+    return { status: "success" as const };
   });

@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert, ShieldCheck, AlertTriangle, Clock, RefreshCw, FileText, CheckCircle2, DollarSign, Calendar, Users, Info, ChevronRight, Lock } from "lucide-react";
@@ -20,6 +20,7 @@ export const Route = createFileRoute("/workspace/rh/compliance")({
 });
 
 function WorkspaceRHCompliancePage() {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -76,35 +77,33 @@ function WorkspaceRHCompliancePage() {
         openIssuesCount={report?.items?.length}
       />
 
-      {/* ── Cabeçalho Unificado ── */}
-      <PageHeader
+      {/* ── Barra Canônica Unificada ── */}
+      <WorkspaceCanonicalToolbar
         title="Conformidade Trabalhista"
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-semibold text-xs gap-2 cursor-pointer border-border/70 focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <Link to="/workspace/rh/ponto">
-                <Clock className="size-3.5 text-primary" />
-                <span>Espelho de Ponto</span>
-              </Link>
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              onClick={handleRefresh}
-              disabled={isRefetching}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-bold text-xs gap-2 cursor-pointer bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <RefreshCw className={`size-3.5 ${isRefetching ? "animate-spin motion-reduce:animate-none" : ""}`} />
-              <span>Atualizar Auditoria</span>
-            </Button>
-          </div>
-        }
+        tabs={[
+          { id: "all", label: "Todos", icon: ShieldAlert, count: report?.items?.length || 0 },
+          { id: "vacation", label: "Férias", icon: Calendar, count: report?.items?.filter((i) => i.category === "vacation").length || 0 },
+          { id: "cash_advances", label: "Vales", icon: DollarSign, count: report?.items?.filter((i) => i.category === "cash_advances").length || 0 },
+          { id: "overtime", label: "Ponto", icon: Clock, count: report?.items?.filter((i) => i.category === "overtime").length || 0 },
+        ]}
+        activeTab={filterCategory}
+        onTabChange={(id) => setFilterCategory(id)}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Buscar colaborador, regra ou alerta..."
+        onMetricsClick={() => setIsDashboardOpen(true)}
+        secondaryActions={[
+          {
+            label: "Espelho de Ponto",
+            icon: Clock,
+            onClick: () => void navigate({ to: "/workspace/rh/ponto" }),
+          },
+        ]}
+        primaryAction={{
+          label: isRefetching ? "Atualizando..." : "Atualizar Auditoria",
+          icon: RefreshCw,
+          onClick: handleRefresh,
+        }}
       />
 
       {/* ── KPIs de Conformidade Trabalhista ── */}
@@ -112,7 +111,7 @@ function WorkspaceRHCompliancePage() {
         <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-bold uppercase tracking-wider">Índice Geral</span>
-            <span className="size-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+            <span className="size-8 rounded-xl bg-success/10 text-success flex items-center justify-center shrink-0">
               <ShieldCheck className="size-4" />
             </span>
           </div>
@@ -161,22 +160,6 @@ function WorkspaceRHCompliancePage() {
           <p className="text-xs text-muted-foreground">Estimativa referencial</p>
         </div>
       </div>
-
-      {/* ── 1. Barra Canônica de Filtros (sem CTA primário duplicado) ── */}
-      <WorkspaceCanonicalToolbar
-        tabs={[
-          { id: "all", label: "Todos", icon: ShieldAlert, count: report?.items?.length || 0 },
-          { id: "vacation", label: "Férias", icon: Calendar, count: report?.items?.filter((i) => i.category === "vacation").length || 0 },
-          { id: "cash_advances", label: "Vales", icon: DollarSign, count: report?.items?.filter((i) => i.category === "cash_advances").length || 0 },
-          { id: "overtime", label: "Ponto", icon: Clock, count: report?.items?.filter((i) => i.category === "overtime").length || 0 },
-        ]}
-        activeTab={filterCategory}
-        onTabChange={(id) => setFilterCategory(id)}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder="Buscar colaborador, regra ou alerta..."
-        onMetricsClick={() => setIsDashboardOpen(true)}
-      />
 
       {/* ── 2. Lista de Apontamentos ── */}
       {isLoading ? (

@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, resolveTenantStoreId } from "@/lib/server-access";
 import { logSystemError } from "@/lib/logger";
 
 type ModulePermissionValue = boolean | { enabled?: boolean; active?: boolean; module_enabled?: boolean };
@@ -64,13 +64,15 @@ export const getPartnerAgreement = createServerFn({ method: "GET" })
   .handler(async ({ data: { employeeId } }) => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity);
+    const storeId = (await resolveTenantStoreId().catch(() => null)) || identity.store_id;
+    if (!storeId) return null;
     const supabase = getServerClient();
-    await assertWorkspaceModuleEnabled(supabase, identity, "services");
+    await assertWorkspaceModuleEnabled(supabase, { ...identity, store_id: storeId }, "services");
 
     const { data, error } = await supabase
       .from("workspace_partner_agreements")
       .select("*")
-      .eq("store_id", identity.store_id)
+      .eq("store_id", storeId)
       .eq("employee_id", employeeId)
       .maybeSingle();
 
@@ -86,11 +88,13 @@ export const savePartnerAgreement = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "finance"]);
+    const storeId = (await resolveTenantStoreId().catch(() => null)) || identity.store_id;
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
     const supabase = getServerClient();
-    await assertWorkspaceModuleEnabled(supabase, identity, "services");
+    await assertWorkspaceModuleEnabled(supabase, { ...identity, store_id: storeId }, "services");
 
     const payload = {
-      store_id: identity.store_id,
+      store_id: storeId,
       ...data,
       updated_at: new Date().toISOString(),
     };
@@ -414,42 +418,23 @@ export const emitRowFiscalInvoice = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     await assertWorkspaceModuleEnabled(supabase, identity, "fiscal");
 
-    // Geração simulada/pronta de nota fiscal com registro
-    const invoicePayload = {
-      store_id: identity.store_id,
-      order_id: data.orderId,
-      invoice_type: data.invoiceType,
-      status: "authorized",
-      access_key: `42${new Date().getFullYear()}000000000000550010000000011000000010`,
-      protocol_number: `142${Date.now()}`,
-      lc116_code: data.lc116Code || "06.01",
-      cnae_code: data.cnaeCode || "9602-5/01",
-      municipal_service_code: data.municipalServiceCode || "01.01",
-      gross_amount_cents: data.grossAmountCents,
-      net_amount_cents: data.grossAmountCents,
-      danfe_pdf_url: `https://storage.waesy.com/fiscal/danfe_${data.orderId}.pdf`,
-      xml_url: `https://storage.waesy.com/fiscal/xml_${data.orderId}.xml`,
-    };
+    const targetStoreId = identity.store_id;
+    if (!targetStoreId) throw new Error("Loja não selecionada.");
 
-    const { data: result, error } = await supabase
-      .from("order_fiscal_invoices")
-      .insert(invoicePayload)
-      .select()
-      .single();
+    const { data: orderRow } = await supabase
+      .from("orders")
+      .select("id")
+      .eq("id", data.orderId)
+      .eq("store_id", targetStoreId)
+      .maybeSingle();
 
-    if (error) {
-      logSystemError({
-        route: "services-erp.functions.emitRowFiscalInvoice",
-        tableName: "order_fiscal_invoices",
-        contractName: "emitRowFiscalInvoice",
-        error,
-        payload: invoicePayload,
-      });
-      console.error("[emitRowFiscalInvoice] error:", error);
-      throw new Error(`Erro ao emitir ${data.invoiceType}: ${error.message}`);
+    if (!orderRow?.id) {
+      throw new Error("Pedido não encontrado para esta loja.");
     }
 
-    return result;
+    throw new Error(
+      `Emissão real de ${data.invoiceType} bloqueada: nenhum emissor fiscal/SEFAZ está configurado para esta loja.`,
+    );
   });
 
 export const listOrderFiscalInvoices = createServerFn({ method: "GET" })

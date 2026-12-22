@@ -1,7 +1,7 @@
 import * as React from "react";
 import { forwardRef, useEffect, useMemo, useState } from "react";
 import { Calendar as CalendarIcon, Clock } from "lucide-react";
-import { ptBR } from "date-fns/locale";
+import { ptBR } from "date-fns/locale/pt-BR";
 import { Input, type InputProps } from "./input";
 import { Calendar } from "./calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";

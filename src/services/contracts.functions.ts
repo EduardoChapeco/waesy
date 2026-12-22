@@ -3,7 +3,7 @@ import { sanitizePostgrestFilterValue } from "@/lib/postgrest-sanitize";
 import { z } from "zod";
 import { TOKEN_HEX } from "@/lib/design-tokens";
 import { getServerClient } from "@/lib/supabase";
-import { assertStoreAccess, getServerIdentity, requireStaff, STAFF_ROLES } from "@/lib/server-access";
+import { assertStoreAccess, getServerIdentity, requireStaff, resolveTenantStoreId, STAFF_ROLES } from "@/lib/server-access";
 import { enforceRateLimit } from "@/lib/rate-limiter";
 import type { Json } from "@/integrations/supabase/types";
 import { getIdentity } from "./identity.functions";
@@ -1714,17 +1714,19 @@ export const listContracts = createServerFn({ method: "GET" }).handler(async () 
   const identity = await getIdentity();
   if (!identity?.id) throw new Error("Não autenticado");
 
+  const resolvedStoreId = (await resolveTenantStoreId().catch(() => null)) || identity.store_id || null;
+
   const hasVerifiedStoreScope =
-    Boolean(identity.store_id) &&
+    Boolean(resolvedStoreId) &&
     (Boolean((identity as any).isPlatformAdmin) ||
       identity.role === "platform_admin" ||
       identity.role === "master" ||
       (identity.role !== "customer" &&
         (!Array.isArray((identity as any).memberships) ||
-          (identity as any).memberships.some((m: any) => m.store_id === identity.store_id))));
+          (identity as any).memberships.some((m: any) => m.store_id === resolvedStoreId))));
 
   const accessFilter = hasVerifiedStoreScope
-    ? `store_id.eq.${identity.store_id},and(store_id.is.null,metadata->>store_id.eq.${identity.store_id})`
+    ? `store_id.eq.${resolvedStoreId},and(store_id.is.null,metadata->>store_id.eq.${resolvedStoreId})`
     : `and(store_id.is.null,creator_id.eq.${identity.id})`;
 
   const { data, error } = await supabase
@@ -2162,7 +2164,10 @@ export const listUserEnvelopesAndContracts = createServerFn({ method: "GET" }).h
         .maybeSingle();
 
       const cleanCpf = String(profile?.cpf || "").replace(/\D/g, "");
-      const cleanEmail = String((identity as any)?.email || "").trim().toLowerCase();
+      const cleanEmail = String((identity as any)?.email || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[,()."'\\*%]/g, "");
       const orFilters: string[] = [`customer_id.eq.${identity.id}`];
       if (cleanCpf.length >= 9) orFilters.push(`metadata->>client_document.ilike.%${cleanCpf}%`);
       if (cleanEmail && cleanEmail.includes("@")) orFilters.push(`metadata->>client_email.ilike.${cleanEmail}`);

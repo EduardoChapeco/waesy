@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
+import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { getRealClientIP } from "@/lib/network-telemetry.server";
 import { createHash } from "node:crypto";
 
@@ -258,9 +259,7 @@ export const getClassifiedCommercialPerformance = createServerFn({ method: "GET"
       throw new Error("Anúncio não encontrado.");
     }
 
-    const isPlatformAdmin = ["admin", "master", "superadmin", "platform_admin"].includes(
-      identity.role || "",
-    );
+    const isPlatformAdmin = isPlatformAdminIdentity(identity);
     const isAuthor = ad.author_profile_id === identity.id;
     let isAuthorizedStoreMember = false;
 
@@ -824,15 +823,29 @@ export const getAccountClassifiedsCommercialDashboard = createServerFn({ method:
     const days = timeframe === "7d" ? 7 : timeframe === "90d" ? 90 : timeframe === "all" ? 180 : 30;
     const startDate = new Date(Date.now() - days * 86_400_000);
 
-    const userStoreIds = Array.isArray(identity.memberships)
-      ? identity.memberships.map((m: any) => m.store_id).filter(Boolean)
-      : [];
-    if (identity.store_id && !userStoreIds.includes(identity.store_id)) {
+    const staffRoleSet = new Set(["owner", "admin", "manager", "seller", "support", "staff", "editor", "operator", "finance", "logistics"]);
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const userStoreIds = identity.isCivilContext
+      ? []
+      : Array.isArray(identity.memberships)
+        ? Array.from(
+            new Set(
+              identity.memberships
+                .filter((m: any) => m?.store_id && uuidRegex.test(String(m.store_id)) && staffRoleSet.has(String(m.role || "").toLowerCase()))
+                .map((m: any) => String(m.store_id)),
+            ),
+          )
+        : [];
+    if (!identity.isCivilContext && identity.store_id && uuidRegex.test(identity.store_id) && !userStoreIds.includes(identity.store_id)) {
       userStoreIds.push(identity.store_id);
     }
 
     let query = supabase.from("classifieds").select("*");
-    if (userStoreIds.length > 0) {
+    if (identity.isCivilContext) {
+      query = query.eq("author_profile_id", identity.id);
+    } else if (identity.store_id && uuidRegex.test(identity.store_id) && userStoreIds.includes(identity.store_id)) {
+      query = query.eq("store_id", identity.store_id);
+    } else if (userStoreIds.length > 0 && uuidRegex.test(identity.id)) {
       query = query.or(`author_profile_id.eq.${identity.id},store_id.in.(${userStoreIds.join(",")})`);
     } else {
       query = query.eq("author_profile_id", identity.id);

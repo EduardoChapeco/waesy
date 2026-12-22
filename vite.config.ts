@@ -511,6 +511,13 @@ const SSR_CLIENT_ONLY_COMPONENTS = [
   { subpath: "components/chat/copilot-project-knowledge-panel" },
   { subpath: "components/workspace/quick-store-editor-dialog" },
   { subpath: "components/gifts/source-gifts-panel" },
+  // Lote 3: Workbenches/modais/paineis de suporte exclusivos de cliente para headroom adicional
+  { subpath: "components/workspace/orders/OrdersSplitViewWorkbench" },
+  { subpath: "components/marketing/sponsors/SponsorDossierSheet" },
+  { subpath: "components/marketing/sponsors/SponsorFormDialog" },
+  { subpath: "components/support/support-macros-and-supervision-sheet" },
+  { subpath: "components/support/SupportDashboardPanel" },
+  { subpath: "components/support/SupportKbAndFormsPanels" },
 ];
 
 const isSsrClientOnlyComponent = createSsrClientOnlyMatcher(SSR_CLIENT_ONLY_COMPONENTS);

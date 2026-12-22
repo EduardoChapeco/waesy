@@ -479,21 +479,22 @@ export interface StoreSupportFaqItem {
 
 export function normalizeStoreSupportFaqs(raw: unknown): StoreSupportFaqItem[] {
   if (!Array.isArray(raw)) return [];
-  return raw
-    .map((item, idx) => {
-      const obj = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
-      const question = String(obj.question ?? obj.q ?? "").trim();
-      const answer = String(obj.answer ?? obj.a ?? "").trim();
-      if (!question || !answer) return null;
-      return {
-        id: typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `faq-${idx + 1}`,
-        question: question.slice(0, 240),
-        answer: answer.slice(0, 2000),
-        category: typeof obj.category === "string" && obj.category.trim() ? obj.category.trim() : "Geral",
-        active: obj.active !== false,
-      } satisfies StoreSupportFaqItem;
-    })
-    .filter((entry): entry is StoreSupportFaqItem => Boolean(entry));
+  const items: StoreSupportFaqItem[] = [];
+  for (let idx = 0; idx < raw.length; idx += 1) {
+    const item = raw[idx];
+    const obj = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    const question = String(obj.question ?? obj.q ?? "").trim();
+    const answer = String(obj.answer ?? obj.a ?? "").trim();
+    if (!question || !answer) continue;
+    items.push({
+      id: typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `faq-${idx + 1}`,
+      question: question.slice(0, 240),
+      answer: answer.slice(0, 2000),
+      category: typeof obj.category === "string" && obj.category.trim() ? obj.category.trim() : "Geral",
+      active: obj.active !== false,
+    });
+  }
+  return items;
 }
 
 export function buildDeterministicKbReplySuggestion(params: {

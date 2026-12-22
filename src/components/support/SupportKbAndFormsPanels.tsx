@@ -64,6 +64,7 @@ export function SupportInboundFormsPanel({
           customer_phone: item.phone,
           initial_message: item.message || "Solicitação convertida a partir de formulário.",
           attachment_urls: [],
+          source_inquiry_id: item.id,
         },
       });
       toast.success(`Chamado ${created?.ticket_code || ""} aberto.`);
@@ -142,7 +143,9 @@ export function SupportInboundFormsPanel({
                   {item.email && <span>{item.email}</span>}
                   {item.phone && <span>{item.phone}</span>}
                   <span className="font-mono">
-                    {new Date(item.submitted_at).toLocaleString("pt-BR")}
+                    {Number.isFinite(new Date(item.submitted_at).getTime())
+                      ? new Date(item.submitted_at).toLocaleString("pt-BR")
+                      : "—"}
                   </span>
                 </div>
               </div>
@@ -281,7 +284,9 @@ export function SupportRmaPanel({
                     <span>{itemsCount} item(ns)</span>
                     {refundBrl && <span className="font-mono">{refundBrl}</span>}
                     <span className="font-mono">
-                      {new Date(rma.created_at).toLocaleDateString("pt-BR")}
+                      {Number.isFinite(new Date(rma.created_at).getTime())
+                        ? new Date(rma.created_at).toLocaleDateString("pt-BR")
+                        : "—"}
                     </span>
                   </div>
                 </div>
@@ -329,7 +334,29 @@ export function SupportKnowledgePanel({ storeId }: SupportKnowledgePanelProps) {
   };
 
   useEffect(() => {
-    void loadKb();
+    let active = true;
+    if (!storeId) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    getStoreSupportKnowledgeSettings({ data: { store_id: storeId } })
+      .then((res) => {
+        if (!active) return;
+        setKnowledgeBase(res.knowledgeBase);
+        setFaqs(res.faqs);
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        setError(err?.message || "Erro ao carregar base de conhecimento.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [storeId]);
 
   const handleAddFaq = () => {
@@ -457,7 +484,9 @@ export function SupportKnowledgePanel({ storeId }: SupportKnowledgePanelProps) {
           </Button>
         </div>
 
-        {faqs.length === 0 ? (
+        {loading ? (
+          <div className="py-6 text-center text-xs text-muted-foreground">Carregando perguntas...</div>
+        ) : faqs.length === 0 ? (
           <EmptyState
             icon={BookOpen}
             title="Nenhuma pergunta cadastrada"

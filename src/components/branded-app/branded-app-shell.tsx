@@ -981,7 +981,7 @@ export function BrandedAppShell({
                 : undefined),
             primaryCtaAction:
               appConfig.template_id === "tourism_cvc"
-                ? { type: "open_sheet", sheetId: "quote" }
+                ? { type: "open_sheet", sheetId: "quoter" }
                 : { type: "open_sheet", sheetId: "search" },
             overlayOpacity: resolvedChromeVariant === "cover_profile" ? 28 : 48,
           }}

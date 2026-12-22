@@ -168,7 +168,9 @@ export function SupportMacrosAndSupervisionSheet({
     }
   };
 
-  const customMacros = macros.filter((m) => !String(m.id).startsWith("default-"));
+  const customMacros = macros.filter(
+    (m) => !String(m.id).startsWith("default-") && !String(m.id).startsWith("macro-"),
+  );
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>

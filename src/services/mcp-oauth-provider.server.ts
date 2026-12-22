@@ -253,12 +253,19 @@ export async function refreshMcpOAuthTokens(input: {
   const rawAccess = `${isAdmin ? "wmcp_adm_" : "wmcp_oat_"}${randomBytes(28).toString("hex")}`;
   const rawRefresh = `${isAdmin ? "wmcp_admr_" : "wmcp_oar_"}${randomBytes(28).toString("hex")}`;
 
-  // Rotaciona: revoga o anterior e cria o novo
-  await (supabase.from("mcp_oauth_tokens") as any)
+  // Rotaciona atomicamente: impede replay / corrida de múltiplos refreshes simultâneos
+  const { data: revokedRow, error: revokeErr } = await (supabase.from("mcp_oauth_tokens") as any)
     .update({ revoked_at: new Date().toISOString() })
-    .eq("id", tokenRow.id);
+    .eq("id", tokenRow.id)
+    .is("revoked_at", null)
+    .select("id")
+    .maybeSingle();
 
-  await (supabase.from("mcp_oauth_tokens") as any).insert({
+  if (revokeErr || !revokedRow?.id) {
+    throw new Error("invalid_grant: refresh_token já utilizado ou revogado.");
+  }
+
+  const { error: insertErr } = await (supabase.from("mcp_oauth_tokens") as any).insert({
     client_id: tokenRow.client_id,
     user_id: tokenRow.user_id,
     store_id: tokenRow.store_id,
@@ -269,6 +276,10 @@ export async function refreshMcpOAuthTokens(input: {
     expires_at: new Date(Date.now() + accessTtlSec * 1000).toISOString(),
     refresh_expires_at: new Date(Date.now() + refreshTtlSec * 1000).toISOString(),
   });
+
+  if (insertErr) {
+    throw new Error(`Falha ao emitir novos tokens OAuth MCP: ${insertErr.message}`);
+  }
 
   return {
     access_token: rawAccess,
@@ -379,8 +390,8 @@ export async function loadEffectiveStoreMcpPolicy(storeId: string): Promise<{
   const supabase = getServerClient();
   const today = new Date().toISOString().slice(0, 10);
 
-  const [storeRes, overrideRes, globalRes, usageRes, addonsRes] = await Promise.all([
-    supabase.from("stores").select("id, plan_tier").eq("id", storeId).maybeSingle(),
+  const [storeRes, overrideRes, globalRes, usageRes] = await Promise.all([
+    supabase.from("stores").select("id, plan_tier, enabled_modules").eq("id", storeId).maybeSingle(),
     (supabase.from("mcp_store_overrides") as any).select("*").eq("store_id", storeId).maybeSingle(),
     (supabase.from("mcp_global_controls") as any).select("*").eq("id", "global").maybeSingle(),
     (supabase.from("mcp_usage_daily") as any)
@@ -388,11 +399,6 @@ export async function loadEffectiveStoreMcpPolicy(storeId: string): Promise<{
       .eq("store_id", storeId)
       .eq("usage_date", today)
       .maybeSingle(),
-    (supabase.from("store_module_subscriptions") as any)
-      .select("module_id")
-      .eq("store_id", storeId)
-      .eq("is_active", true)
-      .then((r: any) => r, () => ({ data: [] })),
   ]);
 
   const planTier = storeRes.data?.plan_tier || "free";
@@ -447,8 +453,8 @@ export async function loadEffectiveStoreMcpPolicy(storeId: string): Promise<{
       }
     : DEFAULT_MCP_GLOBAL_CONTROLS;
 
-  const activeAddons: CommercialModuleId[] = Array.isArray(addonsRes?.data)
-    ? addonsRes.data.map((r: any) => r.module_id).filter(Boolean)
+  const activeAddons: CommercialModuleId[] = Array.isArray((storeRes.data as any)?.enabled_modules)
+    ? ((storeRes.data as any).enabled_modules as CommercialModuleId[]).filter(Boolean)
     : [];
 
   const policy = resolveEffectiveStoreMcpPolicy({

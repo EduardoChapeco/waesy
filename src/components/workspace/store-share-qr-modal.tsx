@@ -106,7 +106,7 @@ export function StoreShareQrModal({
   useEffect(() => {
     if (!store || !semantics) return;
     setDestination(store.is_app_enabled !== false ? "app" : "storefront");
-    setCustomCallout(semantics.qrCardCallout);
+    setCustomCallout(semantics.qrCardCallout ?? "");
   }, [store?.id, store?.is_app_enabled, semantics?.qrCardCallout]);
 
   const origin =

@@ -1224,7 +1224,7 @@ export function ServiceEditorSheet({
                       {form.pre_service_checklist.map((item) => (
                         <Badge key={item} variant="secondary" className="gap-1.5 text-xs">
                           {item}
-                          <button type="button" onClick={() => removeChip("pre_service_checklist", item)} aria-label={`Remover ${item}`} className="hover:text-destructive"><X className="size-3" /></button>
+                          <button type="button" onClick={() => removeChip("pre_service_checklist", item)} aria-label={`Remover ${item}`} className="rounded-sm hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" /></button>
                         </Badge>
                       ))}
                     </div>
@@ -1242,7 +1242,7 @@ export function ServiceEditorSheet({
                       {form.post_service_checklist.map((item) => (
                         <Badge key={item} variant="secondary" className="gap-1.5 text-xs">
                           {item}
-                          <button type="button" onClick={() => removeChip("post_service_checklist", item)} aria-label={`Remover ${item}`} className="hover:text-destructive"><X className="size-3" /></button>
+                          <button type="button" onClick={() => removeChip("post_service_checklist", item)} aria-label={`Remover ${item}`} className="rounded-sm hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="size-3" /></button>
                         </Badge>
                       ))}
                     </div>
