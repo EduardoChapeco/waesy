@@ -177,7 +177,7 @@ function ClinicalRecordDrawer({
                 <div key={r.id} className="bg-muted/40 p-4 rounded-xl text-xs space-y-2">
                   <div className="flex flex-wrap justify-between items-center gap-2 text-xs text-muted-foreground">
                     <div className="flex items-center gap-2">
-                      <Badge variant={r.record_type === "allergy_warning" ? "destructive" : "secondary"} className="text-2xs">
+                      <Badge variant={r.record_type === "allergy_warning" ? "destructive" : "secondary"} className="text-xs">
                         {RECORD_TYPE_LABELS[r.record_type] || r.record_type}
                       </Badge>
                       <span className="font-mono">{format(new Date(r.created_at), "dd/MM/yyyy HH:mm")}</span>
@@ -196,7 +196,7 @@ function ClinicalRecordDrawer({
                               className="w-full h-full object-cover"
                             />
                           </div>
-                          <div className="px-2 py-1 text-2xs font-semibold text-muted-foreground">
+                          <div className="px-2 py-1 text-xs font-semibold text-muted-foreground">
                             {att.label === "before" ? "Antes" : att.label === "after" ? "Depois" : att.caption || "Anexo"}
                           </div>
                         </div>
@@ -204,7 +204,7 @@ function ClinicalRecordDrawer({
                     </div>
                   )}
                   {r.consent_signer_name && (
-                    <div className="flex items-center gap-2 text-2xs text-success pt-1">
+                    <div className="flex items-center gap-2 text-xs text-success pt-1">
                       <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
                       <span>Termo de consentimento assinado por {r.consent_signer_name}</span>
                     </div>
@@ -253,7 +253,7 @@ function ClinicalRecordDrawer({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div className="space-y-1">
-                <Label className="text-2xs font-semibold text-muted-foreground">Foto Antes (opcional)</Label>
+                <Label className="text-xs font-semibold text-muted-foreground">Foto Antes (opcional)</Label>
                 <ImageUpload
                   value={beforePhotoUrl}
                   onChange={(url) => setBeforePhotoUrl(url || "")}
@@ -261,7 +261,7 @@ function ClinicalRecordDrawer({
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-2xs font-semibold text-muted-foreground">Foto Depois (opcional)</Label>
+                <Label className="text-xs font-semibold text-muted-foreground">Foto Depois (opcional)</Label>
                 <ImageUpload
                   value={afterPhotoUrl}
                   onChange={(url) => setAfterPhotoUrl(url || "")}
@@ -306,7 +306,7 @@ function ClinicalRecordDrawer({
               onChange={(e) => setReturnDate(e.target.value)}
               className="h-11 min-h-11 w-full sm:w-56 text-xs font-mono focus-visible:ring-2"
             />
-            <p className="text-2xs text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Registra a data ideal de retorno (ex: retoque em 30 dias, manutenção em 15 dias).
             </p>
           </div>
@@ -849,7 +849,7 @@ function AdminAppointmentsPage() {
                             </span>
                             <Badge
                               variant={isOverdue ? "destructive" : isToday ? "default" : "secondary"}
-                              className="text-2xs"
+                              className="text-xs"
                             >
                               {isOverdue
                                 ? `Atrasado (${Math.abs(diffDays)}d)`
@@ -859,12 +859,12 @@ function AdminAppointmentsPage() {
                             </Badge>
                           </div>
                           <p className="text-xs font-medium text-foreground">{svcTitle}</p>
-                          <p className="text-2xs text-muted-foreground font-mono">
+                          <p className="text-xs text-muted-foreground font-mono">
                             Retorno recomendado: {format(retDate, "dd/MM/yyyy")} · Profissional:{" "}
                             {appt.booking_resources?.name || "Equipe"}
                           </p>
                           {appt.formula_notes && (
-                            <p className="text-2xs text-muted-foreground line-clamp-2 pt-1">
+                            <p className="text-xs text-muted-foreground line-clamp-2 pt-1">
                               Fórmula: {appt.formula_notes}
                             </p>
                           )}
@@ -930,7 +930,7 @@ function AdminAppointmentsPage() {
             </Button>
           </div>
 
-          <div className="grid grid-cols-7 gap-2 text-center text-2xs font-bold uppercase text-muted-foreground"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
+          <div className="grid grid-cols-7 gap-2 text-center text-xs font-bold uppercase text-muted-foreground"> {/* design-lint-ignore DL-29 reason:"Grade compacta intencional de calendario, swatches, barra inferior ou controles do editor" expiry:"2027-12-31" */}
             {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((wd) => (
               <div key={wd} className="py-1">{wd}</div>
             ))}
@@ -970,11 +970,11 @@ function AdminAppointmentsPage() {
                     {format(day, "dd")}
                   </span>
                   {dayAppts.length > 0 ? (
-                    <Badge variant="secondary" className="text-2xs w-fit font-mono">
+                    <Badge variant="secondary" className="text-xs w-fit font-mono">
                       {dayAppts.length} atend.
                     </Badge>
                   ) : (
-                    <span className="text-2xs text-muted-foreground/60">Livre</span>
+                    <span className="text-xs text-muted-foreground/60">Livre</span>
                   )}
                 </button>
               );

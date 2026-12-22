@@ -113,7 +113,7 @@ export const Route = createFileRoute("/workspace/suporte")({
         storeId ? listSupportTickets({ data: { store_id: storeId } }) : [],
         storeId ? listCustomerSuccessOnboardingSheet({ data: { store_id: storeId } }) : [],
         storeId ? listSupportMacros({ data: { store_id: storeId } }) : [],
-        storeId ? listKanbanStages({ data: { storeId, module: "support_tickets" } }).catch(() => []) : [],
+        storeId ? listKanbanStages({ data: { storeId, module: "support_tickets" } }) : [],
       ]);
       return {
         store,

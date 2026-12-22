@@ -233,6 +233,7 @@ describe("V139: Omni-Checkout, Logistics Engine & Trust/Safety Protocols", () =>
         };
       });
 
+      mockRpc.mockResolvedValueOnce({ data: { success: true }, error: null });
       const res = await (cancelOrderByStoreSafely as any)({
         data: {
           orderId: "a0000000-0000-0000-0000-000000000001",

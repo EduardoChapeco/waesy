@@ -10,7 +10,7 @@ import {
 } from "@/components/workspace/metrics/ContextualMetricsDashboard";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 
-const MODULE_PRIMARY_ROUTES: Record<ContextualMetricsModule, string> = {
+const MODULE_PRIMARY_ROUTES = {
   projetos: "/workspace/projetos",
   tarefas: "/workspace/tarefas",
   pedidos: "/workspace/pedidos",
@@ -21,7 +21,7 @@ const MODULE_PRIMARY_ROUTES: Record<ContextualMetricsModule, string> = {
   financeiro: "/workspace/financeiro",
   agenda: "/workspace/agenda",
   estoque: "/workspace/estoque",
-};
+} as const satisfies Record<ContextualMetricsModule, string>;
 
 const ALLOWED_DAYS = [7, 30, 90, 3650] as const;
 
@@ -70,7 +70,7 @@ function WorkspaceContextualMetricsPage() {
           {
             label: `Ir para ${CONTEXTUAL_MODULE_LABELS[module]}`,
             icon: ArrowUpRight,
-            onClick: () => void navigate({ to: MODULE_PRIMARY_ROUTES[module] as never }),
+            onClick: () => void navigate({ to: MODULE_PRIMARY_ROUTES[module] }),
           },
         ]}
       />

@@ -220,15 +220,9 @@ export const Route = createFileRoute("/workspace/tarefas")({
               return EMPTY_RESOURCES;
             })
           : EMPTY_RESOURCES,
-        storeId
-          ? listWorkspaceProjects({ data: { store_id: storeId } }).catch(() => [])
-          : [],
-        storeId
-          ? listWorkspaceTaskLabels({ data: { store_id: storeId } }).catch(() => [])
-          : [],
-        storeId
-          ? listTaskInboxItems({ data: { store_id: storeId, limit: 30 } }).catch(() => [])
-          : [],
+        storeId ? listWorkspaceProjects({ data: { store_id: storeId } }) : [],
+        storeId ? listWorkspaceTaskLabels({ data: { store_id: storeId } }) : [],
+        storeId ? listTaskInboxItems({ data: { store_id: storeId, limit: 30 } }) : [],
       ]);
       return {
         store,

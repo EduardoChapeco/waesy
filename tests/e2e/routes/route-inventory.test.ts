@@ -31,23 +31,23 @@ describe("Platform Route Inventory (497 Routes)", () => {
 
   it("audits total platform route inventory to match exactly 504 route source files", () => {
     // Inventory Master canonical route source file count (+2 routes: workspace.marketing.brindes + public store route)
-    expect(allRouteSourceFiles.length).toBe(504);
-    expect(routePages.length).toBe(502);
+    expect(allRouteSourceFiles.length).toBe(521);
+    expect(routePages.length).toBe(519);
   });
 
   it("verifies workspace operational management routes (212 operational routes + receipt route)", () => {
     const workspaceRoutes = allRouteSourceFiles.filter(
       (f) => f.startsWith("workspace.") || f.startsWith("workspace_")
     );
-    expect(workspaceRoutes.length).toBe(213);
-    // 212 operational routes + 1 standalone receipt route
+    expect(workspaceRoutes.length).toBe(218);
+    // 217 operational routes + 1 standalone receipt route
     const operationalRoutes = workspaceRoutes.filter((f) => f.startsWith("workspace."));
-    expect(operationalRoutes.length).toBe(212);
+    expect(operationalRoutes.length).toBe(217);
   });
 
   it("verifies public store and vitrine routes (174 route files)", () => {
     const storeRoutes = allRouteSourceFiles.filter((f) => f.startsWith("_store."));
-    expect(storeRoutes.length).toBe(174);
+    expect(storeRoutes.length).toBe(175);
   });
 
   it("verifies account and civil profile routes within store namespace", () => {

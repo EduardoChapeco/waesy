@@ -169,7 +169,13 @@ describe("Workspace, PWA & Multi-Tenant Isolation E2E Regression", () => {
     expect(doacoesRoute).not.toContain('to="/classificados/$id"');
     expect(doacoesRoute).toContain("WorkspaceClassifiedEditorDialog");
 
-    expect(lojasRoute).toContain('throw redirect({ to: "/auth/portal-selector" });');
+    const multiStoreBff = fs.readFileSync(
+      path.resolve("src/services/multi-store.functions.ts"),
+      "utf8",
+    );
+    expect(lojasRoute).toContain("WorkspaceStoresHubPage");
+    expect(multiStoreBff).toContain("assertStoreAccess(identity");
+    expect(multiStoreBff).toContain('.eq("store_id", identity.store_id)');
   });
 
   it("persists anonymous OmniMatch swipes in match_time_swipes with nullable migration contract", async () => {

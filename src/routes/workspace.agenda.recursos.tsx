@@ -829,7 +829,7 @@ function AdminResourcesPage() {
                 <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-foreground">Exibir no Agendamento Online</p>
-                    <p className="text-2xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Permite que clientes escolham este profissional na vitrine pública.
                     </p>
                   </div>
@@ -936,7 +936,7 @@ function AdminResourcesPage() {
                             />
                           </div>
                           <div className="flex items-center gap-2 pl-1 border-l border-border/50">
-                            <span className="text-2xs text-muted-foreground">Pausa:</span>
+                            <span className="text-xs text-muted-foreground">Pausa:</span>
                             <Input
                               type="time"
                               value={slot.break_start || ""}

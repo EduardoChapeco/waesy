@@ -142,14 +142,6 @@ export function WorkspaceAccountSwitcher({
             <span className="text-2xs font-mono font-bold uppercase tracking-wider text-muted-foreground">
               {memberships.length > 1 ? `Minhas Empresas (${memberships.length})` : "Empresa Conectada"}
             </span>
-            <Link
-              to="/workspace/lojas"
-              onClick={() => setOpen(false)}
-              className="text-2xs font-bold text-primary hover:underline flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm"
-            >
-              <span>Gerenciar Lojas</span>
-              <ExternalLink className="size-2.5" />
-            </Link>
           </div>
 
           {memberships.length > 3 && (

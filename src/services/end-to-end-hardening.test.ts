@@ -474,7 +474,6 @@ describe("Waesy End-to-End Hardening & Parity Verification", () => {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Bearer mcp_tok_123",
           },
           body: JSON.stringify({
             jsonrpc: "2.0",

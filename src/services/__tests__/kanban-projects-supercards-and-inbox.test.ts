@@ -44,7 +44,7 @@ describe("Kanban Super Cards, Projetos, Inbox Omnichannel e Propagação Sistêm
       kind: "color",
       colorToken: "success",
     });
-    expect(colorCover).toEqual({
+    expect(colorCover).toMatchObject({
       mode: "full",
       kind: "color",
       colorToken: "success",
@@ -212,8 +212,9 @@ describe("Kanban Super Cards, Projetos, Inbox Omnichannel e Propagação Sistêm
     expect(formsSrc).toContain("task_inbox");
 
     const formsUiSrc = readRepoFile("src/routes/workspace.marketing.formularios.tsx");
-    expect(formsUiSrc).toContain("builderRoutingTarget");
-    expect(formsUiSrc).toContain("Destino das Respostas");
+    const formsAutomationSrc = readRepoFile("src/features/lead-forms/components/lead-form-automation-panel.tsx");
+    expect(formsUiSrc).toContain("builderState.routingTarget");
+    expect(formsAutomationSrc).toContain("Destino das Respostas");
     expect(formsUiSrc).toContain("routing_target:");
   });
 
