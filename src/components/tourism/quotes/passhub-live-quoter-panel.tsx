@@ -311,6 +311,7 @@ export function PassHubLiveQuoterPanel({
           </div>
           <Link
             to="/workspace/configuracoes/integracoes"
+              search={{ tab: undefined }}
             className="inline-flex items-center gap-2 text-xs font-semibold text-primary hover:underline min-h-11 sm:min-h-0 px-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <KeyRound className="size-3.5" />
@@ -565,7 +566,8 @@ export function PassHubLiveQuoterPanel({
                 </p>
               </div>
               <Button asChild variant="outline" className="h-11 shrink-0 font-semibold">
-                <Link to="/workspace/configuracoes/integracoes">Configurar Credenciais</Link>
+                <Link to="/workspace/configuracoes/integracoes"
+              search={{ tab: undefined }}>Configurar Credenciais</Link>
               </Button>
             </div>
           )}

@@ -109,7 +109,7 @@ export const saveTravelMenuB2cConfigFn = createServerFn({ method: "POST" })
   });
 
 export const searchTravelMenuLiveQuoteFn = createServerFn({ method: "POST" })
-  .validator(SearchTravelMenuLiveQuoteSchema)
+  .validator((d: unknown) => SearchTravelMenuLiveQuoteSchema.parse(d))
   .handler(async ({ data }): Promise<TravelMenuLiveQuoteResult> => {
     const identity = await requireStaff();
     const db = getServerClient();

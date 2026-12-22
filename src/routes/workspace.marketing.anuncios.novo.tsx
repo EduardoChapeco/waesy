@@ -51,7 +51,7 @@ function WorkspaceAnunciosNovoErrorComponent({ error }: { error: any }) {
       )}
       <div className="pt-2 flex items-center justify-center gap-3">
         <Button asChild variant="outline" size="sm" className="rounded-lg text-xs h-11 min-h-11 px-5 font-semibold">
-          <Link to="/workspace/marketing/anuncios">Voltar às Campanhas</Link>
+          <Link to="/workspace/marketing/anuncios" search={{ tab: undefined }}>Voltar às Campanhas</Link>
         </Button>
       </div>
     </div>
@@ -242,7 +242,7 @@ function NovoAnuncioPage() {
  <div className="flex items-center justify-between pb-4 border-b border-border/40">
  <div className="flex items-center gap-3">
  <Button asChild variant="ghost" size="icon" className="rounded-lg size-11 min-size-11">
- <Link to="/workspace/marketing/anuncios">
+ <Link to="/workspace/marketing/anuncios" search={{ tab: undefined }}>
  <ArrowLeft className="size-4" />
  </Link>
  </Button>

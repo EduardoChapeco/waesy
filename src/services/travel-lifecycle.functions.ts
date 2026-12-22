@@ -5037,7 +5037,7 @@ export const getTravelerTripPortalDossier = createServerFn({ method: "GET" })
           passengers: paxRes.data || [],
           rooms: (reconciledPortalTrip as any).rooms || [],
           viewerEmail: identity?.email || null,
-          viewerName: identity?.full_name || null,
+          viewerName: identity?.fullName || identity?.name || null,
         })
       : null;
 
@@ -7662,7 +7662,7 @@ export const saveTripMemoryPostFn = createServerFn({ method: "POST" })
       throw new Error("Adicione um texto ou pelo menos uma foto/vídeo.");
     }
 
-    const authorName = identity?.full_name || trip.client_name || "Viajante";
+    const authorName = identity?.fullName || identity?.name || trip.client_name || "Viajante";
     const authorAvatar = (identity as any)?.avatar_url || null;
     const nowIso = new Date().toISOString();
     const fallbackId =

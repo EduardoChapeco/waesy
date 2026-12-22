@@ -493,7 +493,7 @@ export function MetaDualPlanePanel({ mode = "ads", storeId }: MetaDualPlanePanel
               variant="outline"
               className="h-11 min-h-11 px-4 text-xs font-medium gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <Link to="/workspace/marketing/anuncios">
+              <Link to="/workspace/marketing/anuncios" search={{ tab: undefined }}>
                 <ArrowUpRight className="size-4" />
                 <span>Ver Campanhas</span>
               </Link>

@@ -90,7 +90,7 @@ export function renderNativeInteractiveView({
 
   // 3. NEWSLETTER / VIP CLUB CAPTURE REAL
   if (type === "newsletter_capture") {
-    return <InlineNewsletterCapture section={section} surfaceBox={surfaceBox} />;
+    return <InlineNewsletterCapture section={section} surfaceBox={surfaceBox} storeId={bundle.store.id} />;
   }
 
   // 4. LOCATION MAP CARD (endereço estruturado + botão Google Maps + Rota)
@@ -708,9 +708,11 @@ function InlineContactForm({
 function InlineNewsletterCapture({
   section,
   surfaceBox,
+  storeId,
 }: {
   section: BrandedAppSectionDTO;
   surfaceBox: string;
+  storeId: string;
 }) {
   const [email, setEmail] = useState("");
   const [consent, setConsent] = useState(true);
@@ -761,7 +763,7 @@ function InlineNewsletterCapture({
             try {
               await submitContactMessage({
                 data: {
-                  storeId: bundle.store.id,
+                  storeId,
                   sourceTag: "branded_app_newsletter",
                   name: "Inscrito Lista VIP",
                   email: cleanEmail,

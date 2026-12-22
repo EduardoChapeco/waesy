@@ -51,6 +51,9 @@ export interface ServerIdentity {
   isMaster?: boolean;
   isCivilContext?: boolean;
   activeContext?: string | null;
+  authVia?: string;
+  mcpScopes?: string[];
+  mcpAudience?: "waesy-mcp-tenant" | "waesy-mcp-admin";
   /** @deprecated use identity.id instead */
   userId?: string | null;
   user?: any;

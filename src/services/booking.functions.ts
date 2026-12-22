@@ -1928,7 +1928,7 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
         }
 
         // Baixa automática e idempotente de insumos/kits vinculados ao serviço concluído
-        if (appt && appt.service_id && appt.status !== "completed") {
+        if (appt && appt.service_id && storeId && appt.status !== "completed") {
           try {
             const { executeServiceSupplyDeduction } = await import("@/services/gastronomy-supplies.functions");
             await executeServiceSupplyDeduction(db, storeId, {

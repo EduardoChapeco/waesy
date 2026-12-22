@@ -93,6 +93,27 @@ runPsql([
   );
   CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT COALESCE(current_setting('request.jwt.claim.role', true), current_user) $$;
+  CREATE OR REPLACE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE
+      WHEN name IS NULL OR position('/' IN name) = 0 THEN ARRAY[]::text[]
+      ELSE (string_to_array(ltrim(name, '/'), '/'))[1:GREATEST(0, array_length(string_to_array(ltrim(name, '/'), '/'), 1) - 1)]
+    END
+  $$;
+  CREATE OR REPLACE FUNCTION storage.filename(name text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+    SELECT (string_to_array(ltrim(name, '/'), '/'))[array_length(string_to_array(ltrim(name, '/'), '/'), 1)]
+  $$;
+  CREATE OR REPLACE FUNCTION storage.extension(name text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE
+      WHEN name IS NULL OR position('.' IN name) = 0 THEN ''
+      ELSE reverse(split_part(reverse(name), '.', 1))
+    END
+  $$;
+  DO $$
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+      CREATE PUBLICATION supabase_realtime;
+    END IF;
+  END $$;
   `,
 ]);
 

@@ -288,7 +288,7 @@ BEGIN
     AND pv.status = 'active';
 
   IF NOT FOUND THEN
-    RAISE EXCEPTION 'Variante não encontrada, inativa ou não pertence a esta loja.';
+    RAISE EXCEPTION 'Variante nÃ£o encontrada, inativa ou nÃ£o pertence a esta loja.';
   END IF;
 
   -- 3. Check requested quantity
@@ -297,7 +297,7 @@ BEGIN
   WHERE cart_id = v_cart_id AND variant_id = p_variant_id;
 
   IF (v_existing_qty + p_qty) > v_available AND NOT COALESCE(v_allow_backorder, false) THEN
-    RAISE EXCEPTION 'Estoque insuficiente para esta variação.';
+    RAISE EXCEPTION 'Estoque insuficiente para esta variaÃ§Ã£o.';
   END IF;
 
   -- 4. Insert or Update Cart Item (Atomic)

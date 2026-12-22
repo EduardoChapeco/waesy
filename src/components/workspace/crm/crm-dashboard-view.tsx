@@ -376,7 +376,7 @@ export function CrmDashboardView({
             <p className="text-xs text-muted-foreground">Ranking real baseado em compras acumuladas</p>
           </div>
           <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1">
-            <Link to="/workspace/clientes">
+            <Link to="/workspace/clientes" search={{ novo: undefined, search: undefined, status: undefined }}>
               <span>Carteira Completa</span>
               <ArrowUpRight className="size-3.5" />
             </Link>

@@ -437,7 +437,7 @@ export default function WorkspaceCrmPage() {
                 {
                   label: "Base Completa",
                   icon: Users,
-                  onClick: () => void navigate({ to: "/workspace/clientes" }),
+                  onClick: () => void navigate({ to: "/workspace/clientes", search: { novo: undefined, search: undefined, status: undefined } }),
                 },
               ]
             : undefined

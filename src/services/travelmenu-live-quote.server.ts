@@ -57,7 +57,7 @@ export interface TravelMenuLiveQuoteResult {
     city: string;
     imageUrls: string[];
     externalCode: string;
-    metadata?: Record<string, unknown>;
+    metadata?: Record<string, any>;
   }>;
   totalCount: number;
   nextCursor: number | null;

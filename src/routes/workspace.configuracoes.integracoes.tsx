@@ -2305,7 +2305,7 @@ function UnifiedIntegrationsHubPage() {
                       Conectar Google Ads
                     </Button>
                     <Button asChild size="sm" variant="outline" className="h-11 min-h-11 rounded-lg text-xs font-semibold px-4 focus-visible:ring-2">
-                      <Link to="/workspace/marketing/anuncios">
+                      <Link to="/workspace/marketing/anuncios" search={{ tab: undefined }}>
                         Abrir Painel de Anúncios
                       </Link>
                     </Button>

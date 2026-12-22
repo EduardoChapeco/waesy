@@ -506,7 +506,7 @@ function QuoteFullPageStudioEditor() {
             variant="outline"
             className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold gap-2"
           >
-            <Link to="/workspace/builder">
+            <Link to="/workspace/builder" search={{ doc: undefined }}>
               <LayoutTemplate className="size-4" />
               <span className="hidden sm:inline">Builder</span>
             </Link>

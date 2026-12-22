@@ -59,6 +59,11 @@ describe("Multi-tenant cross-store isolation — Zero-Trust OR guards & cache ke
         forbidden: [/store_id\.eq\.\$\{identity\.store_id\},author_profile_id\.eq\.\$\{identity\.id\}/],
         required: "and(store_id.is.null,author_profile_id.eq.${identity.id})",
       },
+      {
+        file: "src/services/jus.functions.ts",
+        forbidden: [/profile_id\.eq\.\$\{identity\.id\},store_id\.eq\.\$\{identity\.store_id\}/],
+        required: "and(store_id.is.null,profile_id.eq.${identity.id})",
+      },
     ];
 
     for (const c of cases) {

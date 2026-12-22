@@ -2354,7 +2354,6 @@ const PATH_TO_NICHE_MODULE: Record<string, NicheModuleKey> = {
   "/workspace/estoque": "inventory",
   "/workspace/projetos": "tasks",
   "/workspace/tarefas": "tasks",
-  "/workspace/metricas": "overview",
 };
 
 /**

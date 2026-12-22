@@ -132,6 +132,7 @@ export interface TravelVoucherDTO {
  itinerary_data?: VoucherItineraryDayData[];
  observations?: string | null;
  status: 'draft' | 'issued' | 'used' | 'cancelled';
+ is_released_to_client?: boolean;
  public_token?: string | null;
  source_table?: 'tourism_vouchers' | 'travel_vouchers';
  created_at?: string;

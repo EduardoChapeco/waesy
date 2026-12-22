@@ -111,7 +111,7 @@ export function TravelMenuB2cConfigPanel() {
 
     setIsQuoting(true);
     try {
-      const result = await searchTravelMenuLiveQuoteFn({
+      const result = (await searchTravelMenuLiveQuoteFn({
         data: {
           originText: originText.trim(),
           destinationText: destinationText.trim(),
@@ -122,7 +122,7 @@ export function TravelMenuB2cConfigPanel() {
           limit: 10,
           cursor: 0,
         },
-      });
+      })) as TravelMenuLiveQuoteResult;
       setQuoteResult(result);
       toast.success(`Consulta concluída: ${result.hotels.length} opções retornadas.`);
     } catch (err: any) {

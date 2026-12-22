@@ -150,6 +150,7 @@ export function UniversalCrmSpreadsheetImporterModal({
                 </div>
                 <Link
                   to="/workspace/configuracoes/integracoes"
+                    search={{ tab: undefined }}
                   onClick={() => onOpenChange(false)}
                   className="h-11 min-h-11 px-4 rounded-lg border border-warning/50 bg-background hover:bg-muted text-foreground font-bold flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >

@@ -23,6 +23,7 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     tier: "store_staff",
     requiredScope: "editorial:read",
     idempotent: true,
+    rateLimitBucket: "editorial_read",
     inputZodSchema: z.object({
       storeId: z.string().uuid(),
       stage: z.enum(["idea", "in_production", "pending_approval", "scheduled", "published"]).optional(),
@@ -57,6 +58,7 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     tier: "store_staff",
     requiredScope: "editorial:read",
     idempotent: true,
+    rateLimitBucket: "editorial_read",
     inputZodSchema: z.object({ storeId: z.string().uuid() }),
     inputSchema: { type: "object", properties: { storeId: { type: "string" } }, required: ["storeId"] },
     handler: async () => ({
@@ -72,6 +74,7 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     tier: "store_staff",
     requiredScope: "editorial:write",
     idempotent: false,
+    rateLimitBucket: "editorial_write",
     inputZodSchema: z.object({
       storeId: z.string().uuid(),
       title: z.string().trim().min(2).max(140),
@@ -134,6 +137,7 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     tier: "store_staff",
     requiredScope: "forms:read",
     idempotent: true,
+    rateLimitBucket: "forms_read",
     inputZodSchema: z.object({
       storeId: z.string().uuid(),
       limit: z.number().int().min(1).max(100).default(30),
@@ -161,6 +165,7 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     tier: "store_staff",
     requiredScope: "forms:read",
     idempotent: true,
+    rateLimitBucket: "forms_read",
     inputZodSchema: z.object({
       storeId: z.string().uuid(),
       formId: z.string().uuid().optional(),
@@ -195,6 +200,7 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     tier: "store_staff",
     requiredScope: "sponsors:read",
     idempotent: true,
+    rateLimitBucket: "sponsors_read",
     inputZodSchema: z.object({
       storeId: z.string().uuid(),
       limit: z.number().int().min(1).max(100).default(30),
@@ -222,6 +228,7 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     tier: "store_staff",
     requiredScope: "affiliates:read",
     idempotent: true,
+    rateLimitBucket: "affiliates_read",
     inputZodSchema: z.object({
       storeId: z.string().uuid(),
       limit: z.number().int().min(1).max(100).default(30),
@@ -249,6 +256,7 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     tier: "store_staff",
     requiredScope: "tasks:read",
     idempotent: true,
+    rateLimitBucket: "tasks_read",
     inputZodSchema: z.object({
       storeId: z.string().uuid(),
       status: z.string().max(40).optional(),
@@ -283,6 +291,7 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     tier: "store_staff",
     requiredScope: "tasks:write",
     idempotent: false,
+    rateLimitBucket: "tasks_write",
     inputZodSchema: z.object({
       storeId: z.string().uuid(),
       title: z.string().trim().min(2).max(160),
@@ -326,6 +335,7 @@ export const MCP_TENANT_EXPANSION_TOOLS: Record<string, McpToolRegistryEntry> = 
     tier: "store_staff",
     requiredScope: "builder:read",
     idempotent: true,
+    rateLimitBucket: "builder_read",
     inputZodSchema: z.object({ storeId: z.string().uuid() }),
     inputSchema: { type: "object", properties: { storeId: { type: "string" } }, required: ["storeId"] },
     handler: async (ctx) => {

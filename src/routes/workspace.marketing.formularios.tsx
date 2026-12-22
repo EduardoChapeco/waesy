@@ -469,7 +469,7 @@ function WorkspaceLeadFormsPage() {
       {/* Navegação de Abas Unificadas */}
       <div className="overflow-x-auto pb-1">
         <SegmentedControl
-          size="md"
+          size="default"
           value={activeTab}
           onChange={(val) => setActiveTab(val as LeadFormTabId)}
           options={[

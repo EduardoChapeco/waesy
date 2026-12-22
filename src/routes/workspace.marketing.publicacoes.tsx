@@ -189,7 +189,7 @@ function SocialPublicacoesPage() {
         <AlertCircle className="w-4 h-4 mt-1 shrink-0 text-warning-strong" />
         <span>
           Para publicar automaticamente, configure as credenciais OAuth de cada rede em{" "}
-          <Link to="/workspace/configuracoes/integracoes" className="font-medium underline">
+          <Link to="/workspace/configuracoes/integracoes" search={{ tab: undefined }} className="font-medium underline">
             Configurações → Integrações
           </Link>
           . Por enquanto, use o botão de download para postar manualmente.

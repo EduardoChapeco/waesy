@@ -254,7 +254,7 @@ export function AdsCampaignsPanel({
               size="sm"
               className="h-11 min-h-11 rounded-lg px-3 text-xs font-semibold text-muted-foreground hover:text-foreground focus-visible:ring-2"
             >
-              <Link to="/workspace/marketing/anuncios/novo">
+              <Link to="/workspace/marketing/anuncios/novo" search={{ tab: undefined }}>
                 <Sliders className="size-3.5 mr-1" />
                 <span>Editor Completo</span>
               </Link>

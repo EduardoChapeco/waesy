@@ -162,13 +162,8 @@ export function CopilotApprovalPanel({ currentUserId }: { currentUserId?: string
       } else if (result.status === "approved") {
         setApprovals((previous) => previous.filter((item) => item.id !== approvalId));
         setLastFeedback("Ação aprovada e encaminhada para execução.");
-      } else if (result.status === "failed") {
-        setError("A aprovação foi processada, mas a execução falhou.");
-        await loadApprovals();
       }
-      if (result.status !== "failed") {
-        setError(null);
-      }
+      setError(null);
     } catch (reviewError) {
       setError(reviewError instanceof Error ? reviewError.message : "Não foi possível revisar a aprovação.");
       await loadApprovals();

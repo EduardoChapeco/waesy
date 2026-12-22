@@ -360,7 +360,13 @@ export function AppProductDetailDrawer({
                   entityKind="product"
                   entityId={String(product.id)}
                   entityTitle={product.title}
-                  onGateStatusChange={setFormGateState}
+                  onGateStatusChange={(status) =>
+                    setFormGateState({
+                      blocked: status.hasRequiredGate && !status.isGateSatisfied,
+                      missingBindingIds: status.requiredBindings.map((b) => String(b.id || "")),
+                      submissionIds: status.submissionIds,
+                    })
+                  }
                 />
               </div>
             )}

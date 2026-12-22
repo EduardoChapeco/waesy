@@ -839,7 +839,13 @@ export function SponsorDossierSheet({
                           <ImageUpload
                             value={cImageUrl}
                             onChange={setCImageUrl}
-                            aspectPreset={currentAspectMeta?.preset || "widescreen"}
+                            aspectPreset={
+                              currentAspectMeta?.preset === "landscape"
+                                ? "banner"
+                                : currentAspectMeta?.preset === "story"
+                                  ? "portrait"
+                                  : currentAspectMeta?.preset || "widescreen"
+                            }
                             bucket="cms-media"
                             helperText={`Formato ${cAspect}`}
                           />

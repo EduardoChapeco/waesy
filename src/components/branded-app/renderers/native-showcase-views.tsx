@@ -267,7 +267,7 @@ export function renderNativeShowcaseView({
 
   // 3. SPECIALIST TEAM GRID (perfis reais de equipe ou booking_resources — zero membro sintético)
   if (type === "specialist_team_grid") {
-    const derivedTeam: BrandedAppCustomCard[] = (bundle.resources || []).slice(0, 8).map((r: any) => ({
+    const derivedTeam: BrandedAppCustomCard[] = (bundle.bookingResources || []).slice(0, 8).map((r: any) => ({
       id: String(r.id),
       title: String(r.name || "Profissional"),
       tag: r.resource_type || null,

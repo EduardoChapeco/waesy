@@ -1392,7 +1392,7 @@ export const linkSupportTicketToTask = createServerFn({ method: "POST" })
      .from("notifications")
      .insert({
        user_id: data.assignee_id,
-       store_id: createdTask.store_id || identity.store_id || null,
+       store_id: ticket.store_id || identity.store_id || null,
        type: "task_assigned_from_ticket",
        title: `Nova tarefa ${createdTask.task_code} do chamado ${ticketLabel}`,
        message: createdTask.title,

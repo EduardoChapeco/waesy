@@ -569,7 +569,7 @@ export function AdsOverviewDashboard({
           </Link>
         </Button>
         <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-1 focus-visible:ring-2">
-          <Link to="/workspace/marketing/anuncios/novo">
+          <Link to="/workspace/marketing/anuncios/novo" search={{ tab: undefined }}>
             <span>Editor Completo</span>
             <ArrowUpRight className="size-3.5" />
           </Link>

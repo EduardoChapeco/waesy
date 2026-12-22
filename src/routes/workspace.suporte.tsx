@@ -1179,8 +1179,8 @@ function WorkspaceSupportPage() {
           onOpenChange={setIsCustomizerOpen}
           storeId={storeId}
           module="support_tickets"
-          initialStages={supportStages}
-          onSaved={(saved: any) => setSupportStages(saved)}
+          currentStages={supportStages}
+          onStagesUpdated={(saved: any) => setSupportStages(saved)}
         />
       )}
     </div>

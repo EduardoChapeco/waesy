@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-r
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
-import { Plus, Search, MoreVertical, Copy, Eye, Edit3, Archive, CheckCircle2, FileText, Trash2, Download, Package, Filter, Layers, Palette, Globe, ArrowUpRight, List, LayoutGrid, Star, Store, Columns2 } from "lucide-react";
+import { Plus, Search, MoreVertical, Copy, Eye, Edit3, Archive, CheckCircle2, FileText, Trash2, Download, Upload, Package, Filter, Layers, Palette, Globe, ArrowUpRight, List, LayoutGrid, Star, Store, Columns2 } from "lucide-react";
 import { ClassifiedImportModal } from "@/components/workspace/classified-import-modal";
 import { StoreHighlightsSheet } from "@/components/admin/catalog/StoreHighlightsSheet";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";

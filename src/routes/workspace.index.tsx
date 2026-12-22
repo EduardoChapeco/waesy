@@ -858,13 +858,13 @@ export default function WorkspaceDashboardPage() {
       </div>
 
       {/* ── 5. Radar Polimórfico do Nicho + Comando Especializado das 6 Verticais ── */}
-      {(unifiedNicheId === "real_estate" || unifiedNicheId === "automotive" || unifiedNicheId === "vehicles" || unifiedNicheId === "events") && (
+      {(unifiedNicheId === "real_estate" || unifiedNicheId === "automotive" || unifiedNicheId === "events") && (
         <div className="p-5 rounded-2xl bg-card flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               {unifiedNicheId === "events"
                 ? "Bilheteria & Check-ins no Período"
-                : unifiedNicheId === "automotive" || unifiedNicheId === "vehicles"
+                : unifiedNicheId === "automotive"
                   ? "Valor Geral do Estoque de Veículos (VGV)"
                   : "Valor Geral de Vendas (VGV da Carteira)"}
             </span>

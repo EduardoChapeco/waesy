@@ -229,7 +229,13 @@ export function AppItemDetailDrawer({
               entityId={String(item.id)}
               entityTitle={item.title}
               excludeFormIds={item.form_id ? [String(item.form_id)] : undefined}
-              onGateStatusChange={setFormGateState}
+              onGateStatusChange={(status) =>
+                setFormGateState({
+                  blocked: status.hasRequiredGate && !status.isGateSatisfied,
+                  missingBindingIds: status.requiredBindings.map((b) => String(b.id || "")),
+                  submissionIds: status.submissionIds,
+                })
+              }
             />
           )}
         </div>

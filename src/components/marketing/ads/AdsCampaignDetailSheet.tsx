@@ -426,7 +426,7 @@ export function AdsCampaignDetailSheet({
             </Link>
           </Button>
           <Button asChild variant="outline" size="sm" className="h-11 min-h-11 rounded-lg text-xs font-semibold gap-1 focus-visible:ring-2">
-            <Link to="/workspace/crm">
+            <Link to="/workspace/crm" search={{ tab: undefined, search: undefined }}>
               <span>Leads no CRM</span>
               <ArrowUpRight className="size-3.5" />
             </Link>
