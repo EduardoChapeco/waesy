@@ -103,7 +103,7 @@ export default function WorkspaceCrmPage() {
     if (["dashboard", "clientes", "funil", "personas", "whatsapp", "rotary", "rotas"].includes(t)) {
       return t as any;
     }
-    return "clientes";
+    return "funil";
   });
 
   useEffect(() => {
@@ -313,7 +313,7 @@ export default function WorkspaceCrmPage() {
     const q = search.toLowerCase();
     return list.filter(
       (c: any) =>
-        c.full_name?.toLowerCase().includes(q) ||
+        (c.fullName || c.name || c.full_name || "").toLowerCase().includes(q) ||
         c.email?.toLowerCase().includes(q) ||
         c.phone?.includes(q) ||
         c.document?.includes(q) ||
@@ -326,7 +326,7 @@ export default function WorkspaceCrmPage() {
   const metrics = useMemo(() => {
     const total = customers.length;
     const active = customers.filter((c: any) => c.status === "active").length;
-    const totalLtvCents = customers.reduce((acc: number, c: any) => acc + (c.total_spent_cents || 0), 0);
+    const totalLtvCents = customers.reduce((acc: number, c: any) => acc + Number(c.ltvCents ?? c.total_spent_cents ?? 0), 0);
     const avgTicketCents = total > 0 ? Math.round(totalLtvCents / total) : 0;
     return {
       total,
@@ -518,12 +518,12 @@ export default function WorkspaceCrmPage() {
                     className="flex items-center gap-3 min-w-0 flex-1"
                   >
                     <div className="size-11 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-xs shrink-0">
-                      {(customer.full_name || "C").charAt(0).toUpperCase()}
+                      {(customer.fullName || customer.name || customer.full_name || "C").charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         <p className="font-bold text-sm text-foreground truncate">
-                          {customer.full_name || "Cliente sem nome"}
+                          {customer.fullName || customer.name || customer.full_name || "Cliente sem nome"}
                         </p>
                         {customer.status === "active" && (
                           <span className="size-2 rounded-full bg-success shrink-0" />
@@ -531,7 +531,7 @@ export default function WorkspaceCrmPage() {
                       </div>
                       <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
                         <span className="font-mono text-foreground font-semibold">
-                          {formatMoney(customer.total_spent_cents || 0)}
+                          {formatMoney(Number(customer.ltvCents ?? customer.total_spent_cents ?? 0))}
                         </span>
                         <span>•</span>
                         <span className="capitalize truncate">{customer.channel || "Direto"}</span>
@@ -548,7 +548,7 @@ export default function WorkspaceCrmPage() {
                         onClick={() =>
                           trackAndOpenWhatsApp(
                             phoneDigits,
-                            `Olá, ${customer.full_name || ""}! Como posso ajudar você hoje?`
+                            `Olá, ${customer.fullName || customer.name || customer.full_name || ""}! Como posso ajudar você hoje?`
                           )
                         }
                         className="size-11 p-0 rounded-lg text-success hover:text-success hover:bg-success/10 cursor-pointer"
@@ -598,7 +598,7 @@ export default function WorkspaceCrmPage() {
                           className="flex items-center gap-3 group"
                         >
                           <CustomerIdentityTagPill
-                            name={customer.full_name || "Cliente sem nome"}
+                            name={customer.fullName || customer.name || customer.full_name || "Cliente sem nome"}
                             avatarUrl={customer.avatar_url || null}
                             traceHash={buildEntityTraceHash("customer", customer.id || customer.phone)}
                             subtitle={customer.document || undefined}
@@ -639,7 +639,7 @@ export default function WorkspaceCrmPage() {
 
                       <td className="py-4 px-4 text-right">
                         <span className="font-mono font-bold text-foreground text-xs">
-                          {formatMoney(customer.total_spent_cents || 0)}
+                          {formatMoney(Number(customer.ltvCents ?? customer.total_spent_cents ?? 0))}
                         </span>
                       </td>
 
@@ -653,7 +653,7 @@ export default function WorkspaceCrmPage() {
                               onClick={() =>
                                 trackAndOpenWhatsApp(
                                   phoneDigits,
-                                  `Olá, ${customer.full_name || ""}! Como posso ajudar você hoje?`
+                                  `Olá, ${customer.fullName || customer.name || customer.full_name || ""}! Como posso ajudar você hoje?`
                                 )
                               }
                               className="size-11 min-h-11 min-w-11 p-0 rounded-lg text-success hover:text-success hover:bg-success/10 cursor-pointer"
@@ -674,7 +674,7 @@ export default function WorkspaceCrmPage() {
                             >
                               <Link
                                 to="/workspace/atendimento/chat"
-                                search={{ search: customer.phone || customer.full_name || undefined, threadId: undefined }}
+                                search={{ search: customer.phone || customer.fullName || customer.name || customer.full_name || undefined, threadId: undefined }}
                                 target="_blank"
                                 rel="noopener noreferrer"
                               >

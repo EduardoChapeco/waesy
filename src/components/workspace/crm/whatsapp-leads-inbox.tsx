@@ -600,9 +600,9 @@ export function WhatsAppLeadsInbox() {
                     size="sm"
                     className="min-h-11 px-3 rounded-xl text-xs font-medium gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden"
                   >
-                    <Link to="/workspace/crm" search={{ tab: "clientes", search: lead.phone || lead.name || undefined } as any}>
+                    <Link to="/workspace/clientes" search={{ search: lead.phone || lead.name || undefined } as any}>
                       <Kanban className="size-3.5 text-muted-foreground" />
-                      <span>CRM</span>
+                      <span>Carteira</span>
                     </Link>
                   </Button>
 

@@ -140,11 +140,11 @@ const GROUP_TALK_CRM: NavGroup = {
 
 const GROUP_CRM_CLIENTS: NavGroup = {
   id: "crm-clients",
-  label: "Carteira de Clientes",
+  label: "Clientes",
   icon: Users,
   section: "master",
   items: [
-    { path: "/workspace/clientes", label: "Carteira de Clientes", icon: Users },
+    { path: "/workspace/clientes", label: "Clientes", icon: Users },
     { path: "/workspace/avaliacoes", label: "Avaliações", icon: Star },
   ],
 };
@@ -247,7 +247,6 @@ const GROUP_SERVICES_CATALOG: NavGroup = {
     { path: "/workspace/agenda/servicos", label: "Serviços", icon: Layers },
     { path: "/workspace/catalogo/produtos", label: "Produtos", icon: Package },
     { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
-    { path: "/workspace/clientes", label: "Clientes", icon: Users },
   ],
 };
 
@@ -263,7 +262,6 @@ const GROUP_RENTAL_EVENTS: NavGroup = {
     { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
     { path: "/workspace/imoveis/manutencoes", label: "Vistorias", icon: Wrench },
     { path: "/workspace/pedidos/expedicao", label: "Retiradas", icon: PackageCheck },
-    { path: "/workspace/clientes", label: "Clientes", icon: Users },
   ],
 };
 
@@ -279,7 +277,6 @@ const GROUP_TECH_REPAIR: NavGroup = {
     { path: "/workspace/catalogo/produtos", label: "Peças", icon: Package },
     { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
     { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
-    { path: "/workspace/clientes", label: "Clientes", icon: Users },
   ],
 };
 
@@ -295,7 +292,6 @@ const GROUP_AUTOMOTIVE_WORKSHOP: NavGroup = {
     { path: "/workspace/catalogo/produtos", label: "Peças", icon: Package },
     { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
     { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
-    { path: "/workspace/clientes", label: "Proprietários", icon: Users },
   ],
 };
 
@@ -310,7 +306,6 @@ const GROUP_ACCOUNTING: NavGroup = {
     { path: "/workspace/ordens-servico", label: "Solicitações", icon: ClipboardList },
     { path: "/workspace/fiscal/nfe", label: "Notas Fiscais", icon: Receipt },
     { path: "/workspace/financeiro/faturas", label: "Honorários", icon: FileText },
-    { path: "/workspace/clientes", label: "Empresas Clientes", icon: Users },
   ],
 };
 
@@ -324,7 +319,6 @@ const GROUP_LEGAL: NavGroup = {
     { path: "/workspace/advocacia", label: "Processos", icon: Scale },
     { path: "/workspace/agenda", label: "Audiências", icon: Calendar },
     { path: "/workspace/orcamentos", label: "Honorários", icon: FileText },
-    { path: "/workspace/clientes", label: "Assistidos", icon: Users },
   ],
 };
 
@@ -386,7 +380,6 @@ const GROUP_REAL_ESTATE: NavGroup = {
     { path: "/workspace/catalogo/produtos", label: "Imóveis", icon: Building2 },
     { path: "/workspace/imoveis/manutencoes", label: "Vistorias", icon: Wrench },
     { path: "/workspace/orcamentos", label: "Propostas", icon: FileText },
-    { path: "/workspace/clientes", label: "Interessados", icon: Users },
   ],
 };
 
@@ -588,7 +581,6 @@ const GROUP_JOBS: NavGroup = {
     { path: "/workspace/empregos", label: "Vagas", icon: Briefcase },
     { path: "/workspace/empregos/novo", label: "Nova Vaga", icon: Plus },
     { path: "/workspace/empregos/candidatos", label: "Candidaturas", icon: Users },
-    { path: "/workspace/clientes", label: "Talentos", icon: Users },
     { path: "/workspace/marketing/vitrine", label: "Carreiras", icon: Eye },
   ],
 };
@@ -615,7 +607,6 @@ const GROUP_VEHICLES: NavGroup = {
   items: [
     { path: "/workspace/catalogo/produtos", label: "Veículos", icon: CarFront },
     { path: "/workspace/orcamentos", label: "Financiamentos", icon: FileText },
-    { path: "/workspace/clientes", label: "Leads", icon: Users },
   ],
 };
 
@@ -630,7 +621,6 @@ const GROUP_PET: NavGroup = {
     { path: "/workspace/agenda/servicos", label: "Vacinas", icon: HeartPulse },
     { path: "/workspace/catalogo/produtos", label: "Produtos Pet", icon: Package },
     { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
-    { path: "/workspace/clientes", label: "Tutores", icon: Users },
   ],
 };
 
@@ -662,7 +652,6 @@ const GROUP_PHARMACY: NavGroup = {
     { path: "/workspace/pedidos", label: "Receituários", icon: ClipboardList },
     { path: "/workspace/pedidos/frota", label: "Tele-Entrega", icon: Truck },
     { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
-    { path: "/workspace/clientes", label: "Pacientes", icon: Users },
   ],
 };
 
@@ -689,7 +678,6 @@ const GROUP_EDUCATION: NavGroup = {
   items: [
     { path: "/workspace/agenda", label: "Turmas", icon: Calendar },
     { path: "/workspace/agenda/servicos", label: "Cursos", icon: GraduationCap },
-    { path: "/workspace/clientes", label: "Alunos", icon: Users },
     { path: "/workspace/orcamentos", label: "Matrículas", icon: FileText },
   ],
 };
@@ -706,7 +694,6 @@ const GROUP_WHOLESALE: NavGroup = {
     { path: "/workspace/b2b", label: "Empresas B2B", icon: Building2 },
     { path: "/workspace/orcamentos", label: "Cotações", icon: FileText },
     { path: "/workspace/pedidos", label: "Faturamento", icon: ShoppingBag },
-    { path: "/workspace/clientes", label: "Distribuidores", icon: Users },
   ],
 };
 
@@ -1126,7 +1113,6 @@ export function resolveWorkspaceNavigation(
       GROUP_ACTIVATION,
       GROUP_MASTER_TASKS,
       GROUP_CRM_CLIENTS,
-      GROUP_TURISMO_CRM,
       GROUP_MASTER_INBOX,
       GROUP_WHATSAPP_AUTOMATIONS,
       GROUP_AGENTIC_INTELLIGENCE,
@@ -2397,6 +2383,7 @@ export function getSidebarConfig(
       // Traduz o título do grupo se for catálogo, vendas ou operações
       let groupLabel = group.label;
       if (group.id.includes("catalog")) groupLabel = t("catalog");
+      if (group.id === "crm-clients" || group.id === "tourism-crm") groupLabel = t("clients");
       if (group.id.includes("sales") || group.id.includes("orders")) {
         groupLabel = group.label || "Vendas";
       }

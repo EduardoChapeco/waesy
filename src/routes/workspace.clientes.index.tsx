@@ -1,7 +1,7 @@
 import { CrudActionsMenu } from "@/components/ui/crud-actions-menu";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
 import { Users, Search, Plus, ArrowRight, TrendingUp, Building2, User, Phone, Mail, MapPin, Tag, AlertTriangle, Clock, CheckCircle2, Archive, ExternalLink, MessageCircle, MoreVertical, Filter, DollarSign, ShieldCheck, FileText, Plane, Ticket, LayoutGrid, Kanban, Table as TableIcon } from "lucide-react";
 import { UniversalViewManager, useWorkspaceViewMode, type WorkspaceViewMode } from "@/components/workspace/view-modes";
@@ -29,11 +29,16 @@ export const Route = createFileRoute("/workspace/clientes/")({
  staleTime: 60_000,
  gcTime: 300_000,
  head: () => ({ meta: [{ title: "Clientes | Workspace Waesy" }] }),
+ validateSearch: (raw: Record<string, unknown>) => ({
+   novo: raw.novo === true || raw.novo === "true" ? true : undefined,
+   search: typeof raw.search === "string" && raw.search.trim() ? raw.search.trim() : undefined,
+   status: typeof raw.status === "string" && raw.status.trim() ? raw.status.trim() : undefined,
+ }),
  loader: async ({ context }) => {
    try {
  let loadError: string | null = null;
  const [customers, teamRes, store, whatsAppStatus] = await Promise.all([
- listCustomers().catch((err: any) => {
+ listCustomers({ data: {} }).catch((err: any) => {
    loadError = err?.message || "Falha ao carregar carteira de clientes.";
    return [];
  }),
@@ -69,13 +74,20 @@ function CarteiraClientesPage() {
 
  const isTourism = nicheId === "tourism";
 
- const [isWizardOpen, setIsWizardOpen] = useState(false);
+  const routeSearch = (Route.useSearch as any)?.() || {};
+ const [isWizardOpen, setIsWizardOpen] = useState(() => Boolean(routeSearch?.novo));
  const [isImporterOpen, setIsImporterOpen] = useState(false);
  const [selectedDrawerCustomer, setSelectedDrawerCustomer] = useState<any | null>(null);
- const [searchTerm, setSearchTerm] = useState("");
- const [statusFilter, setStatusFilter] = useState("all");
+ const [searchTerm, setSearchTerm] = useState(() => String(routeSearch?.search || ""));
+ const [statusFilter, setStatusFilter] = useState(() => String(routeSearch?.status || "all"));
  const [kindFilter, setKindFilter] = useState("all");
  const [channelFilter, setChannelFilter] = useState("all");
+
+ useEffect(() => {
+   if (routeSearch?.novo) setIsWizardOpen(true);
+   if (routeSearch?.search !== undefined) setSearchTerm(String(routeSearch.search || ""));
+   if (routeSearch?.status) setStatusFilter(String(routeSearch.status));
+ }, [routeSearch?.novo, routeSearch?.search, routeSearch?.status]);
   const { currentView: viewMode, setViewMode } = useWorkspaceViewMode({
     module: "clientes",
     defaultMode: "table",
