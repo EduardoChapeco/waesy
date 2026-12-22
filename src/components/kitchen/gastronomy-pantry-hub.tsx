@@ -46,6 +46,7 @@ import {
   listExpirationLabels,
 } from "@/services/gastronomy-supplies.functions";
 import { ThermalExpirationTicketModal } from "@/components/kitchen/thermal-expiration-ticket";
+import { resolvePantryNicheTerms } from "@/lib/niches/pantry-niche-semantics";
 
 interface GastronomyPantryHubProps {
   storeId?: string;
@@ -55,13 +56,15 @@ interface GastronomyPantryHubProps {
 
 export function GastronomyPantryHub({
   storeId,
-  storeName = "Waesy Gastronomia",
-  nicheId = "gastronomy",
+  storeName = "Waesy Operações",
+  nicheId = "generic",
 }: GastronomyPantryHubProps) {
+  const hubTerms = useMemo(() => resolvePantryNicheTerms(nicheId), [nicheId]);
+  const RecipeIcon = hubTerms.isGastronomy ? ChefHat : Boxes;
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"supplies" | "recipes" | "production" | "waste" | "labels">("supplies");
 
-  // Filtros de Despensa
+  // Filtros de Insumos
   const [suppliesSearch, setSuppliesSearch] = useState("");
   const [suppliesCategory, setSuppliesCategory] = useState<string>("all");
   const [suppliesLowStockOnly, setSuppliesLowStockOnly] = useState(false);
@@ -145,9 +148,9 @@ export function GastronomyPantryHub({
   const [supplyMinAlert, setSupplyMinAlert] = useState("0");
   const [supplyCost, setSupplyCost] = useState("0,00");
   const [supplyShelfLife, setSupplyShelfLife] = useState("3");
-  const [supplyStorageTemp, setSupplyStorageTemp] = useState("Refrigerado 0°C a 4°C");
+  const [supplyStorageTemp, setSupplyStorageTemp] = useState(() => hubTerms.defaultStorageTemp);
 
-  // Form State: Nova Receita
+  // Form State: Nova Ficha Técnica
   const [recipeName, setRecipeName] = useState("");
   const [recipeType, setRecipeType] = useState<"sub_recipe" | "product_dish">("sub_recipe");
   const [recipeYieldQty, setRecipeYieldQty] = useState("1");
@@ -156,65 +159,16 @@ export function GastronomyPantryHub({
   const [recipeInstructions, setRecipeInstructions] = useState("");
   const [recipeChefNotes, setRecipeChefNotes] = useState("");
   const [recipeShelfLifeHours, setRecipeShelfLifeHours] = useState("72");
-  const [recipeStorageInstructions, setRecipeStorageInstructions] = useState("Etiquetar e refrigerar entre 0°C e 4°C");
+  const [recipeStorageInstructions, setRecipeStorageInstructions] = useState(() => hubTerms.defaultStorageInstructions);
   const [recipeItems, setRecipeItems] = useState<{ supplyId: string; quantity: number; unit: any; notes?: string }[]>([]);
   const [editingRecipeId, setEditingRecipeId] = useState<string | null>(null);
   const [newIngredientSupplyId, setNewIngredientSupplyId] = useState<string>("");
   const [newIngredientQty, setNewIngredientQty] = useState<string>("1");
   const [purchaseConversionFactor, setPurchaseConversionFactor] = useState<string>("1");
 
-  const hubTerms = useMemo(() => {
-    if (nicheId === "services" || nicheId === "health_beauty") {
-      return {
-        suppliesTab: "Almoxarifado & Químicos",
-        recipesTab: "Protocolos, Kits & POP",
-        subRecipeBadge: "Mistura / Kit Técnico",
-        dishBadge: "Protocolo de Serviço",
-        produceAction: "Preparar Kit / Mistura",
-        popLabel: "POP (Protocolo de Aplicação Passo a Passo)",
-        guideTitle: "Arquitetura Recursiva: Insumos → Misturas/Kits → Procedimentos & Agenda",
-        guideDesc: "Cadastre frascos/químicos no almoxarifado, monte misturas ou kits esterilizados e vincule aos serviços para baixa automática e cálculo de margem real.",
-      };
-    }
-    if (nicheId === "automotive") {
-      return {
-        suppliesTab: "Fluidos, Peças & Insumos",
-        recipesTab: "Kits de Revisão & POP",
-        subRecipeBadge: "Kit de Bancada",
-        dishBadge: "Ordem de Serviço",
-        produceAction: "Montar Kit na Bancada",
-        popLabel: "POP (Checklist Técnico de Bancada)",
-        guideTitle: "Arquitetura Recursiva: Fluidos/Peças → Kits de Revisão → Serviços/OS",
-        guideDesc: "Controle tambores por litro/ml com fator de conversão na compra, monte kits de revisão e vincule às Ordens de Serviço.",
-      };
-    }
-    if (nicheId === "retail") {
-      return {
-        suppliesTab: "Insumos & Embalagens",
-        recipesTab: "Cestas, Kits & Montagem",
-        subRecipeBadge: "Sub-Kit / Base",
-        dishBadge: "Kit / Cesta Final",
-        produceAction: "Montar Lote de Kits",
-        popLabel: "POP (Padrão de Montagem e Embalagem)",
-        guideTitle: "Arquitetura Recursiva: Itens Base → Sub-Kits → Cestas & Variações",
-        guideDesc: "Vincule itens e embalagens a kits compostos ou variações de produtos. Ao esgotar um item gargalo, o kit é pausado automaticamente.",
-      };
-    }
-    return {
-      suppliesTab: "Insumos & Despensa",
-      recipesTab: "Fichas Técnicas & POP",
-      subRecipeBadge: "Sub-Receita (Base/Molho/Massa)",
-      dishBadge: "Prato Final do Cardápio",
-      produceAction: "Produzir Lote na Cozinha",
-      popLabel: "POP (Modo de Preparo Passo a Passo)",
-      guideTitle: "Arquitetura Recursiva: Insumos → Sub-Receitas (Chilli/Massas) → Pratos & Sabores",
-      guideDesc: "Produza lotes de sub-receitas (que entram automaticamente no estoque como insumos compostos) e vincule-os ao produto principal ou a sabores/adicionais específicos.",
-    };
-  }, [nicheId]);
-
   // Form State: Ordem de Produção
   const [productionBatches, setProductionBatches] = useState("1");
-  const [productionChef, setProductionChef] = useState("Cozinha");
+  const [productionChef, setProductionChef] = useState(() => hubTerms.defaultArea);
   const [productionNotes, setProductionNotes] = useState("");
 
   // Form State: Desperdício
@@ -246,25 +200,25 @@ export function GastronomyPantryHub({
   const updateRecipeMutation = useMutation({
     mutationFn: (payload: any) => (updateRecipe as any)(payload),
     onSuccess: () => {
-      toast.success("Ficha técnica atualizada com sucesso!");
+      toast.success(hubTerms.updateRecipeSuccess);
       queryClient.invalidateQueries({ queryKey: ["gastronomy-recipes"] });
       queryClient.invalidateQueries({ queryKey: ["store-recipes-sub"] });
       setIsRecipeModalOpen(false);
       resetRecipeForm();
     },
-    onError: (err: any) => toast.error(err.message || "Erro ao atualizar ficha técnica."),
+    onError: (err: any) => toast.error(err.message || hubTerms.saveRecipeError),
   });
 
   const createRecipeMutation = useMutation({
     mutationFn: (payload: any) => (createRecipe as any)(payload),
     onSuccess: () => {
-      toast.success("Ficha técnica cadastrada com sucesso!");
+      toast.success(hubTerms.saveRecipeSuccess);
       queryClient.invalidateQueries({ queryKey: ["gastronomy-recipes"] });
       queryClient.invalidateQueries({ queryKey: ["store-recipes-sub"] });
       setIsRecipeModalOpen(false);
       resetRecipeForm();
     },
-    onError: (err: any) => toast.error(err.message || "Erro ao salvar receita."),
+    onError: (err: any) => toast.error(err.message || hubTerms.saveRecipeError),
   });
 
   const executeProductionMutation = useMutation({
@@ -280,7 +234,7 @@ export function GastronomyPantryHub({
         title: selectedRecipeForProduction?.name || "Preparo",
         batchCode: data.batch_code,
         expiresAt: data.expires_at,
-        storageTemperature: selectedRecipeForProduction?.storage_instructions || "Refrigerado 0°C a 4°C",
+        storageTemperature: selectedRecipeForProduction?.storage_instructions || hubTerms.defaultStorageTemp,
         responsibleName: productionChef,
       });
       setIsTicketModalOpen(true);
@@ -322,7 +276,7 @@ export function GastronomyPantryHub({
     setSupplyMinAlert("0");
     setSupplyCost("0,00");
     setSupplyShelfLife("3");
-    setSupplyStorageTemp("Refrigerado 0°C a 4°C");
+    setSupplyStorageTemp(hubTerms.defaultStorageTemp);
     setEditingSupply(null);
   };
 
@@ -335,7 +289,7 @@ export function GastronomyPantryHub({
     setRecipeInstructions("");
     setRecipeChefNotes("");
     setRecipeShelfLifeHours("72");
-    setRecipeStorageInstructions("Etiquetar e refrigerar entre 0°C e 4°C");
+    setRecipeStorageInstructions(hubTerms.defaultStorageInstructions);
     setRecipeItems([]);
     setEditingRecipeId(null);
     setNewIngredientSupplyId("");
@@ -351,8 +305,8 @@ export function GastronomyPantryHub({
       title: supply.name,
       batchCode,
       expiresAt,
-      storageTemperature: supply.storage_temperature || "Refrigerado 0°C a 4°C",
-      responsibleName: "Cozinha",
+      storageTemperature: supply.storage_temperature || hubTerms.defaultStorageTemp,
+      responsibleName: hubTerms.defaultArea,
     });
     setIsTicketModalOpen(true);
   };
@@ -363,12 +317,12 @@ export function GastronomyPantryHub({
       <div className="p-4 rounded-lg bg-muted/30 border border-border/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1">
           <p className="text-xs font-bold text-foreground flex items-center gap-2">
-            <ChefHat className="size-4 text-primary shrink-0" />
+            <RecipeIcon className="size-4 text-primary shrink-0" />
             <span>{hubTerms.guideTitle}</span>
           </p>
-          <p className="text-2xs text-muted-foreground">{hubTerms.guideDesc}</p>
+          <p className="text-xs text-muted-foreground">{hubTerms.guideDesc}</p>
         </div>
-        <Badge variant="outline" className="text-2xs font-mono shrink-0 self-start sm:self-center">
+        <Badge variant="outline" className="text-xs font-mono shrink-0 self-start sm:self-center">
           Kardex + Auto-Pause Ativo
         </Badge>
       </div>
@@ -398,9 +352,9 @@ export function GastronomyPantryHub({
         </div>
 
         <div className="p-4 rounded-lg bg-card border border-border/80 shadow-2xs space-y-1">
-          <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-            <ChefHat className="size-3 text-primary" />
-            <span>Fichas Técnicas</span>
+          <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+            <RecipeIcon className="size-3 text-primary" />
+            <span>{hubTerms.recipesTab}</span>
           </span>
           <p className="text-xl font-extrabold font-mono text-foreground">{metrics.recipesCount}</p>
         </div>
@@ -425,12 +379,12 @@ export function GastronomyPantryHub({
               <span>{hubTerms.suppliesTab}</span>
             </TabsTrigger>
             <TabsTrigger value="recipes" className="gap-2 text-xs font-bold rounded-lg cursor-pointer shrink-0 whitespace-nowrap">
-              <ChefHat className="size-3.5 shrink-0" />
+              <RecipeIcon className="size-3.5 shrink-0" />
               <span>{hubTerms.recipesTab}</span>
             </TabsTrigger>
             <TabsTrigger value="waste" className="gap-2 text-xs font-bold rounded-lg cursor-pointer shrink-0 whitespace-nowrap">
               <TrendingDown className="size-3.5 shrink-0" />
-              <span>Desperdício & Perdas</span>
+              <span>{hubTerms.wasteBadgeLabel}</span>
             </TabsTrigger>
             <TabsTrigger value="labels" className="gap-2 text-xs font-bold rounded-lg cursor-pointer shrink-0 whitespace-nowrap">
               <Printer className="size-3.5 shrink-0" />
@@ -463,7 +417,7 @@ export function GastronomyPantryHub({
                 }}
               >
                 <Plus className="size-4" />
-                <span>Nova Ficha Técnica</span>
+                <span>{hubTerms.recipeNewButton}</span>
               </Button>
             )}
 
@@ -481,30 +435,30 @@ export function GastronomyPantryHub({
           </div>
         </div>
 
-        {/* ── ABA 1: INSUMOS & DESPENSA ── */}
+        {/* ── ABA 1: INSUMOS & MATERIAIS ── */}
         <TabsContent value="supplies" className="space-y-4 mt-0">
           {/* Barra de Filtros */}
           <div className="p-4 rounded-lg bg-card border border-border/80 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="relative w-full sm:w-80">
               <Search className="size-4 absolute left-3 top-3 text-muted-foreground" />
               <Input
-                placeholder="Buscar farinha, queijo, caixa, tempero..."
+                placeholder={hubTerms.supplySearchPlaceholder}
                 value={suppliesSearch}
                 onChange={(e) => setSuppliesSearch(e.target.value)}
-                className="pl-9 h-10 text-xs rounded-lg border-border/80"
+                className="pl-9 h-11 min-h-11 sm:h-10 sm:min-h-0 text-base sm:text-xs rounded-lg border-border/80"
               />
             </div>
 
             <div className="flex items-center gap-2 w-full sm:w-auto">
               <Select value={suppliesCategory} onValueChange={setSuppliesCategory}>
-                <SelectTrigger className="h-10 text-xs rounded-lg w-full sm:w-44">
+                <SelectTrigger className="h-11 min-h-11 sm:h-10 sm:min-h-0 text-xs rounded-lg w-full sm:w-44">
                   <SelectValue placeholder="Categoria" />
                 </SelectTrigger>
                 <SelectContent className="rounded-lg">
                   <SelectItem value="all">Todas Categorias</SelectItem>
-                  <SelectItem value="ingredient">Ingredientes</SelectItem>
+                  <SelectItem value="ingredient">{hubTerms.supplyCategoryPrimaryLabel}</SelectItem>
                   <SelectItem value="packaging">Embalagens</SelectItem>
-                  <SelectItem value="chemical">Limpeza / Químicos</SelectItem>
+                  <SelectItem value="chemical">{hubTerms.supplyCategoryChemicalLabel}</SelectItem>
                   <SelectItem value="other">Outros</SelectItem>
                 </SelectContent>
               </Select>
@@ -526,7 +480,7 @@ export function GastronomyPantryHub({
           <div className="rounded-lg border border-border/80 bg-card overflow-hidden shadow-2xs">
             {isLoadingSupplies ? (
               <div className="p-12 text-center text-xs text-muted-foreground">
-                Carregando catálogo de insumos da despensa...
+                {hubTerms.supplyLoadingText}
               </div>
             ) : supplies.length === 0 ? (
               <div className="p-12 text-center space-y-3">
@@ -563,8 +517,8 @@ export function GastronomyPantryHub({
                         <div className="flex items-center gap-2">
                           <span className="font-bold">{s.name}</span>
                           {s.is_composite && (
-                            <Badge variant="outline" className="text-3xs font-mono">
-                              Sub-Receita
+                            <Badge variant="outline" className="text-xs font-mono">
+                              {hubTerms.recipeBadgeComposite}
                             </Badge>
                           )}
                         </div>
@@ -576,7 +530,7 @@ export function GastronomyPantryHub({
                       </TableCell>
 
                       <TableCell className="text-xs text-muted-foreground capitalize">
-                        {s.category === "ingredient" ? "Ingrediente" : s.category === "packaging" ? "Embalagem" : s.category}
+                        {s.category === "ingredient" ? hubTerms.supplyCategoryPrimaryLabel : s.category === "packaging" ? "Embalagem" : s.category === "chemical" ? hubTerms.supplyCategoryChemicalLabel : s.category}
                       </TableCell>
 
                       <TableCell className="text-xs font-mono text-right font-bold text-foreground">
@@ -647,10 +601,10 @@ export function GastronomyPantryHub({
             </div>
           ) : recipes.length === 0 ? (
             <div className="p-12 text-center space-y-3 rounded-lg border border-border/80 bg-card shadow-2xs">
-              <ChefHat className="size-8 text-muted-foreground mx-auto" />
-              <h4 className="text-sm font-bold text-foreground">Nenhuma ficha técnica cadastrada</h4>
+              <RecipeIcon className="size-8 text-muted-foreground mx-auto" />
+              <h4 className="text-sm font-bold text-foreground">{hubTerms.recipeEmptyTitle}</h4>
               <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                Cadastre sub-receitas (ex: massa de pizza, molhos, chilli) e fichas de pratos com tempo de preparo e modo de fazer.
+                {hubTerms.recipeEmptyDesc}
               </p>
               <Button
                 size="sm"
@@ -658,7 +612,7 @@ export function GastronomyPantryHub({
                 onClick={() => setIsRecipeModalOpen(true)}
               >
                 <Plus className="size-4" />
-                <span>Criar Nova Ficha Técnica</span>
+                <span>{hubTerms.recipeNewButton}</span>
               </Button>
             </div>
           ) : (
@@ -693,7 +647,7 @@ export function GastronomyPantryHub({
 
                   {/* Lista de Ingredientes */}
                   <div className="p-3 rounded-lg bg-muted/20 border border-border/60 space-y-2 text-xs">
-                    <span className="text-2xs font-bold uppercase text-muted-foreground block">Ingredientes / Composição:</span>
+                    <span className="text-xs font-bold uppercase text-muted-foreground block">{hubTerms.recipeCardCompositionLabel}</span>
                     {r.recipe_items?.length > 0 ? (
                       <div className="divide-y divide-border/40">
                         {r.recipe_items.map((item: any) => (
@@ -712,8 +666,8 @@ export function GastronomyPantryHub({
 
                   {/* POP: Instruções */}
                   {r.prep_instructions && (
-                    <div className="text-2xs text-muted-foreground border-l-2 border-primary/40 pl-3 py-1 whitespace-pre-line">
-                      <strong className="text-foreground block mb-1">POP (Modo de Preparo):</strong>
+                    <div className="text-xs text-muted-foreground border-l-2 border-primary/40 pl-3 py-1 whitespace-pre-line">
+                      <strong className="text-foreground block mb-1">{hubTerms.recipeCardPopLabel}</strong>
                       {r.prep_instructions}
                     </div>
                   )}
@@ -735,7 +689,7 @@ export function GastronomyPantryHub({
                         setRecipeInstructions(r.prep_instructions || "");
                         setRecipeChefNotes(r.chef_notes || "");
                         setRecipeShelfLifeHours(String(r.standard_shelf_life_hours || 72));
-                        setRecipeStorageInstructions(r.storage_instructions || "Etiquetar e refrigerar entre 0°C e 4°C");
+                        setRecipeStorageInstructions(r.storage_instructions || hubTerms.defaultStorageInstructions);
                         setRecipeItems(
                           Array.isArray(r.recipe_items)
                             ? r.recipe_items.map((ri: any) => ({
@@ -762,7 +716,7 @@ export function GastronomyPantryHub({
                         setIsProductionModalOpen(true);
                       }}
                     >
-                      <ChefHat className="size-3.5" />
+                      <RecipeIcon className="size-3.5" />
                       <span>{hubTerms.produceAction}</span>
                     </Button>
                   </div>
@@ -827,15 +781,15 @@ export function GastronomyPantryHub({
                       <TableCell className="text-xs">
                         <Badge variant="outline" className="text-3xs uppercase font-mono">
                           {log.reason === "burnt"
-                            ? "Queimou"
+                            ? hubTerms.wasteBurntShort
                             : log.reason === "expired"
                             ? "Vencido"
                             : log.reason === "spoiled"
-                            ? "Estragou"
+                            ? hubTerms.wasteSpoiledLabel
                             : log.reason === "dropped"
-                            ? "Queda no Chão"
+                            ? hubTerms.wasteDroppedLabel
                             : log.reason === "prep_error"
-                            ? "Erro de Montagem"
+                            ? hubTerms.wastePrepErrorLabel
                             : log.reason}
                         </Badge>
                         {log.reason_description && (
@@ -876,7 +830,7 @@ export function GastronomyPantryHub({
                 <Printer className="size-8 text-muted-foreground mx-auto" />
                 <h4 className="text-sm font-bold text-foreground">Nenhuma etiqueta emitida recentemente</h4>
                 <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-                  Ao produzir lotes ou abrir embalagens de insumos, emita etiquetas térmicas para garantir o padrão sanitário.
+                  {hubTerms.labelsEmptyDesc}
                 </p>
               </div>
             ) : (
@@ -938,10 +892,10 @@ export function GastronomyPantryHub({
           <DialogHeader className="pb-3 border-b border-border/70">
             <DialogTitle className="text-base font-bold flex items-center gap-2">
               <Boxes className="size-4 text-primary" />
-              <span>Cadastrar Novo Insumo na Despensa</span>
+              <span>{hubTerms.supplyModalTitle}</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Cadastre a matéria-prima ou embalagem para compor fichas técnicas e controlar estoque.
+              {hubTerms.supplyModalDesc}
             </DialogDescription>
           </DialogHeader>
 
@@ -949,10 +903,10 @@ export function GastronomyPantryHub({
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-foreground">Nome do Insumo</Label>
               <Input
-                placeholder="Ex: Queijo Mussarela Ralado, Farinha de Trigo"
+                placeholder={hubTerms.supplyNamePlaceholder}
                 value={supplyName}
                 onChange={(e) => setSupplyName(e.target.value)}
-                className="h-10 text-xs rounded-lg"
+                className="h-11 min-h-11 sm:h-10 sm:min-h-0 text-base sm:text-xs rounded-lg"
               />
             </div>
 
@@ -960,13 +914,13 @@ export function GastronomyPantryHub({
               <div className="space-y-1">
                 <Label className="text-xs font-semibold text-foreground">Categoria</Label>
                 <Select value={supplyCategory} onValueChange={(v: any) => setSupplyCategory(v)}>
-                  <SelectTrigger className="h-10 text-xs rounded-lg">
+                  <SelectTrigger className="h-11 min-h-11 sm:h-10 sm:min-h-0 text-xs rounded-lg">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="rounded-lg">
-                    <SelectItem value="ingredient">Ingrediente</SelectItem>
+                    <SelectItem value="ingredient">{hubTerms.supplyCategoryPrimaryLabel}</SelectItem>
                     <SelectItem value="packaging">Embalagem</SelectItem>
-                    <SelectItem value="chemical">Limpeza / Químico</SelectItem>
+                    <SelectItem value="chemical">{hubTerms.supplyCategoryChemicalLabel}</SelectItem>
                     <SelectItem value="other">Outro</SelectItem>
                   </SelectContent>
                 </Select>
@@ -1041,7 +995,7 @@ export function GastronomyPantryHub({
               <Input
                 value={supplyStorageTemp}
                 onChange={(e) => setSupplyStorageTemp(e.target.value)}
-                placeholder="Ex: Refrigerado 0°C a 4°C"
+                placeholder={hubTerms.supplyStoragePlaceholder}
                 className="h-10 text-xs rounded-lg"
               />
             </div>
@@ -1087,8 +1041,8 @@ export function GastronomyPantryHub({
         <DialogContent className="max-w-lg p-6 bg-card rounded-lg border border-border shadow-md">
           <DialogHeader className="pb-3 border-b border-border/70">
             <DialogTitle className="text-base font-bold flex items-center gap-2">
-              <ChefHat className="size-4 text-primary" />
-              <span>{editingRecipeId ? "Editar Ficha Técnica / Receita" : "Cadastrar Ficha Técnica / Receita"}</span>
+              <RecipeIcon className="size-4 text-primary" />
+              <span>{editingRecipeId ? hubTerms.recipeModalEditTitle : hubTerms.recipeModalCreateTitle}</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               Define a composição, rendimento e procedimento operacional padrão (POP).
@@ -1097,37 +1051,37 @@ export function GastronomyPantryHub({
 
           <div className="space-y-3 py-2 max-h-96 overflow-y-auto pr-1">
             <div className="space-y-1">
-              <Label className="text-xs font-semibold text-foreground">Nome da Receita</Label>
+              <Label className="text-xs font-semibold text-foreground">{hubTerms.recipeNameLabel}</Label>
               <Input
-                placeholder="Ex: Chilli Especial, Massa de Pizza Artesanal, Maionese Verde"
+                placeholder={hubTerms.recipeNamePlaceholder}
                 value={recipeName}
                 onChange={(e) => setRecipeName(e.target.value)}
-                className="h-10 text-xs rounded-lg"
+                className="h-11 min-h-11 sm:h-10 sm:min-h-0 text-base sm:text-xs rounded-lg"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-foreground">Tipo de Receita</Label>
+                <Label className="text-xs font-semibold text-foreground">{hubTerms.recipeTypeLabel}</Label>
                 <Select value={recipeType} onValueChange={(v: any) => setRecipeType(v)}>
-                  <SelectTrigger className="h-10 text-xs rounded-lg">
+                  <SelectTrigger className="h-11 min-h-11 sm:h-10 sm:min-h-0 text-xs rounded-lg">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="rounded-lg">
-                    <SelectItem value="sub_recipe">Sub-Receita (Ingrediente Composto)</SelectItem>
-                    <SelectItem value="product_dish">Prato Final do Cardápio</SelectItem>
+                    <SelectItem value="sub_recipe">{hubTerms.subRecipeOption}</SelectItem>
+                    <SelectItem value="product_dish">{hubTerms.dishOption}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
               <div className="space-y-1">
-                <Label className="text-xs font-semibold text-foreground">Tempo de Preparo (Min)</Label>
+                <Label className="text-xs font-semibold text-foreground">{hubTerms.recipeTimeLabel}</Label>
                 <Input
                   type="number"
                   min="1"
                   value={recipeTimeMinutes}
                   onChange={(e) => setRecipeTimeMinutes(e.target.value)}
-                  className="h-10 text-xs rounded-lg font-mono"
+                  className="h-11 min-h-11 sm:h-10 sm:min-h-0 text-base sm:text-xs rounded-lg font-mono"
                 />
               </div>
             </div>
@@ -1141,19 +1095,19 @@ export function GastronomyPantryHub({
                   min="0.1"
                   value={recipeYieldQty}
                   onChange={(e) => setRecipeYieldQty(e.target.value)}
-                  className="h-10 text-xs rounded-lg font-mono"
+                  className="h-11 min-h-11 sm:h-10 sm:min-h-0 text-base sm:text-xs rounded-lg font-mono"
                 />
               </div>
 
               <div className="space-y-1">
                 <Label className="text-xs font-semibold text-foreground">Unidade do Rendimento</Label>
                 <Select value={recipeYieldUnit} onValueChange={(v: any) => setRecipeYieldUnit(v)}>
-                  <SelectTrigger className="h-10 text-xs rounded-lg">
+                  <SelectTrigger className="h-11 min-h-11 sm:h-10 sm:min-h-0 text-xs rounded-lg">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="rounded-lg">
-                    <SelectItem value="un">Unidades (Discos, Pães)</SelectItem>
-                    <SelectItem value="porcoes">Porções</SelectItem>
+                    <SelectItem value="un">{hubTerms.recipeYieldUnitLabel}</SelectItem>
+                    <SelectItem value="porcoes">Porções / Doses</SelectItem>
                     <SelectItem value="kg">Quilos (kg)</SelectItem>
                     <SelectItem value="l">Litros (l)</SelectItem>
                   </SelectContent>
@@ -1162,13 +1116,13 @@ export function GastronomyPantryHub({
             </div>
 
             <div className="space-y-1">
-              {/* ── Construtor de Ingredientes / Insumos da Ficha Técnica ── */}
+              {/* ── Construtor de Insumos da Ficha Técnica ── */}
               <div className="p-3 rounded-lg bg-muted/20 border border-border/80 space-y-3 mb-3">
                 <div className="flex items-center justify-between">
                   <Label className="text-xs font-bold text-foreground">
-                    Ingredientes / Insumos da Receita ({recipeItems.length})
+                    {hubTerms.recipeItemsLabel} ({recipeItems.length})
                   </Label>
-                  <span className="text-2xs font-mono text-muted-foreground">
+                  <span className="text-xs font-mono text-muted-foreground">
                     Custo Lote:{" "}
                     <strong className="text-foreground">
                       {formatMoney(
@@ -1183,7 +1137,7 @@ export function GastronomyPantryHub({
 
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
                   <div className="sm:col-span-7 space-y-1">
-                    <span className="text-2xs text-muted-foreground block">Selecionar Insumo da Despensa</span>
+                    <span className="text-xs text-muted-foreground block">{hubTerms.recipeSelectSupplyLabel}</span>
                     <Select value={newIngredientSupplyId} onValueChange={setNewIngredientSupplyId}>
                       <SelectTrigger className="h-11 min-h-11 text-xs rounded-lg">
                         <SelectValue placeholder="Escolha um insumo..." />
@@ -1262,8 +1216,8 @@ export function GastronomyPantryHub({
                     })}
                   </div>
                 ) : (
-                  <p className="text-2xs text-muted-foreground">
-                    Adicione os insumos consumidos por lote (ex: Carne Moída, Feijão, Tempero para Chilli).
+                  <p className="text-xs text-muted-foreground">
+                    {hubTerms.recipeItemsEmptyHint}
                   </p>
                 )}
               </div>
@@ -1273,8 +1227,8 @@ export function GastronomyPantryHub({
                 rows={3}
                 value={recipeInstructions}
                 onChange={(e) => setRecipeInstructions(e.target.value)}
-                placeholder="1. Peneirar a farinha. 2. Bater os ovos por 5 minutos..."
-                className="w-full p-3 rounded-lg border border-border/80 bg-background text-xs resize-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                placeholder={hubTerms.recipePopPlaceholder}
+                className="w-full p-3 rounded-lg border border-border/80 bg-background text-base sm:text-xs resize-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
           </div>
@@ -1329,16 +1283,16 @@ export function GastronomyPantryHub({
         </DialogContent>
       </Dialog>
 
-      {/* ── MODAL: ORDEM DE PRODUÇÃO (COZINHA) ── */}
+      {/* ── MODAL: ORDEM DE PRODUÇÃO / PREPARO ── */}
       <Dialog open={isProductionModalOpen} onOpenChange={setIsProductionModalOpen}>
         <DialogContent className="max-w-md p-6 bg-card rounded-lg border border-border shadow-md">
           <DialogHeader className="pb-3 border-b border-border/70">
             <DialogTitle className="text-base font-bold flex items-center gap-2">
-              <ChefHat className="size-4 text-primary" />
-              <span>Ordem de Produção: {selectedRecipeForProduction?.name}</span>
+              <RecipeIcon className="size-4 text-primary" />
+              <span>{hubTerms.productionModalTitlePrefix} {selectedRecipeForProduction?.name}</span>
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Abate automaticamente os ingredientes do estoque e gera etiqueta de validade sanitária.
+              {hubTerms.productionModalDesc}
             </DialogDescription>
           </DialogHeader>
 
@@ -1363,12 +1317,12 @@ export function GastronomyPantryHub({
             </div>
 
             <div className="space-y-1">
-              <Label className="text-xs font-semibold text-foreground">Cozinheiro / Responsável</Label>
+              <Label className="text-xs font-semibold text-foreground">{hubTerms.productionOperatorLabel}</Label>
               <Input
                 value={productionChef}
                 onChange={(e) => setProductionChef(e.target.value)}
-                placeholder="Ex: Chef Carlos, Equipe Noite"
-                className="h-10 text-xs rounded-lg"
+                placeholder={hubTerms.productionOperatorPlaceholder}
+                className="h-11 min-h-11 sm:h-10 sm:min-h-0 text-base sm:text-xs rounded-lg"
               />
             </div>
 
@@ -1377,8 +1331,8 @@ export function GastronomyPantryHub({
               <Input
                 value={productionNotes}
                 onChange={(e) => setProductionNotes(e.target.value)}
-                placeholder="Ex: Temperatura 22°C, lote extra para final de semana"
-                className="h-10 text-xs rounded-lg"
+                placeholder={hubTerms.productionNotesPlaceholder}
+                className="h-11 min-h-11 sm:h-10 sm:min-h-0 text-base sm:text-xs rounded-lg"
               />
             </div>
           </div>
@@ -1462,11 +1416,11 @@ export function GastronomyPantryHub({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent className="rounded-lg">
-                    <SelectItem value="spoiled">Estragou / Azêdo</SelectItem>
-                    <SelectItem value="burnt">Queimou no Fogo / Forno</SelectItem>
+                    <SelectItem value="spoiled">{hubTerms.wasteSpoiledLabel}</SelectItem>
+                    <SelectItem value="burnt">{hubTerms.wasteBurntLabel}</SelectItem>
                     <SelectItem value="expired">Prazo de Validade Venceu</SelectItem>
-                    <SelectItem value="dropped">Caiu no Chão / Contaminação</SelectItem>
-                    <SelectItem value="prep_error">Erro no Preparo / Montagem</SelectItem>
+                    <SelectItem value="dropped">{hubTerms.wasteDroppedLabel}</SelectItem>
+                    <SelectItem value="prep_error">{hubTerms.wastePrepErrorLabel}</SelectItem>
                     <SelectItem value="other">Outro Motivo</SelectItem>
                   </SelectContent>
                 </Select>
@@ -1476,10 +1430,10 @@ export function GastronomyPantryHub({
             <div className="space-y-1">
               <Label className="text-xs font-semibold text-foreground">Detalhes do Ocorrido</Label>
               <Input
-                placeholder="Ex: Forno desregulou durante o pico, queijo azedou por falha na geladeira"
+                placeholder={hubTerms.wasteNotesPlaceholder}
                 value={wasteReasonDesc}
                 onChange={(e) => setWasteReasonDesc(e.target.value)}
-                className="h-10 text-xs rounded-lg"
+                className="h-11 min-h-11 sm:h-10 sm:min-h-0 text-base sm:text-xs rounded-lg"
               />
             </div>
           </div>

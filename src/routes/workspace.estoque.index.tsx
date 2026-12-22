@@ -23,6 +23,7 @@ import { notifyOnboardingProgressUpdated } from "@/lib/onboarding-sync";
 import { listInventoryLocations, type InventoryLocationDTO } from "@/services/marketplace-hub.functions";
 import { StockAuditDialog } from "@/components/admin/stock-audit-dialog";
 import { useNicheTranslation } from "@/hooks/use-niche-translation";
+import { resolvePantryNicheTerms } from "@/lib/niches/pantry-niche-semantics";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -260,7 +261,13 @@ function AdminStockPage() {
   const rawStock = Array.isArray(loaderData) ? loaderData : loaderData?.stock;
   const rawLocations = Array.isArray(loaderData?.locations) ? loaderData.locations : [];
   const store = loaderData?.store || null;
-  const isGastronomy = store?.settings?.niche === "gastronomy" || store?.niche === "gastronomy";
+  const { nicheId } = useNicheTranslation(store);
+  const pantryTerms = useMemo(
+    () => resolvePantryNicheTerms(store || nicheId),
+    [store, nicheId],
+  );
+  const isGastronomy = pantryTerms.isGastronomy;
+  const SuppliesIcon = isGastronomy ? ChefHat : Boxes;
 
   const router = useRouter();
   const { isCompact } = useWindowSizeClass();
@@ -440,7 +447,7 @@ function AdminStockPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <PageHeader
           eyebrow="Operações"
-          title={stockSection === "kitchen_supplies" ? "Despensa & Insumos" : "Estoque"}
+          title={stockSection === "kitchen_supplies" ? pantryTerms.sectionLabel : "Estoque"}
         />
 
         <div className="flex items-center gap-2">
@@ -462,14 +469,18 @@ function AdminStockPage() {
             onClick={() => setStockSection("kitchen_supplies")}
             className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
-            <ChefHat className="size-4" />
-            <span>Despensa & Insumos</span>
+            <SuppliesIcon className="size-4" />
+            <span>{pantryTerms.sectionLabel}</span>
           </Button>
         </div>
       </div>
 
       {stockSection === "kitchen_supplies" ? (
-        <GastronomyPantryHub />
+        <GastronomyPantryHub
+          storeId={store?.id}
+          storeName={store?.name || undefined}
+          nicheId={pantryTerms.nicheId}
+        />
       ) : (
         <>
 

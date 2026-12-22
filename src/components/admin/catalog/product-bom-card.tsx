@@ -46,7 +46,7 @@ export function ProductBomCard({
 }: ProductBomCardProps) {
  const [items, setItems] = useState<BomItem[]>(initialItems);
 
- // Carrega catálogo de insumos e sub-receitas cadastrados na loja
+ // Carrega catálogo de insumos e composições cadastrados na loja
  const { data: storeSupplies = [], isLoading: isLoadingSupplies } = useQuery({
    queryKey: ["store-supplies-active"],
    queryFn: () => listSupplies({}),
@@ -264,7 +264,7 @@ export function ProductBomCard({
  </Badge>
  </CardTitle>
  <CardDescription className="text-xs">
- Cadastre a receita, ingredientes, embalagens e insumos consumidos na produção para calcular o custo real e a margem bruta.
+ Cadastre a composição, insumos, embalagens e materiais consumidos para calcular o custo real e a margem bruta.
  </CardDescription>
  </div>
 
@@ -352,7 +352,7 @@ export function ProductBomCard({
  {bottleneckAnalysis.isZero ? (
  <span className="text-destructive">Item indisponível: um dos insumos essenciais está esgotado no estoque.</span>
  ) : (
- <span>Estoque disponível para produzir até <strong className="font-mono text-sm text-foreground">{bottleneckAnalysis.maxProducible}</strong> unidades deste prato.</span>
+ <span>Estoque disponível para produzir até <strong className="font-mono text-sm text-foreground">{bottleneckAnalysis.maxProducible}</strong> unidades deste item.</span>
  )}
  </p>
  </div>
@@ -382,12 +382,12 @@ export function ProductBomCard({
  <div className="w-full sm:w-72">
  <Select onValueChange={handleSelectCatalogItem}>
  <SelectTrigger className="h-11 min-h-11 text-xs rounded-lg border-border/80">
- <SelectValue placeholder="Importar da Despensa ou Receita..." />
+ <SelectValue placeholder="Importar insumo ou composição..." />
  </SelectTrigger>
  <SelectContent className="rounded-lg max-h-60">
  {storeSupplies.length > 0 && (
  <>
- <div className="px-2 py-1 text-2xs font-bold text-muted-foreground uppercase">Insumos da Despensa</div>
+ <div className="px-2 py-1 text-xs font-bold text-muted-foreground uppercase">Insumos & Materiais</div>
  {(storeSupplies as any[]).map((s: any) => (
  <SelectItem key={`sup-${s.id}`} value={`supply:${s.id}`} className="text-xs">
  {s.name} ({s.stock_on_hand} {s.unit} • {formatMoney(s.cost_cents_per_unit)})
@@ -397,10 +397,10 @@ export function ProductBomCard({
  )}
  {storeRecipes.length > 0 && (
  <>
- <div className="px-2 py-1 text-2xs font-bold text-muted-foreground uppercase mt-2">Sub-Receitas da Cozinha</div>
+ <div className="px-2 py-1 text-xs font-bold text-muted-foreground uppercase mt-2">Composições & Kits</div>
  {(storeRecipes as any[]).map((r: any) => (
  <SelectItem key={`rec-${r.id}`} value={`recipe:${r.id}`} className="text-xs">
- [Receita] {r.name} (Rende {r.yield_quantity} {r.yield_unit})
+ [Composição] {r.name} (Rende {r.yield_quantity} {r.yield_unit})
  </SelectItem>
  ))}
  </>
@@ -416,7 +416,7 @@ export function ProductBomCard({
  <Input
  value={newItemName}
  onChange={(e) => setNewItemName(e.target.value)}
- placeholder="Ex: Pão Australiano, Caixa Kraft 20cm"
+ placeholder="Ex: Frasco 100ml, Embalagem Padrão, Componente"
  className="h-11 text-xs rounded-lg font-medium"
  />
  </div>
