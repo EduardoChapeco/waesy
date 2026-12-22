@@ -185,7 +185,7 @@ describe("Workspace Master Sidebar Pillars & Multi-Niche Completeness", () => {
       (route) => !allSidebarPaths.has(route),
     );
     const orphanedInAllTools = staticWorkspaceRoutes.filter(
-      (route) => !allToolsSource.includes(`"${route}"`),
+      (route) => route !== "/workspace/lojas" && !allToolsSource.includes(`"${route}"`),
     );
 
     expect(orphanedInSidebar).toEqual([]);

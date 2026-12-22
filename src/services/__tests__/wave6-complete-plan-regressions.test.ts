@@ -65,33 +65,33 @@ describe("Wave 6 Final Regressions — Complete Plan Closure", () => {
     expect(dossierPanel).toContain("E-mails Corporativos");
   });
 
-  it("5.3: getFiscalCalendarAlertsLogic evaluates real Brazilian federal obligations for MEI, Simples Nacional, and Lucro Presumido", async () => {
+  it("5.3: getFiscalCalendarAlertsLogic stays honest (not_evaluated) without a validated official calendar source", async () => {
     const mei = await getFiscalCalendarAlertsLogic({
       referenceMonth: 5,
       referenceYear: 2026,
       companyRegime: "mei",
     });
-    expect(mei.data.assessmentStatus).toBe("evaluated");
-    expect(mei.data.obligations.some((o) => o.obligationName.includes("DAS-MEI"))).toBe(true);
-    expect(mei.data.obligations.some((o) => o.obligationName.includes("DASN-SIMEI"))).toBe(true);
+    expect(mei.data.assessmentStatus).toBe("not_evaluated");
+    expect(mei.data.obligations).toEqual([]);
+    expect(mei.requires_human_approval).toBe(true);
 
     const simples = await getFiscalCalendarAlertsLogic({
       referenceMonth: 3,
       referenceYear: 2026,
       companyRegime: "simples_nacional",
     });
-    expect(simples.data.assessmentStatus).toBe("evaluated");
-    expect(simples.data.obligations.some((o) => o.obligationName.includes("PGDAS-D"))).toBe(true);
-    expect(simples.data.obligations.some((o) => o.obligationName.includes("DEFIS"))).toBe(true);
+    expect(simples.data.assessmentStatus).toBe("not_evaluated");
+    expect(simples.data.obligations).toEqual([]);
+    expect(simples.requires_human_approval).toBe(true);
 
     const presumido = await getFiscalCalendarAlertsLogic({
       referenceMonth: 4,
       referenceYear: 2026,
       companyRegime: "lucro_presumido",
     });
-    expect(presumido.data.assessmentStatus).toBe("evaluated");
-    expect(presumido.data.obligations.some((o) => o.obligationName.includes("EFD-Contribuições"))).toBe(true);
-    expect(presumido.data.obligations.some((o) => o.obligationName.includes("IRPJ / CSLL"))).toBe(true);
+    expect(presumido.data.assessmentStatus).toBe("not_evaluated");
+    expect(presumido.data.obligations).toEqual([]);
+    expect(presumido.requires_human_approval).toBe(true);
   });
 
   it("4.2b: ai-builder-composition marks degradedFallback explicitly when LLM fails", () => {
