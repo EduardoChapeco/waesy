@@ -84,7 +84,7 @@ function createStudioDb(options: {
       maybeSingle: vi.fn(async () => {
         if (table === "stores") {
           return {
-            data: { id: STORE_ID, name: "Excelência Tour", logo_url: null, whatsapp: "49999999999" },
+            data: { id: STORE_ID, name: "Excelência Tour", logo_url: null, whatsapp: "49999999999", plan_tier: "enterprise", subscription_tier: "enterprise", is_platform_root: true },
             error: null,
           };
         }

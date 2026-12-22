@@ -382,6 +382,7 @@ describe("Proposal Export Helpers", () => {
 
 describe("Travel Proposal BFF Security & E2E Workflows", () => {
   beforeEach(() => {
+    process.env.PROPOSAL_PIN_SECRET = process.env.PROPOSAL_PIN_SECRET || "test-proposal-pin-secret";
     state.identity = null; // Simulate unauthenticated public visitor by default
     state.cookies = {};
     state.lastProposalUpdate = null;
