@@ -2626,7 +2626,7 @@ export async function persistOnboardingResults(
   try {
     const { data: storeInfo } = await supabase
       .from("stores")
-      .select("name, slug, category, primary_niche_id")
+      .select("name, slug, primary_niche_id")
       .eq("id", storeId)
       .maybeSingle();
     if (storeInfo?.slug) {
@@ -2635,7 +2635,7 @@ export async function persistOnboardingResults(
         storeId,
         storeName: storeInfo.name || consolidated.company_name,
         storeSlug: storeInfo.slug,
-        nicheOrCategory: storeInfo.primary_niche_id || storeInfo.category || consolidated.category,
+        nicheOrCategory: storeInfo.primary_niche_id || consolidated.category,
         logoUrl: resolvedLogo,
         bannerUrl: resolvedCover,
       });

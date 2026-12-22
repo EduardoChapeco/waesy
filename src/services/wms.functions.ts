@@ -396,7 +396,7 @@ export const generateShippingManifest = createServerFn({ method: "POST" })
  const [{ data: storeInfo }, { data: orders, error }] = await Promise.all([
  db
  .from("stores")
- .select("name, cnpj_cpf")
+ .select("name, cnpj")
  .eq("id", identity.store_id)
  .maybeSingle(),
  db
@@ -448,7 +448,7 @@ export const generateShippingManifest = createServerFn({ method: "POST" })
  manifestCode,
  carrierName: data.carrierName,
  storeName: storeInfo?.name || null,
- storeDocument: storeInfo?.cnpj_cpf || null,
+ storeDocument: storeInfo?.cnpj || null,
  generatedAt: new Date().toISOString(),
  totalOrders,
  totalVolumeValueCents,

@@ -267,7 +267,7 @@ export async function resolveMcpCallerIdentity(
     const cleanUserId = String(serverUserId).trim();
     if (cleanUserId) {
       const [{ data: profile }, { data: membershipRows }] = await Promise.all([
-        supabase.from("profiles").select("id, role, store_id").eq("id", cleanUserId).maybeSingle(),
+        supabase.from("profiles").select("id, role").eq("id", cleanUserId).maybeSingle(),
         supabase
           .from("workspace_members")
           .select("store_id, role")
@@ -281,7 +281,7 @@ export async function resolveMcpCallerIdentity(
         return {
           id: profile.id,
           role: profile.role || "user",
-          store_id: profile.store_id || memberships[0]?.store_id || null,
+          store_id: memberships[0]?.store_id || null,
           memberships,
           isPlatformAdmin: ["platform_admin", "master"].includes(String(profile.role || "")),
           authVia: "server_internal",

@@ -279,12 +279,12 @@ export const getOrInitUserItineraryFn = createServerFn({ method: "POST" })
     let verifiedTenantId: string | null = null;
     const { data: profileRow } = await db
       .from("profiles")
-      .select("role, email")
+      .select("role")
       .eq("id", identity.id)
       .maybeSingle();
     const isGlobalAdmin = Boolean(
       profileRow?.role &&
-        ["master", "admin", "platform_admin", "superadmin"].includes(profileRow.role),
+        ["master", "platform_admin", "superadmin"].includes(profileRow.role),
     );
 
     if (data.storeId) {

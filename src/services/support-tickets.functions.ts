@@ -314,7 +314,7 @@ export const listSupportTickets = createServerFn({ method: "GET" })
  if (profileIds.length > 0) {
    const { data: profiles } = await db
      .from("profiles")
-     .select("id, full_name, avatar_url, phone, email")
+     .select("id, full_name, avatar_url, phone")
      .in("id", profileIds);
    for (const p of profiles || []) {
      profileMap.set(p.id, p as any);
@@ -2740,7 +2740,7 @@ export const getSupportCustomerDossier = createServerFn({ method: "GET" })
     const [profRes, membersRes, ordersRes, tripsRes, proposalsRes, tasksRes, prevOpRes] =
       await Promise.all([
         customerId
-          ? db.from("profiles").select("id, full_name, email, phone, avatar_url").eq("id", customerId).maybeSingle()
+          ? db.from("profiles").select("id, full_name, phone, avatar_url").eq("id", customerId).maybeSingle()
           : Promise.resolve({ data: null }),
         db
           .from("workspace_members")
@@ -2847,7 +2847,7 @@ export const getSupportCustomerDossier = createServerFn({ method: "GET" })
       customer: {
         id: customerId,
         name: profRes.data?.full_name || data.customer_name || "Cliente sem cadastro",
-        email: profRes.data?.email || null,
+        email: (profRes.data as any)?.email || null,
         phone: profRes.data?.phone || data.customer_phone || null,
         avatarUrl: profRes.data?.avatar_url || null,
       },

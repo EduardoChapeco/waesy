@@ -252,9 +252,19 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
     try {
       const profilePromise = serverClient
         .from("profiles")
-        .select("id, store_id, full_name, username, avatar_url, role, phone, cpf, birth_date, approval_status, user_plan_tier, enabled_modules, disabled_modules")
+        .select("id, full_name, username, avatar_url, role, phone, cpf, birth_date, approval_status, user_plan_tier, enabled_modules, disabled_modules")
         .eq("id", user.id)
-        .maybeSingle();
+        .maybeSingle()
+        .then(async (res: any) => {
+          if (res?.error && isMissingColumnError(res.error)) {
+            return serverClient
+              .from("profiles")
+              .select("id, full_name, username, avatar_url, role, phone")
+              .eq("id", user.id)
+              .maybeSingle();
+          }
+          return res;
+        });
 
       const wmProfilePromise = serverClient
         .from("workspace_members")
@@ -339,15 +349,8 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
         });
       }
 
-      // Fallback defensivo de vínculo (DEC-446): somente quando a consulta de workspace_members
-      // resolveu com sucesso (nunca em erro/degraded_error, evitando ressuscitar vínculos após falha).
-      if (
-        membershipResolutionStatus === "resolved" &&
-        (!memberRows || memberRows.length === 0) &&
-        (userProfile as any)?.store_id
-      ) {
-        memberRows = [{ store_id: (userProfile as any).store_id, role: userProfileRole || "staff" }];
-      }
+      // Canonical membership comes from workspace_members + stores.context_profile_id
+      // (profiles.store_id was dropped in migration 20260730234419_refactor_identity_and_tenancy.sql).
     } catch (err) {
       markMembershipError("identity_membership_lookup_exception", err);
     }
