@@ -303,7 +303,7 @@ const GROUP_ACCOUNTING: NavGroup = {
     { path: "/workspace/contador", label: "Painel Contábil", icon: Calculator },
     { path: "/workspace/ordens-servico", label: "Solicitações", icon: ClipboardList },
     { path: "/workspace/fiscal/nfe", label: "Notas Fiscais", icon: Receipt },
-    { path: "/workspace/financeiro/faturas", label: "Honorários", icon: FileText },
+    { path: "/workspace/financeiro/recebiveis", label: "Honorários a Receber", icon: FileText },
   ],
 };
 
@@ -947,8 +947,6 @@ const GROUP_FINANCE_CLEAN: NavGroup = {
     { path: "/workspace/financeiro/pagamentos?tab=methods", label: "Formas de Recebimento", icon: CreditCard },
     { path: "/workspace/financeiro/contas-pagar", label: "Contas a Pagar", icon: Receipt },
     { path: "/workspace/financeiro/recebiveis", label: "Recebíveis", icon: Receipt },
-    { path: "/workspace/financeiro/faturas", label: "Faturas", icon: Receipt },
-    { path: "/workspace/configuracoes/planos", label: "Planos & Assinatura", icon: Layers },
     { path: "/workspace/financeiro/comprovantes", label: "Comprovantes", icon: ShieldCheck },
     { path: "/workspace/financeiro/relatorios-canal", label: "DRE", icon: FileSpreadsheet },
   ],
@@ -1071,6 +1069,19 @@ export const WORKSPACE_REDIRECT_COMPAT_ROUTES = [
   { path: "/workspace/configuracoes/loja", redirectTo: "/workspace/configuracoes" },
 ] as const;
 
+const GROUP_MY_PLAN: NavGroup = {
+  id: "my-plan",
+  label: "Meu Plano",
+  icon: Layers,
+  section: "corporate",
+  items: [
+    { path: "/workspace/configuracoes/planos", label: "Visão Geral", icon: Layers },
+    { path: "/workspace/configuracoes/planos/escolher", label: "Escolher Plano", icon: CreditCard },
+    { path: "/workspace/configuracoes/planos/modulos", label: "Módulos & Add-ons", icon: ShieldCheck },
+    { path: "/workspace/financeiro/faturas", label: "Faturas & Cobrança", icon: Receipt },
+  ],
+};
+
 const GROUP_SETTINGS: NavGroup = {
   id: "settings",
   label: "Configurações",
@@ -1080,10 +1091,6 @@ const GROUP_SETTINGS: NavGroup = {
     { path: "/workspace/configuracoes", label: "Dados da Empresa", icon: Settings },
     { path: "/workspace/lojas", label: "Lojas e Unidades", icon: Store },
     { path: "/workspace/franquia", label: "Franqueadora", icon: Building2 },
-    { path: "/workspace/configuracoes/planos", label: "Meu Plano", icon: Layers },
-    { path: "/workspace/configuracoes/planos/escolher", label: "Escolher Plano", icon: CreditCard },
-    { path: "/workspace/configuracoes/planos/modulos", label: "Módulos & Add-ons", icon: ShieldCheck },
-    { path: "/workspace/financeiro/faturas", label: "Faturas & Cobrança", icon: Receipt },
     { path: "/workspace/configuracoes/integracoes", label: "Integrações", icon: Link2 },
     { path: "/workspace/extensoes", label: "Extensões", icon: Layers },
     { path: "/workspace/configuracoes/pwa", label: "Domínios & App", icon: Smartphone },
@@ -1169,6 +1176,7 @@ export function resolveWorkspaceNavigation(
       GROUP_FISCAL_ACCOUNTING,
       GROUP_TEAM_RH,
       GROUP_DONATIONS_CAPTACAO,
+      GROUP_MY_PLAN,
       GROUP_SETTINGS,
     ];
   }
@@ -1233,6 +1241,7 @@ export function resolveWorkspaceNavigation(
       GROUP_FINANCE_CLEAN,
       GROUP_TEAM_RH,
       GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_MY_PLAN,
       GROUP_SETTINGS,
     ];
   } else if (brandOrigin === "omnipage") {
@@ -1250,6 +1259,7 @@ export function resolveWorkspaceNavigation(
       GROUP_MASTER_INBOX,
       GROUP_FINANCE_CLEAN,
       GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_MY_PLAN,
       GROUP_SETTINGS,
     ];
   } else if (brandOrigin === "talk") {
@@ -1263,6 +1273,7 @@ export function resolveWorkspaceNavigation(
       GROUP_MASTER_TASKS,
       GROUP_SUPPORT_DESK,
       GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_MY_PLAN,
       GROUP_SETTINGS,
     ];
   } else if (brandOrigin === "waesy_copilot" || brandOrigin === "copilot") {
@@ -1271,6 +1282,7 @@ export function resolveWorkspaceNavigation(
       GROUP_MASTER_TASKS,
       GROUP_AGENTIC_INTELLIGENCE,
       GROUP_CRM_CLIENTS,
+      GROUP_MY_PLAN,
       GROUP_SETTINGS,
     ];
   } else if ((unifiedNicheId === "automotive" && semantics.nicheId !== "vehicles") || brandOrigin === "autocenter") {
@@ -1297,6 +1309,7 @@ export function resolveWorkspaceNavigation(
       GROUP_FISCAL_ACCOUNTING,
       GROUP_TEAM_RH,
       GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_MY_PLAN,
       GROUP_SETTINGS,
     ];
   } else if (unifiedNicheId === "accounting") {
@@ -1321,6 +1334,7 @@ export function resolveWorkspaceNavigation(
       GROUP_FISCAL_ACCOUNTING,
       GROUP_TEAM_RH,
       GROUP_AGENTIC_INTELLIGENCE,
+      GROUP_MY_PLAN,
       GROUP_SETTINGS,
     ];
   } else switch (semantics.nicheId) {
@@ -1348,7 +1362,8 @@ export function resolveWorkspaceNavigation(
         GROUP_AGENTIC_INTELLIGENCE,
         GROUP_TURISMO_INTELLIGENCE,
         GROUP_TEAM_RH,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1374,7 +1389,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1403,7 +1419,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1432,7 +1449,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1461,7 +1479,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1490,7 +1509,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1517,7 +1537,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1543,7 +1564,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1570,7 +1592,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1596,7 +1619,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1623,7 +1647,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1650,7 +1675,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1677,7 +1703,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1704,7 +1731,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1730,7 +1758,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1756,7 +1785,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1783,7 +1813,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1809,7 +1840,8 @@ export function resolveWorkspaceNavigation(
         GROUP_FISCAL_ACCOUNTING,
         GROUP_TEAM_RH,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
 
@@ -1838,7 +1870,8 @@ export function resolveWorkspaceNavigation(
         GROUP_TEAM_RH,
         GROUP_DONATIONS_CAPTACAO,
         GROUP_AGENTIC_INTELLIGENCE,
-        GROUP_SETTINGS,
+        GROUP_MY_PLAN,
+      GROUP_SETTINGS,
       ];
       break;
   }
@@ -2049,6 +2082,16 @@ export function resolveWorkspaceNavigation(
       .filter((group) => group.items.length > 0);
   }
 
+  // Centraliza o módulo "Meu Plano" (planos, upgrades, add-ons e faturas SaaS) uma única vez
+  if (!resolvedGroups.some((g) => g.id === "my-plan") && resolvedGroups.some((g) => g.id === "settings")) {
+    const settingsIdx = resolvedGroups.findIndex((g) => g.id === "settings");
+    resolvedGroups = [
+      ...resolvedGroups.slice(0, settingsIdx),
+      GROUP_MY_PLAN,
+      ...resolvedGroups.slice(settingsIdx),
+    ];
+  }
+
   // ── GOVERNANÇA GRANULAR DE RBAC POR CARGO / FUNÇÃO ───────────────────────────
   const userRole = (options?.userRole || "owner").toLowerCase();
 
@@ -2207,6 +2250,7 @@ export function resolveWorkspaceNavigation(
           g.id === "finance" ||
           g.id === "fiscal-accounting" ||
           g.id === "billing" ||
+          g.id === "my-plan" ||
           g.id === "crm-clients" ||
           g.id === "tourism-crm" ||
           g.id === "customers" ||
@@ -2615,9 +2659,10 @@ const MASTER_PILLAR_DEFINITIONS: MasterPillarDefinition[] = [
     id: "configuracoes",
     label: "Configurações",
     shortLabel: "Ajustes",
-    description: "Empresa, Planos, Integrações, Domínios, Privacidade e Sessões",
+    description: "Meu Plano, Faturas, Empresa, Integrações, Domínios, Privacidade e Sessões",
     icon: Settings,
-    groupIds: ["settings"],
+    groupIds: ["my-plan", "settings"],
+    preferredDefaultPath: "/workspace/configuracoes",
   },
 ];
 
