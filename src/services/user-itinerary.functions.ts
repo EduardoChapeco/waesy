@@ -319,7 +319,7 @@ export const getOrInitUserItineraryFn = createServerFn({ method: "POST" })
         (Boolean(tripRow.store_id) &&
           verifiedTenantId === tripRow.store_id);
       let isTripOwner = tripRow.customer_id === identity.id;
-      const userEmail = String(profileRow?.email || identity.email || "").trim().toLowerCase();
+      const userEmail = String(identity.email || "").trim().toLowerCase();
       if (
         !isTripStaff &&
         !isTripOwner &&

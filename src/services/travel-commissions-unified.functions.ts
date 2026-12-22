@@ -549,7 +549,7 @@ export const getMySalesAndCommissionsSummaryFn = createServerFn({ method: "GET" 
         profileId: targetAgentProfileId,
         name: agentProfileRow?.full_name || ruleProfile?.agentName || "Consultor",
         avatarUrl: agentProfileRow?.avatar_url || null,
-        email: agentProfileRow?.email || null,
+        email: null,
         pixKey: ruleProfile?.pixKey || null,
         payoutMode: ruleProfile?.payoutMode || "off_payroll_award",
         releaseTrigger: ruleProfile?.releaseTrigger || "no_recebimento_operadora",
