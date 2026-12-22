@@ -49,12 +49,12 @@ export function ProductBomCard({
  // Carrega catálogo de insumos e composições cadastrados na loja
  const { data: storeSupplies = [], isLoading: isLoadingSupplies } = useQuery({
    queryKey: ["store-supplies-active"],
-   queryFn: () => listSupplies({}),
+   queryFn: () => listSupplies({ data: {} }),
  });
 
  const { data: storeRecipes = [], isLoading: isLoadingRecipes } = useQuery({
    queryKey: ["store-recipes-sub"],
-   queryFn: () => listRecipes({ data: { type: "sub_recipe" } } as any),
+   queryFn: () => listRecipes({ data: { type: "sub_recipe" } }),
  });
 
  // Form State para adicionar item rápido

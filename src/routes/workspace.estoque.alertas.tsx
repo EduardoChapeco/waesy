@@ -14,6 +14,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { LoadingState } from "@/components/state/loading";
 import { getStockLevels, adjustStock } from "@/services/stock.functions";
+import { listSupplies } from "@/services/gastronomy-supplies.functions";
+import { Link } from "@tanstack/react-router";
 import { getWaitlistDemandCounts } from "@/services/waitlist.functions";
 import { playCashRegisterSound, playWarningAlert } from "@/lib/audio-chimes";
 import { useWindowSizeClass } from "@/hooks/use-mobile";
@@ -279,6 +281,11 @@ function StockAlertsPage() {
   const { data: waitlistCounts = {}, isLoading: isWaitlistLoading, isError: isWaitlistError } = useQuery({
     queryKey: ["waitlist-demand-counts"],
     queryFn: () => getWaitlistDemandCounts(),
+  });
+
+  const { data: lowSupplies = [] } = useQuery({
+    queryKey: ["stock-alerts-low-supplies"],
+    queryFn: () => listSupplies({ data: { lowStockOnly: true } }),
   });
 
   // KPIs de Ruptura e Alertas
@@ -569,6 +576,49 @@ function StockAlertsPage() {
               }}
             />
           )
+          )}
+
+          {/* ── INSUMOS / MATERIAIS EM ALERTA OU ESGOTADOS ── */}
+          {Array.isArray(lowSupplies) && lowSupplies.length > 0 && (
+            <section className="space-y-3 pt-4 border-t border-border/60">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-foreground">
+                  Insumos Críticos ({lowSupplies.length})
+                </h2>
+                <Link
+                  to="/workspace/estoque"
+                  className="inline-flex items-center h-11 min-h-11 px-4 rounded-lg border border-border text-xs font-bold text-foreground hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Gerenciar Insumos
+                </Link>
+              </div>
+              <div className="rounded-lg border border-border/70 bg-card overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-muted/20">
+                      <TableHead className="text-xs font-bold">Insumo</TableHead>
+                      <TableHead className="text-xs font-bold text-right">Saldo Atual</TableHead>
+                      <TableHead className="text-xs font-bold text-right">Mínimo</TableHead>
+                      <TableHead className="text-xs font-bold text-center">Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {(lowSupplies as any[]).map((s: any) => (
+                      <TableRow key={s.id}>
+                        <TableCell className="text-xs font-semibold text-foreground">{s.name}</TableCell>
+                        <TableCell className="text-xs font-mono text-right">{s.stock_on_hand} {s.unit}</TableCell>
+                        <TableCell className="text-xs font-mono text-right text-muted-foreground">{s.min_stock_alert} {s.unit}</TableCell>
+                        <TableCell className="text-center">
+                          <Badge variant={s.is_out_of_stock ? "destructive" : "secondary"} className="text-xs font-bold">
+                            {s.is_out_of_stock ? "Esgotado" : "Crítico"}
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </section>
           )}
         </>
       )}

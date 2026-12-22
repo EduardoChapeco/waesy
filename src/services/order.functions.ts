@@ -292,10 +292,12 @@ export async function _updateOrderStatus(
    });
  }
  if (status === "paid" || status === "processing" || status === "kitchen_prep") {
-   // Dedução BOM de insumos de gastronomia (idempotente, preservado do superconjunto orders.functions.ts)
-   void deductSuppliesForOrder({ data: { orderId } }).catch((bomErr) =>
-     console.warn("[order.functions] Aviso dedução BOM de insumos:", bomErr),
-   );
+   // Dedução BOM de insumos (idempotente; await evita cancelamento prematuro no Cloudflare Worker)
+   try {
+     await deductSuppliesForOrder({ data: { orderId } });
+   } catch (bomErr) {
+     console.warn("[order.functions] Aviso dedução BOM de insumos:", bomErr);
+   }
  }
 
  // Sincronização bidirecional com kds_orders (preservando estações KDS)

@@ -87,7 +87,7 @@ export function CatalogComplementsTab({ store }: { store?: any } = {}) {
 
  const { data: recipesList = [] } = useQuery({
  queryKey: ["catalog-options-recipes"],
- queryFn: () => listRecipes().catch(() => []),
+ queryFn: () => listRecipes({ data: {} }).catch(() => []),
  enabled: modalOpen && showBomFields,
  staleTime: 120_000,
  });

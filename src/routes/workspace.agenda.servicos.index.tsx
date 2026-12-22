@@ -274,6 +274,7 @@ function ServicesIndexPage() {
               materials: materials.map((m) => ({
                 supply_id: m.supply_id || undefined,
                 product_id: m.product_id || undefined,
+                recipe_id: (m as any).recipe_id || undefined,
                 quantity: m.quantity,
                 unit_measure: m.unit,
                 tolerance_extra: 0,
@@ -495,10 +496,11 @@ function ServicesIndexPage() {
             id: c.id,
             supply_id: c.supply_id || undefined,
             product_id: c.product_id || undefined,
-            name: c.supplies?.name || c.products?.title || "Insumo",
+            recipe_id: c.recipe_id || undefined,
+            name: c.supplies?.name || c.recipes?.name || c.products?.title || "Insumo",
             quantity: Number(c.quantity || 1),
-            unit: c.unit_measure || c.supplies?.unit || "un",
-            cost_cents: Number(c.cost_cents || c.supplies?.cost_cents_per_unit || 0),
+            unit: c.unit_measure || c.supplies?.unit || c.recipes?.yield_unit || "un",
+            cost_cents: Number(c.cost_cents || c.supplies?.cost_cents_per_unit || c.recipes?.cost_cents_per_yield_unit || 0),
           })),
         );
       }

@@ -378,7 +378,7 @@ export const updateOrderStatusFn = createServerFn({ method: "POST" })
           console.warn("[orders.functions] Falha ao estornar comissão do vendedor:", revErr);
         }
       }
-      if (["paid", "processing", "ready", "shipped", "delivered"].includes(data.status)) {
+      if (["paid", "processing", "kitchen_prep", "ready", "ready_for_pickup", "shipped", "delivered"].includes(data.status)) {
         try {
           await deductSuppliesForOrder({ data: { orderId: data.orderId } });
         } catch (supplyErr) {

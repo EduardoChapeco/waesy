@@ -33,7 +33,8 @@ export const createSupplySchema = z.object({
   supplierId: z.string().uuid().optional().nullable(),
   barcode: z.string().optional().nullable(),
   standardShelfLifeDays: z.number().int().min(1).default(3),
-  storageTemperature: z.string().default("Refrigerado 0°C a 4°C"),
+  storageTemperature: z.string().default("Conforme orientação técnica"),
+  niche: z.string().optional(),
 });
 
 export const updateSupplySchema = z.object({
@@ -66,7 +67,8 @@ export const createRecipeSchema = z.object({
   prepInstructions: z.string().optional().nullable(),
   chefNotes: z.string().optional().nullable(),
   standardShelfLifeHours: z.number().int().min(1).default(72),
-  storageInstructions: z.string().default("Etiquetar e refrigerar entre 0°C e 4°C"),
+  storageInstructions: z.string().default("Etiquetar lote e armazenar conforme orientação técnica"),
+  niche: z.string().optional(),
   items: z.array(recipeItemInputSchema).default([]),
 });
 
@@ -137,7 +139,7 @@ export const generateLabelSchema = z.object({
   title: z.string().min(2),
   batchCode: z.string().optional(),
   shelfLifeHours: z.number().int().positive().default(72),
-  storageTemperature: z.string().default("Refrigerado 0°C a 4°C"),
+  storageTemperature: z.string().default("Conforme orientação técnica"),
   responsibleName: z.string().optional(),
 });
 
@@ -218,6 +220,7 @@ export const createSupply = createServerFn({ method: "POST" })
       barcode: data.barcode?.trim() || null,
       standard_shelf_life_days: data.standardShelfLifeDays,
       storage_temperature: data.storageTemperature,
+      niche: data.niche?.trim() || "generic",
       status: "active",
     };
 
@@ -234,7 +237,7 @@ export const createSupply = createServerFn({ method: "POST" })
 
     // Se houve estoque inicial informado, lança movimentação
     if (data.stockOnHand > 0) {
-      await supabase.from("supply_inventory_movements").insert({
+      const { error: movErr } = await supabase.from("supply_inventory_movements").insert({
         store_id: storeId,
         supply_id: created.id,
         movement_type: "manual_adjustment",
@@ -243,6 +246,10 @@ export const createSupply = createServerFn({ method: "POST" })
         unit_cost_cents: data.costCentsPerUnit,
         notes: "Estoque inicial de cadastro de insumo",
       });
+      if (movErr) {
+        console.error("[createSupply] Movement insert error:", movErr);
+        throw new Error(`Insumo salvo, mas falha ao registrar saldo inicial no Kardex: ${movErr.message}`);
+      }
     }
 
     return created;
@@ -357,10 +364,15 @@ export const createRecipe = createServerFn({ method: "POST" })
     let totalCostCents = 0;
 
     if (supplyIds.length > 0) {
-      const { data: supplies } = await supabase
+      const { data: supplies, error: supErr } = await supabase
         .from("supplies")
         .select("id, cost_cents_per_unit, unit")
+        .eq("store_id", storeId)
         .in("id", supplyIds);
+
+      if (supErr) {
+        throw new Error(`Falha ao consultar custos dos insumos: ${supErr.message}`);
+      }
 
       const supplyCostMap = new Map<string, number>();
       for (const s of supplies || []) {
@@ -386,12 +398,15 @@ export const createRecipe = createServerFn({ method: "POST" })
         yield_quantity: yieldQty,
         yield_unit: data.yieldUnit,
         preparation_time_minutes: data.preparationTimeMinutes,
+        prep_time_minutes: data.preparationTimeMinutes,
         prep_instructions: data.prepInstructions?.trim() || null,
+        instructions: data.prepInstructions?.trim() || null,
         chef_notes: data.chefNotes?.trim() || null,
         total_cost_cents: totalCostCents,
         cost_cents_per_yield_unit: costPerYieldUnit,
         standard_shelf_life_hours: data.standardShelfLifeHours,
         storage_instructions: data.storageInstructions,
+        niche: data.niche?.trim() || "generic",
       })
       .select()
       .single();
@@ -415,6 +430,7 @@ export const createRecipe = createServerFn({ method: "POST" })
       const { error: itemsErr } = await supabase.from("recipe_items").insert(itemsPayload);
       if (itemsErr) {
         console.error("[createRecipe] Recipe items insert error:", itemsErr);
+        throw new Error(`Falha ao vincular insumos à ficha técnica: ${itemsErr.message}`);
       }
     }
 
@@ -426,16 +442,33 @@ export const updateRecipe = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { storeId, supabase } = await getAuthenticatedStoreContext();
 
+    // 0. Valida ownership da ficha técnica antes de alterar custos/itens
+    const { data: existingRecipe, error: existingErr } = await supabase
+      .from("recipes")
+      .select("id, yield_quantity")
+      .eq("id", data.recipeId)
+      .eq("store_id", storeId)
+      .single();
+
+    if (existingErr || !existingRecipe) {
+      throw new Error("Ficha técnica não encontrada para esta loja.");
+    }
+
     // 1. Recalcula custos se itens foram enviados
     let totalCostCents = 0;
     const items = data.items;
 
     if (items && items.length > 0) {
       const supplyIds = items.map((i) => i.supplyId);
-      const { data: supplies } = await supabase
+      const { data: supplies, error: supErr } = await supabase
         .from("supplies")
         .select("id, cost_cents_per_unit")
+        .eq("store_id", storeId)
         .in("id", supplyIds);
+
+      if (supErr) {
+        throw new Error(`Falha ao consultar custos dos insumos: ${supErr.message}`);
+      }
 
       const supplyCostMap = new Map<string, number>();
       for (const s of supplies || []) {
@@ -456,15 +489,21 @@ export const updateRecipe = createServerFn({ method: "POST" })
     if (data.type !== undefined) updatePayload.type = data.type;
     if (data.yieldQuantity !== undefined) updatePayload.yield_quantity = data.yieldQuantity;
     if (data.yieldUnit !== undefined) updatePayload.yield_unit = data.yieldUnit;
-    if (data.preparationTimeMinutes !== undefined) updatePayload.preparation_time_minutes = data.preparationTimeMinutes;
-    if (data.prepInstructions !== undefined) updatePayload.prep_instructions = data.prepInstructions?.trim() || null;
+    if (data.preparationTimeMinutes !== undefined) {
+      updatePayload.preparation_time_minutes = data.preparationTimeMinutes;
+      updatePayload.prep_time_minutes = data.preparationTimeMinutes;
+    }
+    if (data.prepInstructions !== undefined) {
+      updatePayload.prep_instructions = data.prepInstructions?.trim() || null;
+      updatePayload.instructions = data.prepInstructions?.trim() || null;
+    }
     if (data.chefNotes !== undefined) updatePayload.chef_notes = data.chefNotes?.trim() || null;
     if (data.standardShelfLifeHours !== undefined) updatePayload.standard_shelf_life_hours = data.standardShelfLifeHours;
     if (data.storageInstructions !== undefined) updatePayload.storage_instructions = data.storageInstructions;
 
     if (items !== undefined) {
       updatePayload.total_cost_cents = totalCostCents;
-      const yieldQty = data.yieldQuantity || 1;
+      const yieldQty = Number(data.yieldQuantity ?? existingRecipe.yield_quantity ?? 1) || 1;
       updatePayload.cost_cents_per_yield_unit = Math.round(totalCostCents / yieldQty);
     }
 
@@ -481,21 +520,26 @@ export const updateRecipe = createServerFn({ method: "POST" })
       throw new Error(`Falha ao atualizar receita: ${error.message}`);
     }
 
-    // Atualiza itens substituindo a coleção anterior se enviada
+    // Atualiza itens substituindo a coleção anterior apenas após validar ownership
     if (items !== undefined) {
-      await supabase.from("recipe_items").delete().eq("recipe_id", data.recipeId);
+      const { error: delErr } = await supabase.from("recipe_items").delete().eq("recipe_id", data.recipeId);
+      if (delErr) {
+        throw new Error(`Falha ao limpar insumos anteriores da ficha: ${delErr.message}`);
+      }
 
       if (items.length > 0) {
         const itemsPayload = items.map((item, idx) => ({
           recipe_id: data.recipeId,
-  
           supply_id: item.supplyId,
           quantity: item.quantity,
           unit: item.unit,
           notes: item.notes?.trim() || null,
           sort_order: item.sortOrder ?? idx,
         }));
-        await supabase.from("recipe_items").insert(itemsPayload);
+        const { error: insErr } = await supabase.from("recipe_items").insert(itemsPayload);
+        if (insErr) {
+          throw new Error(`Falha ao gravar novos insumos da ficha: ${insErr.message}`);
+        }
       }
     }
 
@@ -745,7 +789,7 @@ export const createProductionOrder = createServerFn({ method: "POST" })
         actual_yield_quantity: actualYield,
         total_cost_cents: totalCostCents,
         status: "completed",
-        produced_by: data.producedBy || "Chef da Cozinha",
+        produced_by: data.producedBy || "Operação",
         produced_at: now.toISOString(),
         expires_at: expiresAt.toISOString(),
         batch_code: batchCode,
@@ -759,19 +803,23 @@ export const createProductionOrder = createServerFn({ method: "POST" })
       throw new Error(`Falha ao registrar ordem de produção: ${orderErr.message}`);
     }
 
-    // 3. Abate os ingredientes do estoque
+    // 3. Abate os insumos do estoque
     for (const item of recipe.recipe_items || []) {
       const consumedQty = Number(item.quantity) * batches;
       const currentSupplyStock = Number(item.supplies?.stock_on_hand || 0);
       const newStock = Math.max(0, currentSupplyStock - consumedQty);
 
-      await supabase
+      const { error: updErr } = await supabase
         .from("supplies")
         .update({ stock_on_hand: newStock, updated_at: now.toISOString() })
         .eq("id", item.supply_id)
         .eq("store_id", storeId);
 
-      await supabase.from("supply_inventory_movements").insert({
+      if (updErr) {
+        throw new Error(`Falha ao baixar insumo ${item.supplies?.name || item.supply_id}: ${updErr.message}`);
+      }
+
+      const { error: movErr } = await supabase.from("supply_inventory_movements").insert({
         store_id: storeId,
         supply_id: item.supply_id,
         movement_type: "production_consumption",
@@ -781,16 +829,19 @@ export const createProductionOrder = createServerFn({ method: "POST" })
         reference_id: order.id,
         notes: `Consumo para lote ${batchCode} (${recipe.name})`,
       });
+      if (movErr) {
+        throw new Error(`Falha ao registrar consumo no Kardex: ${movErr.message}`);
+      }
     }
 
-    // 4. Se tiver insumo alvo de entrada (ex: Massa pronta ou Chilli no estoque), credita
-    // 4. Se tiver insumo alvo de entrada (ex: Massa pronta ou Chilli no estoque) ou for sub_recipe, credita em supplies
+    // 4. Se tiver insumo alvo de entrada ou for sub_recipe/kit composto, credita em supplies
     let resolvedTargetSupplyId = data.targetSupplyId || null;
     if (!resolvedTargetSupplyId && recipe.type === "sub_recipe") {
       const { data: existingComposite } = await supabase
         .from("supplies")
         .select("id")
         .eq("store_id", storeId)
+        .eq("status", "active")
         .ilike("name", recipe.name)
         .limit(1)
         .maybeSingle();
@@ -798,23 +849,29 @@ export const createProductionOrder = createServerFn({ method: "POST" })
       if (existingComposite?.id) {
         resolvedTargetSupplyId = existingComposite.id;
       } else {
-        const unitMap: Record<string, string> = { porcoes: "porcao" };
-        const safeUnit = unitMap[recipe.yield_unit] || recipe.yield_unit || "un";
-        const { data: createdComposite } = await supabase
+        // Respeita CHECK constraint de supplies.unit ('g','kg','ml','l','un') e category ('ingredient','packaging','chemical','other')
+        const allowedUnits = new Set(["g", "kg", "ml", "l", "un"]);
+        const safeUnit = allowedUnits.has(recipe.yield_unit) ? recipe.yield_unit : "un";
+        const safeCategory = recipe.niche === "gastronomy" || recipe.niche === "market_perishables" ? "ingredient" : "other";
+        const { data: createdComposite, error: compErr } = await supabase
           .from("supplies")
           .insert({
             store_id: storeId,
             name: recipe.name,
-            category: "semi_acabado",
+            category: safeCategory,
             unit: safeUnit,
             stock_on_hand: 0,
             min_stock_alert: 2,
             cost_cents_per_unit: Math.round(totalCostCents / Math.max(1, actualYield)),
             is_composite: true,
+            niche: recipe.niche || "generic",
             status: "active",
           })
           .select("id")
-          .maybeSingle();
+          .single();
+        if (compErr) {
+          throw new Error(`Falha ao criar item composto no estoque: ${compErr.message}`);
+        }
         if (createdComposite?.id) {
           resolvedTargetSupplyId = createdComposite.id;
         }
@@ -822,18 +879,22 @@ export const createProductionOrder = createServerFn({ method: "POST" })
     }
 
     if (resolvedTargetSupplyId) {
-      const { data: targetSupply } = await supabase
+      const { data: targetSupply, error: tgtErr } = await supabase
         .from("supplies")
         .select("stock_on_hand")
         .eq("id", resolvedTargetSupplyId)
         .eq("store_id", storeId)
         .single();
 
-      const curTarget = Number(targetSupply?.stock_on_hand || 0);
+      if (tgtErr || !targetSupply) {
+        throw new Error(`Insumo alvo de entrada não encontrado: ${tgtErr?.message || resolvedTargetSupplyId}`);
+      }
+
+      const curTarget = Number(targetSupply.stock_on_hand || 0);
       const newTarget = curTarget + actualYield;
       const unitYieldCost = Math.round(totalCostCents / Math.max(1, actualYield));
 
-      await supabase
+      const { error: credErr } = await supabase
         .from("supplies")
         .update({
           stock_on_hand: newTarget,
@@ -843,8 +904,11 @@ export const createProductionOrder = createServerFn({ method: "POST" })
         })
         .eq("id", resolvedTargetSupplyId)
         .eq("store_id", storeId);
+      if (credErr) {
+        throw new Error(`Falha ao creditar lote produzido no estoque: ${credErr.message}`);
+      }
 
-      await supabase.from("supply_inventory_movements").insert({
+      const { error: yieldMovErr } = await supabase.from("supply_inventory_movements").insert({
         store_id: storeId,
         supply_id: resolvedTargetSupplyId,
         movement_type: "production_yield",
@@ -854,18 +918,24 @@ export const createProductionOrder = createServerFn({ method: "POST" })
         reference_id: order.id,
         notes: `Rendimento do lote ${batchCode} (${recipe.name})`,
       });
+      if (yieldMovErr) {
+        throw new Error(`Falha ao registrar rendimento no Kardex: ${yieldMovErr.message}`);
+      }
     }
 
     // 5. Registra automaticamente a etiqueta de validade pronta para impressão
-    await supabase.from("expiration_labels").insert({
+    const { error: labelErr } = await supabase.from("expiration_labels").insert({
       store_id: storeId,
       title: recipe.name,
       batch_code: batchCode,
       manufactured_at: now.toISOString(),
       expires_at: expiresAt.toISOString(),
-      storage_temperature: recipe.storage_instructions || "Refrigerado 0°C a 4°C",
-      responsible_name: data.producedBy || "Cozinha",
+      storage_temperature: recipe.storage_instructions || "Conforme orientação técnica",
+      responsible_name: data.producedBy || "Operação",
     });
+    if (labelErr) {
+      console.warn("[createProductionOrder] Label warning:", labelErr.message);
+    }
 
     return {
       order,
@@ -948,13 +1018,16 @@ export const registerWaste = createServerFn({ method: "POST" })
         const currentStock = Number(supply.stock_on_hand || 0);
         const newStock = Math.max(0, currentStock - data.quantity);
 
-        await supabase
+        const { error: updErr } = await supabase
           .from("supplies")
           .update({ stock_on_hand: newStock, updated_at: new Date().toISOString() })
           .eq("id", data.supplyId)
           .eq("store_id", storeId);
+        if (updErr) {
+          throw new Error(`Falha ao atualizar saldo do insumo: ${updErr.message}`);
+        }
 
-        await supabase.from("supply_inventory_movements").insert({
+        const { error: movErr } = await supabase.from("supply_inventory_movements").insert({
           store_id: storeId,
           supply_id: data.supplyId,
           movement_type: "waste",
@@ -963,6 +1036,9 @@ export const registerWaste = createServerFn({ method: "POST" })
           unit_cost_cents: unitCost,
           notes: `Descarte/Perda: ${data.reason} (${data.reasonDescription || ""})`,
         });
+        if (movErr) {
+          throw new Error(`Falha ao registrar descarte no Kardex: ${movErr.message}`);
+        }
 
         if (newStock <= 0) {
           await checkAndAutoPauseProductsBySupply(supabase, storeId, data.supplyId);
@@ -1036,7 +1112,7 @@ export const generateExpirationLabel = createServerFn({ method: "POST" })
         manufactured_at: now.toISOString(),
         expires_at: expiresAt.toISOString(),
         storage_temperature: data.storageTemperature,
-        responsible_name: data.responsibleName || "Cozinha",
+        responsible_name: data.responsibleName || "Operação",
         printed_at: now.toISOString(),
       })
       .select()
@@ -1109,7 +1185,7 @@ export const recordSupplyPurchaseEntry = createServerFn({ method: "POST" })
     const weightedAvgCostCents = newStock > 0 ? Math.round(newTotalValue / newStock) : currentCost;
 
     // 2. Atualiza insumo
-    await supabase
+    const { error: updErr } = await supabase
       .from("supplies")
       .update({
         stock_on_hand: newStock,
@@ -1119,10 +1195,13 @@ export const recordSupplyPurchaseEntry = createServerFn({ method: "POST" })
       })
       .eq("id", data.supplyId)
       .eq("store_id", storeId);
+    if (updErr) {
+      throw new Error(`Falha ao atualizar estoque do insumo: ${updErr.message}`);
+    }
 
     // 3. Registra movimentação no Kardex
-    const unitCostAdded = Math.round(data.totalCostCents / addedQty);
-    await supabase.from("supply_inventory_movements").insert({
+    const unitCostAdded = addedQty > 0 ? Math.round(data.totalCostCents / addedQty) : 0;
+    const { error: movErr } = await supabase.from("supply_inventory_movements").insert({
       store_id: storeId,
       supply_id: data.supplyId,
       movement_type: "purchase_entry",
@@ -1132,6 +1211,9 @@ export const recordSupplyPurchaseEntry = createServerFn({ method: "POST" })
       reference_id: data.invoiceNumber || null,
       notes: `Entrada de Compras NF: ${data.invoiceNumber || "S/N"} (Qtd Compra: ${data.quantity} x Fator ${conversionFactor} = +${addedQty}) - ${data.notes || ""}`,
     });
+    if (movErr) {
+      throw new Error(`Falha ao registrar entrada no Kardex: ${movErr.message}`);
+    }
 
     return {
       supply_id: data.supplyId,
@@ -1140,152 +1222,200 @@ export const recordSupplyPurchaseEntry = createServerFn({ method: "POST" })
     };
   });
 
+// ─── HISTÓRICO KARDEX DE INSUMOS ─────────────────────────────────────────────
+
+export const listSupplyMovements = createServerFn({ method: "GET" })
+  .validator((d: unknown) => z.object({ limit: z.number().int().min(1).max(300).default(100), supplyId: z.string().uuid().optional() }).parse(d || {}))
+  .handler(async ({ data }) => {
+    const { storeId, supabase } = await getAuthenticatedStoreContext();
+
+    let query = supabase
+      .from("supply_inventory_movements")
+      .select(`
+        *,
+        supplies (
+          id,
+          name,
+          unit,
+          category
+        )
+      `)
+      .eq("store_id", storeId)
+      .order("created_at", { ascending: false })
+      .limit(data.limit);
+
+    if (data.supplyId) {
+      query = query.eq("supply_id", data.supplyId);
+    }
+
+    const { data: rows, error } = await query;
+    if (error) {
+      console.error("[listSupplyMovements] Error:", error);
+      throw new Error(`Falha ao carregar movimentações de insumos: ${error.message}`);
+    }
+    return rows || [];
+  });
+
 // ─── DEDUÇÃO AUTOMÁTICA DE INSUMOS EM PEDIDOS / COMANDAS ──────────────────────
 
 export const deductSuppliesForOrderSchema = z.object({
   orderId: z.string().uuid(),
 });
 
-export const deductSuppliesForOrder = createServerFn({ method: "POST" })
-  .validator(deductSuppliesForOrderSchema)
-  .handler(async ({ data: { orderId } }) => {
-    const { storeId, supabase } = await getAuthenticatedStoreContext();
+export async function executeOrderSupplyDeduction(
+  supabase: any,
+  storeId: string,
+  orderId: string,
+) {
+  // 1. Idempotência estrita: movement_type 'order_sale' (CHECK constraint real do Postgres)
+  const { data: existingMovements } = await supabase
+    .from("supply_inventory_movements")
+    .select("id")
+    .eq("store_id", storeId)
+    .eq("reference_id", orderId)
+    .eq("movement_type", "order_sale")
+    .limit(1);
 
-    // 1. Idempotência estrita: verifica se este pedido já movimentou insumos
-    const { data: existingMovements } = await supabase
-      .from("supply_inventory_movements")
-      .select("id")
-      .eq("store_id", storeId)
-      .eq("reference_id", orderId)
-      .eq("movement_type", "order_consumption")
-      .limit(1);
+  if (existingMovements && existingMovements.length > 0) {
+    return { success: true, alreadyDeducted: true, itemsProcessed: 0, suppliesDeductedCount: 0 };
+  }
 
-    if (existingMovements && existingMovements.length > 0) {
-      return { success: true, alreadyDeducted: true };
-    }
+  // 2. Busca itens do pedido com produto e opções selecionadas
+  const { data: items, error: itemsError } = await supabase
+    .from("order_items")
+    .select("id, item_id, product_title, qty, selected_options")
+    .eq("order_id", orderId);
 
-    // 2. Busca itens do pedido com produto e opções selecionadas
-    const { data: items, error: itemsError } = await supabase
-      .from("order_items")
-      .select("id, item_id, product_title, qty, selected_options")
-      .eq("order_id", orderId);
+  if (itemsError || !items || items.length === 0) {
+    return { success: true, itemsProcessed: 0, suppliesDeductedCount: 0 };
+  }
 
-    if (itemsError || !items || items.length === 0) {
-      return { success: true, itemsProcessed: 0 };
-    }
+  const deductedSupplies: Record<string, { name: string; qty: number }> = {};
 
-    const deductedSupplies: Record<string, { name: string; qty: number }> = {};
+  for (const item of items) {
+    const itemQty = Number(item.qty || 1);
+    const productId = item.item_id;
 
-    for (const item of items) {
-      const itemQty = Number(item.qty || 1);
-      const productId = item.item_id;
+    // 2a. Abater insumos da Ficha Técnica (BOM) do Produto Principal
+    if (productId) {
+      const { data: productRecipes } = await supabase
+        .from("product_recipes")
+        .select("quantity, unit, supply_id, recipe_id, modifier_id, modifier_option_label, is_primary_gargalo")
+        .eq("store_id", storeId)
+        .eq("product_id", productId);
 
-      // 2a. Abater insumos da Ficha Técnica (BOM) do Produto Principal
-      if (productId) {
-        const { data: productRecipes } = await supabase
-          .from("product_recipes")
-          .select("quantity, unit, supply_id, recipe_id, modifier_id, modifier_option_label, is_primary_gargalo")
-          .eq("product_id", productId);
+      if (productRecipes && productRecipes.length > 0) {
+        const selectedModifierIds = new Set<string>(
+          Array.isArray(item.selected_options)
+            ? item.selected_options
+                .map((o: any) => String(o?.option_value_id || o?.id || ""))
+                .filter(Boolean)
+            : [],
+        );
+        for (const pr of productRecipes) {
+          if (pr.modifier_id && !selectedModifierIds.has(String(pr.modifier_id))) {
+            continue;
+          }
+          if (pr.supply_id) {
+            const qtyToDeduct = Number(pr.quantity || 1) * itemQty;
+            await applySupplyDeduction(
+              supabase,
+              storeId,
+              pr.supply_id,
+              qtyToDeduct,
+              orderId,
+              `Consumo pedido #${orderId.slice(0, 8)}: ${item.product_title}`,
+            );
+            deductedSupplies[pr.supply_id] = {
+              name: item.product_title,
+              qty: (deductedSupplies[pr.supply_id]?.qty || 0) + qtyToDeduct,
+            };
+          } else if (pr.recipe_id) {
+            const { data: recipe } = await supabase
+              .from("recipes")
+              .select("yield_quantity, recipe_items(supply_id, quantity)")
+              .eq("id", pr.recipe_id)
+              .eq("store_id", storeId)
+              .maybeSingle();
 
-        if (productRecipes && productRecipes.length > 0) {
-          const selectedModifierIds = new Set<string>(
-            Array.isArray(item.selected_options)
-              ? item.selected_options
-                  .map((o: any) => String(o?.option_value_id || o?.id || ""))
-                  .filter(Boolean)
-              : [],
-          );
-          for (const pr of productRecipes) {
-            if (pr.modifier_id && !selectedModifierIds.has(String(pr.modifier_id))) {
-              continue;
+            if (recipe && recipe.recipe_items) {
+              const yieldQty = Number(recipe.yield_quantity || 1);
+              const recipePortion = Number(pr.quantity || 1) * itemQty;
+
+              for (const ri of recipe.recipe_items) {
+                if (ri.supply_id) {
+                  const riQty = (Number(ri.quantity || 1) / yieldQty) * recipePortion;
+                  await applySupplyDeduction(
+                    supabase,
+                    storeId,
+                    ri.supply_id,
+                    riQty,
+                    orderId,
+                    `Consumo ficha/kit pedido #${orderId.slice(0, 8)}: ${item.product_title}`,
+                  );
+                  deductedSupplies[ri.supply_id] = {
+                    name: item.product_title,
+                    qty: (deductedSupplies[ri.supply_id]?.qty || 0) + riQty,
+                  };
+                }
+              }
             }
-            if (pr.supply_id) {
-              const qtyToDeduct = Number(pr.quantity || 1) * itemQty;
+          }
+        }
+      }
+    }
+
+    // 2b. Abater insumos dos Adicionais / Opcionais Selecionados
+    if (item.selected_options && Array.isArray(item.selected_options)) {
+      for (const opt of item.selected_options) {
+        const optionValueId = opt.option_value_id || opt.id;
+        if (optionValueId) {
+          const { data: optionVal } = await supabase
+            .from("option_values")
+            .select("label, supply_id, recipe_id, consume_quantity")
+            .eq("id", optionValueId)
+            .maybeSingle();
+
+          if (optionVal) {
+            const optQty = Number(optionVal.consume_quantity || 1) * itemQty;
+            if (optionVal.supply_id) {
               await applySupplyDeduction(
                 supabase,
                 storeId,
-                pr.supply_id,
-                qtyToDeduct,
+                optionVal.supply_id,
+                optQty,
                 orderId,
-                `Consumo pedido #${orderId.slice(0, 8)}: ${item.product_title}`,
+                `Consumo opcional [${optionVal.label}] em ${item.product_title}`,
               );
-              deductedSupplies[pr.supply_id] = {
+              deductedSupplies[optionVal.supply_id] = {
                 name: item.product_title,
-                qty: (deductedSupplies[pr.supply_id]?.qty || 0) + qtyToDeduct,
+                qty: (deductedSupplies[optionVal.supply_id]?.qty || 0) + optQty,
               };
-            } else if (pr.recipe_id) {
+            } else if (optionVal.recipe_id) {
               const { data: recipe } = await supabase
                 .from("recipes")
                 .select("yield_quantity, recipe_items(supply_id, quantity)")
-                .eq("id", pr.recipe_id)
-                .single();
+                .eq("id", optionVal.recipe_id)
+                .eq("store_id", storeId)
+                .maybeSingle();
 
               if (recipe && recipe.recipe_items) {
                 const yieldQty = Number(recipe.yield_quantity || 1);
-                const recipePortion = Number(pr.quantity || 1) * itemQty;
-
                 for (const ri of recipe.recipe_items) {
                   if (ri.supply_id) {
-                    const riQty = (Number(ri.quantity || 1) / yieldQty) * recipePortion;
+                    const riQty = (Number(ri.quantity || 1) / yieldQty) * optQty;
                     await applySupplyDeduction(
                       supabase,
                       storeId,
                       ri.supply_id,
                       riQty,
                       orderId,
-                      `Consumo sub-receita pedido #${orderId.slice(0, 8)}: ${item.product_title}`,
+                      `Consumo opcional kit [${optionVal.label}] em ${item.product_title}`,
                     );
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // 2b. Abater insumos dos Adicionais / Opcionais Selecionados
-      if (item.selected_options && Array.isArray(item.selected_options)) {
-        for (const opt of item.selected_options) {
-          const optionValueId = opt.option_value_id || opt.id;
-          if (optionValueId) {
-            const { data: optionVal } = await supabase
-              .from("option_values")
-              .select("label, supply_id, recipe_id, consume_quantity")
-              .eq("id", optionValueId)
-              .maybeSingle();
-
-            if (optionVal) {
-              const optQty = Number(optionVal.consume_quantity || 1) * itemQty;
-              if (optionVal.supply_id) {
-                await applySupplyDeduction(
-                  supabase,
-                  storeId,
-                  optionVal.supply_id,
-                  optQty,
-                  orderId,
-                  `Consumo opcional [${optionVal.label}] em ${item.product_title}`,
-                );
-              } else if (optionVal.recipe_id) {
-                const { data: recipe } = await supabase
-                  .from("recipes")
-                  .select("yield_quantity, recipe_items(supply_id, quantity)")
-                  .eq("id", optionVal.recipe_id)
-                  .single();
-
-                if (recipe && recipe.recipe_items) {
-                  const yieldQty = Number(recipe.yield_quantity || 1);
-                  for (const ri of recipe.recipe_items) {
-                    if (ri.supply_id) {
-                      const riQty = (Number(ri.quantity || 1) / yieldQty) * optQty;
-                      await applySupplyDeduction(
-                        supabase,
-                        storeId,
-                        ri.supply_id,
-                        riQty,
-                        orderId,
-                        `Consumo opcional receita [${optionVal.label}] em ${item.product_title}`,
-                      );
-                    }
+                    deductedSupplies[ri.supply_id] = {
+                      name: item.product_title,
+                      qty: (deductedSupplies[ri.supply_id]?.qty || 0) + riQty,
+                    };
                   }
                 }
               }
@@ -1294,13 +1424,21 @@ export const deductSuppliesForOrder = createServerFn({ method: "POST" })
         }
       }
     }
+  }
 
-    return {
-      success: true,
-      orderId,
-      itemsProcessed: items.length,
-      suppliesDeductedCount: Object.keys(deductedSupplies).length,
-    };
+  return {
+    success: true,
+    orderId,
+    itemsProcessed: items.length,
+    suppliesDeductedCount: Object.keys(deductedSupplies).length,
+  };
+}
+
+export const deductSuppliesForOrder = createServerFn({ method: "POST" })
+  .validator(deductSuppliesForOrderSchema)
+  .handler(async ({ data: { orderId } }) => {
+    const { storeId, supabase } = await getAuthenticatedStoreContext();
+    return executeOrderSupplyDeduction(supabase, storeId, orderId);
   });
 
 async function applySupplyDeduction(
@@ -1308,43 +1446,56 @@ async function applySupplyDeduction(
   storeId: string,
   supplyId: string,
   qty: number,
-  orderId: string,
+  referenceId: string,
   notes: string,
-) {
+): Promise<boolean> {
   const { data: supply } = await supabase
     .from("supplies")
-    .select("name, stock_on_hand, unit, min_stock_alert")
+    .select("name, stock_on_hand, unit, min_stock_alert, cost_cents_per_unit")
     .eq("id", supplyId)
-    .single();
+    .eq("store_id", storeId)
+    .maybeSingle();
 
-  if (!supply) return;
+  if (!supply) return false;
 
   const currentStock = Number(supply.stock_on_hand || 0);
   const newStock = Math.max(0, currentStock - qty);
+  const unitCostCents = Number(supply.cost_cents_per_unit || 0);
 
-  // Atualiza saldo em supplies
-  await supabase
+  // Atualiza saldo em supplies com isolamento por tenant
+  const { error: updErr } = await supabase
     .from("supplies")
     .update({
       stock_on_hand: newStock,
       updated_at: new Date().toISOString(),
     })
-    .eq("id", supplyId);
+    .eq("id", supplyId)
+    .eq("store_id", storeId);
 
-  // Registra movimentação no Kardex
-  await supabase.from("supply_inventory_movements").insert({
+  if (updErr) {
+    throw new Error(`Falha ao abater insumo ${supply.name}: ${updErr.message}`);
+  }
+
+  // Registra movimentação no Kardex usando movement_type permitido ('order_sale')
+  const { error: movErr } = await supabase.from("supply_inventory_movements").insert({
     store_id: storeId,
     supply_id: supplyId,
-    movement_type: "order_consumption",
+    movement_type: "order_sale",
     quantity_delta: -qty,
     balance_after: newStock,
-    reference_id: orderId,
+    unit_cost_cents: unitCostCents,
+    reference_id: referenceId,
     notes,
   });
+
+  if (movErr) {
+    throw new Error(`Falha ao gravar baixa no Kardex (${supply.name}): ${movErr.message}`);
+  }
 
   if (newStock <= 0) {
     await checkAndAutoPauseProductsBySupply(supabase, storeId, supplyId);
   }
+  return true;
 }
 
 export async function checkAndAutoPauseProductsBySupply(
@@ -1422,7 +1573,7 @@ export const createSupplier = createServerFn({ method: "POST" })
         store_id: storeId,
         trade_name: data.tradeName.trim(),
         corporate_name: data.corporateName?.trim() || data.tradeName.trim(),
-        document_number: data.documentNumber?.trim() || null,
+        cnpj_cpf: data.documentNumber?.trim() || null,
         phone: data.phone?.trim() || null,
         email: data.email?.trim() || null,
         status: "active",
@@ -1443,82 +1594,106 @@ export const deductSuppliesForServiceAppointmentSchema = z.object({
   serviceTitle: z.string().optional(),
 });
 
-export const deductSuppliesForServiceAppointment = createServerFn({ method: "POST" })
-  .validator((d: unknown) => deductSuppliesForServiceAppointmentSchema.parse(d))
-  .handler(async ({ data }) => {
-    const { storeId, supabase } = await getAuthenticatedStoreContext();
+export async function executeServiceSupplyDeduction(
+  supabase: any,
+  storeId: string,
+  input: { appointmentId: string; bookingServiceId: string; serviceTitle?: string },
+) {
+  // 1. Idempotência por appointmentId usando movement_type válido ('order_sale')
+  const { data: existingMovements } = await supabase
+    .from("supply_inventory_movements")
+    .select("id")
+    .eq("store_id", storeId)
+    .eq("reference_id", input.appointmentId)
+    .eq("movement_type", "order_sale")
+    .limit(1);
 
-    // 1. Idempotência por appointmentId
-    const { data: existingMovements } = await supabase
-      .from("supply_inventory_movements")
-      .select("id")
+  if (existingMovements && existingMovements.length > 0) {
+    return { success: true, alreadyDeducted: true, suppliesDeductedCount: 0 };
+  }
+
+  // 2. Fonte primária: service_consumed_materials (gravada pelo Editor de Serviços 7 abas)
+  //    Fonte secundária: product_recipes.booking_service_id (legado / vínculos diretos)
+  const [{ data: consumedRows }, { data: legacyLinks }] = await Promise.all([
+    supabase
+      .from("service_consumed_materials")
+      .select("quantity, supply_id, recipe_id")
       .eq("store_id", storeId)
-      .eq("reference_id", data.appointmentId)
-      .eq("movement_type", "order_consumption")
-      .limit(1);
-
-    if (existingMovements && existingMovements.length > 0) {
-      return { success: true, alreadyDeducted: true, suppliesDeductedCount: 0 };
-    }
-
-    // 2. Busca fichas/insumos vinculados ao serviço em product_recipes (booking_service_id)
-    const { data: serviceLinks } = await supabase
+      .eq("service_id", input.bookingServiceId),
+    supabase
       .from("product_recipes")
-      .select("quantity, unit, supply_id, recipe_id, is_primary_gargalo")
+      .select("quantity, supply_id, recipe_id")
       .eq("store_id", storeId)
-      .eq("booking_service_id", data.bookingServiceId);
+      .eq("booking_service_id", input.bookingServiceId),
+  ]);
 
-    let deductedCount = 0;
-    const label = data.serviceTitle || `Serviço #${data.bookingServiceId.slice(0, 8)}`;
+  const seenKeys = new Set<string>();
+  const combinedLinks: Array<{ quantity: number; supply_id?: string | null; recipe_id?: string | null }> = [];
+  for (const row of [...(consumedRows || []), ...(legacyLinks || [])]) {
+    if (!row.supply_id && !row.recipe_id) continue;
+    const key = row.supply_id ? `s:${row.supply_id}` : `r:${row.recipe_id}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    combinedLinks.push({
+      quantity: Number(row.quantity || 1),
+      supply_id: row.supply_id || null,
+      recipe_id: row.recipe_id || null,
+    });
+  }
 
-    for (const link of serviceLinks || []) {
-      const qty = Number(link.quantity || 1);
-      if (link.supply_id) {
-        await applySupplyDeduction(
-          supabase,
-          storeId,
-          link.supply_id,
-          qty,
-          data.appointmentId,
-          `Consumo de procedimento (${label})`,
-        );
-        deductedCount++;
-      } else if (link.recipe_id) {
-        const { data: recipe } = await supabase
-          .from("recipes")
-          .select("yield_quantity, recipe_items(supply_id, quantity)")
-          .eq("id", link.recipe_id)
-          .single();
+  let deductedCount = 0;
+  const label = input.serviceTitle || `Serviço #${input.bookingServiceId.slice(0, 8)}`;
 
-        if (recipe && recipe.recipe_items) {
-          const yieldQty = Number(recipe.yield_quantity || 1);
-          for (const ri of recipe.recipe_items) {
-            if (ri.supply_id) {
-              const riQty = (Number(ri.quantity || 1) / yieldQty) * qty;
-              await applySupplyDeduction(
-                supabase,
-                storeId,
-                ri.supply_id,
-                riQty,
-                data.appointmentId,
-                `Consumo kit/mistura em procedimento (${label})`,
-              );
-              deductedCount++;
-            }
+  for (const link of combinedLinks) {
+    const qty = Number(link.quantity || 1);
+    if (link.supply_id) {
+      const deducted = await applySupplyDeduction(
+        supabase,
+        storeId,
+        link.supply_id,
+        qty,
+        input.appointmentId,
+        `Consumo de procedimento (${label})`,
+      );
+      if (deducted) deductedCount++;
+    } else if (link.recipe_id) {
+      const { data: recipe } = await supabase
+        .from("recipes")
+        .select("yield_quantity, recipe_items(supply_id, quantity)")
+        .eq("id", link.recipe_id)
+        .eq("store_id", storeId)
+        .maybeSingle();
+
+      if (recipe && recipe.recipe_items) {
+        const yieldQty = Number(recipe.yield_quantity || 1);
+        for (const ri of recipe.recipe_items) {
+          if (ri.supply_id) {
+            const riQty = (Number(ri.quantity || 1) / yieldQty) * qty;
+            const deducted = await applySupplyDeduction(
+              supabase,
+              storeId,
+              ri.supply_id,
+              riQty,
+              input.appointmentId,
+              `Consumo kit/mistura em procedimento (${label})`,
+            );
+            if (deducted) deductedCount++;
           }
         }
       }
     }
+  }
 
-    return {
-      success: true,
-      appointmentId: data.appointmentId,
-      suppliesDeductedCount: deductedCount,
-    };
-  });
-
-function _noopEnd(notes: any) {
-  return ({
-    notes,
-  });
+  return {
+    success: true,
+    appointmentId: input.appointmentId,
+    suppliesDeductedCount: deductedCount,
+  };
 }
+
+export const deductSuppliesForServiceAppointment = createServerFn({ method: "POST" })
+  .validator((d: unknown) => deductSuppliesForServiceAppointmentSchema.parse(d))
+  .handler(async ({ data }) => {
+    const { storeId, supabase } = await getAuthenticatedStoreContext();
+    return executeServiceSupplyDeduction(supabase, storeId, data);
+  });

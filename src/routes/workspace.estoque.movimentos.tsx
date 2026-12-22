@@ -17,6 +17,9 @@ import { Badge } from "@/components/ui/badge";
 import { ChannelBadge } from "@/components/commerce/channel-badge";
 import { EmptyState } from "@/components/state/states";
 import { getStockMovements, adjustStock, getStockLevels } from "@/services/stock.functions";
+import { listSupplyMovements } from "@/services/gastronomy-supplies.functions";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { formatMoney } from "@/lib/money";
 
 const MOVEMENT_TYPES = [
   { value: "purchase", label: "Entrada de Fornecedor" },
@@ -32,17 +35,19 @@ export const Route = createFileRoute("/workspace/estoque/movimentos")({
   head: () => ({ meta: [{ title: "Movimentos de estoque | Workspace Waesy" }] }),
   loader: async () => {
     try {
-      const [movements, stockLevels] = await Promise.allSettled([
+      const [movements, stockLevels, supplyMovements] = await Promise.allSettled([
         getStockMovements({ data: { limit: 100 } }),
         getStockLevels({ data: {} }),
+        listSupplyMovements({ data: { limit: 100 } }),
       ]);
       return {
         movements: movements.status === "fulfilled" && Array.isArray(movements.value) ? movements.value : [],
         stockLevels: stockLevels.status === "fulfilled" && Array.isArray(stockLevels.value) ? stockLevels.value : [],
+        supplyMovements: supplyMovements.status === "fulfilled" && Array.isArray(supplyMovements.value) ? supplyMovements.value : [],
       };
     } catch (err) {
       console.error("[loader:workspace.estoque.movimentos]", err);
-      return { movements: [], stockLevels: [] };
+      return { movements: [], stockLevels: [], supplyMovements: [] };
     }
   },
   component: MovementsPage,
@@ -64,18 +69,34 @@ function translateMovementType(type: string) {
     adjustment: "Ajuste Manual",
     transfer: "Transferência",
     damage: "Avaria / Perda",
+    purchase_entry: "Entrada de Compra",
+    production_consumption: "Consumo em Lote",
+    production_yield: "Rendimento de Lote",
+    order_sale: "Baixa por Venda / Atendimento",
+    waste: "Perda / Descarte",
+    manual_adjustment: "Ajuste Manual",
+    inventory_audit: "Auditoria de Estoque",
   };
   return map[type] || type;
 }
 
 function MovementsPage() {
-  const { movements: initialMovements, stockLevels } = Route.useLoaderData() ?? {
+  const {
+    movements: initialMovements,
+    stockLevels,
+    supplyMovements: initialSupplyMovements,
+  } = Route.useLoaderData() ?? {
     movements: [],
     stockLevels: [],
+    supplyMovements: [],
   };
   const router = useRouter();
 
-  const [movements, setMovements] = useState<any[]>(Array.isArray(initialMovements) ? initialMovements : []);
+  const [ledgerTab, setLedgerTab] = useState<"skus" | "supplies">(
+    initialMovements.length === 0 && initialSupplyMovements.length > 0 ? "supplies" : "skus",
+  );
+  const movements = Array.isArray(initialMovements) ? initialMovements : [];
+  const supplyMovements = Array.isArray(initialSupplyMovements) ? initialSupplyMovements : [];
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -142,7 +163,72 @@ function MovementsPage() {
         }
       />
 
-      {movements.length === 0 ? (
+      <Tabs value={ledgerTab} onValueChange={(v) => setLedgerTab(v as "skus" | "supplies")}>
+        <TabsList className="h-11 min-h-11 rounded-lg bg-muted/50 p-1">
+          <TabsTrigger value="skus" className="text-xs font-bold rounded-md px-4 cursor-pointer">
+            Produtos & SKUs ({movements.length})
+          </TabsTrigger>
+          <TabsTrigger value="supplies" className="text-xs font-bold rounded-md px-4 cursor-pointer">
+            Insumos / Kardex ({supplyMovements.length})
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      {ledgerTab === "supplies" ? (
+        supplyMovements.length === 0 ? (
+          <EmptyState
+            title="Nenhum movimento de insumo registrado"
+            description="Entradas de compra, baixas por atendimento/pedido, produção e descartes aparecerão aqui."
+          />
+        ) : (
+          <div className="rounded-lg border border-border/60 bg-card overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Data</TableHead>
+                  <TableHead>Insumo</TableHead>
+                  <TableHead>Tipo</TableHead>
+                  <TableHead className="text-right">Delta</TableHead>
+                  <TableHead className="text-right">Saldo Pós</TableHead>
+                  <TableHead className="text-right">Custo Unit.</TableHead>
+                  <TableHead>Referência / Nota</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {supplyMovements.map((mov: any) => {
+                  const delta = Number(mov.quantity_delta || 0);
+                  const unit = mov.supplies?.unit || "un";
+                  return (
+                    <TableRow key={mov.id}>
+                      <TableCell className="whitespace-nowrap text-xs">
+                        {format(new Date(mov.created_at), "dd/MM/yyyy HH:mm", { locale: ptBR })}
+                      </TableCell>
+                      <TableCell>
+                        <div className="font-medium text-sm">{mov.supplies?.name || "Insumo"}</div>
+                      </TableCell>
+                      <TableCell className="text-xs">{translateMovementType(mov.movement_type)}</TableCell>
+                      <TableCell className="text-right">
+                        <Badge variant={getBadgeVariant(delta)}>
+                          {delta > 0 ? `+${delta}` : delta} {unit}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-xs">
+                        {Number(mov.balance_after || 0)} {unit}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-xs">
+                        {formatMoney(Number(mov.unit_cost_cents || 0))}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {mov.notes || mov.reference_id || "—"}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        )
+      ) : movements.length === 0 ? (
         <EmptyState /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
           title="Nenhum movimento registrado"
           description="Os movimentos de entrada, saída e ajuste de estoque aparecerão aqui."

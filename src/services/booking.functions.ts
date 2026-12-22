@@ -1926,6 +1926,20 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
             console.warn("[booking] Cash register entry warning:", cashErr?.message);
           }
         }
+
+        // Baixa automática e idempotente de insumos/kits vinculados ao serviço concluído
+        if (appt && appt.service_id && appt.status !== "completed") {
+          try {
+            const { executeServiceSupplyDeduction } = await import("@/services/gastronomy-supplies.functions");
+            await executeServiceSupplyDeduction(db, storeId, {
+              appointmentId: appt.id,
+              bookingServiceId: appt.service_id,
+              serviceTitle: (appt.booking_services as any)?.title || undefined,
+            });
+          } catch (supErr: any) {
+            console.warn("[booking] Supply deduction warning:", supErr?.message);
+          }
+        }
       } else if (status === "no_show") {
         updatePayload.no_show_marked_at = nowIso;
         updatePayload.no_show_marked_by = no_show_marked_by || identity?.id || null;

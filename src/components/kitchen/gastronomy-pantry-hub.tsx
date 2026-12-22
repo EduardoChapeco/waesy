@@ -91,31 +91,33 @@ export function GastronomyPantryHub({
   const { data: supplies = [], isLoading: isLoadingSupplies } = useQuery({
     queryKey: ["gastronomy-supplies", suppliesCategory, suppliesSearch, suppliesLowStockOnly],
     queryFn: () =>
-      (listSupplies as any)({
-        category: suppliesCategory === "all" ? undefined : (suppliesCategory as any),
-        search: suppliesSearch,
-        lowStockOnly: suppliesLowStockOnly,
+      listSupplies({
+        data: {
+          category: suppliesCategory === "all" ? undefined : (suppliesCategory as any),
+          search: suppliesSearch,
+          lowStockOnly: suppliesLowStockOnly,
+        },
       }),
   });
 
   const { data: recipes = [], isLoading: isLoadingRecipes } = useQuery({
     queryKey: ["gastronomy-recipes"],
-    queryFn: () => listRecipes({}),
+    queryFn: () => listRecipes({ data: {} }),
   });
 
   const { data: wasteData, isLoading: isLoadingWaste } = useQuery({
     queryKey: ["gastronomy-waste"],
-    queryFn: () => (listWasteLogs as any)({ limit: 40 }),
+    queryFn: () => listWasteLogs({ data: { limit: 40 } }),
   });
 
   const { data: suppliers = [] } = useQuery({
     queryKey: ["gastronomy-suppliers"],
-    queryFn: () => listSuppliers({}),
+    queryFn: () => listSuppliers({ data: {} }),
   });
 
   const { data: printedLabels = [], isLoading: isLoadingLabels } = useQuery({
     queryKey: ["gastronomy-labels"],
-    queryFn: () => (listExpirationLabels as any)({ limit: 20 }),
+    queryFn: () => listExpirationLabels({ data: { limit: 20 } }),
   });
 
   // Métricas do Topo
@@ -186,11 +188,12 @@ export function GastronomyPantryHub({
 
   // Mutations
   const createSupplyMutation = useMutation({
-    mutationFn: (payload: any) => (createSupply as any)(payload),
+    mutationFn: (payload: any) => createSupply({ data: { ...payload, niche: hubTerms.nicheId } }),
     onSuccess: () => {
       toast.success("Insumo cadastrado com sucesso!");
       queryClient.invalidateQueries({ queryKey: ["gastronomy-supplies"] });
       queryClient.invalidateQueries({ queryKey: ["store-supplies-active"] });
+      queryClient.invalidateQueries({ queryKey: ["supply-movements"] });
       setIsSupplyModalOpen(false);
       resetSupplyForm();
     },
@@ -198,7 +201,7 @@ export function GastronomyPantryHub({
   });
 
   const updateRecipeMutation = useMutation({
-    mutationFn: (payload: any) => (updateRecipe as any)(payload),
+    mutationFn: (payload: any) => updateRecipe({ data: payload }),
     onSuccess: () => {
       toast.success(hubTerms.updateRecipeSuccess);
       queryClient.invalidateQueries({ queryKey: ["gastronomy-recipes"] });
@@ -210,7 +213,7 @@ export function GastronomyPantryHub({
   });
 
   const createRecipeMutation = useMutation({
-    mutationFn: (payload: any) => (createRecipe as any)(payload),
+    mutationFn: (payload: any) => createRecipe({ data: { ...payload, niche: hubTerms.nicheId } }),
     onSuccess: () => {
       toast.success(hubTerms.saveRecipeSuccess);
       queryClient.invalidateQueries({ queryKey: ["gastronomy-recipes"] });
@@ -222,11 +225,13 @@ export function GastronomyPantryHub({
   });
 
   const executeProductionMutation = useMutation({
-    mutationFn: (payload: any) => (createProductionOrder as any)(payload),
+    mutationFn: (payload: any) => createProductionOrder({ data: payload }),
     onSuccess: (data: any) => {
       toast.success(`Lote ${data.batch_code} produzido! Estoques atualizados.`);
       queryClient.invalidateQueries({ queryKey: ["gastronomy-supplies"] });
+      queryClient.invalidateQueries({ queryKey: ["store-supplies-active"] });
       queryClient.invalidateQueries({ queryKey: ["gastronomy-labels"] });
+      queryClient.invalidateQueries({ queryKey: ["supply-movements"] });
       setIsProductionModalOpen(false);
 
       // Abre modal de etiqueta térmica para impressão imediata
@@ -243,11 +248,13 @@ export function GastronomyPantryHub({
   });
 
   const registerWasteMutation = useMutation({
-    mutationFn: (payload: any) => (registerWaste as any)(payload),
+    mutationFn: (payload: any) => registerWaste({ data: payload }),
     onSuccess: () => {
-      toast.success("Perda registrada com sucesso no livro de desperdício!");
+      toast.success("Perda registrada com sucesso no livro de perdas!");
       queryClient.invalidateQueries({ queryKey: ["gastronomy-supplies"] });
+      queryClient.invalidateQueries({ queryKey: ["store-supplies-active"] });
       queryClient.invalidateQueries({ queryKey: ["gastronomy-waste"] });
+      queryClient.invalidateQueries({ queryKey: ["supply-movements"] });
       setIsWasteModalOpen(false);
       setWasteQty("1");
       setWasteReasonDesc("");
@@ -256,16 +263,19 @@ export function GastronomyPantryHub({
   });
 
   const purchaseEntryMutation = useMutation({
-    mutationFn: (payload: any) => (recordSupplyPurchaseEntry as any)(payload),
+    mutationFn: (payload: any) => recordSupplyPurchaseEntry({ data: payload }),
     onSuccess: () => {
       toast.success("Entrada de estoque realizada e custo médio atualizado!");
       queryClient.invalidateQueries({ queryKey: ["gastronomy-supplies"] });
+      queryClient.invalidateQueries({ queryKey: ["store-supplies-active"] });
+      queryClient.invalidateQueries({ queryKey: ["supply-movements"] });
       setIsPurchaseModalOpen(false);
       setPurchaseQty("1");
       setPurchaseTotalCost("0,00");
       setPurchaseInvoice("");
+      setPurchaseSupplierId("");
     },
-    onError: (err: any) => toast.error(err.message || "Erro ao registrar compras."),
+    onError: (err: any) => toast.error(err.message || "Erro ao registrar entrada de compra."),
   });
 
   const resetSupplyForm = () => {
@@ -1245,7 +1255,7 @@ export function GastronomyPantryHub({
             <Button
               type="button"
               className="h-11 min-h-11 sm:h-9 sm:min-h-0 text-xs font-semibold cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-              disabled={createRecipeMutation.isPending}
+              disabled={createRecipeMutation.isPending || updateRecipeMutation.isPending}
               onClick={() => {
                 if (editingRecipeId) {
                   updateRecipeMutation.mutate({
@@ -1277,7 +1287,7 @@ export function GastronomyPantryHub({
                 });
               }}
             >
-              {createRecipeMutation.isPending ? "Cadastrando..." : "Salvar Ficha Técnica"}
+              {createRecipeMutation.isPending || updateRecipeMutation.isPending ? "Salvando..." : editingRecipeId ? "Atualizar Ficha" : "Salvar Ficha"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1564,6 +1574,7 @@ export function GastronomyPantryHub({
                   quantity: parseFloat(purchaseQty) || 1,
                   conversionFactor: parseFloat(purchaseConversionFactor) || 1,
                   totalCostCents: totalCents,
+                  supplierId: purchaseSupplierId || null,
                   invoiceNumber: purchaseInvoice,
                 });
               }}

@@ -130,7 +130,7 @@ export const listServiceConsumedMaterials = createServerFn({ method: "GET" })
 
     const { data, error } = await supabase
       .from("service_consumed_materials")
-      .select("*, products:product_id(id, title, price_cents, product_variants(stock_on_hand)), supplies:supply_id(id, name, cost_cents_per_unit, stock_on_hand, unit)")
+      .select("*, products:product_id(id, title, price_cents, product_variants(stock_on_hand)), supplies:supply_id(id, name, cost_cents_per_unit, stock_on_hand, unit), recipes:recipe_id(id, name, cost_cents_per_yield_unit, yield_unit)")
       .eq("store_id", identity.store_id)
       .eq("service_id", serviceId);
 
@@ -149,6 +149,7 @@ export const saveServiceConsumedMaterials = createServerFn({ method: "POST" })
         z.object({
           product_id: z.string().uuid().optional().nullable(),
           supply_id: z.string().uuid().optional().nullable(),
+          recipe_id: z.string().uuid().optional().nullable(),
           quantity: z.number().positive(),
           unit_measure: z.string().default("unidade"),
           tolerance_extra: z.number().nonnegative().default(0),
@@ -164,11 +165,15 @@ export const saveServiceConsumedMaterials = createServerFn({ method: "POST" })
     await assertWorkspaceModuleEnabled(supabase, identity, "services");
 
     // Remove insumos antigos para substituição atômica
-    await supabase
+    const { error: delErr } = await supabase
       .from("service_consumed_materials")
       .delete()
       .eq("store_id", identity.store_id)
       .eq("service_id", serviceId);
+    if (delErr) {
+      console.error("[saveServiceConsumedMaterials] delete error:", delErr);
+      throw new Error("Falha ao atualizar ficha técnica do serviço.");
+    }
 
     if (materials.length === 0) return { success: true };
 
@@ -177,6 +182,7 @@ export const saveServiceConsumedMaterials = createServerFn({ method: "POST" })
       service_id: serviceId,
       product_id: m.product_id || null,
       supply_id: m.supply_id || null,
+      recipe_id: m.recipe_id || null,
       quantity: m.quantity,
       unit_measure: m.unit_measure,
       tolerance_extra: m.tolerance_extra,
