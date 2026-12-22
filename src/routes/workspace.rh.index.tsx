@@ -50,7 +50,7 @@ export const Route = createFileRoute("/workspace/rh/")({
   gcTime: 300_000,
   head: () => ({
     meta: [
-      { title: "Gente & Gestão (RH/DP) | Workspace Waesy" },
+      { title: "Equipe & RH | Workspace Waesy" },
       { name: "description", content: "Sistema integrado de Recursos Humanos, Departamento Pessoal, Ponto Eletrônico e Setores." },
     ],
   }),
@@ -318,7 +318,7 @@ function WorkspaceRHHubPage() {
             {/* Card 4: Alertas Regulatórios & Compliance */}
             <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-3">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-bold uppercase tracking-wider">Compliance & ASOs</span>
+                <span className="text-xs font-bold uppercase tracking-wider">Conformidade</span>
                 <span className="size-8 rounded-xl bg-warning/10 text-warning flex items-center justify-center shrink-0">
                   <HeartPulse className="size-4" />
                 </span>

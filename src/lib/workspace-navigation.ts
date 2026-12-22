@@ -990,14 +990,14 @@ const GROUP_B2B_PROCUREMENT: NavGroup = {
 
 const GROUP_TEAM_RH: NavGroup = {
   id: "team-rh",
-  label: "Gente & Gestão (RH/DP)",
+  label: "Equipe & RH",
   icon: Users,
   section: "corporate",
   items: [
-    { path: "/workspace/rh", label: "Painel & Colaboradores", icon: Users },
+    { path: "/workspace/rh", label: "Colaboradores", icon: Users },
     { path: "/workspace/rh/ponto", label: "Ponto Eletrônico", icon: Clock },
-    { path: "/workspace/rh/folha", label: "Folha de Pagamento", icon: Wallet },
-    { path: "/workspace/rh/compliance", label: "Compliance & Documentos", icon: FileText },
+    { path: "/workspace/rh/folha", label: "Folha & Benefícios", icon: Wallet },
+    { path: "/workspace/rh/compliance", label: "Conformidade", icon: FileText },
     { path: "/workspace/configuracoes/equipe", label: "Acessos & Permissões", icon: ShieldCheck },
     { path: "/workspace/financeiro/funcionarios", label: "Salários & Pagamentos", icon: Users },
     { path: "/workspace/financeiro/comissoes", label: "Comissões", icon: Target },

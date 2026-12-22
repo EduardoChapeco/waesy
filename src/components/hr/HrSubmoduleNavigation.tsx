@@ -32,7 +32,7 @@ export function HrSubmoduleNavigation({
   const items = [
     {
       id: "hub",
-      label: "Colaboradores & Setores",
+      label: "Colaboradores",
       href: "/workspace/rh",
       icon: Users,
       badge: totalEmployees !== undefined && totalEmployees > 0 ? `${totalEmployees}` : undefined,
@@ -51,7 +51,7 @@ export function HrSubmoduleNavigation({
     },
     {
       id: "compliance",
-      label: "Compliance & ASO",
+      label: "Conformidade",
       href: "/workspace/rh/compliance",
       icon: ShieldCheck,
       badge: openIssuesCount !== undefined && openIssuesCount > 0 ? `${openIssuesCount}` : undefined,
@@ -67,7 +67,7 @@ export function HrSubmoduleNavigation({
 
   return (
     <nav
-      aria-label="Submódulos de Gente & Gestão (RH/DP)"
+      aria-label="Submódulos de Equipe e RH"
       className={cn(
         "tab-strip w-full flex items-center gap-2 overflow-x-auto pb-3 border-b border-border/60 scrollbar-none",
         className
