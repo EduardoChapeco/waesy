@@ -274,12 +274,16 @@ function AdminProductsPage() {
     [myStores, store],
   );
 
+  const [unitOverridesError, setUnitOverridesError] = useState<string | null>(null);
+
   useEffect(() => {
     if (menuUnitId === "all") {
       setUnitOverridesMap({});
+      setUnitOverridesError(null);
       return;
     }
     let cancelled = false;
+    setUnitOverridesError(null);
     listLocationProductOverridesFn({ data: { locationId: menuUnitId } })
       .then((rows: any[]) => {
         if (cancelled) return;
@@ -293,7 +297,10 @@ function AdminProductsPage() {
         }
         setUnitOverridesMap(next);
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        if (cancelled) return;
+        setUnitOverridesError(err?.message || "Falha ao carregar disponibilidade desta unidade.");
+      });
     return () => {
       cancelled = true;
     };
@@ -383,6 +390,46 @@ function AdminProductsPage() {
       setReplicating(false);
     }
   };
+
+  const catalogMetrics = useMemo(() => {
+    const activeItems = products.filter((p: any) => p.status !== "archived");
+    const publishedCount = activeItems.filter((p: any) => p.status === "published").length;
+    const pausedCount = activeItems.filter((p: any) => p.status !== "published").length;
+    const uncategorizedCount = activeItems.filter(
+      (p: any) => !Array.isArray(p.product_categories) || p.product_categories.length === 0,
+    ).length;
+    const withoutPhotoCount = activeItems.filter(
+      (p: any) => !Array.isArray(p.product_media) || p.product_media.length === 0,
+    ).length;
+    const byCategory: Record<string, number> = {};
+    for (const p of activeItems as any[]) {
+      if (Array.isArray(p.product_categories)) {
+        for (const pc of p.product_categories) {
+          if (pc?.category_id) byCategory[pc.category_id] = (byCategory[pc.category_id] || 0) + 1;
+        }
+      }
+    }
+    return {
+      total: activeItems.length,
+      publishedCount,
+      pausedCount,
+      uncategorizedCount,
+      withoutPhotoCount,
+      byCategory,
+    };
+  }, [products]);
+
+  const hasMenuFilters =
+    searchQuery.trim().length > 0 || menuStatusFilter !== "all" || selectedCategoryId !== "all";
+  const isServiceHybridNiche = [
+    "beauty_salon",
+    "barbershop",
+    "aesthetics_clinic",
+    "healthcare",
+    "dental",
+    "services",
+    "vet_petshop",
+  ].includes(semantics.nicheId);
 
   const splitMenuItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -663,20 +710,47 @@ function AdminProductsPage() {
       </div>
 
       {mainTab === "online_menu" ? (
-        <div className="rounded-2xl bg-card border border-border/60 overflow-hidden">
-          <div className="p-4 border-b border-border/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-4 rounded-lg bg-card border border-border">
+              <p className="text-xs font-medium text-muted-foreground">Itens no Catálogo</p>
+              <p className="text-lg font-black text-foreground font-mono tabular-nums mt-1">{catalogMetrics.total}</p>
+            </div>
+            <div className="p-4 rounded-lg bg-card border border-border">
+              <p className="text-xs font-medium text-muted-foreground">Publicados</p>
+              <p className="text-lg font-black text-foreground font-mono tabular-nums mt-1">{catalogMetrics.publishedCount}</p>
+            </div>
+            <div className="p-4 rounded-lg bg-card border border-border">
+              <p className="text-xs font-medium text-muted-foreground">Pausados / Rascunho</p>
+              <p className="text-lg font-black text-foreground font-mono tabular-nums mt-1">{catalogMetrics.pausedCount}</p>
+            </div>
+            <div className="p-4 rounded-lg bg-card border border-border">
+              <p className="text-xs font-medium text-muted-foreground">Sem Foto</p>
+              <p className="text-lg font-black text-foreground font-mono tabular-nums mt-1">{catalogMetrics.withoutPhotoCount}</p>
+            </div>
+          </div>
+
+          {unitOverridesError && (
+            <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-xs text-destructive">
+              {unitOverridesError}
+            </div>
+          )}
+
+          <div className="rounded-2xl bg-card border border-border overflow-hidden">
+          <div className="p-4 border-b border-border flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
-              <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={semantics.searchItemPlaceholder}
-                className="h-11 sm:h-9 pl-9 rounded-lg text-xs"
+                aria-label="Buscar itens no catálogo"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-0 pl-9 rounded-lg text-base sm:text-sm focus-visible:ring-2"
               />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Select value={menuStatusFilter} onValueChange={(v: any) => setMenuStatusFilter(v)}>
-                <SelectTrigger className="h-11 sm:h-9 w-44 rounded-lg text-xs">
+                <SelectTrigger className="h-11 min-h-11 sm:h-9 sm:min-h-0 w-44 rounded-lg text-xs focus-visible:ring-2">
                   <SelectValue placeholder="Status do item" />
                 </SelectTrigger>
                 <SelectContent>
@@ -687,7 +761,7 @@ function AdminProductsPage() {
               </Select>
               {(storeUnits as any[]).length > 0 && (
                 <Select value={menuUnitId} onValueChange={setMenuUnitId}>
-                  <SelectTrigger className="h-11 sm:h-9 w-52 rounded-lg text-xs">
+                  <SelectTrigger className="h-11 min-h-11 sm:h-9 sm:min-h-0 w-52 rounded-lg text-xs focus-visible:ring-2">
                     <SelectValue placeholder="Escopo de loja" />
                   </SelectTrigger>
                   <SelectContent>
@@ -702,18 +776,28 @@ function AdminProductsPage() {
               )}
               <Button
                 type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsImportModalOpen(true)}
+                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2"
+              >
+                <Upload className="size-4" aria-hidden="true" />
+                <span>Importar</span>
+              </Button>
+              <Button
+                type="button"
                 size="sm"
                 onClick={() => navigate({ to: "/workspace/catalogo/produtos/novo" })}
-                className="h-11 sm:h-9 px-4 rounded-lg text-xs font-semibold gap-2 cursor-pointer"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-4 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2"
               >
-                <Plus className="size-4" />
+                <Plus className="size-4" aria-hidden="true" />
                 <span>{semantics.newItemAction}</span>
               </Button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 min-h-96">
-            <aside className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-border/50 p-3 space-y-1">
+            <aside className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-border p-3 space-y-1">
               <div className="flex items-center justify-between px-2 py-2">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Categorias ({categories.length})
@@ -730,30 +814,13 @@ function AdminProductsPage() {
                 </Button>
               </div>
               {[
-                {
-                  id: "all",
-                  name: "Todos os itens",
-                  count: products.filter((p) => p.status !== "archived").length,
-                },
+                { id: "all", name: "Todos os itens", count: catalogMetrics.total },
                 ...categories.map((c: any) => ({
                   id: c.id,
                   name: c.name,
-                  count: products.filter(
-                    (p: any) =>
-                      p.status !== "archived" &&
-                      Array.isArray(p.product_categories) &&
-                      p.product_categories.some((pc: any) => pc.category_id === c.id),
-                  ).length,
+                  count: catalogMetrics.byCategory[c.id] || 0,
                 })),
-                {
-                  id: "uncategorized",
-                  name: "Sem categoria",
-                  count: products.filter(
-                    (p: any) =>
-                      p.status !== "archived" &&
-                      (!Array.isArray(p.product_categories) || p.product_categories.length === 0),
-                  ).length,
-                },
+                { id: "uncategorized", name: "Sem categoria", count: catalogMetrics.uncategorizedCount },
               ].map((cat) => (
                 <button
                   key={cat.id}
@@ -776,13 +843,66 @@ function AdminProductsPage() {
 
             <div className="lg:col-span-8 divide-y divide-border/40">
               {splitMenuItems.length === 0 ? (
-                <div className="p-12 text-center space-y-2 text-muted-foreground">
-                  <Package className="size-8 mx-auto opacity-40" />
-                  <p className="text-xs font-semibold">Nenhum item encontrado nesta categoria</p>
+                <div className="p-10 text-center space-y-4">
+                  <Package className="size-8 mx-auto text-muted-foreground opacity-50" aria-hidden="true" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-bold text-foreground">
+                      {hasMenuFilters ? "Nenhum item encontrado para os filtros" : "Seu catálogo ainda está vazio"}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {hasMenuFilters
+                        ? "Limpe os filtros ou cadastre um novo item nesta categoria."
+                        : "Cadastre produtos físicos, kits ou itens homecare para vender online e no PDV."}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <Button
+                      type="button"
+                      onClick={() => navigate({ to: "/workspace/catalogo/produtos/novo" })}
+                      className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold gap-2 focus-visible:ring-2"
+                    >
+                      <Plus className="size-4" aria-hidden="true" />
+                      {semantics.newItemAction}
+                    </Button>
+                    {hasMenuFilters ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setSearchQuery("");
+                          setMenuStatusFilter("all");
+                          setSelectedCategoryId("all");
+                        }}
+                        className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold focus-visible:ring-2"
+                      >
+                        Limpar Filtros
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setIsImportModalOpen(true)}
+                        className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2"
+                      >
+                        <Upload className="size-4" aria-hidden="true" />
+                        Importar Planilha
+                      </Button>
+                    )}
+                    {isServiceHybridNiche && (
+                      <Button asChild variant="outline" className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold focus-visible:ring-2">
+                        <Link to="/workspace/agenda/servicos">Gerenciar Serviços Agendáveis</Link>
+                      </Button>
+                    )}
+                  </div>
                 </div>
               ) : (
                 splitMenuItems.map((product: any) => {
-                  const cover = product.product_media?.[0]?.url;
+                  const sortedMedia = Array.isArray(product.product_media)
+                    ? [...product.product_media].sort(
+                        (a: any, b: any) => Number(a?.sort_order ?? 0) - Number(b?.sort_order ?? 0),
+                      )
+                    : [];
+                  const cover = sortedMedia[0]?.url;
                   const ov = unitOverridesMap[product.id];
                   const isAvailableHere =
                     menuUnitId === "all"
