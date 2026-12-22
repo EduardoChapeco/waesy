@@ -600,7 +600,7 @@ export function WorkspaceShell({
       await purgeAllClientCaches({ queryClient, fullSignOut: true });
       if (typeof window !== "undefined") {
         await getBrowserClient().auth.signOut().catch(() => {});
-        setClientContextCookies({ context: "store", storeId: null });
+        setClientContextCookies({ context: "civil", storeId: null });
       }
       await signOut();
       window.location.href = "/painel";

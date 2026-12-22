@@ -2717,7 +2717,26 @@ export const getSupportCustomerDossier = createServerFn({ method: "GET" })
     await requireSupportStoreAccess(data.store_id);
     const db = getServerClient();
 
-    const customerId = isUuid(data.customer_id) ? data.customer_id : null;
+    // Autoriza customer_id contra o ticket da própria loja (previne enumeração cross-tenant de profiles)
+    const { data: ticketRow } = await db
+      .from("support_tickets")
+      .select("id, store_id, customer_id")
+      .eq("id", data.ticket_id)
+      .eq("store_id", data.store_id)
+      .maybeSingle();
+
+    if (!ticketRow) {
+      throw new Error("Ticket não encontrado para esta loja.");
+    }
+
+    const requestedCustomerId = isUuid(data.customer_id) ? data.customer_id : null;
+    if (requestedCustomerId && ticketRow.customer_id && requestedCustomerId !== ticketRow.customer_id) {
+      throw new Error("Cliente solicitado não pertence ao ticket informado.");
+    }
+    const customerId =
+      ticketRow.customer_id && isUuid(ticketRow.customer_id)
+        ? ticketRow.customer_id
+        : requestedCustomerId;
     const [profRes, membersRes, ordersRes, tripsRes, proposalsRes, tasksRes, prevOpRes] =
       await Promise.all([
         customerId

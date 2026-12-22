@@ -7,7 +7,7 @@ import type {} from "@tanstack/react-start";
 
 import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
-import { extractClientIp } from "@/lib/rate-limiter";
+import { extractClientIp, checkRateLimit } from "@/lib/rate-limiter";
 
 export const Route = createFileRoute("/api/security-telemetry")({
  server: {
@@ -15,6 +15,14 @@ export const Route = createFileRoute("/api/security-telemetry")({
  POST: async ({ request }: { request: Request }) => {
  try {
  const ip = extractClientIp(request);
+ const rateCheck = checkRateLimit(`telemetry:${ip}`, "general");
+ if (!rateCheck.allowed) {
+ return new Response(null, { status: 204 });
+ }
+ const contentLength = Number(request.headers.get("content-length") || 0);
+ if (contentLength > 16_384) {
+ return new Response(null, { status: 204 });
+ }
  const ua = request.headers.get("user-agent") || null;
 
  let body: Record<string, unknown> = {};

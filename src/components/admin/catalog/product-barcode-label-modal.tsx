@@ -151,16 +151,24 @@ export function ProductBarcodeLabelModal({
       return;
     }
 
+    const escHtml = (raw: string) =>
+      String(raw ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
     const labelsHtml = Array.from({ length: Math.max(1, quantity) })
       .map(
         () => `
         <div class="label-item">
           <div class="header">
-            ${showBrand && product.brand ? `<span class="brand">${product.brand}</span>` : ""}
-            ${showPrice ? `<span class="price">${formatMoney(resolvedPriceCents)}</span>` : ""}
+            ${showBrand && product.brand ? `<span class="brand">${escHtml(product.brand)}</span>` : ""}
+            ${showPrice ? `<span class="price">${escHtml(formatMoney(resolvedPriceCents))}</span>` : ""}
           </div>
-          <div class="title">${product.title}</div>
-          ${showAttributes && resolvedAttributesText ? `<div class="attributes">${resolvedAttributesText}</div>` : ""}
+          <div class="title">${escHtml(product.title)}</div>
+          ${showAttributes && resolvedAttributesText ? `<div class="attributes">${escHtml(resolvedAttributesText)}</div>` : ""}
           <div class="barcode-container">
             ${barcodeSvg}
           </div>

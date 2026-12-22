@@ -1970,18 +1970,19 @@ function toPublicTravelProposalDTO(dto: TravelProposalDTO): TravelProposalDTO {
     last_viewed_at: null,
     acceptance_source: null,
     acceptance_summary: null,
+    internal_pricing: null,
   };
 }
 
 function getProposalUnlockSecret(): string {
-  if (typeof process !== "undefined" && process.env) {
-    return (
-      process.env.PROPOSAL_PIN_SECRET ||
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      "waesy-proposal-unlock-fallback"
-    );
+  const secret =
+    typeof process !== "undefined" && process.env
+      ? process.env.PROPOSAL_PIN_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY || ""
+      : "";
+  if (!secret) {
+    throw new Error("Configuração de servidor ausente: PROPOSAL_PIN_SECRET não definido.");
   }
-  return "waesy-proposal-unlock-fallback";
+  return secret;
 }
 
 function getProposalUnlockCookieName(proposalId: string): string {
@@ -3715,6 +3716,15 @@ export const verifyTravelProposalAccessPin = createServerFn({ method: "POST" })
       proposal: TravelProposalDTO | null;
       message?: string;
     }> => {
+      const { checkRateLimit } = await import("@/lib/rate-limiter");
+      const pinRate = checkRateLimit(`proposal_pin:${data.token}`, "auth_password_reset");
+      if (!pinRate.allowed) {
+        return {
+          unlocked: false,
+          proposal: null,
+          message: "Muitas tentativas de PIN. Aguarde alguns minutos antes de tentar novamente.",
+        };
+      }
       const supabase = getServerClient();
       const { data: propRow, error } = await supabase
         .from("travel_proposals")

@@ -1517,8 +1517,21 @@ export const getPublicSponsorReport = createServerFn({ method: "GET" })
 
       const newspaper = sponsor.stores as any;
 
+      const {
+        magic_token: _magicToken,
+        public_report_token: _publicReportToken,
+        stores: _storesRel,
+        ...safeSponsorBase
+      } = sponsor as Record<string, any>;
+      const safeSponsor = {
+        ...safeSponsorBase,
+        investment_cents: safeSponsorBase.show_investment_on_report
+          ? safeSponsorBase.investment_cents
+          : null,
+      } as SponsorDTO;
+
       return {
-        sponsor: sponsor as SponsorDTO,
+        sponsor: safeSponsor,
         newspaperName: newspaper?.name || "Veículo de Imprensa Local",
         newspaperLogo: newspaper?.logo_url || null,
         newspaperCity: newspaper?.city ? `${newspaper.city}/${newspaper.state || ""}` : null,

@@ -270,8 +270,6 @@ export function resolveStorePlanScope(store: Record<string, any> | null | undefi
   if (
     ENTERPRISE_TIERS.has(tier) ||
     sku === "waesy_bundle_pro" ||
-    brand === "waesy_studio" ||
-    brand === "pro" ||
     (PROFESSIONAL_TIERS.has(tier) && !isDedicatedVerticalScope)
   ) {
     return { scope: "all", hasAllAccess: true, label: VERTICAL_LABELS.pro };

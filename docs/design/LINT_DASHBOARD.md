@@ -1,6 +1,6 @@
 # LINT_DASHBOARD.md — Painel Canônico de Saúde Visual e Catraca
 
-> Gerado automaticamente pelo Design Lint V2 em: `2026-12-22T21:02:36.580Z`
+> Gerado automaticamente pelo Design Lint V2 em: `2026-12-22T22:21:06.191Z`
 
 ## 1. Resumo Executivo
 

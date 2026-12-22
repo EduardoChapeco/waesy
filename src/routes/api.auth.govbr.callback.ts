@@ -21,14 +21,14 @@ export const Route = createFileRoute("/api/auth/govbr/callback")({
           if (error) {
             console.warn("[govbr:oauth:callback] Retornou erro:", error, errorDescription);
             return Response.redirect(
-              `${url.origin}/assinar/${state}?error=${encodeURIComponent(errorDescription || error)}`,
+              `${url.origin}/assinar/${encodeURIComponent(state)}?error=${encodeURIComponent(errorDescription || error)}`,
               302,
             );
           }
 
           if (!code) {
             return Response.redirect(
-              `${url.origin}/assinar/${state}?error=missing_authorization_code`,
+              `${url.origin}/assinar/${encodeURIComponent(state)}?error=missing_authorization_code`,
               302,
             );
           }
@@ -37,12 +37,12 @@ export const Route = createFileRoute("/api/auth/govbr/callback")({
           const { envelope, credential } = await loadGovBrEnvelopeAndCredentials(state);
 
           if (!envelope) {
-            return Response.redirect(`${url.origin}/assinar/${state}?error=envelope_not_found`, 302);
+            return Response.redirect(`${url.origin}/assinar/${encodeURIComponent(state)}?error=envelope_not_found`, 302);
           }
 
           if (!credential || !credential.token_payload) {
             return Response.redirect(
-              `${url.origin}/assinar/${state}?error=govbr_integration_inactive`,
+              `${url.origin}/assinar/${encodeURIComponent(state)}?error=govbr_integration_inactive`,
               302,
             );
           }

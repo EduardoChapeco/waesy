@@ -85,6 +85,20 @@ export default {
         const brandContext = resolveBrandContextFromHost(host);
         const subsystem = resolveSubsystemFromHost(host);
         const enrichedHeaders = new Headers(request.headers);
+        // Strip spoofable internal routing/brand headers before computing trusted server values
+        for (const h of [
+          "x-waesy-brand-id",
+          "x-waesy-brand-name",
+          "x-waesy-primary-niche",
+          "x-waesy-subsystem-id",
+          "x-waesy-target-path",
+          "x-waesy-custom-domain-store-id",
+          "x-waesy-custom-domain-slug",
+          "x-waesy-custom-domain-host",
+          "x-waesy-context",
+        ]) {
+          enrichedHeaders.delete(h);
+        }
         enrichedHeaders.set("x-waesy-brand-id", brandContext.id);
         enrichedHeaders.set("x-waesy-brand-name", brandContext.brandName);
         enrichedHeaders.set("x-waesy-primary-niche", brandContext.primaryNiche);

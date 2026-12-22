@@ -274,7 +274,6 @@ const cleanRoutesJson = {
     "/llms-full.txt",
     "/.well-known/mcp.json",
     "/.well-known/agent-instructions.md",
-    "/sitemap.xml",
     "/ads.txt",
     "/manifest.webmanifest",
     "/browserconfig.xml"

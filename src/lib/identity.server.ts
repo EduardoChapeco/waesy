@@ -339,10 +339,14 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
         });
       }
 
-      // Fallback defensivo de vínculo (DEC-446): se workspace_members não retornou linhas
-      // mas o profile possui store_id associado, inclui como vínculo canônico de lojista.
-      if ((!memberRows || memberRows.length === 0) && (userProfile as any)?.store_id) {
-        memberRows = [{ store_id: (userProfile as any).store_id, role: userProfileRole || "owner" }];
+      // Fallback defensivo de vínculo (DEC-446): somente quando a consulta de workspace_members
+      // resolveu com sucesso (nunca em erro/degraded_error, evitando ressuscitar vínculos após falha).
+      if (
+        membershipResolutionStatus === "resolved" &&
+        (!memberRows || memberRows.length === 0) &&
+        (userProfile as any)?.store_id
+      ) {
+        memberRows = [{ store_id: (userProfile as any).store_id, role: userProfileRole || "staff" }];
       }
     } catch (err) {
       markMembershipError("identity_membership_lookup_exception", err);

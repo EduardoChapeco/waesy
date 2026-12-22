@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity } from "@/lib/server-access";
-import { buildAgentApiHeaders } from "@/lib/agentic/agentic-readiness-engine";
+
 import { matchMcpScope } from "@/lib/mcp/mcp-policy-engine";
 import { resolveMcpOAuthAccessToken } from "@/services/mcp-oauth-provider.server";
 import {
@@ -84,8 +84,14 @@ function buildAdminHeaders(request?: Request): Record<string, string> {
 }
 
 function isSameOriginCookieRequest(request: Request): boolean {
+  const secFetchSite = (request.headers.get("sec-fetch-site") || "").toLowerCase();
+  if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
+    return false;
+  }
   const origin = request.headers.get("origin");
-  if (!origin) return true;
+  if (!origin) {
+    return secFetchSite === "same-origin";
+  }
   try {
     return new URL(origin).origin === new URL(request.url).origin;
   } catch {
@@ -206,14 +212,14 @@ export const Route = createFileRoute("/api/mcp/admin/v1")({
               null,
               2,
             ),
-            { status: 200, headers: buildAgentApiHeaders() },
+            { status: 200, headers: buildAdminHeaders(request) },
           );
         }
 
         if (method === "ping" || method === "notifications/initialized" || method === "initialized") {
           return new Response(JSON.stringify({ jsonrpc: "2.0", id: rpcId, result: {} }), {
             status: 200,
-            headers: buildAgentApiHeaders(),
+            headers: buildAdminHeaders(request),
           });
         }
 
@@ -243,7 +249,7 @@ export const Route = createFileRoute("/api/mcp/admin/v1")({
               null,
               2,
             ),
-            { status: 200, headers: buildAgentApiHeaders() },
+            { status: 200, headers: buildAdminHeaders(request) },
           );
         }
 
@@ -260,7 +266,7 @@ export const Route = createFileRoute("/api/mcp/admin/v1")({
                 id: rpcId,
                 error: { code: -32601, message: `Admin tool "${toolName}" não encontrada.` },
               }),
-              { status: 404, headers: buildAgentApiHeaders() },
+              { status: 404, headers: buildAdminHeaders(request) },
             );
           }
 
@@ -288,7 +294,7 @@ export const Route = createFileRoute("/api/mcp/admin/v1")({
                   message: parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "),
                 },
               }),
-              { status: 400, headers: buildAgentApiHeaders() },
+              { status: 400, headers: buildAdminHeaders(request) },
             );
           }
 
@@ -321,7 +327,7 @@ export const Route = createFileRoute("/api/mcp/admin/v1")({
                 null,
                 2,
               ),
-              { status: 200, headers: buildAgentApiHeaders() },
+              { status: 200, headers: buildAdminHeaders(request) },
             );
           } catch (err: any) {
             await logAdminMcpAudit({
@@ -342,7 +348,7 @@ export const Route = createFileRoute("/api/mcp/admin/v1")({
                   isError: true,
                 },
               }),
-              { status: 200, headers: buildAgentApiHeaders() },
+              { status: 200, headers: buildAdminHeaders(request) },
             );
           }
         }
@@ -353,7 +359,7 @@ export const Route = createFileRoute("/api/mcp/admin/v1")({
             id: rpcId,
             error: { code: -32601, message: `Method '${method}' not found.` },
           }),
-          { status: 400, headers: buildAgentApiHeaders() },
+          { status: 400, headers: buildAdminHeaders(request) },
         );
       },
       OPTIONS: async ({ request }: { request: Request }) =>

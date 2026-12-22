@@ -182,7 +182,7 @@ function PlaceDetailPage() {
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 py-3 sm:py-6">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(placeJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(placeJsonLd).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026") }}
       />
       {/* ── Navegação de Retorno ── */}
       <nav aria-label="Navegação estrutural">

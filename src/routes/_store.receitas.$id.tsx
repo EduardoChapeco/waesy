@@ -187,7 +187,7 @@ function RecipeDetailPage() {
       {/* Schema.org Injection */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026") }}
       />
 
       <div className="w-full max-w-4xl mx-auto px-0 sm:px-6 py-4 sm:py-8 space-y-6">

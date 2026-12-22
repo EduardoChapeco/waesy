@@ -103,8 +103,12 @@ export function getSSRClient(preCapturedHeaders?: Headers | null) {
   }
 
   const isProd = process.env.NODE_ENV === "production";
-  let cookieDomain: string | undefined = resolveCanonicalCookieDomain(capturedHost);
-  if (!cookieDomain && capturedHost.includes("waesy.com.br")) {
+  const cleanCapturedHost = (capturedHost || "").toLowerCase().split(":")[0].trim();
+  let cookieDomain: string | undefined = resolveCanonicalCookieDomain(cleanCapturedHost);
+  if (
+    !cookieDomain &&
+    (cleanCapturedHost === "waesy.com.br" || cleanCapturedHost.endsWith(".waesy.com.br"))
+  ) {
     cookieDomain = ".waesy.com.br";
   }
 

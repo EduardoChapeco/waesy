@@ -639,9 +639,10 @@ export async function fetchInfoteraAvailabilityPage(
 ): Promise<FetchInfoteraPageResult> {
   const req = buildInfoteraAvailabilityRequest(config, query);
   const now = options?.nowMs ?? Date.now();
-  const cacheKey = `${config.agencyId || "none"}::${req.url}`;
+  const hasAgencyScope = Boolean(config.agencyId && String(config.agencyId).trim());
+  const cacheKey = hasAgencyScope ? `${config.agencyId}::${req.url}` : "";
 
-  if (!options?.bypassCache) {
+  if (hasAgencyScope && !options?.bypassCache) {
     const cached = searchResponseCache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
       return {
@@ -695,10 +696,12 @@ export async function fetchInfoteraAvailabilityPage(
     fallbackCity: query.destination.name || query.destination.iata,
   });
 
-  searchResponseCache.set(cacheKey, {
-    expiresAt: now + config.searchCacheTtlMs,
-    availability,
-  });
+  if (hasAgencyScope) {
+    searchResponseCache.set(cacheKey, {
+      expiresAt: now + config.searchCacheTtlMs,
+      availability,
+    });
+  }
 
   return {
     availability,

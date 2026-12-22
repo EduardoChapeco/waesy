@@ -344,10 +344,10 @@ export function parseRawCookieStringPreservingDuplicates(cookieString: string): 
  */
 export function resolveCanonicalCookieDomain(hostname: string): string | undefined {
   const clean = (hostname || "").toLowerCase().split(":")[0].trim();
-  if (clean.includes("waesy.com.br")) {
+  if (clean === "waesy.com.br" || clean.endsWith(".waesy.com.br")) {
     return ".waesy.com.br";
   }
-  if (clean.includes("usewaesy.com")) {
+  if (clean === "usewaesy.com" || clean.endsWith(".usewaesy.com")) {
     return ".usewaesy.com";
   }
   return undefined;
@@ -360,11 +360,11 @@ export function resolveCanonicalCookieDomain(hostname: string): string | undefin
 export function getLegacyCookieDomainsToPurge(hostname: string): string[] {
   const clean = (hostname || "").toLowerCase().split(":")[0].trim();
   const domains = new Set<string>();
-  if (clean.includes("waesy.com.br")) {
+  if (clean === "waesy.com.br" || clean.endsWith(".waesy.com.br")) {
     domains.add(".waesy.com.br");
     domains.add("waesy.com.br");
   }
-  if (clean.includes("usewaesy.com")) {
+  if (clean === "usewaesy.com" || clean.endsWith(".usewaesy.com")) {
     domains.add(".usewaesy.com");
     domains.add("usewaesy.com");
   }

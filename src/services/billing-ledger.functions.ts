@@ -539,8 +539,30 @@ export const recordMarketplacePlatformFee = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<BillingLineItemDTO> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity().catch(() => null);
+    if (!identity?.id) {
+      throw new Error("AUTH_REQUIRED: Autenticação necessária para registrar taxa de marketplace.");
+    }
 
-    const feeCents = Math.round(data.subtotalCents * data.feeRate);
+    const { data: orderRow, error: orderErr } = await supabase
+      .from("orders")
+      .select("id, store_id, customer_id, subtotal_cents, total_cents")
+      .eq("id", data.orderId)
+      .eq("store_id", data.storeId)
+      .maybeSingle();
+
+    if (orderErr || !orderRow) {
+      throw new Error("Pedido não encontrado para a loja informada.");
+    }
+
+    const isOrderOwner = Boolean(orderRow.customer_id && orderRow.customer_id === identity.id);
+    if (!isOrderOwner) {
+      assertStoreAccess(identity, undefined, data.storeId);
+    }
+
+    const authoritativeSubtotal = Number(
+      orderRow.subtotal_cents ?? orderRow.total_cents ?? data.subtotalCents,
+    );
+    const feeCents = Math.round(Math.max(0, authoritativeSubtotal) * MARKETPLACE_PLATFORM_FEE_RATE);
     const now = new Date();
 
     // Idempotência estrita: se a taxa da plataforma para este pedido já foi registrada, retorna

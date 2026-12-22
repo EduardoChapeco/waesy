@@ -445,7 +445,7 @@ export function WorkspaceAllToolsDialog({
     () =>
       getFrequentToolsForNiche(semantics, unifiedNicheId).filter((tool) => {
         const cleanPath = tool.path.split("?")[0];
-        return allowedNichePaths.has(cleanPath) || checkStoreVerticalAccess(activeStore, { pathname: cleanPath }).allowed;
+        return allowedNichePaths.has(cleanPath) && checkStoreVerticalAccess(activeStore, { pathname: cleanPath }).allowed;
       }),
     [semantics, unifiedNicheId, allowedNichePaths, activeStore],
   );

@@ -482,12 +482,25 @@ export function normalizeOperatorDocument(input: {
  */
 export function buildIngestCorsHeaders(request: Request): Record<string, string> {
   const origin = request.headers.get("origin") || "";
-  const isAllowed =
-    origin.startsWith("chrome-extension://") ||
-    origin.includes("localhost") ||
-    origin.includes("127.0.0.1") ||
-    origin.includes("waesy.com.br") ||
-    origin.includes("usewaesy.pages.dev");
+  let isAllowed = origin.startsWith("chrome-extension://");
+  if (!isAllowed && origin) {
+    try {
+      const parsed = new URL(origin);
+      const host = parsed.hostname.toLowerCase();
+      const isLocal =
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        (host === "localhost" || host === "127.0.0.1");
+      const isHttpsPlatform =
+        parsed.protocol === "https:" &&
+        (host === "waesy.com.br" ||
+          host.endsWith(".waesy.com.br") ||
+          host === "usewaesy.pages.dev" ||
+          host.endsWith(".usewaesy.pages.dev"));
+      isAllowed = isLocal || isHttpsPlatform;
+    } catch {
+      isAllowed = false;
+    }
+  }
 
   return {
     "access-control-allow-origin": isAllowed ? origin : "null",

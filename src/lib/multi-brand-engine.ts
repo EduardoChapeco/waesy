@@ -729,10 +729,23 @@ export function resolveBrandContextFromHost(host?: string | null): BrandVertical
     "waesy_studio",
   ];
 
+  const isTrustedSuffix =
+    cleanHost === "waesy.com.br" ||
+    cleanHost.endsWith(".waesy.com.br") ||
+    cleanHost === "usewaesy.com" ||
+    cleanHost.endsWith(".usewaesy.com") ||
+    cleanHost === "usewaesy.pages.dev" ||
+    cleanHost.endsWith(".usewaesy.pages.dev") ||
+    cleanHost === "localhost" ||
+    cleanHost.endsWith(".localhost");
+
   for (const brandId of priorityOrder) {
     const config = BRAND_VERTICALS_REGISTRY[brandId];
     const matches = config.hostPatterns.some(
-      (pattern) => cleanHost === pattern || cleanHost.startsWith(pattern) || cleanHost.endsWith(`.${pattern}`),
+      (pattern) =>
+        cleanHost === pattern ||
+        cleanHost.endsWith(`.${pattern}`) ||
+        (pattern.endsWith(".") && isTrustedSuffix && cleanHost.startsWith(pattern)),
     );
     if (matches) {
       return config;

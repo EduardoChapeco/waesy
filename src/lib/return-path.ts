@@ -4,11 +4,19 @@ export function normalizeInternalReturnPath(
  value: string | null | undefined,
  fallback: string,
 ): string {
- if (!value?.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
+ if (!value) return fallback;
+ const trimmed = value.trim();
+ if (
+ !trimmed.startsWith("/") ||
+ trimmed.startsWith("//") ||
+ trimmed.includes("\\") ||
+ trimmed.includes("://") ||
+ /[\x00-\x1f\x7f]/.test(trimmed)
+ ) {
  return fallback;
  }
 
- return value;
+ return trimmed;
 }
 
 const LEGACY_INVALID_ORIGINS = new Set(["waesy.pages.dev", "www.waesy.pages.dev"]);
@@ -17,10 +25,14 @@ export function isAllowedOAuthOrigin(rawOrigin: string | null | undefined): bool
   if (!rawOrigin) return false;
   try {
     const parsed = new URL(rawOrigin);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
     const host = parsed.hostname.toLowerCase();
+    const isLocal = host === "localhost" || host === "127.0.0.1";
+    if (isLocal) {
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+      return true;
+    }
+    if (parsed.protocol !== "https:") return false;
     if (LEGACY_INVALID_ORIGINS.has(host)) return false;
-    if (host === "localhost" || host === "127.0.0.1") return true;
     if (host === "waesy.com.br" || host.endsWith(".waesy.com.br")) return true;
     if (host === "usewaesy.pages.dev" || host.endsWith(".usewaesy.pages.dev")) return true;
     if (host === "usewaesy.com" || host.endsWith(".usewaesy.com")) return true;

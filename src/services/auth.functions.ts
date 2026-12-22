@@ -518,7 +518,7 @@ export const signInWithPassword = createServerFn({ method: "POST" })
 
     return {
       status: "success" as const,
-      destination: redirectTo || defaultDestination,
+      destination: normalizeInternalReturnPath(redirectTo, defaultDestination),
       hasStore: Boolean(targetStoreId),
       isMaster,
       session: data.session
@@ -952,8 +952,19 @@ export const resetPasswordForEmail = createServerFn({ method: "POST" })
  }
 
  const supabase = await getSSRClient();
+ const req = getRequest();
+ let requestOrigin: string | null = null;
+ try {
+ requestOrigin = new URL(req.url).origin;
+ } catch {}
+ const canonicalResetOrigin = resolveCanonicalOAuthOrigin({
+ clientOrigin: redirectTo,
+ requestOrigin,
+ forwardedHost: req.headers.get("host"),
+ });
+ const safeResetRedirectTo = `${canonicalResetOrigin}/api/auth/confirm?type=recovery&next=${encodeURIComponent("/redefinir-senha")}`;
  const { error } = await supabase.auth.resetPasswordForEmail(email, {
- redirectTo,
+ redirectTo: safeResetRedirectTo,
  });
 
  if (error) {
@@ -1060,10 +1071,10 @@ export const getProfile = createServerFn({ method: "GET" }).handler(async () => 
  email,
  fullName,
  phone: profile?.phone || user?.user_metadata?.phone || "",
- role: profile?.role || identity?.role || "platform_admin",
+ role: profile?.role || identity?.role || "customer",
  memberships,
  // Enriched profile fields
- username: profile?.username || "admin",
+ username: profile?.username || (email ? email.split("@")[0] : "membro"),
  avatarUrl: profile?.avatar_url ?? null,
  coverUrl: profile?.cover_url ?? null,
  bio: profile?.bio ?? null,
