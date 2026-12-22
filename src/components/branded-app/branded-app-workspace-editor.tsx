@@ -1742,7 +1742,7 @@ export function BrandedAppWorkspaceEditor({
                 if (restorableDraft.shortName) setShortName(restorableDraft.shortName);
                 if (typeof restorableDraft.description === "string") setDescription(restorableDraft.description);
                 if (restorableDraft.templateId) setTemplateId(restorableDraft.templateId);
-                if (restorableDraft.verticalPresetId !== undefined) setVerticalPresetId(restorableDraft.verticalPresetId);
+                if (restorableDraft.verticalPresetId) setVerticalPresetId(restorableDraft.verticalPresetId);
                 if (restorableDraft.themeId) setThemeId(restorableDraft.themeId);
                 setSections(restorableDraft.sections);
                 setNavigationTabs(restorableDraft.navigationTabs);
@@ -1876,7 +1876,7 @@ export function BrandedAppWorkspaceEditor({
                   </Button>
                 </div>
 
-                <p className="text-2xs text-muted-foreground flex items-center justify-center gap-1">
+                <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">
                   <QrCode className="size-3.5 text-primary" />
                   <span>Escaneie para testar e instalar no celular</span>
                 </p>
@@ -3368,8 +3368,9 @@ export function BrandedAppWorkspaceEditor({
           <aside
             aria-label="Inspetor de seleção"
             data-testid="studio-empty-inspector"
-            className="hidden lg:flex waesy-app-studio-inspector bg-card lg:border-l border-border flex-col items-center justify-center p-6 text-center gap-5"
+            className="hidden lg:flex waesy-app-studio-inspector bg-card lg:border-l border-border flex-col items-center p-6 text-center"
           >
+            <div className="my-auto w-full flex flex-col items-center gap-5">
             <div className="size-12 rounded-2xl bg-muted/60 border border-border flex items-center justify-center text-muted-foreground">
               <SlidersHorizontal className="size-5" />
             </div>
@@ -3433,6 +3434,7 @@ export function BrandedAppWorkspaceEditor({
                 <Palette className="size-4 text-primary" />
                 <span>Tema &amp; Botões</span>
               </Button>
+            </div>
             </div>
           </aside>
         )}

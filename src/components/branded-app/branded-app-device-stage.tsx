@@ -172,8 +172,8 @@ export function BrandedAppDeviceStage({
       const h = el.clientHeight;
       if (w > 0) {
         setStageBounds({
-          width: Math.max(260, w - 32),
-          height: h > 0 ? Math.max(360, h - 32) : MOBILE_VIEWPORT_HEIGHT,
+          width: Math.max(260, w - 48),
+          height: h > 0 ? Math.max(360, h - 56) : MOBILE_VIEWPORT_HEIGHT,
         });
       }
     };
@@ -569,7 +569,7 @@ export function BrandedAppDeviceStage({
                     <span>Simular Cidade</span>
                   </p>
                   {!cityTargetingEnabled && (
-                    <Badge variant="outline" className="text-2xs">
+                    <Badge variant="outline" className="text-xs">
                       Opcional
                     </Badge>
                   )}
@@ -601,7 +601,7 @@ export function BrandedAppDeviceStage({
                   )}
                 </div>
                 {!cityTargetingEnabled && (
-                  <p className="text-2xs text-muted-foreground leading-relaxed">
+                  <p className="text-xs text-muted-foreground leading-relaxed">
                     Pré-visualize o cabeçalho com outra cidade. Ative a segmentação nas regras para filtrar seções.
                   </p>
                 )}
@@ -646,7 +646,7 @@ export function BrandedAppDeviceStage({
                   {iframeReady ? "Conectado" : "Conectando"}
                 </span>
                 {customDomainStatus === "active" && (
-                  <Badge variant="secondary" className="text-2xs">
+                  <Badge variant="secondary" className="text-xs">
                     Domínio Ativo
                   </Badge>
                 )}
@@ -667,7 +667,7 @@ export function BrandedAppDeviceStage({
             width: `${scaledStageWidth}px`,
             height: `${scaledStageHeight}px`,
           }}
-          className="relative shrink-0"
+          className="relative shrink-0 my-auto"
         >
           <div
             style={{

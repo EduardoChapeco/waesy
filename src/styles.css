@@ -2538,7 +2538,8 @@ u.copilot-underline {
 @media (min-width: 1024px) {
   .waesy-app-studio-split {
     display: grid;
-    grid-template-columns: 4.5rem minmax(25rem, 29rem) minmax(0, 1fr);
+    grid-template-columns: 4.5rem minmax(18rem, 23rem) minmax(0, 1fr) minmax(15rem, 18rem);
+    grid-template-rows: minmax(0, 1fr);
     gap: 0;
     height: 100%;
     align-items: stretch;
@@ -2546,26 +2547,28 @@ u.copilot-underline {
   }
 
   .waesy-app-studio-split[data-drawer-mode="wide"] {
-    grid-template-columns: 4.5rem minmax(28rem, 34rem) minmax(0, 1fr);
+    grid-template-columns: 4.5rem minmax(20rem, 26rem) minmax(0, 1fr) minmax(15rem, 18rem);
   }
 
   .waesy-app-studio-split[data-drawer-collapsed="true"] {
-    grid-template-columns: 4.5rem 0px minmax(0, 1fr);
+    grid-template-columns: 4.5rem 0px minmax(0, 1fr) minmax(16rem, 20rem);
   }
 
   .waesy-app-studio-split[data-inspector-open="true"] {
-    grid-template-columns: 4.5rem minmax(21rem, 24rem) minmax(0, 1fr) minmax(22rem, 25rem);
+    grid-template-columns: 4.5rem minmax(17rem, 21rem) minmax(0, 1fr) minmax(18rem, 22rem);
   }
 
   .waesy-app-studio-split[data-drawer-mode="wide"][data-inspector-open="true"] {
-    grid-template-columns: 4.5rem minmax(22rem, 26rem) minmax(0, 1fr) minmax(22rem, 26rem);
+    grid-template-columns: 4.5rem minmax(18rem, 23rem) minmax(0, 1fr) minmax(18rem, 22rem);
   }
 
   .waesy-app-studio-split[data-drawer-collapsed="true"][data-inspector-open="true"] {
-    grid-template-columns: 4.5rem 0px minmax(0, 1fr) minmax(24rem, 28rem);
+    grid-template-columns: 4.5rem 0px minmax(0, 1fr) minmax(21rem, 26rem);
   }
 
   .waesy-app-studio-rail {
+    grid-column: 1;
+    grid-row: 1;
     flex-direction: column;
     overflow-y: auto;
     overflow-x: hidden;
@@ -2573,12 +2576,17 @@ u.copilot-underline {
   }
 
   .waesy-app-studio-drawer {
+    grid-column: 2;
+    grid-row: 1;
     height: 100%;
     overflow-y: auto;
+    overflow-x: hidden;
     overscroll-behavior: contain;
   }
 
   .waesy-app-studio-stage {
+    grid-column: 3;
+    grid-row: 1;
     height: 100%;
     overflow: hidden;
     display: flex;
@@ -2586,36 +2594,44 @@ u.copilot-underline {
   }
 
   .waesy-app-studio-inspector {
+    grid-column: 4;
+    grid-row: 1;
     height: 100%;
     overflow: hidden;
     display: flex;
     flex-direction: column;
   }
+
+  .waesy-app-studio-inspector[data-testid="studio-empty-inspector"] {
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+  }
 }
 
 @media (min-width: 1440px) {
   .waesy-app-studio-split {
-    grid-template-columns: 4.5rem minmax(27rem, 31rem) minmax(0, 1fr);
+    grid-template-columns: 4.5rem minmax(25rem, 29rem) minmax(0, 1fr) minmax(16rem, 19rem);
   }
 
   .waesy-app-studio-split[data-drawer-mode="wide"] {
-    grid-template-columns: 4.5rem minmax(31rem, 36rem) minmax(0, 1fr);
+    grid-template-columns: 4.5rem minmax(27rem, 32rem) minmax(0, 1fr) minmax(16rem, 19rem);
   }
 
   .waesy-app-studio-split[data-drawer-collapsed="true"] {
-    grid-template-columns: 4.5rem 0px minmax(0, 1fr);
+    grid-template-columns: 4.5rem 0px minmax(0, 1fr) minmax(18rem, 22rem);
   }
 
   .waesy-app-studio-split[data-inspector-open="true"] {
-    grid-template-columns: 4.5rem minmax(23rem, 27rem) minmax(0, 1fr) minmax(24rem, 28rem);
+    grid-template-columns: 4.5rem minmax(22rem, 26rem) minmax(0, 1fr) minmax(22rem, 26rem);
   }
 
   .waesy-app-studio-split[data-drawer-mode="wide"][data-inspector-open="true"] {
-    grid-template-columns: 4.5rem minmax(25rem, 29rem) minmax(0, 1fr) minmax(25rem, 29rem);
+    grid-template-columns: 4.5rem minmax(24rem, 28rem) minmax(0, 1fr) minmax(23rem, 27rem);
   }
 
   .waesy-app-studio-split[data-drawer-collapsed="true"][data-inspector-open="true"] {
-    grid-template-columns: 4.5rem 0px minmax(0, 1fr) minmax(26rem, 30rem);
+    grid-template-columns: 4.5rem 0px minmax(0, 1fr) minmax(25rem, 29rem);
   }
 }
 
