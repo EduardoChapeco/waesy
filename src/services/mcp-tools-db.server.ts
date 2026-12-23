@@ -13,6 +13,10 @@ import {
 import { resolveKanbanStageSynonym } from "@/lib/niches/kanban-niche-taxonomy";
 import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
 import { publishDomainEvent } from "@/services/domain-events.functions";
+import {
+  classifyCustomerRecord,
+  isMissingColumnError,
+} from "@/lib/crm/customer-qualification";
 
 type McpHandlerFn = McpToolRegistryEntry["handler"];
 
@@ -722,32 +726,52 @@ export const MCP_WORKSPACE_ANALYTICS_HANDLERS: Record<string, McpHandlerFn> = {
     },
   crm_search_customers: async (ctx, args) => {
       const limit = clampLimit(args.limit, 30, 100);
-      let query = ctx.supabase
-        .from("customers_crm")
-        .select("id, full_name, name, phone, email, status, channel, total_orders, total_spent_cents, last_order_at, rfv_score, rfv_stage, tags, created_at")
-        .eq("store_id", args.storeId)
-        .order("last_order_at", { ascending: false, nullsFirst: false })
-        .limit(200);
+      const selWithRel =
+        "id, full_name, name, phone, email, status, deleted_at, relationship_type, document, channel, total_orders, total_spent_cents, last_order_at, rfv_score, rfv_stage, tags, notes, lifetime_lead_count, custom_fields, created_at";
+      const selFallback =
+        "id, full_name, name, phone, email, status, deleted_at, document, channel, total_orders, total_spent_cents, last_order_at, rfv_score, rfv_stage, tags, notes, lifetime_lead_count, custom_fields, created_at";
 
-      if (args.rfvStage) query = query.eq("rfv_stage", args.rfvStage);
+      const runSearch = async (withRel: boolean) => {
+        let query = ctx.supabase
+          .from("customers_crm")
+          .select(withRel ? selWithRel : selFallback)
+          .eq("store_id", args.storeId)
+          .is("deleted_at", null)
+          .neq("status", "merged")
+          .order("last_order_at", { ascending: false, nullsFirst: false })
+          .limit(300);
+        if (args.rfvStage) query = query.eq("rfv_stage", args.rfvStage);
+        return query;
+      };
 
-      const { data, error } = await query;
+      let { data, error } = await runSearch(true);
+      if (error && isMissingColumnError(error, "relationship_type")) {
+        const fallback = await runSearch(false);
+        data = fallback.data;
+        error = fallback.error;
+      }
       if (error) throw new Error(error.message);
 
       const q = args.search?.trim().toLowerCase() || "";
-      const filtered = ((data as any[]) || []).filter((c) => {
-        if (!q) return true;
-        return `${c.full_name || ""} ${c.name || ""} ${c.phone || ""} ${c.email || ""}`.toLowerCase().includes(q);
-      });
+      const includeUnqualified = Boolean((args as any).includeContacts || (args as any).includeAll);
+      const filtered = ((data as any[]) || [])
+        .map((c) => ({ row: c, qual: classifyCustomerRecord(c) }))
+        .filter(({ row: c, qual }) => {
+          if (qual.isExcluded) return false;
+          if (!includeUnqualified && !args.rfvStage && !qual.isQualifiedCustomer) return false;
+          if (!q) return true;
+          return `${c.full_name || ""} ${c.name || ""} ${c.phone || ""} ${c.email || ""}`.toLowerCase().includes(q);
+        });
 
       return {
         storeId: args.storeId,
         count: filtered.length,
-        customers: filtered.slice(0, limit).map((c) => ({
+        customers: filtered.slice(0, limit).map(({ row: c, qual }) => ({
           customerId: c.id,
           name: c.full_name || c.name || "Cliente",
           phone: c.phone || null,
           email: c.email || null,
+          relationshipType: qual.relationshipType,
           rfvStage: c.rfv_stage || null,
           rfvScore: c.rfv_score ?? null,
           totalOrders: Number(c.total_orders || 0),

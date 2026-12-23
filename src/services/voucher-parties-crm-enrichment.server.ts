@@ -15,6 +15,7 @@ import {
   type ExcludedStoreIdentity,
   type ReconcilableContractor,
 } from "@/lib/travel/voucher-parties-reconciler";
+import { isMissingColumnError } from "@/lib/crm/customer-qualification";
 
 type SupabaseServerClient = ReturnType<typeof getServerClient>;
 
@@ -252,14 +253,21 @@ export async function syncContractorsToCrmServer(params: {
 
         if (Object.keys(patch).length > 0) {
           patch.updated_at = new Date().toISOString();
-          await supabase
+          const { error: updErr } = await supabase
             .from("customers_crm")
-            .update(patch)
+            .update({ ...patch, relationship_type: "customer" })
             .eq("id", existing.id)
             .eq("store_id", storeId);
+          if (updErr && isMissingColumnError(updErr, "relationship_type")) {
+            await supabase
+              .from("customers_crm")
+              .update(patch)
+              .eq("id", existing.id)
+              .eq("store_id", storeId);
+          }
         }
       } else {
-        await supabase.from("customers_crm").insert({
+        const contractorInsert = {
           store_id: storeId,
           kind: cpfDigits.length === 14 ? "company" : "individual",
           full_name: cleanName,
@@ -270,7 +278,14 @@ export async function syncContractorsToCrmServer(params: {
           channel: "tourism_voucher_ocr",
           status: "active",
           tags: ["turismo", "contratante"],
-        });
+          custom_fields: { customer_origin: "voucher_contractor" },
+        };
+        const { error: insErr } = await supabase
+          .from("customers_crm")
+          .insert({ ...contractorInsert, relationship_type: "customer" });
+        if (insErr && isMissingColumnError(insErr, "relationship_type")) {
+          await supabase.from("customers_crm").insert(contractorInsert);
+        }
       }
     } catch (err) {
       console.warn("[voucher-parties-crm-enrichment] Aviso ao sincronizar contratante no CRM:", err);

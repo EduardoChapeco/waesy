@@ -29,6 +29,18 @@ export const orchestrateAiBuilderSquadFn = createServerFn({ method: "POST" })
     const effectiveStoreId = data.storeId || identity.store_id || undefined;
     if (effectiveStoreId) {
       assertStoreAccess(identity, STAFF_ROLES, effectiveStoreId);
+      if (data.mode === "full_page") {
+        const { getServerClient } = await import("@/lib/supabase");
+        const { resolveC360Entitlements } = await import("@/lib/atendimento/c360-entitlements");
+        const { data: storeGov } = await getServerClient()
+          .from("stores")
+          .select("id, is_platform_root, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings")
+          .eq("id", effectiveStoreId)
+          .maybeSingle();
+        if (!resolveC360Entitlements(storeGov as any).modules.omnipage) {
+          throw new Error("A geração de páginas completas (OmniPage) não está incluída no plano atual.");
+        }
+      }
     }
 
     const { orchestrateAiBuilderSquadWithLlm } = await import("./ai-builder-squad");

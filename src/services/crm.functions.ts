@@ -34,6 +34,17 @@ import {
   resolveKanbanStageSynonym,
 } from "@/lib/niches/kanban-niche-taxonomy";
 import { autoBindLeadToMatchingWhatsAppThreads } from "./chat-quick-actions.functions";
+import {
+  collectCardAssigneeIds,
+  evaluateCardEditPermission,
+  resolveStageAutoAssignees,
+  stripReservedCustomFieldKeys,
+} from "@/lib/tasks/pipe-engine";
+import {
+  classifyCustomerRecord,
+  isMissingColumnError,
+  type CustomerRelationshipType,
+} from "@/lib/crm/customer-qualification";
 
 async function resolveStoreStageContract(
   supabase: ReturnType<typeof getServerClient>,
@@ -47,6 +58,8 @@ async function resolveStoreStageContract(
     title?: string;
     conversion_event_name?: string | null;
     auto_cadence_workflow_id?: string | null;
+    phase_rules?: Record<string, any> | null;
+    automations?: Record<string, any> | null;
   }> | undefined;
   let storeHint: Record<string, any> | undefined;
   if (storeId) {
@@ -57,7 +70,7 @@ async function resolveStoreStageContract(
       const [stageQueryRes, { data: storeRow }] = await Promise.all([
         supabase
           .from("kanban_stage_configs")
-          .select("stage_key, title, purpose, sort_order, is_visible, module, conversion_event_name, auto_cadence_workflow_id")
+          .select("stage_key, title, purpose, sort_order, is_visible, module, conversion_event_name, auto_cadence_workflow_id, phase_rules, automations")
           .eq("store_id", storeId)
           .in("module", modulesFilter)
           .order("sort_order", { ascending: true }),
@@ -85,6 +98,8 @@ async function resolveStoreStageContract(
           title?: string;
           conversion_event_name?: string | null;
           auto_cadence_workflow_id?: string | null;
+          phase_rules?: Record<string, any> | null;
+          automations?: Record<string, any> | null;
         }>;
       }
       if (storeRow) {
@@ -98,8 +113,11 @@ async function resolveStoreStageContract(
   const matchedCfg = stages?.find((s) => s.stage_key === baseResolution.matchedStageKey);
   return {
     ...baseResolution,
+    title: matchedCfg?.title || baseResolution.matchedStageKey,
     conversionEventName: matchedCfg?.conversion_event_name || null,
     autoCadenceWorkflowId: matchedCfg?.auto_cadence_workflow_id || null,
+    phaseRules: matchedCfg?.phase_rules || null,
+    automations: matchedCfg?.automations || null,
   };
 }
 
@@ -109,9 +127,10 @@ export const listCustomersInputSchema = z.object({
  query: z.string().optional(),
  status: z.enum(["all", "active", "inactive", "blocked", "archived"]).optional(),
  kind: z.enum(["all", "individual", "company"]).optional(),
+ relationshipType: z.enum(["all", "customer", "lead", "contact", "non_client"]).optional(),
  channel: z.string().optional(),
  city: z.string().optional(),
- limit: z.number().int().min(1).max(100).optional(),
+ limit: z.number().int().min(1).max(500).optional(),
  cursor: z.string().nullable().optional(),
 }).optional();
 
@@ -122,52 +141,64 @@ export const listCustomers = createServerFn({ method: "GET" })
  const identity = await getServerIdentity();
  assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "support"]);
 
- const safeLimit = Math.min(Math.max(filter?.limit ?? 50, 1), 100);
+ const safeLimit = Math.min(Math.max(filter?.limit ?? 200, 1), 500);
 
- // 1. Busca direta na tabela master customers_crm
- let qb = supabase
- .from("customers_crm")
- .select(
- "id, store_id, full_name, legal_name, kind, document, email, phone, city, state, address, channel, status, tags, notes, total_orders, total_spent_cents, last_order_at, created_at, updated_at, deleted_at",
- )
- .eq("store_id", identity.store_id)
- .order("created_at", { ascending: false })
- .limit(safeLimit);
+ const baseSelectCols =
+   "id, store_id, full_name, legal_name, kind, document, email, phone, city, state, address, channel, status, tags, notes, total_orders, total_spent_cents, last_order_at, credit_limit_cents, assigned_to, rfv_stage, rfv_score, referral_credit_balance_cents, lifetime_lead_count, avatar_url, custom_fields, created_at, updated_at, deleted_at";
+ const buildQuery = (withRelationshipCol: boolean) => {
+   let qb = supabase
+     .from("customers_crm")
+     .select(withRelationshipCol ? `${baseSelectCols}, relationship_type` : baseSelectCols)
+     .eq("store_id", identity.store_id)
+     .order("created_at", { ascending: false })
+     .limit(safeLimit);
 
- if (filter?.cursor) {
- qb = qb.lt("created_at", filter.cursor);
- }
+   if (filter?.cursor) {
+     qb = qb.lt("created_at", filter.cursor);
+   }
 
- if (filter?.status && filter.status !== "all") {
- if (filter.status === "archived") {
- qb = qb.not("deleted_at", "is", null);
- } else {
- qb = qb.is("deleted_at", null).eq("status", filter.status);
- }
- } else {
- qb = qb.is("deleted_at", null);
- }
+   if (filter?.status && filter.status !== "all") {
+     if (filter.status === "archived") {
+       qb = qb.not("deleted_at", "is", null);
+     } else {
+       qb = qb.is("deleted_at", null).eq("status", filter.status);
+     }
+   } else {
+     qb = qb.is("deleted_at", null).neq("status", "merged");
+   }
 
- if (filter?.kind && filter.kind !== "all") {
- qb = qb.eq("kind", filter.kind);
- }
+   if (withRelationshipCol && filter?.relationshipType && filter.relationshipType !== "all") {
+     qb = qb.eq("relationship_type", filter.relationshipType);
+   }
 
- if (filter?.channel && filter.channel !== "all") {
- qb = qb.eq("channel", filter.channel);
- }
+   if (filter?.kind && filter.kind !== "all") {
+     qb = qb.eq("kind", filter.kind);
+   }
 
- if (filter?.city && filter.city !== "all") {
- qb = qb.ilike("city", `%${filter.city}%`);
- }
+   if (filter?.channel && filter.channel !== "all") {
+     qb = qb.eq("channel", filter.channel);
+   }
 
- if (filter?.query && filter.query.trim()) {
- const q = sanitizePostgrestFilterValue(filter.query);
- if (q) {
- qb = qb.or(`full_name.ilike.%${q}%,email.ilike.%${q}%,phone.ilike.%${q}%,document.ilike.%${q}%,legal_name.ilike.%${q}%`);
- }
- }
+   if (filter?.city && filter.city !== "all") {
+     qb = qb.ilike("city", `%${filter.city}%`);
+   }
 
- const { data: customers, error } = await qb;
+   if (filter?.query && filter.query.trim()) {
+     const q = sanitizePostgrestFilterValue(filter.query);
+     if (q) {
+       qb = qb.or(`full_name.ilike.%${q}%,email.ilike.%${q}%,phone.ilike.%${q}%,document.ilike.%${q}%,legal_name.ilike.%${q}%`);
+     }
+   }
+   return qb;
+ };
+
+ // 1. Busca direta na tabela master customers_crm (com fallback seguro se coluna relationship_type ainda não migrada)
+ let { data: customers, error } = await buildQuery(true);
+ if (error && isMissingColumnError(error, "relationship_type")) {
+   const fallbackRes = await buildQuery(false);
+   customers = fallbackRes.data;
+   error = fallbackRes.error;
+ }
  if (error) {
  console.error("[crm] error listing customers_crm:", error);
  }
@@ -296,13 +327,23 @@ export const listCustomers = createServerFn({ method: "GET" })
  }
  }
 
- // 4. Mapeamento final para o frontend
- return list.map((c: any) => {
+ // 4. Mapeamento final para o frontend com qualificação SSOT
+ const mapped = list.map((c: any) => {
  const stats = orderStats.get(c.id) || { ltv: 0, count: 0 };
  const docAlerts = docAlertsMap.get(c.id) || { expired: 0, soon: 0 };
+ const orderCount = stats.count || Number(c.total_orders || 0);
+ const ltvCents = stats.ltv || Number(c.total_spent_cents || 0);
+ const qualification = classifyCustomerRecord({
+   ...c,
+   orderCount,
+   ltvCents,
+ });
  return {
  id: c.id,
  kind: c.kind || "individual",
+ relationshipType: qualification.relationshipType as CustomerRelationshipType,
+ isQualifiedCustomer: qualification.isQualifiedCustomer,
+ qualificationReason: qualification.reason,
  name: c.full_name || "Cliente sem nome",
  fullName: c.full_name || "Cliente sem nome",
  legalName: c.legal_name,
@@ -310,6 +351,7 @@ export const listCustomers = createServerFn({ method: "GET" })
  taxId: c.document || c.tax_id || null,
  email: sanitizeCustomerEmail(c.email),
  phone: c.phone || null,
+ avatarUrl: c.avatar_url || null,
  status: c.status || "active",
  channel: c.channel || "direct",
  city: c.city || null,
@@ -318,9 +360,9 @@ export const listCustomers = createServerFn({ method: "GET" })
  notes: c.notes || null,
  creditLimitCents: c.credit_limit_cents || 0,
  assignedTo: c.assigned_to || null,
- orderCount: stats.count || Number(c.total_orders || 0),
- ltvCents: stats.ltv || Number(c.total_spent_cents || 0),
- rfvStage: c.rfv_stage || (stats.count >= 2 ? "recurring" : stats.count === 1 ? "first_purchase" : "lead"),
+ orderCount,
+ ltvCents,
+ rfvStage: c.rfv_stage || (orderCount >= 2 ? "recurring" : orderCount === 1 ? "first_purchase" : qualification.relationshipType === "contact" ? "unknown" : "lead"),
  rfvScore: Number(c.rfv_score || 0),
  referralCreditBalanceCents: Number(c.referral_credit_balance_cents || 0),
  joinedAt: c.created_at,
@@ -328,6 +370,12 @@ export const listCustomers = createServerFn({ method: "GET" })
  docAlerts,
  };
  });
+
+ if (filter?.relationshipType && filter.relationshipType !== "all") {
+   return mapped.filter((item) => item.relationshipType === filter.relationshipType);
+ }
+
+ return mapped;
  });
 
 export const getCustomer360 = createServerFn({ method: "GET" })
@@ -1029,17 +1077,58 @@ export const createCustomer = createServerFn({ method: "POST" })
  }
 
  const cleanEmail = input.email?.trim().toLowerCase() || "";
+ const promoteExistingToCustomer = async (existingRow: { id: string; full_name?: string | null; custom_fields?: Record<string, any> | null }) => {
+   const mergedCustom = {
+     ...(existingRow.custom_fields && typeof existingRow.custom_fields === "object" ? existingRow.custom_fields : {}),
+     customer_origin: "manual",
+     ...(input.gender ? { gender: input.gender } : {}),
+     ...(input.occupation ? { occupation: input.occupation } : {}),
+     ...(input.referralSource ? { referral_source: input.referralSource } : {}),
+     ...(input.allergies ? { allergies: input.allergies } : {}),
+     ...(input.nicheMetadata || {}),
+   };
+   const patchBase: Record<string, any> = {
+     full_name: input.fullName.trim() || existingRow.full_name,
+     name_locked_by_staff: true,
+     ...(input.document?.trim() ? { document: input.document.trim() } : {}),
+     ...(input.email?.trim() ? { email: input.email.trim() } : {}),
+     ...(input.phone?.trim() ? { phone: input.phone.trim() } : {}),
+     ...(input.city?.trim() ? { city: input.city.trim() } : {}),
+     ...(input.state?.trim() ? { state: input.state.trim() } : {}),
+     custom_fields: mergedCustom,
+     updated_at: new Date().toISOString(),
+   };
+   const { data: promoted, error: promErr } = await supabase
+     .from("customers_crm")
+     .update({ ...patchBase, relationship_type: "customer" })
+     .eq("id", existingRow.id)
+     .eq("store_id", identity.store_id)
+     .select()
+     .maybeSingle();
+   if (promErr && isMissingColumnError(promErr, "relationship_type")) {
+     const { data: fallbackPromoted } = await supabase
+       .from("customers_crm")
+       .update(patchBase)
+       .eq("id", existingRow.id)
+       .eq("store_id", identity.store_id)
+       .select()
+       .maybeSingle();
+     return fallbackPromoted || existingRow;
+   }
+   return promoted || existingRow;
+ };
+
  if (cleanEmail && cleanEmail.includes("@")) {
  const { data: existingByEmail } = await supabase
  .from("customers_crm")
- .select("id, full_name")
+ .select("id, full_name, custom_fields")
  .eq("store_id", identity.store_id)
  .ilike("email", cleanEmail)
  .is("deleted_at", null)
  .limit(1)
  .maybeSingle();
  if (existingByEmail) {
- return existingByEmail;
+ return promoteExistingToCustomer(existingByEmail as any);
  }
  }
 
@@ -1047,19 +1136,17 @@ export const createCustomer = createServerFn({ method: "POST" })
  if (canonicalPhone) {
  const { data: existingByPhone } = await supabase
  .from("customers_crm")
- .select("id, full_name")
+ .select("id, full_name, custom_fields")
  .eq("store_id", identity.store_id)
  .eq("canonical_phone_e164", canonicalPhone)
  .is("deleted_at", null)
  .maybeSingle();
  if (existingByPhone) {
- return existingByPhone;
+ return promoteExistingToCustomer(existingByPhone as any);
  }
  }
 
- const { data: inserted, error } = await supabase
- .from("customers_crm")
- .insert({
+ const baseInsertPayload = {
  store_id: identity.store_id,
  kind: input.kind,
  full_name: input.fullName.trim(),
@@ -1086,6 +1173,7 @@ export const createCustomer = createServerFn({ method: "POST" })
  preferred_professional_id: input.preferredProfessionalId || null,
  niche_metadata: input.nicheMetadata || {},
  custom_fields: {
+ customer_origin: "manual",
  gender: input.gender || null,
  occupation: input.occupation || null,
  referral_source: input.referralSource || null,
@@ -1094,9 +1182,23 @@ export const createCustomer = createServerFn({ method: "POST" })
  },
  tags: input.tags || [],
  notes: input.notes?.trim() || null,
- })
+ };
+
+ let { data: inserted, error } = await supabase
+ .from("customers_crm")
+ .insert({ ...baseInsertPayload, relationship_type: "customer" })
  .select()
  .single();
+
+ if (error && isMissingColumnError(error, "relationship_type")) {
+   const retryRes = await supabase
+     .from("customers_crm")
+     .insert(baseInsertPayload)
+     .select()
+     .single();
+   inserted = retryRes.data;
+   error = retryRes.error;
+ }
 
  if (error && String((error as any).code || "") === "23505" && canonicalPhone) {
  const { data: recovered } = await supabase
@@ -1245,6 +1347,84 @@ export const restoreCustomer = createServerFn({ method: "POST" })
 
  if (error) throw new Error("Erro ao restaurar cliente: " + error.message);
  return { success: true };
+ });
+
+export const promoteContactToCustomer = createServerFn({ method: "POST" })
+ .validator(z.object({ customerId: z.string().uuid() }))
+ .handler(async ({ data: { customerId } }) => {
+ const supabase = getServerClient();
+ const identity = await getServerIdentity();
+ assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+
+ const { data: existing } = await supabase
+   .from("customers_crm")
+   .select("id, custom_fields")
+   .eq("id", customerId)
+   .eq("store_id", identity.store_id)
+   .maybeSingle();
+
+ if (!existing) throw new Error("Registro não encontrado na base.");
+
+ const mergedCustom = {
+   ...(existing.custom_fields && typeof existing.custom_fields === "object" ? existing.custom_fields : {}),
+   customer_origin: "promoted",
+   promoted_by: identity.id,
+   promoted_at: new Date().toISOString(),
+ };
+
+ const basePatch = {
+   custom_fields: mergedCustom,
+   updated_at: new Date().toISOString(),
+ };
+
+ let { error } = await supabase
+   .from("customers_crm")
+   .update({ ...basePatch, relationship_type: "customer" })
+   .eq("id", customerId)
+   .eq("store_id", identity.store_id);
+
+ if (error && isMissingColumnError(error, "relationship_type")) {
+   const retry = await supabase
+     .from("customers_crm")
+     .update(basePatch)
+     .eq("id", customerId)
+     .eq("store_id", identity.store_id);
+   error = retry.error;
+ }
+
+ if (error) throw new Error("Erro ao promover contato para cliente: " + error.message);
+ return { success: true, relationshipType: "customer" as const };
+ });
+
+export const markCustomerAsNonClient = createServerFn({ method: "POST" })
+ .validator(z.object({ customerId: z.string().uuid() }))
+ .handler(async ({ data: { customerId } }) => {
+ const supabase = getServerClient();
+ const identity = await getServerIdentity();
+ assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+
+ const basePatch = {
+   rfv_stage: "non_client",
+   updated_at: new Date().toISOString(),
+ };
+
+ let { error } = await supabase
+   .from("customers_crm")
+   .update({ ...basePatch, relationship_type: "non_client" })
+   .eq("id", customerId)
+   .eq("store_id", identity.store_id);
+
+ if (error && isMissingColumnError(error, "relationship_type")) {
+   const retry = await supabase
+     .from("customers_crm")
+     .update(basePatch)
+     .eq("id", customerId)
+     .eq("store_id", identity.store_id);
+   error = retry.error;
+ }
+
+ if (error) throw new Error("Erro ao reclassificar contato: " + error.message);
+ return { success: true, relationshipType: "non_client" as const };
  });
 
 // ─── GESTÃO DE DOCUMENTOS DO CLIENTE (PASSAPORTE, CNH, RG, VISTOS) ──────────
@@ -2144,9 +2324,7 @@ export const createLead = createServerFn({ method: "POST" })
     if (existingCustomer) {
      linkedCustomerId = existingCustomer.id;
     } else {
-     const { data: newCust, error: newCustErr } = await supabase
-      .from("customers_crm")
-      .insert({
+     const leadCustomerPayload = {
        store_id: identity.store_id,
        full_name: payload.full_name,
        name: payload.full_name,
@@ -2155,13 +2333,26 @@ export const createLead = createServerFn({ method: "POST" })
        email: payload.email || null,
        kind: "individual",
        status: "active",
+       rfv_stage: "lead",
        tags: ["lead", payload.source || "comercial"],
        notes: payload.notes || `Contato criado a partir da oportunidade "${payload.title}"`,
        created_at: new Date().toISOString(),
        updated_at: new Date().toISOString(),
-      })
+     };
+     let { data: newCust, error: newCustErr } = await supabase
+      .from("customers_crm")
+      .insert({ ...leadCustomerPayload, relationship_type: "lead" })
       .select("id")
       .maybeSingle();
+     if (newCustErr && isMissingColumnError(newCustErr, "relationship_type")) {
+       const retryLeadCust = await supabase
+         .from("customers_crm")
+         .insert(leadCustomerPayload)
+         .select("id")
+         .maybeSingle();
+       newCust = retryLeadCust.data;
+       newCustErr = retryLeadCust.error;
+     }
      if (newCust?.id) {
       linkedCustomerId = newCust.id;
      } else if (newCustErr && String((newCustErr as any).code || "") === "23505" && canonicalLeadPhone) {
@@ -2437,17 +2628,53 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
 
  const { data: existingLead } = await supabase
  .from("leads_crm")
- .select("id, email, phone, estimated_value_cents, custom_fields")
+ .select("id, email, phone, status, pipeline_stage, assigned_to, assignee_ids, estimated_value_cents, custom_fields")
  .eq("id", leadId)
  .eq("store_id", identity.store_id)
  .maybeSingle();
 
+ if (existingLead) {
+   const currentStageKey = String((existingLead as any).pipeline_stage || (existingLead as any).status || "");
+   if (currentStageKey) {
+     const currentResolved = await resolveStoreStageContract(supabase, identity.store_id, currentStageKey);
+     const perm = evaluateCardEditPermission({
+       card: existingLead as any,
+       stage: {
+         title: currentResolved.title,
+         purpose: currentResolved.purpose,
+         phase_rules: (currentResolved.phaseRules as any) || null,
+       },
+       actorId: identity.id || null,
+       actorRole: (identity as any).role || (identity as any).store_role || null,
+       isPlatformAdmin: Boolean((identity as any).role === "platform_admin" || (identity as any).isPlatformAdmin),
+     });
+     if (!perm.canEdit) {
+       throw new Error(perm.reason || "Edição bloqueada pelas regras desta etapa.");
+     }
+   }
+ }
+
  const existingCf = ((existingLead?.custom_fields as Record<string, any>) || {});
+ const currentAssignees = existingLead ? collectCardAssigneeIds(existingLead as any) : [];
+ const nextAutoAssignees = resolveStageAutoAssignees({
+   currentAssigneeIds: currentAssignees,
+   automations: (resolved.automations as any) || null,
+ });
+ const assigneesChanged =
+   nextAutoAssignees.length !== currentAssignees.length ||
+   nextAutoAssignees.some((id) => !currentAssignees.includes(id));
+ const shouldAutoHide = Boolean(
+   (resolved.phaseRules as any)?.auto_hide_on_enter ||
+     (resolved.automations as any)?.auto_hide_on_enter,
+ );
+
  const mergedCf: Record<string, any> = {
    ...existingCf,
    kanban_stage_key: resolved.matchedStageKey,
    kanban_stage_purpose: resolved.purpose,
    kanban_stage_updated_at: now,
+   ...(assigneesChanged ? { assignee_ids: nextAutoAssignees } : {}),
+   ...(shouldAutoHide ? { is_auto_hidden: true, hidden_at: now } : { is_auto_hidden: false }),
  };
 
  const updates: Record<string, any> = {
@@ -2456,6 +2683,10 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
  custom_fields: mergedCf,
  updated_at: now,
  last_contacted_at: now,
+ ...(assigneesChanged
+   ? { assigned_to: nextAutoAssignees[0] || null, assignee_ids: nextAutoAssignees }
+   : {}),
+ ...(shouldAutoHide ? { is_auto_hidden: true, hidden_at: now } : { is_auto_hidden: false, hidden_at: null }),
  };
 
  if (resolved.purpose === "won" || resolved.purpose === "lost" || ["won", "lost", "converted"].includes(resolved.canonicalBucket)) {
@@ -2468,8 +2699,11 @@ export const updateLeadStatus = createServerFn({ method: "POST" })
  .eq("id", leadId)
  .eq("store_id", identity.store_id);
 
- if (error && /pipeline_stage|column/i.test(error.message || "")) {
+ if (error && /pipeline_stage|assignee_ids|is_auto_hidden|hidden_at|column/i.test(error.message || "")) {
    delete updates.pipeline_stage;
+   delete updates.assignee_ids;
+   delete updates.is_auto_hidden;
+   delete updates.hidden_at;
    ({ error } = await supabase
      .from("leads_crm")
      .update(updates)
@@ -2615,6 +2849,8 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
  source: z.string().optional().nullable(),
  lead_source_detail: z.string().optional().nullable(),
  assigned_to: z.string().uuid().optional().nullable(),
+ assignee_ids: z.array(z.string().uuid()).optional(),
+ card_cover: z.record(z.unknown()).optional().nullable(),
  follow_up_at: z.string().optional().nullable(),
  tags: z.array(z.string()).optional(),
  checklist: z.array(z.object({
@@ -2635,6 +2871,34 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
  assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
 
  const { leadId, ...updates } = input;
+ const { data: existingLeadForGuard } = await supabase
+   .from("leads_crm")
+   .select("id, status, pipeline_stage, assigned_to, assignee_ids, custom_fields")
+   .eq("id", leadId)
+   .eq("store_id", identity.store_id)
+   .maybeSingle();
+ if (existingLeadForGuard) {
+   const currentStageKey = String(
+     (existingLeadForGuard as any).pipeline_stage || (existingLeadForGuard as any).status || "",
+   );
+   if (currentStageKey) {
+     const currentResolved = await resolveStoreStageContract(supabase, identity.store_id, currentStageKey);
+     const perm = evaluateCardEditPermission({
+       card: existingLeadForGuard as any,
+       stage: {
+         title: currentResolved.title,
+         purpose: currentResolved.purpose,
+         phase_rules: (currentResolved.phaseRules as any) || null,
+       },
+       actorId: identity.id || null,
+       actorRole: (identity as any).role || (identity as any).store_role || null,
+       isPlatformAdmin: Boolean((identity as any).role === "platform_admin" || (identity as any).isPlatformAdmin),
+     });
+     if (!perm.canEdit) {
+       throw new Error(perm.reason || "Edição bloqueada pelas regras desta etapa.");
+     }
+   }
+ }
  const dbUpdates: Record<string, any> = {
  updated_at: new Date().toISOString(),
  last_contacted_at: new Date().toISOString(),
@@ -2734,6 +2998,23 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
  if (updates.source !== undefined) dbUpdates.source = updates.source;
  if (updates.lead_source_detail !== undefined) dbUpdates.lead_source_detail = updates.lead_source_detail;
  if (updates.assigned_to !== undefined) dbUpdates.assigned_to = updates.assigned_to;
+ if (updates.assignee_ids !== undefined) {
+   dbUpdates.assignee_ids = updates.assignee_ids;
+   if (updates.assigned_to === undefined) {
+     dbUpdates.assigned_to = updates.assignee_ids[0] || null;
+   }
+   dbUpdates.custom_fields = {
+     ...((dbUpdates.custom_fields as Record<string, any>) || {}),
+     assignee_ids: updates.assignee_ids,
+   };
+ }
+ if (updates.card_cover !== undefined) {
+   dbUpdates.card_cover = updates.card_cover || {};
+   dbUpdates.custom_fields = {
+     ...((dbUpdates.custom_fields as Record<string, any>) || {}),
+     card_cover: updates.card_cover || null,
+   };
+ }
  if (updates.follow_up_at !== undefined) {
    dbUpdates.follow_up_at = updates.follow_up_at;
    dbUpdates.follow_up_notified_at = null;
@@ -2747,7 +3028,7 @@ export const updateLeadDetails = createServerFn({ method: "POST" })
  if (updates.custom_fields !== undefined || updates.attachments !== undefined) {
    const incomingCf =
      updates.custom_fields && typeof updates.custom_fields === "object"
-       ? updates.custom_fields
+       ? stripReservedCustomFieldKeys(updates.custom_fields as Record<string, any>)
        : {};
    const existingDbCf =
      dbUpdates.custom_fields && typeof dbUpdates.custom_fields === "object"
@@ -5639,11 +5920,27 @@ export const calculateStoreLtvAndAdSpend = createServerFn({ method: "GET" }).han
         .gte("created_at", isoSince)
         .in("status", ["paid", "settled", "received"])
         .then((r: any) => r, () => ({ data: [] })),
-      supabase
-        .from("customers_crm")
-        .select("id, created_at")
-        .eq("store_id", identity.store_id)
-        .is("deleted_at", null),
+      (async () => {
+        const selWithRel =
+          "id, created_at, status, deleted_at, relationship_type, rfv_stage, total_orders, total_spent_cents, last_order_at, document, full_name, channel, tags, notes, lifetime_lead_count, custom_fields";
+        const selFallback =
+          "id, created_at, status, deleted_at, rfv_stage, total_orders, total_spent_cents, last_order_at, document, full_name, channel, tags, notes, lifetime_lead_count, custom_fields";
+        let res = await supabase
+          .from("customers_crm")
+          .select(selWithRel)
+          .eq("store_id", identity.store_id)
+          .is("deleted_at", null)
+          .limit(5000);
+        if (res.error && isMissingColumnError(res.error, "relationship_type")) {
+          res = await supabase
+            .from("customers_crm")
+            .select(selFallback)
+            .eq("store_id", identity.store_id)
+            .is("deleted_at", null)
+            .limit(5000);
+        }
+        return res;
+      })(),
       supabase
         .from("leads_crm")
         .select("id, customer_id, source, lead_source_detail, status, created_at, estimated_value_cents, custom_fields")
@@ -5678,7 +5975,8 @@ export const calculateStoreLtvAndAdSpend = createServerFn({ method: "GET" }).han
     const trips = (tripsRes.data || []) as any[];
     const allProposals = (proposalsRes.data || []) as any[];
     const commercialInvoices = (commercialInvRes?.data || []) as any[];
-    const customers = (customersRes.data || []) as any[];
+    const rawCustomers = (customersRes.data || []) as any[];
+    const customers = rawCustomers.filter((c) => classifyCustomerRecord(c).isQualifiedCustomer);
     const leads = (leadsRes.data || []) as any[];
     const touchpoints = (touchpointsRes?.data || []) as any[];
     const sourcePixels = (sourcePixelsRes?.data || []) as any[];
@@ -5812,12 +6110,12 @@ export const calculateStoreLtvAndAdSpend = createServerFn({ method: "GET" }).han
 
     const totalAdSpendCents = normalizedCampaigns.reduce((acc, c) => acc + c.spendCents, 0);
     const totalRevenueCents = revenueEvents.reduce((acc, r) => acc + r.amountCents, 0);
-    const totalCustomers = Math.max(customers.length, 1);
-    const totalLeadsCount = Math.max(leads.length, 1);
+    const totalCustomers = customers.length;
+    const totalLeadsCount = leads.length;
 
     const repeatCustomersCount = Array.from(customerPurchaseCounts.values()).filter((cnt) => cnt > 1).length;
-    const buyingCustomersCount = Math.max(customerPurchaseCounts.size, 1);
-    const repeatPurchaseRate = Number(((repeatCustomersCount / buyingCustomersCount) * 100).toFixed(1));
+    const buyingCustomersCount = customerPurchaseCounts.size;
+    const repeatPurchaseRate = buyingCustomersCount > 0 ? Number(((repeatCustomersCount / buyingCustomersCount) * 100).toFixed(1)) : 0;
 
     let attributedRevenueCents = 0;
     const revenueByLeadId = new Map<string, number>();
@@ -5860,15 +6158,16 @@ export const calculateStoreLtvAndAdSpend = createServerFn({ method: "GET" }).han
     }).length;
 
     const roas = totalAdSpendCents > 0 ? Number((totalRevenueCents / totalAdSpendCents).toFixed(2)) : 0;
-    const averageLtvCents = Math.round(totalRevenueCents / totalCustomers);
-    const cacCents = Math.round(totalAdSpendCents / totalCustomers);
+    const averageLtvCents = totalCustomers > 0 ? Math.round(totalRevenueCents / totalCustomers) : 0;
+    const cacCents = totalCustomers > 0 ? Math.round(totalAdSpendCents / totalCustomers) : 0;
+    const attributedDivisor = Math.max(attributedWonLeads, buyingCustomersCount);
     const attributedCacCents =
-      totalAdSpendCents > 0
-        ? Math.round(totalAdSpendCents / Math.max(attributedWonLeads, buyingCustomersCount))
+      totalAdSpendCents > 0 && attributedDivisor > 0
+        ? Math.round(totalAdSpendCents / attributedDivisor)
         : 0;
     const ltvToCacRatio = cacCents > 0 ? Number((averageLtvCents / cacCents).toFixed(1)) : 0;
     const wonLeads = leads.filter((l) => ["won", "converted", "ganho"].includes(String(l.status || "").toLowerCase())).length;
-    const conversionRate = Number(((wonLeads / totalLeadsCount) * 100).toFixed(1));
+    const conversionRate = totalLeadsCount > 0 ? Number(((wonLeads / totalLeadsCount) * 100).toFixed(1)) : 0;
     const totalClicksCount =
       normalizedCampaigns.reduce((acc, c) => acc + c.clicksCount, 0) + touchpoints.length;
     const costPerClickCents = totalClicksCount > 0 ? Math.round(totalAdSpendCents / totalClicksCount) : 0;

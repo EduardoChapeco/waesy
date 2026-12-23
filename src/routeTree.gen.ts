@@ -269,6 +269,7 @@ import { Route as ApiCronAffiliateMaturityRouteImport } from './routes/api.cron.
 import { Route as ApiCronAiJobsRouteImport } from './routes/api.cron.ai-jobs'
 import { Route as ApiCronAiScheduledTasksRouteImport } from './routes/api.cron.ai-scheduled-tasks'
 import { Route as ApiCronAiTasksRouteImport } from './routes/api.cron.ai-tasks'
+import { Route as ApiCronBillingLifecycleRouteImport } from './routes/api.cron.billing-lifecycle'
 import { Route as ApiCronEmailAutomationsRouteImport } from './routes/api.cron.email-automations'
 import { Route as ApiCronMetaAdsSyncRouteImport } from './routes/api.cron.meta-ads-sync'
 import { Route as ApiCronMiningWorkerRouteImport } from './routes/api.cron.mining-worker'
@@ -1840,6 +1841,11 @@ const ApiCronAiScheduledTasksRoute = ApiCronAiScheduledTasksRouteImport.update({
 const ApiCronAiTasksRoute = ApiCronAiTasksRouteImport.update({
   id: '/api/cron/ai-tasks',
   path: '/api/cron/ai-tasks',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCronBillingLifecycleRoute = ApiCronBillingLifecycleRouteImport.update({
+  id: '/api/cron/billing-lifecycle',
+  path: '/api/cron/billing-lifecycle',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCronEmailAutomationsRoute = ApiCronEmailAutomationsRouteImport.update({
@@ -3526,6 +3532,7 @@ export interface FileRoutesByFullPath {
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
+  '/api/cron/billing-lifecycle': typeof ApiCronBillingLifecycleRoute
   '/api/cron/email-automations': typeof ApiCronEmailAutomationsRoute
   '/api/cron/meta-ads-sync': typeof ApiCronMetaAdsSyncRoute
   '/api/cron/mining-worker': typeof ApiCronMiningWorkerRoute
@@ -4037,6 +4044,7 @@ export interface FileRoutesByTo {
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
+  '/api/cron/billing-lifecycle': typeof ApiCronBillingLifecycleRoute
   '/api/cron/email-automations': typeof ApiCronEmailAutomationsRoute
   '/api/cron/meta-ads-sync': typeof ApiCronMetaAdsSyncRoute
   '/api/cron/mining-worker': typeof ApiCronMiningWorkerRoute
@@ -4557,6 +4565,7 @@ export interface FileRoutesById {
   '/api/cron/ai-jobs': typeof ApiCronAiJobsRoute
   '/api/cron/ai-scheduled-tasks': typeof ApiCronAiScheduledTasksRoute
   '/api/cron/ai-tasks': typeof ApiCronAiTasksRoute
+  '/api/cron/billing-lifecycle': typeof ApiCronBillingLifecycleRoute
   '/api/cron/email-automations': typeof ApiCronEmailAutomationsRoute
   '/api/cron/meta-ads-sync': typeof ApiCronMetaAdsSyncRoute
   '/api/cron/mining-worker': typeof ApiCronMiningWorkerRoute
@@ -5078,6 +5087,7 @@ export interface FileRouteTypes {
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
+    | '/api/cron/billing-lifecycle'
     | '/api/cron/email-automations'
     | '/api/cron/meta-ads-sync'
     | '/api/cron/mining-worker'
@@ -5589,6 +5599,7 @@ export interface FileRouteTypes {
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
+    | '/api/cron/billing-lifecycle'
     | '/api/cron/email-automations'
     | '/api/cron/meta-ads-sync'
     | '/api/cron/mining-worker'
@@ -6108,6 +6119,7 @@ export interface FileRouteTypes {
     | '/api/cron/ai-jobs'
     | '/api/cron/ai-scheduled-tasks'
     | '/api/cron/ai-tasks'
+    | '/api/cron/billing-lifecycle'
     | '/api/cron/email-automations'
     | '/api/cron/meta-ads-sync'
     | '/api/cron/mining-worker'
@@ -6422,6 +6434,7 @@ export interface RootRouteChildren {
   ApiCronAiJobsRoute: typeof ApiCronAiJobsRoute
   ApiCronAiScheduledTasksRoute: typeof ApiCronAiScheduledTasksRoute
   ApiCronAiTasksRoute: typeof ApiCronAiTasksRoute
+  ApiCronBillingLifecycleRoute: typeof ApiCronBillingLifecycleRoute
   ApiCronEmailAutomationsRoute: typeof ApiCronEmailAutomationsRoute
   ApiCronMetaAdsSyncRoute: typeof ApiCronMetaAdsSyncRoute
   ApiCronMiningWorkerRoute: typeof ApiCronMiningWorkerRoute
@@ -8293,6 +8306,13 @@ declare module '@tanstack/react-router' {
       path: '/api/cron/ai-tasks'
       fullPath: '/api/cron/ai-tasks'
       preLoaderRoute: typeof ApiCronAiTasksRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/cron/billing-lifecycle': {
+      id: '/api/cron/billing-lifecycle'
+      path: '/api/cron/billing-lifecycle'
+      fullPath: '/api/cron/billing-lifecycle'
+      preLoaderRoute: typeof ApiCronBillingLifecycleRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/cron/email-automations': {
@@ -11248,6 +11268,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCronAiJobsRoute: ApiCronAiJobsRoute,
   ApiCronAiScheduledTasksRoute: ApiCronAiScheduledTasksRoute,
   ApiCronAiTasksRoute: ApiCronAiTasksRoute,
+  ApiCronBillingLifecycleRoute: ApiCronBillingLifecycleRoute,
   ApiCronEmailAutomationsRoute: ApiCronEmailAutomationsRoute,
   ApiCronMetaAdsSyncRoute: ApiCronMetaAdsSyncRoute,
   ApiCronMiningWorkerRoute: ApiCronMiningWorkerRoute,

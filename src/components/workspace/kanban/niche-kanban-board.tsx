@@ -16,10 +16,10 @@ import { StateMachineEntity, getAllowedTransitions, getStatusMeta } from "@/lib/
 import { cn } from "@/lib/utils";
 import { ArrowRight, Clock, User, Phone, DollarSign, Bell, Share2, EyeOff } from "lucide-react";
 import {
-  normalizeTaskCardCover,
-  resolveCardColorPreset,
+  resolveCardCoverPresentation,
   type TaskCardCover,
 } from "@/lib/tasks/card-appearance";
+import { KanbanCardIconBadge } from "@/components/tasks/task-card-cover-picker";
 
 export interface NicheKanbanCardData {
   id: string;
@@ -132,9 +132,7 @@ export function NicheKanbanBoard({
         const coverPreset = resolvedCover?.colorToken
           ? resolveCardColorPreset(resolvedCover.colorToken)
           : null;
-        const isFullColor = Boolean(
-          resolvedCover && resolvedCover.mode === "full" && resolvedCover.kind === "color" && coverPreset,
-        );
+        const cp = resolveCardCoverPresentation(item.cardCover || item.metadata?.card_cover);
 
         return (
           <div
@@ -154,26 +152,66 @@ export function NicheKanbanBoard({
               }
             }}
             onClick={() => onCardClick?.(item)}
+            style={
+              cp.isFullColor && cp.fullStyle
+                ? (cp.fullStyle as React.CSSProperties)
+                : cp.isStripe && cp.stripeStyle
+                  ? (cp.stripeStyle as React.CSSProperties)
+                  : undefined
+            }
             className={cn(
               "group relative flex flex-col rounded-2xl border transition-colors duration-150 cursor-grab active:cursor-grabbing select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              isFullColor && coverPreset
-                ? cn(coverPreset.fullCardClass, coverPreset.fullBorderClass)
+              cp.isStripe && "border-l-4",
+              cp.isStripe && (cp.stripeStyle ? "waesy-dyn-stripe-left" : cp.preset?.fullBorderClass),
+              cp.isFullColor
+                ? cp.fullStyle
+                  ? "waesy-dyn-bg border-border/70"
+                  : cp.preset
+                    ? cn(cp.preset.fullCardClass, cp.preset.fullBorderClass)
+                    : "bg-card border-border/60"
                 : "bg-card border-border/60 hover:border-border",
+              cp.isFullColor && !cp.hasImage && cp.animClass,
               item.status === "lost" && "opacity-70"
             )}
           >
-            {resolvedCover && resolvedCover.kind === "image" && resolvedCover.imageUrl && (
-              <div className="w-full aspect-video bg-muted overflow-hidden border-b border-border/40">
+            {cp.hasImage && cp.cover?.imageUrl && (
+              <div className={cn("relative w-full bg-muted overflow-hidden border-b border-border/40", cp.heightClass)}>
                 <img
-                  src={resolvedCover.imageUrl}
+                  src={cp.cover.imageUrl}
                   alt={item.title}
                   loading="lazy"
-                  className="w-full h-full object-cover"
+                  className={cn("w-full h-full object-cover", cp.objectPositionClass)}
                 />
+                {(cp.hasCustomBar || (cp.cover.colorToken && cp.cover.colorToken !== "none" && cp.preset)) && (
+                  <div
+                    style={cp.barStyle as React.CSSProperties | undefined}
+                    className={cn(
+                      "absolute inset-x-0 bottom-0 h-1",
+                      cp.hasCustomBar ? "waesy-dyn-bg" : cp.preset?.headerBarClass,
+                      cp.animClass,
+                    )}
+                  />
+                )}
+                {(cp.cover.iconToken || cp.cover.iconImageUrl) && (
+                  <div className="absolute left-2 bottom-2">
+                    <KanbanCardIconBadge
+                      iconToken={cp.cover.iconToken}
+                      iconImageUrl={cp.cover.iconImageUrl}
+                      label={cp.cover.iconLabel}
+                    />
+                  </div>
+                )}
               </div>
             )}
-            {resolvedCover && resolvedCover.mode === "header" && resolvedCover.kind === "color" && coverPreset && (
-              <div className={cn("h-2 w-full", coverPreset.headerBarClass)} />
+            {cp.hasHeaderBar && (
+              <div
+                style={cp.barStyle as React.CSSProperties | undefined}
+                className={cn(
+                  "h-2 w-full",
+                  cp.hasCustomBar ? "waesy-dyn-bg" : cp.preset?.headerBarClass,
+                  cp.animClass,
+                )}
+              />
             )}
             <div className="flex flex-col gap-2 p-4">
             {/* Linha Superior: Título, Valor e Ocultar */}

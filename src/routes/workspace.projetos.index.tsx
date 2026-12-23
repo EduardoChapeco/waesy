@@ -13,8 +13,9 @@ import {
   Calendar,
   ArrowUpRight,
   Archive,
-  Zap,
   Clock,
+  Users,
+  Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
@@ -24,8 +25,18 @@ import {
   updateWorkspaceProject,
 } from "@/services/task-projects-and-inbox.functions";
 import { listWorkspaceTasks } from "@/services/tasks.functions";
+import {
+  PROJECT_STATUS_LABELS,
+  PROJECT_TYPE_LABELS,
+  PROJECT_VISIBILITY_LABELS,
+  STATUS_LABELS,
+  type WorkspaceProjectType,
+  type WorkspaceProjectVisibility,
+} from "@/components/tasks/task-types";
+import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { ContextualMetricsSheet } from "@/components/workspace/metrics/ContextualMetricsDashboard";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
+import { ErrorState } from "@/components/state/states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -49,19 +60,11 @@ export const Route = createFileRoute("/workspace/projetos/")({
   component: WorkspaceProjectsSuperModulePage,
 });
 
-const STATUS_FILTERS = [
-  { id: "all", label: "Todos" },
-  { id: "active", label: "Ativos" },
-  { id: "paused", label: "Pausados" },
-  { id: "completed", label: "Concluídos" },
-  { id: "archived", label: "Arquivados" },
-] as const;
-
 const STATUS_META: Record<string, { label: string; variant: "default" | "secondary" | "outline" }> = {
-  active: { label: "Ativo", variant: "default" },
-  paused: { label: "Pausado", variant: "secondary" },
-  completed: { label: "Concluído", variant: "outline" },
-  archived: { label: "Arquivado", variant: "outline" },
+  active: { label: PROJECT_STATUS_LABELS.active, variant: "default" },
+  paused: { label: PROJECT_STATUS_LABELS.paused, variant: "secondary" },
+  completed: { label: PROJECT_STATUS_LABELS.completed, variant: "outline" },
+  archived: { label: PROJECT_STATUS_LABELS.archived, variant: "outline" },
 };
 
 function WorkspaceProjectsSuperModulePage() {
@@ -77,9 +80,19 @@ function WorkspaceProjectsSuperModulePage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
+  const [newType, setNewType] = useState<WorkspaceProjectType>("internal");
+  const [newVisibility, setNewVisibility] = useState<WorkspaceProjectVisibility>("store");
+  const [newBudget, setNewBudget] = useState("");
+  const [newStartDate, setNewStartDate] = useState("");
   const [newDueDate, setNewDueDate] = useState("");
 
-  const { data: projects = [], isLoading } = useQuery({
+  const {
+    data: projects = [],
+    isLoading,
+    isError: isProjectsError,
+    error: projectsError,
+    refetch: refetchProjects,
+  } = useQuery({
     queryKey: ["workspace-projects", storeId, true],
     enabled: Boolean(storeId),
     queryFn: () =>
@@ -88,34 +101,60 @@ function WorkspaceProjectsSuperModulePage() {
       }),
   });
 
-  const { data: tasks = [] } = useQuery({
-    queryKey: ["workspace-projects-tasks-summary", storeId],
+  // Estritamente tarefas vinculadas a projetos (project_id IS NOT NULL)
+  const {
+    data: linkedTasks = [],
+    isError: isTasksError,
+    error: tasksError,
+    refetch: refetchTasks,
+  } = useQuery({
+    queryKey: ["workspace-projects-linked-tasks", storeId],
     enabled: Boolean(storeId),
     queryFn: () =>
       listWorkspaceTasks({
-        data: { store_id: storeId, limit: 1000 } as any,
-      }).catch(() => [] as any[]),
+        data: { store_id: storeId, scope: "project_only", limit: 1000 },
+      }),
   });
 
+  const projectNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const p of projects) map.set(p.id, p.name);
+    return map;
+  }, [projects]);
+
   const createMutation = useMutation({
-    mutationFn: () =>
-      createWorkspaceProject({
+    mutationFn: () => {
+      const budgetCents = newBudget.trim() ? parseReaisToCents(newBudget) : 0;
+      if (newBudget.trim() && (budgetCents === null || budgetCents < 0)) {
+        throw new Error("Informe um orçamento válido.");
+      }
+      return createWorkspaceProject({
         data: {
           store_id: storeId,
           name: newName.trim(),
           description: newDesc.trim() || null,
+          project_type: newType,
+          visibility: newVisibility,
+          budget_cents: budgetCents ?? 0,
+          start_date: newStartDate || null,
           due_date: newDueDate || null,
           color_token: "primary",
           icon: "folder",
         },
-      }),
+      });
+    },
     onSuccess: (created) => {
       toast.success("Projeto criado.");
       setCreateOpen(false);
       setNewName("");
       setNewDesc("");
+      setNewType("internal");
+      setNewVisibility("store");
+      setNewBudget("");
+      setNewStartDate("");
       setNewDueDate("");
       queryClient.invalidateQueries({ queryKey: ["workspace-projects", storeId] });
+      queryClient.invalidateQueries({ queryKey: ["workspace-projects-linked-tasks", storeId] });
       if (created?.id) {
         navigate({ to: "/workspace/projetos/$projectId", params: { projectId: created.id } });
       }
@@ -137,10 +176,10 @@ function WorkspaceProjectsSuperModulePage() {
 
   const taskStatsByProject = useMemo(() => {
     const map = new Map<string, { total: number; done: number; overdue: number; open: number }>();
-    const list = Array.isArray(tasks) ? tasks : (tasks as any)?.items || [];
+    const list = Array.isArray(linkedTasks) ? linkedTasks : [];
     const now = Date.now();
     for (const t of list) {
-      if (!t?.project_id || t.status === "archived" || t.status === "cancelled") continue;
+      if (!t?.project_id || t.status === "archived") continue;
       const curr = map.get(t.project_id) || { total: 0, done: 0, overdue: 0, open: 0 };
       curr.total += 1;
       if (t.status === "done") curr.done += 1;
@@ -151,7 +190,7 @@ function WorkspaceProjectsSuperModulePage() {
       map.set(t.project_id, curr);
     }
     return map;
-  }, [tasks]);
+  }, [linkedTasks]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -165,11 +204,18 @@ function WorkspaceProjectsSuperModulePage() {
     });
   }, [projects, search, activeTab]);
 
-  const upcomingTasks = useMemo(() => {
-    const list = Array.isArray(tasks) ? tasks : (tasks as any)?.items || [];
+  // Estritamente entregas vinculadas a um projeto existente
+  const upcomingProjectDeliverables = useMemo(() => {
+    const list = Array.isArray(linkedTasks) ? linkedTasks : [];
     const now = Date.now();
     return list
-      .filter((t: any) => t && t.status !== "done" && t.status !== "archived" && t.status !== "cancelled")
+      .filter(
+        (t: any) =>
+          Boolean(t?.project_id) &&
+          projectNameById.has(t.project_id) &&
+          t.status !== "done" &&
+          t.status !== "archived",
+      )
       .sort((a: any, b: any) => {
         const ta = a.due_date ? new Date(a.due_date).getTime() : Number.MAX_SAFE_INTEGER;
         const tb = b.due_date ? new Date(b.due_date).getTime() : Number.MAX_SAFE_INTEGER;
@@ -178,9 +224,15 @@ function WorkspaceProjectsSuperModulePage() {
       .slice(0, 6)
       .map((t: any) => ({
         ...t,
+        projectName: projectNameById.get(t.project_id) || "Projeto",
         isOverdue: Boolean(t.due_date && new Date(t.due_date).getTime() < now),
       }));
-  }, [tasks]);
+  }, [linkedTasks, projectNameById]);
+
+  const activeProjectsOverview = useMemo(
+    () => projects.filter((p) => p.status === "active").slice(0, 4),
+    [projects],
+  );
 
   const summary = useMemo(() => {
     const activeCount = projects.filter((p) => p.status === "active").length;
@@ -189,19 +241,52 @@ function WorkspaceProjectsSuperModulePage() {
     const archivedCount = projects.filter((p) => p.status === "archived").length;
     let openTasks = 0;
     let overdueTasks = 0;
+    let totalBudgetCents = 0;
+    for (const p of projects) {
+      if (p.status !== "archived") {
+        totalBudgetCents += Number(p.budget_cents || 0);
+      }
+    }
     taskStatsByProject.forEach((s) => {
       openTasks += s.open;
       overdueTasks += s.overdue;
     });
-    return { activeCount, pausedCount, completedCount, archivedCount, openTasks, overdueTasks };
+    return {
+      activeCount,
+      pausedCount,
+      completedCount,
+      archivedCount,
+      openTasks,
+      overdueTasks,
+      totalBudgetCents,
+    };
   }, [projects, taskStatsByProject]);
+
+  if (isProjectsError || isTasksError) {
+    return (
+      <div className="mx-auto max-w-2xl py-16 px-4">
+        <ErrorState
+          title="Erro ao carregar projetos"
+          description={
+            (projectsError instanceof Error ? projectsError.message : null) ||
+            (tasksError instanceof Error ? tasksError.message : null) ||
+            "Não foi possível carregar o portfólio de projetos."
+          }
+          onRetry={() => {
+            void refetchProjects();
+            void refetchTasks();
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="w-full px-0 sm:px-4 md:px-0 space-y-6 pb-32 pb-safe animate-in fade-in duration-200">
       <WorkspaceCanonicalToolbar
         title="Projetos"
         tabs={[
-          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
+          { id: "dashboard", label: "Portfólio", icon: BarChart3 },
           { id: "all", label: "Todos", count: projects.length },
           { id: "active", label: "Ativos", count: summary.activeCount },
           { id: "paused", label: "Pausados", count: summary.pausedCount },
@@ -224,29 +309,19 @@ function WorkspaceProjectsSuperModulePage() {
             icon: BarChart3,
             onClick: () => setMetricsOpen(true),
           },
-          {
-            label: "Tarefas / Kanban",
-            icon: ClipboardList,
-            onClick: () => void navigate({ to: "/workspace/tarefas" }),
-          },
-          {
-            label: "Automações",
-            icon: Zap,
-            onClick: () => void navigate({ to: "/workspace/automacoes", search: { contexto: "crm" } as any }),
-          },
         ]}
       />
 
-      {/* Faixa KPI */}
+      {/* Faixa KPI do Portfólio */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Ativos</span>
+          <span className="text-xs font-medium text-muted-foreground">Projetos ativos</span>
           <div className="text-2xl font-bold font-mono tabular-nums text-primary">
             {summary.activeCount}
           </div>
         </div>
         <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">Tarefas em aberto</span>
+          <span className="text-xs font-medium text-muted-foreground">Entregas em aberto</span>
           <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
             {summary.openTasks}
           </div>
@@ -271,64 +346,153 @@ function WorkspaceProjectsSuperModulePage() {
 
       {activeTab === "dashboard" ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Próximas Tarefas Reais */}
-          <div className="lg:col-span-2 rounded-lg border border-border/70 bg-card p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Clock className="size-4 text-primary" />
-                <h2 className="text-sm font-bold text-foreground">Próximas Tarefas</h2>
-              </div>
-              <Button asChild variant="ghost" size="sm" className="h-11 text-xs font-semibold">
-                <Link to="/workspace/tarefas">Ver todas</Link>
-              </Button>
-            </div>
-            {upcomingTasks.length === 0 ? (
-              <div className="py-10 text-center space-y-2">
-                <ClipboardList className="size-8 text-muted-foreground/40 mx-auto" />
-                <p className="text-xs text-muted-foreground">
-                  Nenhuma tarefa pendente registrada no momento.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-border/60">
-                {upcomingTasks.map((t: any) => (
-                  <Link
-                    key={t.id}
-                    to="/workspace/tarefas"
-                    search={{ taskId: t.id, projectId: t.project_id } as any}
-                    className="py-3 flex items-center justify-between gap-3 hover:bg-muted/30 px-2 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          <div className="lg:col-span-2 space-y-4">
+            {/* Projetos em Andamento */}
+            <div className="rounded-lg border border-border/70 bg-card p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <FolderKanban className="size-4 text-primary" />
+                  <h2 className="text-sm font-bold text-foreground">Saúde do Portfólio</h2>
+                </div>
+                {projects.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setActiveTab("all")}
+                    className="h-11 sm:h-9 text-xs font-semibold"
                   >
-                    <div className="min-w-0 flex items-center gap-2">
-                      {t.isOverdue ? (
-                        <AlertTriangle className="size-4 text-destructive shrink-0" />
-                      ) : (
-                        <ClipboardList className="size-4 text-muted-foreground shrink-0" />
-                      )}
-                      <span className="text-sm font-medium text-foreground truncate">{t.title}</span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      {t.due_date && (
-                        <span
-                          className={`text-xs font-mono tabular-nums ${
-                            t.isOverdue ? "text-destructive font-semibold" : "text-muted-foreground"
-                          }`}
-                        >
-                          {new Date(t.due_date).toLocaleDateString("pt-BR")}
-                        </span>
-                      )}
-                      <Badge variant="outline" className="text-xs">
-                        {t.status}
-                      </Badge>
-                    </div>
-                  </Link>
-                ))}
+                    Ver todos
+                  </Button>
+                )}
               </div>
-            )}
+
+              {isLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-14 rounded-lg" />
+                  <Skeleton className="h-14 rounded-lg" />
+                </div>
+              ) : activeProjectsOverview.length === 0 ? (
+                <div className="py-8 text-center space-y-2">
+                  <FolderKanban className="size-8 text-muted-foreground/40 mx-auto" />
+                  <p className="text-xs font-medium text-foreground">
+                    Nenhum projeto ativo no momento
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Crie um projeto para agrupar entregas, equipe, orçamento e cronograma.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-border/60">
+                  {activeProjectsOverview.map((proj) => {
+                    const st = taskStatsByProject.get(proj.id) || {
+                      total: proj.total_tasks || 0,
+                      done: proj.done_tasks || 0,
+                      overdue: proj.overdue_tasks || 0,
+                      open: proj.open_tasks || 0,
+                    };
+                    const pct = st.total > 0 ? Math.round((st.done / st.total) * 100) : 0;
+                    const typeLabel =
+                      PROJECT_TYPE_LABELS[proj.project_type || "internal"] || "Interno";
+                    return (
+                      <Link
+                        key={proj.id}
+                        to="/workspace/projetos/$projectId"
+                        params={{ projectId: proj.id }}
+                        className="py-3 flex flex-col gap-2 hover:bg-muted/30 px-2 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-sm font-semibold text-foreground truncate">
+                              {proj.name}
+                            </span>
+                            <Badge variant="outline" className="text-3xs shrink-0">
+                              {typeLabel}
+                            </Badge>
+                          </div>
+                          <span className="text-xs font-mono tabular-nums font-semibold text-foreground shrink-0">
+                            {st.done}/{st.total} ({pct}%)
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-muted overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-primary"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Entregas Vinculadas a Projetos */}
+            <div className="rounded-lg border border-border/70 bg-card p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Clock className="size-4 text-primary" />
+                  <h2 className="text-sm font-bold text-foreground">Entregas de Projetos</h2>
+                </div>
+                <span className="text-xs text-muted-foreground font-mono">
+                  Apenas vinculadas
+                </span>
+              </div>
+              {upcomingProjectDeliverables.length === 0 ? (
+                <div className="py-8 text-center space-y-2">
+                  <ClipboardList className="size-8 text-muted-foreground/40 mx-auto" />
+                  <p className="text-xs text-muted-foreground">
+                    Nenhuma entrega vinculada a projetos pendente no momento.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-border/60">
+                  {upcomingProjectDeliverables.map((t: any) => (
+                    <Link
+                      key={t.id}
+                      to="/workspace/projetos/$projectId"
+                      params={{ projectId: t.project_id }}
+                      className="py-3 flex items-center justify-between gap-3 hover:bg-muted/30 px-2 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <div className="min-w-0 flex items-center gap-2">
+                        {t.isOverdue ? (
+                          <AlertTriangle className="size-4 text-destructive shrink-0" />
+                        ) : (
+                          <ClipboardList className="size-4 text-muted-foreground shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <span className="text-sm font-medium text-foreground truncate block">
+                            {t.title}
+                          </span>
+                          <span className="text-2xs text-muted-foreground truncate block">
+                            {t.projectName}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {t.due_date && (
+                          <span
+                            className={`text-xs font-mono tabular-nums ${
+                              t.isOverdue ? "text-destructive font-semibold" : "text-muted-foreground"
+                            }`}
+                          >
+                            {new Date(t.due_date).toLocaleDateString("pt-BR")}
+                          </span>
+                        )}
+                        <Badge variant="outline" className="text-xs">
+                          {STATUS_LABELS[t.status as keyof typeof STATUS_LABELS] || t.status}
+                        </Badge>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* Atalhos Rápidos */}
-          <div className="rounded-lg border border-border/70 bg-card p-4 space-y-3">
-            <h2 className="text-sm font-bold text-foreground">Atalhos Rápidos</h2>
+          {/* Ações do Portfólio */}
+          <div className="rounded-lg border border-border/70 bg-card p-4 space-y-3 h-fit">
+            <h2 className="text-sm font-bold text-foreground">Ações do Portfólio</h2>
             <div className="grid grid-cols-1 gap-2">
               <Button
                 type="button"
@@ -340,16 +504,6 @@ function WorkspaceProjectsSuperModulePage() {
                 <span>Criar Novo Projeto</span>
               </Button>
               <Button
-                asChild
-                variant="outline"
-                className="h-11 justify-start gap-2 rounded-lg text-xs font-semibold"
-              >
-                <Link to="/workspace/tarefas">
-                  <ClipboardList className="size-4 text-primary" />
-                  <span>Abrir Kanban & Tarefas</span>
-                </Link>
-              </Button>
-              <Button
                 type="button"
                 variant="outline"
                 onClick={() => setActiveTab("active")}
@@ -359,14 +513,13 @@ function WorkspaceProjectsSuperModulePage() {
                 <span>Ver Projetos Ativos ({summary.activeCount})</span>
               </Button>
               <Button
-                asChild
+                type="button"
                 variant="outline"
+                onClick={() => setActiveTab("paused")}
                 className="h-11 justify-start gap-2 rounded-lg text-xs font-semibold"
               >
-                <Link to="/workspace/automacoes" search={{ contexto: "crm" } as any}>
-                  <Zap className="size-4 text-primary" />
-                  <span>Automações de Fluxo</span>
-                </Link>
+                <Clock className="size-4 text-muted-foreground" />
+                <span>Projetos Pausados ({summary.pausedCount})</span>
               </Button>
               <Button
                 type="button"
@@ -375,9 +528,20 @@ function WorkspaceProjectsSuperModulePage() {
                 className="h-11 justify-start gap-2 rounded-lg text-xs font-semibold"
               >
                 <BarChart3 className="size-4 text-primary" />
-                <span>Métricas de Entrega</span>
+                <span>Métricas do Portfólio</span>
               </Button>
             </div>
+            {summary.totalBudgetCents > 0 && (
+              <div className="pt-3 border-t border-border/60 flex items-center justify-between text-xs">
+                <span className="text-muted-foreground inline-flex items-center gap-1">
+                  <Wallet className="size-3.5" />
+                  Orçamento total
+                </span>
+                <span className="font-mono font-bold text-foreground">
+                  {formatMoney(summary.totalBudgetCents)}
+                </span>
+              </div>
+            )}
           </div>
         </div>
       ) : (
@@ -490,7 +654,18 @@ function WorkspaceProjectsSuperModulePage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50">
-                  <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                    {project.project_type && (
+                      <Badge variant="outline" className="text-3xs">
+                        {PROJECT_TYPE_LABELS[project.project_type] || project.project_type}
+                      </Badge>
+                    )}
+                    {typeof project.members_count === "number" && project.members_count > 0 && (
+                      <span className="flex items-center gap-1 font-mono tabular-nums">
+                        <Users className="size-3.5" />
+                        {project.members_count}
+                      </span>
+                    )}
                     {project.due_date && (
                       <span className="flex items-center gap-1 font-mono tabular-nums">
                         <Calendar className="size-3.5" />
@@ -625,15 +800,69 @@ function WorkspaceProjectsSuperModulePage() {
                 className="rounded-xl"
               />
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="proj-type">Tipo</Label>
+                <select
+                  id="proj-type"
+                  value={newType}
+                  onChange={(e) => setNewType(e.target.value as WorkspaceProjectType)}
+                  className="w-full h-11 rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                  {Object.entries(PROJECT_TYPE_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="proj-visibility">Visibilidade</Label>
+                <select
+                  id="proj-visibility"
+                  value={newVisibility}
+                  onChange={(e) => setNewVisibility(e.target.value as WorkspaceProjectVisibility)}
+                  className="w-full h-11 rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                  {Object.entries(PROJECT_VISIBILITY_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
             <div className="space-y-2">
-              <Label htmlFor="proj-due">Prazo alvo (opcional)</Label>
+              <Label htmlFor="proj-budget">Orçamento previsto (R$, opcional)</Label>
               <Input
-                id="proj-due"
-                type="date"
-                value={newDueDate}
-                onChange={(e) => setNewDueDate(e.target.value)}
-                className="h-11 rounded-xl"
+                id="proj-budget"
+                value={newBudget}
+                onChange={(e) => setNewBudget(e.target.value)}
+                placeholder="0,00"
+                className="h-11 rounded-xl font-mono"
               />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="proj-start">Início (opcional)</Label>
+                <Input
+                  id="proj-start"
+                  type="date"
+                  value={newStartDate}
+                  onChange={(e) => setNewStartDate(e.target.value)}
+                  className="h-11 rounded-xl"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="proj-due">Prazo alvo (opcional)</Label>
+                <Input
+                  id="proj-due"
+                  type="date"
+                  value={newDueDate}
+                  onChange={(e) => setNewDueDate(e.target.value)}
+                  className="h-11 rounded-xl"
+                />
+              </div>
             </div>
           </div>
           <DialogFooter>

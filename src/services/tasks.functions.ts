@@ -6,9 +6,13 @@ import { TOKEN_HEX } from "@/lib/design-tokens";
 import { isUuid } from "@/lib/utils";
 import {
   classifyTaskMediaKind,
+  collectCardAssigneeIds,
   computeNextRecurrenceDate,
+  evaluateCardEditPermission,
   evaluatePhaseTransition,
   resolveCanonicalStatusForPhase,
+  resolveStageAutoAssignees,
+  stripReservedCustomFieldKeys,
   type TaskAttachmentItem,
   type TaskLinkedDocument,
   type WorkspaceStaffMember,
@@ -25,17 +29,66 @@ async function requireTaskStoreAccess(storeId: string) {
 }
 
 async function verifyTaskBelongsToStore(db: ReturnType<typeof getServerClient>, taskId: string, storeId: string) {
-  const { data: row, error } = await db
+  let { data: row, error } = await db
     .from("workspace_tasks")
-    .select("id, store_id, title, status, kanban_column_id, custom_fields")
+    .select("id, store_id, title, status, kanban_column_id, assigned_to_profile_id, assignee_ids, custom_fields")
     .eq("id", taskId)
     .eq("store_id", storeId)
     .maybeSingle();
+
+  if (error && /column .* does not exist/i.test(error.message || "")) {
+    const fb = await db
+      .from("workspace_tasks")
+      .select("id, store_id, title, status, kanban_column_id, assigned_to_profile_id, custom_fields")
+      .eq("id", taskId)
+      .eq("store_id", storeId)
+      .maybeSingle();
+    row = fb.data as any;
+    error = fb.error;
+  }
 
   if (error || !row) {
     throw new Error("Tarefa não encontrada ou acesso negado para esta loja.");
   }
   return row;
+}
+
+async function assertTaskStageEditAllowed(
+  db: ReturnType<typeof getServerClient>,
+  storeId: string,
+  taskRow: any,
+  identity: any,
+) {
+  const stageKey = taskRow?.kanban_column_id || taskRow?.status || "todo";
+  try {
+    const { data: stageRow } = await db
+      .from("kanban_stage_configs")
+      .select("stage_key, title, purpose, phase_rules")
+      .eq("store_id", storeId)
+      .eq("module", "tasks")
+      .eq("stage_key", stageKey)
+      .maybeSingle();
+    if (!stageRow) return;
+    const perm = evaluateCardEditPermission({
+      card: taskRow,
+      stage: stageRow as any,
+      actorId: identity?.id || null,
+      actorRole: identity?.role || identity?.store_role || null,
+      isPlatformAdmin: Boolean(
+        identity?.role === "platform_admin" ||
+          identity?.role === "master_admin" ||
+          identity?.isPlatformAdmin,
+      ),
+    });
+    if (!perm.canEdit) {
+      throw new Error(perm.reason || "Edição bloqueada pelas regras desta etapa.");
+    }
+  } catch (err: any) {
+    if (err?.message && /Edição bloqueada/i.test(err.message)) {
+      throw err;
+    }
+    // Se a coluna phase_rules ainda não existir em ambiente legado, não bloqueia fluxo
+  }
 }
 
 async function insertTaskTimelineEvent(
@@ -309,9 +362,11 @@ export const ListWorkspaceTasksSchema = z.object({
  search: z.string().optional(),
  tag: z.string().optional(),
  project_id: z.string().uuid().optional().nullable(),
+ scope: z.enum(["all", "project_only", "standalone"]).optional(),
  label_id: z.string().uuid().optional(),
  only_templates: z.boolean().optional(),
  include_archived: z.boolean().optional(),
+ limit: z.number().int().min(1).max(2000).optional(),
 });
 
 export const GetTaskDetailsSchema = z.object({
@@ -366,6 +421,13 @@ export const listWorkspaceTasks = createServerFn({ method: "GET" })
  }
  if (data.project_id) {
    q = q.eq("project_id", data.project_id);
+ } else if (data.scope === "project_only") {
+   q = q.not("project_id", "is", null);
+ } else if (data.scope === "standalone") {
+   q = q.is("project_id", null);
+ }
+ if (data.limit) {
+   q = q.limit(data.limit);
  }
  if (data.label_id) {
    q = q.contains("label_ids", [data.label_id]);
@@ -863,23 +925,45 @@ async function executePhaseTransitionOnServer(params: {
   const cf = ((fullTask as any).custom_fields || {}) as Record<string, any>;
   const prevPhaseKey = (fullTask as any).kanban_column_id || (fullTask as any).status || "todo";
 
-  const baseUpdate = {
+  const stageRulesObj = ((stageRow as any)?.phase_rules || {}) as Record<string, any>;
+  const stageAutoObj = ((stageRow as any)?.automations || {}) as Record<string, any>;
+  const currentAssignees = collectCardAssigneeIds(fullTask as any);
+  const nextAutoAssignees = resolveStageAutoAssignees({
+    currentAssigneeIds: currentAssignees,
+    automations: stageAutoObj,
+  });
+  const assigneesChanged =
+    nextAutoAssignees.length !== currentAssignees.length ||
+    nextAutoAssignees.some((id) => !currentAssignees.includes(id));
+  const shouldAutoHide = Boolean(
+    stageRulesObj.auto_hide_on_enter || stageAutoObj.auto_hide_on_enter,
+  );
+  const nextCfOnMove: Record<string, any> = {
+    ...cf,
+    phase_entered_at: nowIso,
+    ...(assigneesChanged ? { assignee_ids: nextAutoAssignees } : {}),
+    ...(shouldAutoHide ? { is_auto_hidden: true, hidden_at: nowIso } : { is_auto_hidden: false }),
+  };
+
+  const baseUpdate: Record<string, any> = {
     status: nextStatus,
     kanban_column_id: targetStageKey,
     completed_at,
-    custom_fields: {
-      ...cf,
-      phase_entered_at: nowIso,
-    },
+    custom_fields: nextCfOnMove,
     updated_at: nowIso,
+    ...(assigneesChanged ? { assigned_to_profile_id: nextAutoAssignees[0] || null } : {}),
+  };
+
+  const extendedUpdate: Record<string, any> = {
+    ...baseUpdate,
+    phase_entered_at: nowIso,
+    ...(assigneesChanged ? { assignee_ids: nextAutoAssignees } : {}),
+    ...(shouldAutoHide ? { is_auto_hidden: true, hidden_at: nowIso } : { is_auto_hidden: false, hidden_at: null }),
   };
 
   let { data: updated, error } = await db
     .from("workspace_tasks")
-    .update({
-      ...baseUpdate,
-      phase_entered_at: nowIso,
-    })
+    .update(extendedUpdate)
     .eq("id", taskId)
     .eq("store_id", storeId)
     .select()
@@ -913,7 +997,18 @@ async function executePhaseTransitionOnServer(params: {
         from_stage: prevPhaseKey,
         to_stage: targetStageKey,
         status: nextStatus,
+        ...(assigneesChanged ? { auto_assigned_ids: nextAutoAssignees } : {}),
+        ...(shouldAutoHide ? { auto_hidden: true } : {}),
       },
+    }).catch(() => null);
+  }
+  if (assigneesChanged) {
+    await insertTaskTimelineEvent(db, {
+      taskId,
+      authorProfileId: actorId,
+      eventType: "assignment",
+      commentText: `Automação de etapa: responsáveis atualizados ao entrar em "${targetTitle}".`,
+      metadata: { auto_assigned_ids: nextAutoAssignees, mode: stageAutoObj.auto_assign_mode || "append" },
     }).catch(() => null);
   }
 
@@ -1330,6 +1425,8 @@ export const moveTaskToPhase = createServerFn({ method: "POST" })
  .handler(async ({ data }) => {
  const identity = await requireTaskStoreAccess(data.store_id);
  const db = getServerClient();
+ const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
  return executePhaseTransitionOnServer({
    db,
    storeId: data.store_id,
@@ -1345,6 +1442,10 @@ export const updateTaskStatus = createServerFn({ method: "POST" })
  .handler(async ({ data }) => {
  const identity = await requireTaskStoreAccess(data.store_id);
  const db = getServerClient();
+ if (!data.skip_phase_rules) {
+   const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+   await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
+ }
  return executePhaseTransitionOnServer({
    db,
    storeId: data.store_id,
@@ -1360,9 +1461,11 @@ export const updateTaskStatus = createServerFn({ method: "POST" })
 export const toggleTaskMyDay = createServerFn({ method: "POST" })
  .validator(ToggleMyDaySchema)
  .handler(async ({ data }) => {
- await requireTaskStoreAccess(data.store_id);
+ const identity = await requireTaskStoreAccess(data.store_id);
 
  const db = getServerClient();
+ const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
  const { data: updated, error } = await db
  .from("workspace_tasks")
  .update({
@@ -1385,12 +1488,13 @@ export const updateWorkspaceTask = createServerFn({ method: "POST" })
 
  const db = getServerClient();
  const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
  const prevCf = ((existing as any).custom_fields || {}) as Record<string, any>;
  const nowIso = new Date().toISOString();
 
  const nextCf: Record<string, any> = {
    ...prevCf,
-   ...(data.custom_fields || {}),
+   ...stripReservedCustomFieldKeys(data.custom_fields),
  };
  if (data.start_date !== undefined) {
    nextCf.start_date = data.start_date ? new Date(data.start_date).toISOString() : null;
@@ -1789,6 +1893,8 @@ export const deleteWorkspaceTask = createServerFn({ method: "POST" })
  const identity = await requireTaskStoreAccess(data.store_id);
 
  const db = getServerClient();
+ const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
  const { error } = await db
  .from("workspace_tasks")
  .update({
@@ -1843,6 +1949,8 @@ export const restoreWorkspaceTask = createServerFn({ method: "POST" })
  .handler(async ({ data }) => {
  const identity = await requireTaskStoreAccess(data.store_id);
  const db = getServerClient();
+ const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
  const { data: restored, error } = await db
    .from("workspace_tasks")
    .update({
@@ -1986,11 +2094,14 @@ export const bulkUpdateWorkspaceTasks = createServerFn({ method: "POST" })
 
  const { data: matchedTasks, error: fetchErr } = await db
    .from("workspace_tasks")
-   .select("id, status, custom_fields")
+   .select("id, status, kanban_column_id, assigned_to_profile_id, assignee_ids, custom_fields")
    .eq("store_id", data.store_id)
    .in("id", data.task_ids);
 
  if (fetchErr) throw fetchErr;
+ for (const taskRow of matchedTasks || []) {
+   await assertTaskStageEditAllowed(db, data.store_id, taskRow, identity);
+ }
  const validIds = (matchedTasks || []).map((t: any) => t.id as string);
  if (validIds.length === 0) {
    return { updated_count: 0, action: data.action };
@@ -2077,14 +2188,15 @@ export const bulkUpdateWorkspaceTasks = createServerFn({ method: "POST" })
 export const toggleChecklistItem = createServerFn({ method: "POST" })
  .validator(ChecklistActionSchema)
  .handler(async ({ data }) => {
- await requireTaskStoreAccess(data.store_id);
+ const identity = await requireTaskStoreAccess(data.store_id);
 
  if (!data.checklist_id || data.is_completed === undefined) {
    throw new Error("Parâmetros inválidos para checklist");
  }
 
  const db = getServerClient();
- await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
 
  const { data: updated, error } = await db
  .from("workspace_task_checklists")
@@ -2101,14 +2213,15 @@ export const toggleChecklistItem = createServerFn({ method: "POST" })
 export const addChecklistItem = createServerFn({ method: "POST" })
  .validator(ChecklistActionSchema)
  .handler(async ({ data }) => {
- await requireTaskStoreAccess(data.store_id);
+ const identity = await requireTaskStoreAccess(data.store_id);
 
  if (!data.title) {
    throw new Error("Título do checklist é obrigatório");
  }
 
  const db = getServerClient();
- await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
 
  const { count } = await db
    .from("workspace_task_checklists")
@@ -2140,9 +2253,10 @@ export const deleteChecklistItem = createServerFn({ method: "POST" })
    }),
  )
  .handler(async ({ data }) => {
- await requireTaskStoreAccess(data.store_id);
+ const identity = await requireTaskStoreAccess(data.store_id);
  const db = getServerClient();
- await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
 
  const { error } = await db
    .from("workspace_task_checklists")
@@ -2157,9 +2271,10 @@ export const deleteChecklistItem = createServerFn({ method: "POST" })
 export const reorderChecklistItems = createServerFn({ method: "POST" })
  .validator(ReorderChecklistSchema)
  .handler(async ({ data }) => {
- await requireTaskStoreAccess(data.store_id);
+ const identity = await requireTaskStoreAccess(data.store_id);
  const db = getServerClient();
- await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+ await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
 
  await Promise.all(
    data.ordered_ids.map((id, idx) =>
@@ -2183,9 +2298,10 @@ export const deleteChecklistGroup = createServerFn({ method: "POST" })
    }),
  )
  .handler(async ({ data }) => {
-   await requireTaskStoreAccess(data.store_id);
+   const identity = await requireTaskStoreAccess(data.store_id);
    const db = getServerClient();
-   await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+   const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+   await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
 
    const { error } = await db
      .from("workspace_task_checklists")
@@ -2207,9 +2323,10 @@ export const renameChecklistGroup = createServerFn({ method: "POST" })
    }),
  )
  .handler(async ({ data }) => {
-   await requireTaskStoreAccess(data.store_id);
+   const identity = await requireTaskStoreAccess(data.store_id);
    const db = getServerClient();
-   await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+   const existing = await verifyTaskBelongsToStore(db, data.task_id, data.store_id);
+   await assertTaskStageEditAllowed(db, data.store_id, existing, identity);
 
    const { error } = await db
      .from("workspace_task_checklists")

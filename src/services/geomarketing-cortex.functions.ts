@@ -1421,9 +1421,10 @@ export const runCortexViabilityAndGeomarketingStudy = createServerFn({ method: "
               .eq("store_id", storeId)
               .gte("created_at", sinceIso),
             supabase
-              .from("customers_crm")
+              .from("leads_crm")
               .select("id", { count: "exact", head: true })
               .eq("store_id", storeId)
+              .neq("status", "archived")
               .gte("created_at", sinceIso),
           ]);
           return {

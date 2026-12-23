@@ -73,12 +73,23 @@ const mockFrom = vi.fn((table: string) => {
     };
   }
   if (table === "customers_crm") {
+    const recentIso = new Date().toISOString();
+    const oldIso = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
     return {
       select: () => ({
         eq: () => ({
           is: () => ({
-            count: 42,
-            gte: () => Promise.resolve({ count: 8 }),
+            limit: () =>
+              Promise.resolve({
+                data: [
+                  { id: "c-1", status: "active", relationship_type: "customer", total_orders: 2, created_at: recentIso },
+                  { id: "c-2", status: "active", relationship_type: "customer", total_orders: 1, created_at: oldIso },
+                  { id: "c-3", status: "active", relationship_type: "contact", channel: "whatsapp", total_orders: 0, created_at: recentIso },
+                  { id: "c-4", status: "active", relationship_type: "lead", channel: "whatsapp", total_orders: 0, created_at: recentIso },
+                  { id: "c-5", status: "merged", relationship_type: "customer", total_orders: 0, created_at: recentIso },
+                ],
+                error: null,
+              }),
           }),
         }),
       }),
@@ -152,5 +163,14 @@ describe("F10: workspace-dashboard.functions", () => {
     expect(kpis.financial.totalIncomeCents).toBe(40000);
     expect(kpis.financial.totalExpenseCents).toBe(5000);
     expect(kpis.financial.netProfitCents).toBe(35000); // 40000 - 5000
+  });
+
+  it("5. Deve contabilizar apenas clientes qualificados, ignorando contatos WhatsApp, leads e mesclados", async () => {
+    const kpis = await getWorkspaceDashboardKpisFn({
+      data: { period: "30d", storeId: MOCK_STORE_ID },
+    });
+
+    expect(kpis.customers.totalCustomersCount).toBe(2);
+    expect(kpis.customers.newCustomersCount).toBe(1);
   });
 });

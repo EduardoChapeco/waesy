@@ -6,6 +6,10 @@ import { requireRole } from "@/lib/auth-guards.server";
 import { getServerIdentity } from "@/lib/identity.server";
 import { assertStoreAccess } from "@/lib/identity-core";
 import { throwIfQueryFailed } from "@/lib/supabase-errors";
+import {
+  classifyCustomerRecord,
+  isMissingColumnError,
+} from "@/lib/crm/customer-qualification";
 
 // ==============================================================================
 // TIPOS E SCHEMAS CANÔNICOS DE B2B E ROTAS
@@ -348,21 +352,39 @@ export const listAvailableCrmCustomersForPortfolioFn = createServerFn({ method: 
     const auth = await requireRole(["owner", "admin", "manager", "seller"]);
     const storeId = auth.store_id;
 
-    let qb = supabase
-      .from("customers_crm")
-      .select("id, full_name, phone, city, status, last_order_at, total_orders")
-      .eq("store_id", storeId)
-      .is("deleted_at", null)
-      .order("full_name", { ascending: true })
-      .limit(60);
+    const selWithRel =
+      "id, full_name, phone, city, status, deleted_at, relationship_type, rfv_stage, document, channel, tags, notes, lifetime_lead_count, custom_fields, last_order_at, total_orders, total_spent_cents";
+    const selFallback =
+      "id, full_name, phone, city, status, deleted_at, rfv_stage, document, channel, tags, notes, lifetime_lead_count, custom_fields, last_order_at, total_orders, total_spent_cents";
 
-    const q = sanitizePostgrestFilterValue(data?.query);
-    if (q) {
-      qb = qb.or(`full_name.ilike.%${q}%,phone.ilike.%${q}%,city.ilike.%${q}%`);
+    const runQuery = (withRel: boolean) => {
+      let qb = supabase
+        .from("customers_crm")
+        .select(withRel ? selWithRel : selFallback)
+        .eq("store_id", storeId)
+        .is("deleted_at", null)
+        .neq("status", "merged")
+        .order("full_name", { ascending: true })
+        .limit(120);
+
+      const q = sanitizePostgrestFilterValue(data?.query);
+      if (q) {
+        qb = qb.or(`full_name.ilike.%${q}%,phone.ilike.%${q}%,city.ilike.%${q}%`);
+      }
+      return qb;
+    };
+
+    let { data: customersRaw, error } = await runQuery(true);
+    if (error && isMissingColumnError(error, "relationship_type")) {
+      const fb = await runQuery(false);
+      customersRaw = fb.data;
+      error = fb.error;
     }
-
-    const { data: customers, error } = await qb;
     throwIfQueryFailed(error, "Falha ao listar clientes do CRM.");
+
+    const customers = ((customersRaw || []) as any[]).filter(
+      (c) => classifyCustomerRecord(c).isQualifiedCustomer,
+    );
 
     const { data: activeAssignments } = await supabase
       .from("seller_portfolio_assignments")

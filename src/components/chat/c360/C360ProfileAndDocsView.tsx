@@ -44,6 +44,8 @@ interface C360ProfileAndDocsViewProps {
   }) => Promise<void>;
   onQuickSendMessage?: (text: string) => void;
   defaultTab?: "profile" | "docs";
+  showBrandedApp?: boolean;
+  showFullProfileLink?: boolean;
 }
 
 export function C360ProfileAndDocsView({
@@ -62,6 +64,8 @@ export function C360ProfileAndDocsView({
   onSaveProfile,
   onQuickSendMessage,
   defaultTab = "profile",
+  showBrandedApp = true,
+  showFullProfileLink = true,
 }: C360ProfileAndDocsViewProps) {
   const [subTab, setSubTab] = useState<"profile" | "docs">(defaultTab);
   const [docMode, setDocMode] = useState<"wallet" | "text">("wallet");
@@ -109,9 +113,9 @@ export function C360ProfileAndDocsView({
     if (!onQuickSendMessage) return;
     const codeLine = cleanCodeDisplay ? `\nCódigo do Cliente: *${cleanCodeDisplay}*` : "";
     onQuickSendMessage(
-      `Olá ${profile?.full_name || ""}! Acesse seu App Oficial da empresa para acompanhar seus pedidos, contratos, documentos e faturas:\n${portalUrl}${codeLine}`,
+      `Olá ${profile?.full_name || ""}! Acesse o App do Cliente para acompanhar seus pedidos, contratos, documentos e faturas:\n${portalUrl}${codeLine}`,
     );
-    toast.success("Link do App enviado no chat!");
+    toast.success("Link de acesso enviado no chat!");
   };
 
   const handleSubmitProfile = async (e: React.FormEvent) => {
@@ -126,27 +130,27 @@ export function C360ProfileAndDocsView({
 
   return (
     <div className="space-y-3">
-      {/* Sub-abas internas: Perfil Completo | Documentos */}
-      <div className="grid grid-cols-2 gap-2 p-1 rounded-lg bg-muted/50 border border-border/60">
+      {/* Sub-abas internas: Perfil e App | Documentos */}
+      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-muted/50 border border-border/60">
         <button
           type="button"
           onClick={() => setSubTab("profile")}
           className={cn(
-            "min-h-11 sm:min-h-8 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+            "min-h-11 sm:min-h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             subTab === "profile"
-              ? "bg-background text-foreground  border border-border/60"
+              ? "bg-background text-foreground border border-border/70"
               : "text-muted-foreground hover:text-foreground",
           )}
         >
-          Perfil & App
+          Perfil e App
         </button>
         <button
           type="button"
           onClick={() => setSubTab("docs")}
           className={cn(
-            "min-h-11 sm:min-h-8 rounded-md text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+            "min-h-11 sm:min-h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             subTab === "docs"
-              ? "bg-background text-foreground  border border-border/60"
+              ? "bg-background text-foreground border border-border/70"
               : "text-muted-foreground hover:text-foreground",
           )}
         >
@@ -156,67 +160,133 @@ export function C360ProfileAndDocsView({
 
       {subTab === "profile" ? (
         <div className="space-y-3">
-          {/* App Oficial da Empresa / Magic Link do Cliente */}
-          <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 space-y-2">
+          {/* App do Cliente — Cartão único (SSOT), protegido por entitlement */}
+          {showBrandedApp && portalUrl && (
+          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-3 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Smartphone className="size-4 text-primary shrink-0" />
                 <span className="text-xs font-semibold text-foreground truncate">
-                  App Oficial &amp; Magic Link
+                  App do Cliente
                 </span>
               </div>
-              <Badge variant="outline" className="text-xs shrink-0">
-                {hasMagicToken ? "Magic Link Ativo" : "Acesso Sob Demanda"}
+              <Badge
+                variant="outline"
+                className={cn(
+                  "text-2xs font-semibold px-2 py-1 rounded-full shrink-0",
+                  hasMagicToken
+                    ? "border-primary/30 bg-primary/10 text-primary"
+                    : "border-border/70 bg-background text-muted-foreground",
+                )}
+              >
+                {hasMagicToken ? "Link ativo" : "Sem link"}
               </Badge>
             </div>
+
             {hasMagicToken && (
               <div className="flex items-center justify-between gap-2 text-2xs text-muted-foreground">
-                <span>
+                <span className="truncate">
                   {accessCount > 0
                     ? `${accessCount} ${accessCount === 1 ? "acesso registrado" : "acessos registrados"}`
-                    : "Ainda não acessado pelo cliente"}
-                  {lastAccessedAt ? ` · Último: ${formatDate(lastAccessedAt)}` : ""}
+                    : "Aguardando primeiro acesso"}
+                  {lastAccessedAt ? ` · ${formatDate(lastAccessedAt)}` : ""}
                 </span>
                 {onRevokeMagicAccess && (
                   <button
                     type="button"
                     disabled={isGeneratingMagicAccess}
                     onClick={() => void onRevokeMagicAccess()}
-                    className="min-h-11 sm:min-h-6 px-2 rounded text-destructive hover:underline font-medium cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    title="Desativar link de acesso atual"
+                    className="min-h-11 sm:min-h-7 px-2 rounded-md text-destructive hover:bg-destructive/10 font-semibold shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    Revogar
+                    Desativar
                   </button>
                 )}
               </div>
             )}
+
             {cleanCodeDisplay && (
-              <div className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-background px-2 py-2">
-                <span className="text-xs text-muted-foreground">Código do Cliente:</span>
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-background px-3 py-2">
+                <span className="text-xs text-muted-foreground shrink-0">Código</span>
                 <button
                   type="button"
                   onClick={handleCopyClientCode}
-                  className="inline-flex items-center gap-1 font-mono text-xs font-bold text-primary hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded px-1"
+                  className="inline-flex items-center gap-1 font-mono text-xs font-bold text-primary hover:underline cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded px-1 min-w-0"
+                  title="Copiar código do cliente"
                 >
-                  <span>{cleanCodeDisplay}</span>
-                  <Copy className="size-3" />
+                  <span className="truncate">{cleanCodeDisplay}</span>
+                  <Copy className="size-3 shrink-0" />
                 </button>
               </div>
             )}
-            <p className="text-xs text-muted-foreground break-all font-mono bg-background/80 rounded-md px-2 py-2 border border-border/50">
+
+            <p className="text-2xs text-muted-foreground break-all font-mono bg-background/80 rounded-xl px-3 py-2 border border-border/60 leading-relaxed">
               {portalUrl}
             </p>
-            <div className="flex flex-wrap items-center gap-2">
+
+            {/* Grid previsível de ações: zero overflow e zero sobreposição */}
+            <div className="grid grid-cols-2 gap-2">
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
                 disabled={isGeneratingMagicAccess}
                 onClick={handleCopyPortal}
-                className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs flex-1 cursor-pointer"
+                className="w-full min-w-0 min-h-11 sm:min-h-9 h-9 px-3 rounded-xl text-xs font-semibold gap-2 cursor-pointer"
               >
-                <Copy className="size-3.5 mr-2" />
-                {hasMagicToken ? "Copiar Magic Link" : "Gerar & Copiar Link"}
+                <Copy className="size-3.5 shrink-0" />
+                <span className="truncate">
+                  {isGeneratingMagicAccess
+                    ? "Gerando..."
+                    : hasMagicToken
+                    ? "Copiar Link"
+                    : "Gerar Link"}
+                </span>
               </Button>
+              {onSendMagicWhatsApp || onQuickSendMessage ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={isGeneratingMagicAccess}
+                  onClick={() => void handleSendPortalWhatsApp()}
+                  className="w-full min-w-0 min-h-11 sm:min-h-9 h-9 px-3 rounded-xl text-xs font-semibold gap-2 cursor-pointer"
+                >
+                  <Send className="size-3.5 shrink-0" />
+                  <span className="truncate">Enviar no Chat</span>
+                </Button>
+              ) : (
+                portalUrl && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    asChild
+                    className="w-full min-w-0 min-h-11 sm:min-h-9 h-9 px-3 rounded-xl text-xs font-semibold gap-2"
+                  >
+                    <a href={portalUrl} target="_blank" rel="noreferrer">
+                      <ExternalLink className="size-3.5 shrink-0" />
+                      <span className="truncate">Abrir App</span>
+                    </a>
+                  </Button>
+                )
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {portalUrl && (onSendMagicWhatsApp || onQuickSendMessage) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  asChild
+                  className="flex-1 min-w-0 min-h-11 sm:min-h-9 h-9 px-3 rounded-xl text-xs font-semibold gap-2"
+                >
+                  <a href={portalUrl} target="_blank" rel="noreferrer">
+                    <ExternalLink className="size-3.5 shrink-0" />
+                    <span className="truncate">Abrir App</span>
+                  </a>
+                </Button>
+              )}
               {onGenerateMagicAccess && (
                 <Button
                   type="button"
@@ -224,49 +294,26 @@ export function C360ProfileAndDocsView({
                   variant="outline"
                   disabled={isGeneratingMagicAccess}
                   onClick={() => void onGenerateMagicAccess()}
-                  className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs cursor-pointer"
-                  title="Gerar novo código/token mágico (revoga o anterior)"
+                  className="min-h-11 sm:min-h-9 h-9 px-3 rounded-xl text-xs font-semibold gap-2 shrink-0 cursor-pointer"
+                  title="Gerar novo link de acesso (substitui o anterior)"
+                  aria-label="Gerar novo link de acesso"
                 >
-                  <RefreshCw className={cn("size-3.5", isGeneratingMagicAccess && "animate-spin motion-reduce:animate-none")} />
-                </Button>
-              )}
-              {portalUrl && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  asChild
-                  className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs"
-                >
-                  <a href={portalUrl} target="_blank" rel="noreferrer">
-                    <ExternalLink className="size-3.5 mr-1" />
-                    Abrir
-                  </a>
-                </Button>
-              )}
-              {(onSendMagicWhatsApp || onQuickSendMessage) && (
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={isGeneratingMagicAccess}
-                  onClick={() => void handleSendPortalWhatsApp()}
-                  className="min-h-11 sm:min-h-8 h-8 rounded-lg text-xs cursor-pointer"
-                >
-                  <Send className="size-3.5 mr-1" />
-                  Enviar
+                  <RefreshCw className={cn("size-3.5 shrink-0", isGeneratingMagicAccess && "animate-spin motion-reduce:animate-none")} />
+                  <span>Novo Link</span>
                 </Button>
               )}
             </div>
           </div>
+          )}
 
           {/* Editor Completo de Perfil no Painel */}
-          <form onSubmit={handleSubmitProfile} className="space-y-3 rounded-xl border border-border/70 bg-card p-3">
+          <form onSubmit={handleSubmitProfile} className="space-y-3 rounded-2xl border border-border/70 bg-card p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-foreground flex items-center gap-2">
                 <User className="size-3.5 text-primary" />
                 Dados Cadastrais
               </span>
-              {customerId && (
+              {customerId && showFullProfileLink && (
                 <LinkButton href={`/workspace/clientes/${customerId}`} label="Ficha Completa" />
               )}
             </div>
@@ -405,7 +452,7 @@ export function C360ProfileAndDocsView({
                         className={cn(
                           "text-xs shrink-0",
                           isVerified
-                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                            ? "border-primary/30 bg-primary/10 text-primary"
                             : "border-warning/40 bg-warning/10 text-warning-strong",
                         )}
                       >

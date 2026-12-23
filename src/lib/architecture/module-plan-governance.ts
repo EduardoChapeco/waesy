@@ -15,6 +15,10 @@ import {
   type UnifiedNicheId,
   type VerticalPlanSkuId,
 } from "@/lib/niches/niche-ssot";
+import {
+  evaluateStoreSubscriptionAccess,
+  type SubscriptionAccessState,
+} from "@/lib/billing/subscription-lifecycle";
 
 export type { UnifiedNicheId, VerticalPlanSkuId };
 
@@ -527,6 +531,11 @@ export function isStoreModuleActive(
   if (!store) return false;
   if (isStorePlanExempt(store)) return true;
 
+  // Bloqueio em tempo real: trial expirado, inadimplência ou cancelamento desativa módulos pagos
+  if (evaluateStoreSubscriptionAccess(store).isBlocked) {
+    return false;
+  }
+
   const currentPlan = resolveStorePlanDefinition(store);
   const nicheId = resolveUnifiedNicheId(store);
 
@@ -684,7 +693,13 @@ export interface ResolvedStoreCapabilities {
   tier: StorePlanTier;
   allowsCustomDomain: boolean;
   subscriptionStatus: "trialing" | "active" | "past_due" | "cancelled" | "exempt";
+  accessState?: SubscriptionAccessState;
   isSuspended: boolean;
+  isTrialExpired?: boolean;
+  trialDaysRemaining?: number | null;
+  trialDaysExpired?: number;
+  graceEndsAt?: string | null;
+  blockReason?: string | null;
   activeModules: CommercialModuleId[];
   capabilities: string[];
   limits: {
@@ -719,12 +734,15 @@ export function resolveStoreWorkspaceCapabilities(
   const rawStatus = String(
     store?.subscription_status || store?.settings?.subscription_status || (exempt ? "exempt" : "active")
   ).toLowerCase();
+  const subscriptionAccess = evaluateStoreSubscriptionAccess(store);
   const subscriptionStatus = (
-    ["trialing", "active", "past_due", "cancelled", "exempt"].includes(rawStatus)
-      ? rawStatus
-      : "active"
+    exempt
+      ? "exempt"
+      : ["trialing", "active", "past_due", "cancelled", "exempt"].includes(rawStatus)
+        ? rawStatus
+        : "active"
   ) as ResolvedStoreCapabilities["subscriptionStatus"];
-  const isSuspended = !exempt && (subscriptionStatus === "past_due" || subscriptionStatus === "cancelled");
+  const isSuspended = !exempt && subscriptionAccess.isBlocked;
 
   const extraNiches = Array.isArray(store?.enabled_niches) ? store!.enabled_niches : [];
   const enabledNichesSet = new Set<UnifiedNicheId>([primaryNicheId]);
@@ -813,7 +831,13 @@ export function resolveStoreWorkspaceCapabilities(
     tier: plan.tier,
     allowsCustomDomain: exempt || plan.allowsCustomDomain,
     subscriptionStatus: exempt ? "exempt" : subscriptionStatus,
+    accessState: subscriptionAccess.state,
     isSuspended,
+    isTrialExpired: subscriptionAccess.isTrialExpired,
+    trialDaysRemaining: subscriptionAccess.daysRemaining,
+    trialDaysExpired: subscriptionAccess.daysExpired,
+    graceEndsAt: subscriptionAccess.graceEndsAt,
+    blockReason: subscriptionAccess.reason,
     activeModules: Array.from(activeModulesSet),
     capabilities: Array.from(capSet),
     limits: {
@@ -1015,7 +1039,9 @@ export function assertStoreEntitlement(
 
   if (resolved.isSuspended) {
     throw new Error(
-      `Sua assinatura (${resolved.verticalPlan.name}) está com status "${resolved.subscriptionStatus}". Regularize a fatura em Configurações > Planos para continuar operando.`
+      resolved.blockReason
+        ? `${resolved.blockReason} (${resolved.subscriptionStatus})`
+        : `Sua assinatura (${resolved.verticalPlan.name}) está com status "${resolved.subscriptionStatus}". Regularize a fatura em Configurações > Planos para continuar operando.`
     );
   }
 

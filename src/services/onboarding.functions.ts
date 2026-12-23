@@ -842,7 +842,18 @@ export const provisionBusiness = createServerFn({ method: "POST" })
      ? (requestedSku as keyof typeof VERTICAL_PLAN_CATALOG)
      : nicheSpec.defaultVerticalSku;
  const verticalPlan = VERTICAL_PLAN_CATALOG[resolvedSku];
- const trialEndsAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+ const { loadPlatformBillingPolicy } = await import("./billing-lifecycle.server");
+ const { policy: billingPolicy } = await loadPlatformBillingPolicy(db).catch(() => ({
+   policy: { onboardingTrialDays: 0 },
+ }));
+ const hasAdminTrial = billingPolicy.onboardingTrialDays > 0;
+ const trialEndsAt = hasAdminTrial
+   ? new Date(Date.now() + billingPolicy.onboardingTrialDays * 24 * 60 * 60 * 1000).toISOString()
+   : null;
+ const resolvedInitialSubStatus = hasAdminTrial ? "trialing" : "active";
+ const resolvedInitialPlanTier = hasAdminTrial ? verticalPlan.baseTier : "free";
+ const resolvedInitialModules = hasAdminTrial ? verticalPlan.includedModules : [];
+ const resolvedInitialVerticalSku = hasAdminTrial ? verticalPlan.sku : null;
 
  const settings: Record<string, any> = {
  type: nicheSpec.id,
@@ -850,7 +861,10 @@ export const provisionBusiness = createServerFn({ method: "POST" })
  niche: nicheSpec.id,
  primary_niche_id: nicheSpec.id,
  macro_vertical: nicheSpec.macroVertical,
- vertical_sku: verticalPlan.sku,
+ vertical_sku: resolvedInitialVerticalSku,
+ plan_tier: resolvedInitialPlanTier,
+ subscription_status: resolvedInitialSubStatus,
+ trial_ends_at: trialEndsAt,
  logoUrl: data.logoUrl || null,
  bannerUrl: data.bannerUrl || null,
  business_model: data.businessModel || "physical_and_delivery",
@@ -895,13 +909,13 @@ export const provisionBusiness = createServerFn({ method: "POST" })
     brand_origin: resolvedBrandOrigin,
     waesy_marketplace_enabled: resolvedMarketplaceOptIn,
     publish_to_marketplace: resolvedMarketplaceOptIn,
-    vertical_sku: verticalPlan.sku,
-    plan_tier: verticalPlan.baseTier,
-    subscription_tier: verticalPlan.baseTier,
-    subscription_status: "trialing",
+    vertical_sku: resolvedInitialVerticalSku,
+    plan_tier: resolvedInitialPlanTier,
+    subscription_tier: resolvedInitialPlanTier,
+    subscription_status: resolvedInitialSubStatus,
     trial_ends_at: trialEndsAt,
     billing_cycle: "monthly",
-    enabled_modules: verticalPlan.includedModules,
+    enabled_modules: resolvedInitialModules,
     settings,
     context_profile_id: userId,
     is_active: true,

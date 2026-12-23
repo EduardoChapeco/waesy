@@ -660,7 +660,7 @@ export const createLinkedCustomerTask = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     const storeId = inputStoreId || identity.store_id;
     if (!storeId) throw new Error("Loja obrigatória para criar tarefa vinculada.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
     const db = getServerClient();
 
     const taskCode = `TSK-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -851,7 +851,7 @@ export const toggleCustomerOnboardingStep = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     const storeId = inputStoreId || identity.store_id;
     if (!storeId) throw new Error("Loja obrigatória.");
-    assertStoreAccess(identity);
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
     const db = getServerClient();
 
     if (!threadId && !tripId) {

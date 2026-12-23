@@ -39,7 +39,7 @@ export function shouldShowClinicalRecordsSection(params: {
   isTourism: boolean;
   clinicalRecordsCount: number;
 }): boolean {
-  return params.isHealthOrWellness || params.isTourism || params.clinicalRecordsCount > 0;
+  return params.isHealthOrWellness || params.clinicalRecordsCount > 0;
 }
 
 interface C360ContractsFinanceFormsViewProps {
@@ -47,6 +47,7 @@ interface C360ContractsFinanceFormsViewProps {
   data: any;
   niche?: string;
   isTourism?: boolean;
+  allowClinicalRecords?: boolean;
   onQuickSendMessage?: (text: string) => void;
   onOpenQuickComposerModal?: (modal: "invoice" | "boleto" | "contract" | "quote" | "image_card") => void;
 }
@@ -56,6 +57,7 @@ export function C360ContractsFinanceFormsView({
   data,
   niche,
   isTourism: isTourismProp,
+  allowClinicalRecords,
   onQuickSendMessage,
   onOpenQuickComposerModal,
 }: C360ContractsFinanceFormsViewProps) {
@@ -64,11 +66,14 @@ export function C360ContractsFinanceFormsView({
   const isHealthOrWellness = isC360HealthOrWellnessNiche(effectiveNiche);
   const contracts: any[] = Array.isArray(data?.contracts) ? data.contracts : [];
   const clinicalRecords: any[] = Array.isArray(data?.clinicalRecords) ? data.clinicalRecords : [];
-  const showClinicalRecords = shouldShowClinicalRecordsSection({
-    isHealthOrWellness,
-    isTourism,
-    clinicalRecordsCount: clinicalRecords.length,
-  });
+  const showClinicalRecords =
+    typeof allowClinicalRecords === "boolean"
+      ? allowClinicalRecords
+      : shouldShowClinicalRecordsSection({
+          isHealthOrWellness,
+          isTourism,
+          clinicalRecordsCount: clinicalRecords.length,
+        });
   const invoices: any[] = Array.isArray(data?.invoices) ? data.invoices : [];
   const tripBoletos: any[] = Array.isArray(data?.tripBoletos) ? data.tripBoletos : [];
   const installmentPlans: any[] = Array.isArray(data?.installmentPlans) ? data.installmentPlans : [];
@@ -130,7 +135,7 @@ export function C360ContractsFinanceFormsView({
                       className={cn(
                         "text-xs shrink-0",
                         isSigned
-                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          ? "border-primary/30 bg-primary/10 text-primary"
                           : "border-warning/40 bg-warning/10 text-warning-strong",
                       )}
                     >

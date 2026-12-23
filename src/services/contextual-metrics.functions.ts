@@ -10,6 +10,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
+import {
+  classifyCustomerRecord,
+  isMissingColumnError,
+} from "@/lib/crm/customer-qualification";
 
 export const CONTEXTUAL_METRICS_MODULES = [
   "tarefas",
@@ -314,9 +318,9 @@ export const getContextualModuleMetricsFn = createServerFn({ method: "GET" })
       };
     }
 
-    // ── PROJETOS ────────────────────────────────────────────────────────────
+    // ── PROJETOS (estritamente tarefas vinculadas a project_id) ───────────────
     if (data.module === "projetos") {
-      const [projectsRaw, tasksRaw] = await Promise.all([
+      const [projectsRaw, linkedTasksRaw] = await Promise.all([
         safeQuery<any[]>(() =>
           db
             .from("workspace_projects")
@@ -330,14 +334,16 @@ export const getContextualModuleMetricsFn = createServerFn({ method: "GET" })
             .from("workspace_tasks")
             .select("id, project_id, status, due_date, created_at, completed_at")
             .eq("store_id", storeId)
+            .not("project_id", "is", null)
             .limit(2000),
         ),
       ]);
       const projects = projectsRaw || [];
-      const tasks = (tasksRaw || []).filter((t) => !["archived", "cancelled"].includes(t.status));
+      const linkedTasks = (linkedTasksRaw || []).filter(
+        (t) => Boolean(t.project_id) && t.status !== "archived",
+      );
       const projectTaskStats = new Map<string, { total: number; done: number; overdue: number }>();
-      for (const t of tasks) {
-        if (!t.project_id) continue;
+      for (const t of linkedTasks) {
         const curr = projectTaskStats.get(t.project_id) || { total: 0, done: 0, overdue: 0 };
         curr.total += 1;
         if (t.status === "done") curr.done += 1;
@@ -405,7 +411,7 @@ export const getContextualModuleMetricsFn = createServerFn({ method: "GET" })
           { id: "avgProgress", label: "Progresso médio", value: avgProgress, format: "percent", tone: "success" },
           { id: "overdue", label: "Entregas atrasadas", value: totalOverdue, format: "number", tone: totalOverdue > 0 ? "danger" : "default" },
         ],
-        series: groupIntoSeries(tasks, periodDays, (r) => r.status === "done"),
+        series: groupIntoSeries(linkedTasks, periodDays, (r) => r.status === "done"),
         breakdowns: buildBreakdown(statusCounts, projects.length),
         alerts,
         highlights,
@@ -489,18 +495,35 @@ export const getContextualModuleMetricsFn = createServerFn({ method: "GET" })
 
     // ── CLIENTES ────────────────────────────────────────────────────────────
     if (data.module === "clientes") {
-      const rows = (await safeQuery<any[]>(() =>
-        db
+      const selectWithRel =
+        "id, full_name, name, kind, created_at, status, deleted_at, relationship_type, rfv_stage, total_orders, total_spent_cents, last_order_at, document, channel, tags, notes, lifetime_lead_count, custom_fields";
+      const selectFallback =
+        "id, full_name, name, kind, created_at, status, deleted_at, rfv_stage, total_orders, total_spent_cents, last_order_at, document, channel, tags, notes, lifetime_lead_count, custom_fields";
+
+      let rawRowsRes = await db
+        .from("customers_crm")
+        .select(selectWithRel)
+        .eq("store_id", storeId)
+        .is("deleted_at", null)
+        .limit(2000);
+
+      if (rawRowsRes.error && isMissingColumnError(rawRowsRes.error, "relationship_type")) {
+        rawRowsRes = await db
           .from("customers_crm")
-          .select("id, name, created_at, customer_type, total_spent_cents")
+          .select(selectFallback)
           .eq("store_id", storeId)
-          .limit(1000),
-      )) || [];
+          .is("deleted_at", null)
+          .limit(2000);
+      }
+
+      const rows = ((rawRowsRes.data || []) as any[]).filter(
+        (r) => classifyCustomerRecord(r).isQualifiedCustomer,
+      );
       const inPeriod = rows.filter((r) => r.created_at && r.created_at >= sinceIso);
       const totalLtv = rows.reduce((acc, r) => acc + Number(r.total_spent_cents || 0), 0);
       const typeMap = new Map<string, { label: string; count: number }>();
       for (const r of rows) {
-        const k = String(r.customer_type || "individual");
+        const k = String(r.kind || "individual");
         const prev = typeMap.get(k) || {
           label: k === "company" ? "Pessoa Jurídica" : "Pessoa Física",
           count: 0,
@@ -512,13 +535,13 @@ export const getContextualModuleMetricsFn = createServerFn({ method: "GET" })
       return {
         ...emptyBase(
           "Métricas de Clientes",
-          "Crescimento da base, perfil e valor acumulado (LTV).",
+          "Crescimento da carteira confirmada, perfil e valor acumulado (LTV).",
           "/workspace/clientes",
           "Perfil da Base",
           "Maiores Clientes",
         ),
         kpis: [
-          { id: "total", label: "Base total", value: rows.length, format: "number", tone: "primary" },
+          { id: "total", label: "Clientes na carteira", value: rows.length, format: "number", tone: "primary" },
           { id: "new", label: "Novos no período", value: inPeriod.length, format: "number", tone: "success" },
           { id: "ltv", label: "Receita acumulada", value: totalLtv, format: "currency_cents", tone: "default" },
         ],
@@ -530,7 +553,7 @@ export const getContextualModuleMetricsFn = createServerFn({ method: "GET" })
           .slice(0, 5)
           .map((c) => ({
             id: c.id,
-            label: c.name || "Cliente",
+            label: c.full_name || c.name || "Cliente",
             count: 1,
             secondaryValue: `R$ ${(Number(c.total_spent_cents || 0) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`,
           })),

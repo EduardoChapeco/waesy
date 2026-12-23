@@ -362,7 +362,7 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
           const { data: storesList, error: storesErr } = await serverClient
             .from("stores")
             .select(
-              "id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url, is_active, is_platform_root, approval_status, plan_tier, subscription_tier, subscription_status, vertical_sku, brand_origin, enabled_modules",
+              "id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url, is_active, is_platform_root, approval_status, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, brand_origin, enabled_modules",
             )
             .in("id", storeIds);
 
@@ -398,6 +398,8 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
                 plan_tier: resolvedPlanTier,
                 subscription_tier: resolvedSubscriptionTier,
                 subscription_status: s.subscription_status || "active",
+                trial_ends_at: s.trial_ends_at || null,
+                billing_cycle: s.billing_cycle || "monthly",
                 vertical_sku: s.vertical_sku || null,
                 brand_origin: s.brand_origin || settings.brand_origin || null,
                 enabled_modules: s.enabled_modules || [],
@@ -454,7 +456,7 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
         try {
           const { data: adminTargetStore } = await serverClient
             .from("stores")
-            .select("id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url, is_active, approval_status, subscription_tier, plan_tier, subscription_status, vertical_sku, is_platform_root, brand_origin, enabled_modules")
+            .select("id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url, is_active, approval_status, subscription_tier, plan_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, is_platform_root, brand_origin, enabled_modules")
             .eq("id", activeStoreId)
             .maybeSingle();
           if (adminTargetStore) {
@@ -487,6 +489,8 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
               subscription_tier: resolvedSubscriptionTier,
               plan_tier: resolvedPlanTier,
               subscription_status: (adminTargetStore as any).subscription_status || "active",
+              trial_ends_at: (adminTargetStore as any).trial_ends_at || null,
+              billing_cycle: (adminTargetStore as any).billing_cycle || "monthly",
               vertical_sku: (adminTargetStore as any).vertical_sku || null,
               is_platform_root: Boolean((adminTargetStore as any).is_platform_root),
               brand_origin: (adminTargetStore as any).brand_origin || settings.brand_origin || null,
@@ -499,7 +503,7 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
         try {
           const { data: rootStore } = await serverClient
             .from("stores")
-            .select("id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url, is_active, approval_status, subscription_tier, plan_tier, subscription_status, vertical_sku, is_platform_root, brand_origin, enabled_modules")
+            .select("id, name, slug, email, phone, cnpj, address, city, state, zip_code, settings, logo_url, is_active, approval_status, subscription_tier, plan_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, is_platform_root, brand_origin, enabled_modules")
             .eq("is_platform_root", true)
             .maybeSingle();
           if (rootStore) {
@@ -520,6 +524,8 @@ export async function getServerIdentity(): Promise<ServerIdentity> {
               plan_tier: (rootStore as any).plan_tier || settings.plan_tier || "enterprise",
               subscription_tier: (rootStore as any).subscription_tier || settings.subscription_tier || "enterprise",
               subscription_status: (rootStore as any).subscription_status || "exempt",
+              trial_ends_at: null,
+              billing_cycle: (rootStore as any).billing_cycle || "monthly",
               vertical_sku: (rootStore as any).vertical_sku || "waesy_bundle_pro",
               is_platform_root: true,
               brand_origin: (rootStore as any).brand_origin || settings.brand_origin || "waesy",

@@ -610,168 +610,333 @@ export const createProduct = createServerFn({ method: "POST" })
 // ---------------------------------------------------------------------------
 
 export async function _listCategories(store_id?: string) {
- const db = getServerClient();
+  const db = getServerClient();
 
- let query = db
- .from("categories")
- .select("id, name, slug, status, sort_order, parent_id")
- .order("sort_order", { ascending: true });
+  let query = db
+    .from("categories")
+    .select(
+      "id, name, slug, description, cover_url, icon_url, custom_icon_url, icon_name, status, sort_order, parent_id, product_categories(count)",
+    )
+    .order("sort_order", { ascending: true })
+    .order("name", { ascending: true });
 
- if (store_id) {
- query = query.eq("store_id", store_id);
- }
+  if (store_id) {
+    query = query.eq("store_id", store_id);
+  }
 
- const { data, error } = await query;
- if (error) throw error;
- return data;
+  const { data, error } = await query;
+  if (error) {
+    // Fallback defensivo caso alguma coluna opcional ainda nao exista no ambiente
+    let fallbackQuery = db
+      .from("categories")
+      .select("id, name, slug, cover_url, status, sort_order, parent_id")
+      .order("sort_order", { ascending: true });
+    if (store_id) {
+      fallbackQuery = fallbackQuery.eq("store_id", store_id);
+    }
+    const fallback = await fallbackQuery;
+    if (fallback.error) throw fallback.error;
+    return fallback.data;
+  }
+
+  return (data || []).map((row: any) => {
+    const productCount = Array.isArray(row.product_categories)
+      ? Number(row.product_categories[0]?.count ?? 0)
+      : 0;
+    const { product_categories: _ignored, ...rest } = row;
+    return {
+      ...rest,
+      product_count: productCount,
+    };
+  });
 }
 
 export const listCategories = createServerFn({ method: "GET" }).handler(async () => {
- try {
- await requireAdmin(); // SECURITY FIX
- const { getServerIdentity } = await import("@/lib/server-access");
- const { store_id } = await getServerIdentity().catch(() => ({ store_id: null }));
- const data = await _listCategories(store_id || undefined);
- return data;
- } catch (e) {
- if (e instanceof SupabaseUnconfiguredError) throw e;
- console.error("[admin-catalog] listCategories error:", e);
- throw new Error("Erro ao listar categorias.");
- }
+  try {
+    await requireAdmin(); // SECURITY FIX
+    const { getServerIdentity } = await import("@/lib/server-access");
+    const { store_id } = await getServerIdentity().catch(() => ({ store_id: null }));
+    if (!store_id) return [];
+    const data = await _listCategories(store_id);
+    return data;
+  } catch (e) {
+    if (e instanceof SupabaseUnconfiguredError) throw e;
+    console.error("[admin-catalog] listCategories error:", e);
+    throw new Error("Erro ao listar categorias.");
+  }
 });
 
 export async function _createCategory(input: {
- name: string;
- slug: string;
- parent_id?: string | null;
- status: "active" | "inactive";
- cover_url?: string | null;
- custom_icon_url?: string | null;
- icon_url?: string | null;
- icon_name?: string | null;
+  name: string;
+  slug: string;
+  description?: string | null;
+  parent_id?: string | null;
+  status: "active" | "inactive";
+  sort_order?: number;
+  cover_url?: string | null;
+  custom_icon_url?: string | null;
+  icon_url?: string | null;
+  icon_name?: string | null;
 }) {
- const db = getServerClient();
+  const db = getServerClient();
 
- const { getServerIdentity } = await import("@/lib/server-access");
- const { store_id } = await getServerIdentity();
- if (!store_id) throw new Error("No store found");
- const storeData = { id: store_id };
- if (!storeData) throw new Error("No store found");
+  const { getServerIdentity } = await import("@/lib/server-access");
+  const { store_id } = await getServerIdentity();
+  if (!store_id) throw new Error("No store found");
 
- const { data, error } = await db
- .from("categories")
- .insert({
- store_id: storeData.id,
- ...input,
- })
- .select()
- .single();
+  if (input.parent_id) {
+    const { data: parentCat } = await db
+      .from("categories")
+      .select("id")
+      .eq("id", input.parent_id)
+      .eq("store_id", store_id)
+      .maybeSingle();
+    if (!parentCat) throw new Error("Categoria pai não encontrada nesta loja.");
+  }
 
- if (error) throw error;
- return data;
+  let nextSortOrder = input.sort_order;
+  if (nextSortOrder === undefined) {
+    const { data: maxRow } = await db
+      .from("categories")
+      .select("sort_order")
+      .eq("store_id", store_id)
+      .order("sort_order", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    nextSortOrder = Number(maxRow?.sort_order ?? -1) + 1;
+  }
+
+  const { data, error } = await db
+    .from("categories")
+    .insert({
+      store_id,
+      ...input,
+      sort_order: nextSortOrder,
+    })
+    .select()
+    .single();
+
+  if (error) {
+    if ((error as any)?.code === "23505") {
+      throw new Error("Já existe uma categoria com este slug nesta loja.");
+    }
+    throw error;
+  }
+  return data;
 }
 
 export const createCategory = createServerFn({ method: "POST" })
- .validator(
- z.object({
- name: z.string().min(1).max(100),
- slug: z.string().regex(/^[a-z0-9-]+$/),
- parent_id: z.string().uuid().optional().nullable(),
- status: z.enum(["active", "inactive"]).default("active"),
- cover_url: z.string().optional().nullable(),
- custom_icon_url: z.string().optional().nullable(),
- icon_url: z.string().optional().nullable(),
- icon_name: z.string().optional().nullable(),
- }),
- )
- .handler(async ({ data: input }) => {
- try {
- await requireAdmin(); // SECURITY FIX
- const data = await _createCategory(input);
- return data;
- } catch (e: unknown) {
- console.error("[admin-catalog] createCategory error:", e);
- throw new Error(
- e instanceof Error
- ? e instanceof Error
- ? e.message
- : String(e)
- : "Erro ao criar categoria.",
- );
- }
- });
+  .validator(
+    z.object({
+      name: z.string().trim().min(1).max(100),
+      slug: z.string().trim().regex(/^[a-z0-9-]+$/),
+      description: z.string().max(1000).optional().nullable(),
+      parent_id: z.string().uuid().optional().nullable(),
+      status: z.enum(["active", "inactive"]).default("active"),
+      sort_order: z.number().int().min(0).optional(),
+      cover_url: z.string().optional().nullable(),
+      custom_icon_url: z.string().optional().nullable(),
+      icon_url: z.string().optional().nullable(),
+      icon_name: z.string().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    try {
+      await requireAdmin(); // SECURITY FIX
+      const data = await _createCategory(input);
+      return data;
+    } catch (e: unknown) {
+      console.error("[admin-catalog] createCategory error:", e);
+      throw new Error(e instanceof Error ? e.message : "Erro ao criar categoria.");
+    }
+  });
 
-export async function _getCategoryById(id: string) {
- const db = getServerClient();
- const { data, error } = await db.from("categories").select("*").eq("id", id).single();
- if (error) throw error;
- return data;
+export async function _getCategoryById(id: string, store_id?: string) {
+  const db = getServerClient();
+  let query = db.from("categories").select("*").eq("id", id);
+  if (store_id) {
+    query = query.eq("store_id", store_id);
+  }
+  const { data, error } = await query.single();
+  if (error) throw error;
+  return data;
 }
 
 export const getCategoryById = createServerFn({ method: "GET" })
- .validator(z.object({ id: z.string().uuid() }))
- .handler(async ({ data: { id } }) => {
- try {
- await requireAdmin(); // SECURITY FIX
- const data = await _getCategoryById(id);
- return data;
- } catch (e) {
- if (e instanceof SupabaseUnconfiguredError) throw e;
- console.error("[admin-catalog] getCategoryById error:", e);
- throw new Error("Erro ao buscar categoria.");
- }
- });
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data: { id } }) => {
+    try {
+      await requireAdmin(); // SECURITY FIX
+      const { getServerIdentity } = await import("@/lib/server-access");
+      const { store_id } = await getServerIdentity();
+      if (!store_id) throw new Error("Loja ativa não encontrada.");
+      const data = await _getCategoryById(id, store_id);
+      return data;
+    } catch (e) {
+      if (e instanceof SupabaseUnconfiguredError) throw e;
+      console.error("[admin-catalog] getCategoryById error:", e);
+      throw new Error("Erro ao buscar categoria.");
+    }
+  });
 
-export async function _updateCategory(input: {
- id: string;
- name?: string;
- slug?: string;
- parent_id?: string | null;
- status?: "active" | "inactive" | "archived";
- cover_url?: string | null;
-}) {
- const db = getServerClient();
- const { id, ...updates } = input;
- const { data, error } = await db
- .from("categories")
- .update(updates)
- .eq("id", id)
- .select()
- .single();
- if (error) throw error;
- return data;
+export async function _updateCategory(
+  input: {
+    id: string;
+    name?: string;
+    slug?: string;
+    description?: string | null;
+    parent_id?: string | null;
+    status?: "active" | "inactive" | "archived";
+    sort_order?: number;
+    cover_url?: string | null;
+    icon_name?: string | null;
+    icon_url?: string | null;
+    custom_icon_url?: string | null;
+  },
+  store_id?: string,
+) {
+  const db = getServerClient();
+  const { id, ...updates } = input;
+
+  if (updates.parent_id === id) {
+    throw new Error("Uma categoria não pode ser pai dela mesma.");
+  }
+
+  if (updates.parent_id && store_id) {
+    const { data: parentCat } = await db
+      .from("categories")
+      .select("id")
+      .eq("id", updates.parent_id)
+      .eq("store_id", store_id)
+      .maybeSingle();
+    if (!parentCat) throw new Error("Categoria pai não encontrada nesta loja.");
+  }
+
+  let query = db.from("categories").update(updates).eq("id", id);
+  if (store_id) {
+    query = query.eq("store_id", store_id);
+  }
+  const { data, error } = await query.select().single();
+  if (error) {
+    if ((error as any)?.code === "23505") {
+      throw new Error("Já existe uma categoria com este slug nesta loja.");
+    }
+    throw error;
+  }
+  return data;
 }
 
 export const updateCategory = createServerFn({ method: "POST" })
- .validator(
- z.object({
- id: z.string().uuid(),
- name: z.string().min(1).max(100).optional(),
- slug: z
- .string()
- .regex(/^[a-z0-9-]+$/)
- .optional(),
- parent_id: z.string().uuid().optional().nullable(),
- status: z.enum(["active", "inactive", "archived"]).optional(),
- cover_url: z.string().url().optional().nullable(),
- }),
- )
- .handler(async ({ data: input }) => {
- try {
- await requireAdmin(); // SECURITY FIX
- const data = await _updateCategory(input);
- return data;
- } catch (e: unknown) {
- console.error("[admin-catalog] updateCategory error:", e);
- throw new Error(
- e instanceof Error
- ? e instanceof Error
- ? e.message
- : String(e)
- : "Erro ao atualizar categoria.",
- );
- }
- });
+  .validator(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string().trim().min(1).max(100).optional(),
+      slug: z
+        .string()
+        .trim()
+        .regex(/^[a-z0-9-]+$/)
+        .optional(),
+      description: z.string().max(1000).optional().nullable(),
+      parent_id: z.string().uuid().optional().nullable(),
+      status: z.enum(["active", "inactive", "archived"]).optional(),
+      sort_order: z.number().int().min(0).optional(),
+      cover_url: z.string().optional().nullable(),
+      icon_name: z.string().optional().nullable(),
+      icon_url: z.string().optional().nullable(),
+      custom_icon_url: z.string().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    try {
+      await requireAdmin(); // SECURITY FIX
+      const { getServerIdentity } = await import("@/lib/server-access");
+      const { store_id } = await getServerIdentity();
+      if (!store_id) throw new Error("Loja ativa não encontrada.");
+      const data = await _updateCategory(input, store_id);
+      return data;
+    } catch (e: unknown) {
+      console.error("[admin-catalog] updateCategory error:", e);
+      throw new Error(e instanceof Error ? e.message : "Erro ao atualizar categoria.");
+    }
+  });
+
+export async function _deleteCategory(id: string, store_id: string) {
+  const db = getServerClient();
+
+  const { data: existing, error: findErr } = await db
+    .from("categories")
+    .select("id, name, store_id")
+    .eq("id", id)
+    .eq("store_id", store_id)
+    .maybeSingle();
+
+  if (findErr) throw findErr;
+  if (!existing) throw new Error("Categoria não encontrada nesta loja.");
+
+  // Promove subcategorias filhas para raiz antes de excluir (defensivo)
+  await db
+    .from("categories")
+    .update({ parent_id: null })
+    .eq("store_id", store_id)
+    .eq("parent_id", id);
+
+  // Remove vinculos em product_categories (sem excluir os produtos)
+  await db.from("product_categories").delete().eq("category_id", id);
+
+  const { error: delErr } = await db
+    .from("categories")
+    .delete()
+    .eq("id", id)
+    .eq("store_id", store_id);
+
+  if (delErr) throw delErr;
+  return { deleted: true, id, name: existing.name };
+}
+
+export const deleteCategory = createServerFn({ method: "POST" })
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data: { id } }) => {
+    try {
+      await requireAdmin(); // SECURITY FIX
+      const { getServerIdentity } = await import("@/lib/server-access");
+      const { store_id } = await getServerIdentity();
+      if (!store_id) throw new Error("Loja ativa não encontrada.");
+      return await _deleteCategory(id, store_id);
+    } catch (e: unknown) {
+      console.error("[admin-catalog] deleteCategory error:", e);
+      throw new Error(e instanceof Error ? e.message : "Erro ao excluir categoria.");
+    }
+  });
+
+export async function _reorderCategories(orderedIds: string[], store_id: string) {
+  const db = getServerClient();
+  const uniqueIds = Array.from(new Set(orderedIds));
+  await Promise.all(
+    uniqueIds.map((catId, index) =>
+      db
+        .from("categories")
+        .update({ sort_order: index })
+        .eq("id", catId)
+        .eq("store_id", store_id),
+    ),
+  );
+  return { ok: true, count: uniqueIds.length };
+}
+
+export const reorderCategories = createServerFn({ method: "POST" })
+  .validator(z.object({ orderedIds: z.array(z.string().uuid()).min(1).max(500) }))
+  .handler(async ({ data: { orderedIds } }) => {
+    try {
+      await requireAdmin(); // SECURITY FIX
+      const { getServerIdentity } = await import("@/lib/server-access");
+      const { store_id } = await getServerIdentity();
+      if (!store_id) throw new Error("Loja ativa não encontrada.");
+      return await _reorderCategories(orderedIds, store_id);
+    } catch (e: unknown) {
+      console.error("[admin-catalog] reorderCategories error:", e);
+      throw new Error(e instanceof Error ? e.message : "Erro ao reordenar categorias.");
+    }
+  });
 
 // ---------------------------------------------------------------------------
 // Collections
@@ -866,113 +1031,128 @@ export const createCollection = createServerFn({ method: "POST" })
  }
  });
 
-export async function _getCollectionById(id: string) {
- const db = getServerClient();
- const { data, error } = await db.from("collections").select("*").eq("id", id).single();
- if (error) throw error;
- return data;
+export async function _getCollectionById(id: string, store_id?: string) {
+  const db = getServerClient();
+  let query = db.from("collections").select("*").eq("id", id);
+  if (store_id) {
+    query = query.eq("store_id", store_id);
+  }
+  const { data, error } = await query.single();
+  if (error) throw error;
+  return data;
 }
 
 export const getCollectionById = createServerFn({ method: "GET" })
- .validator(z.object({ id: z.string().uuid() }))
- .handler(async ({ data: { id } }) => {
- try {
- await requireAdmin(); // SECURITY FIX
- const data = await _getCollectionById(id);
- return data;
- } catch (e) {
- if (e instanceof SupabaseUnconfiguredError) throw e;
- console.error("[admin-catalog] getCollectionById error:", e);
- throw new Error("Erro ao buscar coleção.");
- }
- });
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data: { id } }) => {
+    try {
+      await requireAdmin(); // SECURITY FIX
+      const { getServerIdentity } = await import("@/lib/server-access");
+      const { store_id } = await getServerIdentity();
+      if (!store_id) throw new Error("Loja ativa não encontrada.");
+      const data = await _getCollectionById(id, store_id);
+      return data;
+    } catch (e) {
+      if (e instanceof SupabaseUnconfiguredError) throw e;
+      console.error("[admin-catalog] getCollectionById error:", e);
+      throw new Error("Erro ao buscar coleção.");
+    }
+  });
 
-export async function _updateCollection(input: {
- id: string;
- name?: string;
- slug?: string;
- status?: "active" | "inactive" | "archived";
- description?: string | null;
- cover_url?: string | null;
- rules?: any;
-}) {
- const db = getServerClient();
- const { id, rules, ...rawUpdates } = input;
- const updates: Record<string, any> = { ...rawUpdates };
- if (updates.status === "archived") {
- updates.status = "inactive";
- }
- const { data, error } = await db
- .from("collections")
- .update(updates)
- .eq("id", id)
- .select()
- .single();
- if (error) throw error;
- return data;
+export async function _updateCollection(
+  input: {
+    id: string;
+    name?: string;
+    slug?: string;
+    status?: "active" | "inactive" | "archived";
+    description?: string | null;
+    cover_url?: string | null;
+    rules?: any;
+  },
+  store_id?: string,
+) {
+  const db = getServerClient();
+  const { id, rules, ...rawUpdates } = input;
+  const updates: Record<string, any> = { ...rawUpdates };
+  if (updates.status === "archived") {
+    updates.status = "inactive";
+  }
+  let query = db.from("collections").update(updates).eq("id", id);
+  if (store_id) {
+    query = query.eq("store_id", store_id);
+  }
+  const { data, error } = await query.select().single();
+  if (error) throw error;
+  return data;
 }
 
 export const updateCollection = createServerFn({ method: "POST" })
- .validator(
- z.object({
- id: z.string().uuid(),
- name: z.string().min(1).max(100).optional(),
- slug: z
- .string()
- .regex(/^[a-z0-9-]+$/)
- .optional(),
- status: z.enum(["active", "inactive", "archived"]).optional(),
- description: z.string().optional().nullable(),
- cover_url: z.string().optional().nullable(),
- rules: z.record(z.any()).optional().nullable(),
- }),
- )
- .handler(async ({ data: input }) => {
- try {
- await requireAdmin(); // SECURITY FIX
- const data = await _updateCollection(input);
- return data;
- } catch (e: unknown) {
- console.error("[admin-catalog] updateCollection error:", e);
- throw new Error(
- e instanceof Error
- ? e instanceof Error
- ? e.message
- : String(e)
- : "Erro ao atualizar coleção.",
- );
- }
- });
+  .validator(
+    z.object({
+      id: z.string().uuid(),
+      name: z.string().min(1).max(100).optional(),
+      slug: z
+        .string()
+        .regex(/^[a-z0-9-]+$/)
+        .optional(),
+      status: z.enum(["active", "inactive", "archived"]).optional(),
+      description: z.string().optional().nullable(),
+      cover_url: z.string().optional().nullable(),
+      rules: z.record(z.any()).optional().nullable(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    try {
+      await requireAdmin(); // SECURITY FIX
+      const { getServerIdentity } = await import("@/lib/server-access");
+      const { store_id } = await getServerIdentity();
+      if (!store_id) throw new Error("Loja ativa não encontrada.");
+      const data = await _updateCollection(input, store_id);
+      return data;
+    } catch (e: unknown) {
+      console.error("[admin-catalog] updateCollection error:", e);
+      throw new Error(e instanceof Error ? e.message : "Erro ao atualizar coleção.");
+    }
+  });
 
-// ---------------------------------------------------------------------------
-export async function _deleteCollection(id: string) {
- const db = getServerClient();
- const { getServerIdentity } = await import("@/lib/server-access");
- const { store_id } = await getServerIdentity();
- if (!store_id) throw new Error("No store found");
+export async function _deleteCollection(id: string, store_id: string) {
+  const db = getServerClient();
+  const { data: existing, error: findErr } = await db
+    .from("collections")
+    .select("id, name, store_id")
+    .eq("id", id)
+    .eq("store_id", store_id)
+    .maybeSingle();
 
- const { error } = await db
- .from("collections")
- .delete()
- .eq("id", id)
- .eq("store_id", store_id);
+  if (findErr) throw findErr;
+  if (!existing) throw new Error("Coleção não encontrada nesta loja.");
 
- if (error) throw error;
- return { success: true };
+  await db.from("product_collections").delete().eq("collection_id", id);
+  const { error: delErr } = await db
+    .from("collections")
+    .delete()
+    .eq("id", id)
+    .eq("store_id", store_id);
+  if (delErr) throw delErr;
+  return { deleted: true, id, name: existing.name };
 }
 
 export const deleteCollection = createServerFn({ method: "POST" })
- .validator(z.object({ id: z.string().uuid() }))
- .handler(async ({ data: { id } }) => {
- try {
- await requireAdmin();
- return await _deleteCollection(id);
- } catch (e: unknown) {
- console.error("[admin-catalog] deleteCollection error:", e);
- throw new Error(e instanceof Error ? e.message : "Erro ao excluir coleção.");
- }
- });
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data: { id } }) => {
+    try {
+      await requireAdmin();
+      const { getServerIdentity } = await import("@/lib/server-access");
+      const { store_id } = await getServerIdentity();
+      if (!store_id) throw new Error("Loja ativa não encontrada.");
+      return await _deleteCollection(id, store_id);
+    } catch (e: unknown) {
+      console.error("[admin-catalog] deleteCollection error:", e);
+      throw new Error(e instanceof Error ? e.message : "Erro ao excluir coleção.");
+    }
+  });
 
+// ---------------------------------------------------------------------------
 // Product Edit & Variants
 // ---------------------------------------------------------------------------
 
@@ -2129,6 +2309,7 @@ export const listOptionGroups = createServerFn({ method: "GET" }).handler(async 
  `
  id, internal_name, display_name, description, selection_type,
  min_selections, max_selections, is_required,
+ group_kind, free_selections_limit, pricing_strategy, course_stage, allowed_channel_keys, is_active,
  created_at, updated_at,
  values:option_values(
  id, label, description, image_url, price_modifier_cents, max_quantity_per_item, is_default, is_active, sort_order, supply_id, recipe_id, consume_quantity, consume_unit
@@ -2167,6 +2348,12 @@ export const upsertOptionGroup = createServerFn({ method: "POST" })
  min_selections: z.number().int().min(0),
  max_selections: z.number().int().min(1),
  is_required: z.boolean(),
+ group_kind: z.enum(["addon", "optional", "customization", "combo_slot", "course_stage", "variation_helper"]).optional(),
+ free_selections_limit: z.number().int().min(0).optional(),
+ pricing_strategy: z.enum(["sum", "highest", "average"]).optional(),
+ course_stage: z.enum(["starter", "main", "dessert", "beverage", "general"]).nullable().optional(),
+ allowed_channel_keys: z.array(z.string()).nullable().optional(),
+ is_active: z.boolean().optional(),
  values: z.array(
  z.object({
  id: z.string().uuid().optional(),
@@ -2204,6 +2391,12 @@ export const upsertOptionGroup = createServerFn({ method: "POST" })
  min_selections: input.min_selections,
  max_selections: input.max_selections,
  is_required: input.is_required,
+ group_kind: input.group_kind || "addon",
+ free_selections_limit: input.free_selections_limit ?? 0,
+ pricing_strategy: input.pricing_strategy || "sum",
+ course_stage: input.course_stage ?? null,
+ allowed_channel_keys: input.allowed_channel_keys ?? null,
+ is_active: input.is_active ?? true,
  };
 
  if (!groupId) {
@@ -2269,6 +2462,7 @@ export const upsertOptionGroup = createServerFn({ method: "POST" })
  `
  id, internal_name, display_name, description, selection_type,
  min_selections, max_selections, is_required,
+ group_kind, free_selections_limit, pricing_strategy, course_stage, allowed_channel_keys, is_active,
  created_at, updated_at,
  values:option_values(
  id, label, description, image_url, price_modifier_cents, max_quantity_per_item, is_default, is_active, sort_order, supply_id, recipe_id, consume_quantity, consume_unit

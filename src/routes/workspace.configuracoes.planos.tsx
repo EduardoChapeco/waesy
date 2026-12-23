@@ -10,6 +10,7 @@ import {
   Bot,
   QrCode,
   ShieldCheck,
+  ShieldAlert,
   ArrowUpDown,
 } from "lucide-react";
 import { PageHeader } from "@/components/commerce/page-header";
@@ -25,6 +26,7 @@ import { SubscriptionPendingBanner, type PendingUpgradeInfo } from "@/components
 import { SubscriptionPaymentModal } from "@/components/workspace/billing/SubscriptionPaymentModal";
 import { useSubscriptionActions } from "@/components/workspace/billing/use-subscription-actions";
 import { formatBrDate, translateInvoiceStatus, translateSubscriptionStatus } from "@/components/workspace/billing/billing-utils";
+import { evaluateStoreSubscriptionAccess } from "@/lib/billing/subscription-lifecycle";
 
 type PlanosSearch = {
   invoice?: string;
@@ -134,6 +136,23 @@ function WorkspaceConfiguracoesPlanosPage() {
     : Math.min(100, Math.round(((usage.catalogItemsCount || 0) / Math.max(1, usage.maxCatalogItems || 100)) * 100));
   const activeSystemName = verticalPlan?.name || store.planName || plan.name;
   const activeModulesCount = modules.filter((m) => m.isActive).length;
+  const subscriptionAccess =
+    (initialOverview as any)?.subscriptionAccess ||
+    evaluateStoreSubscriptionAccess({
+      is_platform_root: false,
+      subscription_status: store.isExempt ? "exempt" : store.subscriptionStatus,
+      trial_ends_at: store.trialEndsAt,
+    });
+  const overdueInvoicesCount = Number((initialOverview as any)?.overdueInvoicesCount || 0);
+  const systemCardLabel = store.isExempt
+    ? "Licença Master"
+    : subscriptionAccess.isBlocked
+      ? "Sistema Bloqueado"
+      : subscriptionAccess.isGracePeriod
+        ? "Em Carência"
+        : subscriptionAccess.isTrial
+          ? "Em Avaliação"
+          : "Sistema Ativo";
 
   return (
     <div className="space-y-6 w-full px-0 sm:px-4 md:px-0 pb-20">
@@ -150,6 +169,48 @@ function WorkspaceConfiguracoesPlanosPage() {
       />
 
       <SubscriptionModuleNav openInvoicesCount={openInvoices.length} />
+
+      {!store.isExempt && subscriptionAccess.shouldShowBanner && (
+        <section
+          role="alert"
+          aria-label="Status da assinatura"
+          className={`rounded-lg border p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+            subscriptionAccess.bannerTone === "destructive"
+              ? "border-destructive/50 bg-destructive/10"
+              : "border-warning/50 bg-warning/10"
+          }`}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <ShieldAlert
+                className={`size-4 shrink-0 ${
+                  subscriptionAccess.bannerTone === "destructive" ? "text-destructive" : "text-warning-strong"
+                }`}
+              />
+              <h2 className="text-sm font-bold text-foreground">
+                {subscriptionAccess.bannerTitle}
+              </h2>
+              <Badge variant={subscriptionAccess.badgeVariant} className="text-3xs font-mono uppercase">
+                {subscriptionAccess.label}
+              </Badge>
+            </div>
+            {(subscriptionAccess.bannerDescription || subscriptionAccess.reason) && (
+              <p className="text-xs text-muted-foreground">
+                {subscriptionAccess.bannerDescription || subscriptionAccess.reason}
+              </p>
+            )}
+          </div>
+          <Button
+            asChild
+            variant={subscriptionAccess.bannerTone === "destructive" ? "destructive" : "default"}
+            className="h-11 min-h-11 px-5 text-xs font-semibold shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Link to={subscriptionAccess.ctaTo as any}>
+              {subscriptionAccess.ctaLabel}
+            </Link>
+          </Button>
+        </section>
+      )}
 
       <SubscriptionPendingBanner
         pendingUpgrade={pendingUpgrade}
@@ -170,9 +231,19 @@ function WorkspaceConfiguracoesPlanosPage() {
 
       {/* Resumo de Assinatura & Cotas Atuais */}
       <section className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="rounded-lg border border-border bg-card p-5 flex flex-col justify-between gap-3">
+        <div
+          className={`rounded-lg border bg-card p-5 flex flex-col justify-between gap-3 ${
+            subscriptionAccess.isBlocked ? "border-destructive/50" : "border-border"
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Sistema Ativo</span>
+            <span
+              className={`text-xs font-semibold uppercase tracking-wider ${
+                subscriptionAccess.isBlocked ? "text-destructive" : "text-muted-foreground"
+              }`}
+            >
+              {systemCardLabel}
+            </span>
             <Badge variant="secondary" className="font-mono text-2xs uppercase">
               {store.isExempt ? "Licença Master" : plan.name}
             </Badge>
@@ -185,11 +256,25 @@ function WorkspaceConfiguracoesPlanosPage() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <Badge variant="outline" className="text-3xs font-mono uppercase">
-              {translateSubscriptionStatus(store.subscriptionStatus, store.isExempt)}
+            <Badge
+              variant={store.isExempt ? "secondary" : subscriptionAccess.badgeVariant}
+              className="text-3xs font-mono uppercase"
+            >
+              {store.isExempt
+                ? "Licença Master"
+                : subscriptionAccess.label || translateSubscriptionStatus(store.subscriptionStatus, store.isExempt)}
             </Badge>
-            {store.trialEndsAt && store.subscriptionStatus === "trialing" && (
-              <span>Trial até {formatBrDate(store.trialEndsAt)}</span>
+            {store.trialEndsAt && subscriptionAccess.isTrial && (
+              <span className={subscriptionAccess.isTrialExpired ? "text-destructive font-semibold" : ""}>
+                {subscriptionAccess.isTrialExpired
+                  ? `Expirou em ${formatBrDate(store.trialEndsAt)} (${subscriptionAccess.daysExpired}d)`
+                  : `Trial até ${formatBrDate(store.trialEndsAt)}`}
+              </span>
+            )}
+            {overdueInvoicesCount > 0 && (
+              <span className="text-destructive font-semibold">
+                {overdueInvoicesCount} fatura(s) vencida(s)
+              </span>
             )}
           </div>
         </div>

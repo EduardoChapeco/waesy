@@ -63,16 +63,16 @@ export function C360AttributionJourneyCard({
     .join(" · ");
 
   return (
-    <div className="rounded-xl border border-border/70 bg-card p-3 space-y-2">
+    <div className="rounded-2xl border border-border/70 bg-card p-3 space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1">
+        <span className="text-xs font-semibold text-foreground flex items-center gap-2">
           <Target className="size-3.5 text-primary shrink-0" />
-          <span>Origem, Anúncio e Pixel</span>
+          <span>Origem do Contato</span>
         </span>
         <button
           type="button"
           onClick={onToggleEditing}
-          className="min-h-11 sm:min-h-8 px-3 py-1 rounded-md border border-border/70 bg-background hover:bg-muted text-xs font-semibold text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          className="min-h-11 sm:min-h-8 px-3 py-1 rounded-lg border border-border/70 bg-background hover:bg-muted text-xs font-semibold text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {isEditingAttribution ? "Fechar" : "Editar"}
         </button>
@@ -155,17 +155,17 @@ export function C360AttributionJourneyCard({
               )}
               <div className="flex items-center gap-1 flex-wrap pt-1">
                 {attribution.ctwa_clid && (
-                  <span className="px-2 py-1 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-mono">
-                    CTWA
+                  <span className="px-2 py-1 rounded-full bg-primary/10 text-primary font-semibold">
+                    Anúncio WhatsApp
                   </span>
                 )}
                 {(attribution.fbclid || attribution.fbc || attribution.fbp) && (
-                  <span className="px-2 py-1 rounded bg-primary/10 text-primary font-mono">
-                    Meta Pixel
+                  <span className="px-2 py-1 rounded-full bg-primary/10 text-primary font-semibold">
+                    Rastreamento Meta
                   </span>
                 )}
                 {attribution.gclid && (
-                  <span className="px-2 py-1 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 font-mono">
+                  <span className="px-2 py-1 rounded-full bg-muted text-foreground font-semibold">
                     Google Ads
                   </span>
                 )}
@@ -232,14 +232,14 @@ export function C360AttributionJourneyCard({
                 <span
                   key={ev.id}
                   className={cn(
-                    "px-2 py-1 rounded font-mono text-xs border",
+                    "px-2 py-1 rounded-full font-semibold text-2xs border",
                     ev.status === "delivered" || ev.status === "dispatched"
-                      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                      ? "bg-primary/10 text-primary border-primary/30"
                       : "bg-destructive/10 text-destructive border-destructive/30",
                   )}
-                  title={ev.response_data?.error || `${ev.event_name} (${ev.event_source || "capi"})`}
+                  title={ev.response_data?.error || `${ev.event_name} (${ev.event_source || "rastreamento"})`}
                 >
-                  CAPI: {ev.event_name}
+                  Evento: {ev.event_name}
                 </span>
               ))}
             </div>

@@ -350,7 +350,7 @@ export function C360LeadAndCommerceView({
                     return (
                       <div key={item?.id || idx} className="flex items-start gap-2 text-xs">
                         {isDone ? (
-                          <CheckCircle2 className="size-4 text-emerald-600 shrink-0 mt-1" />
+                          <CheckCircle2 className="size-4 text-primary shrink-0 mt-1" />
                         ) : (
                           <Circle className="size-4 text-muted-foreground shrink-0 mt-1" />
                         )}

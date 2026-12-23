@@ -14,6 +14,7 @@ import {
   Mail,
   ClipboardList,
   FolderKanban,
+  Lock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -26,9 +27,8 @@ import { computeTaskSlaState, resolveTagTokenClasses } from "@/lib/tasks/pipe-en
 import { KanbanCardIconBadge } from "./task-card-cover-picker";
 import {
   CARD_COLOR_PRESETS,
-  normalizeTaskCardCover,
   normalizeTaskLocation,
-  resolveCardColorPreset,
+  resolveCardCoverPresentation,
   type WorkspaceTaskLabel,
 } from "@/lib/tasks/card-appearance";
 import {
@@ -41,6 +41,8 @@ import {
 interface TaskItemCardProps {
   task: WorkspaceTask;
   stageSlaMinutes?: number | null;
+  isStageLocked?: boolean;
+  isReviewStage?: boolean;
   labelsCatalog?: WorkspaceTaskLabel[];
   projectsCatalog?: WorkspaceProject[];
   showProjectBadge?: boolean;
@@ -61,6 +63,8 @@ const PRIORITY_CONFIG: Record<TaskPriority, { label: string; className: string }
 export function TaskItemCard({
   task,
   stageSlaMinutes,
+  isStageLocked = false,
+  isReviewStage = false,
   labelsCatalog = [],
   projectsCatalog = [],
   showProjectBadge = false,
@@ -74,16 +78,21 @@ export function TaskItemCard({
   const priorityInfo = PRIORITY_CONFIG[task.priority] || PRIORITY_CONFIG.medium;
   const cf = (task.custom_fields || {}) as Record<string, any>;
 
-  const resolvedCover = React.useMemo(
-    () => normalizeTaskCardCover(task.card_cover || cf.card_cover),
+  const cp = React.useMemo(
+    () => resolveCardCoverPresentation(task.card_cover || cf.card_cover),
     [task.card_cover, cf.card_cover],
   );
-  const coverPreset = resolvedCover?.colorToken
-    ? resolveCardColorPreset(resolvedCover.colorToken)
-    : null;
-  const isFullColorCover = Boolean(
-    resolvedCover && resolvedCover.mode === "full" && resolvedCover.colorToken && resolvedCover.colorToken !== "none" && coverPreset,
-  );
+  const {
+    cover: resolvedCover,
+    preset: coverPreset,
+    animClass: coverAnimClass,
+    barStyle: coverBarStyle,
+    fullStyle: coverFullStyle,
+    stripeStyle: coverStripeStyle,
+    hasCustomBar,
+    isFullColor: isFullColorCover,
+    isStripe: isStripeCover,
+  } = cp;
 
   const resolvedLocation = React.useMemo(
     () => normalizeTaskLocation(task.location || cf.location),
@@ -185,28 +194,57 @@ export function TaskItemCard({
         }
       }}
       onClick={() => onClick(task)}
+      style={
+        isFullColorCover && coverFullStyle
+          ? (coverFullStyle as React.CSSProperties)
+          : isStripeCover && coverStripeStyle
+            ? (coverStripeStyle as React.CSSProperties)
+            : undefined
+      }
       className={cn(
         "group relative flex flex-col rounded-2xl border transition-colors motion-reduce:transition-none cursor-pointer select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        isFullColorCover && coverPreset
-          ? cn(coverPreset.fullCardClass, coverPreset.fullBorderClass)
+        isStripeCover && "border-l-4",
+        isStripeCover && (coverStripeStyle ? "waesy-dyn-stripe-left" : coverPreset?.fullBorderClass),
+        isFullColorCover
+          ? coverFullStyle
+            ? "waesy-dyn-bg border-border/70"
+            : coverPreset
+              ? cn(coverPreset.fullCardClass, coverPreset.fullBorderClass)
+              : "bg-card border-border/60"
           : "bg-card border-border/60 hover:border-border",
+        isFullColorCover && resolvedCover?.kind !== "image" && coverAnimClass,
         task.active_editor && "border-success/50 ring-1 ring-success/30",
         draggableCard && "active:cursor-grabbing",
         isDone && "opacity-60",
         className
       )}
     >
-      {/* Capa de Imagem (21:9 idêntica ao recorte e ao dossiê => CLS = 0) */}
+      {/* Capa de Imagem (altura e foco configuráveis => CLS = 0) */}
       {resolvedCover && resolvedCover.kind === "image" && resolvedCover.imageUrl && (
-        <div className="relative w-full aspect-banner-hero bg-muted overflow-hidden border-b border-border/40">
+        <div
+          className={cn(
+            "relative w-full bg-muted overflow-hidden border-b border-border/40",
+            cp.heightClass,
+          )}
+        >
           <img
             src={resolvedCover.imageUrl}
             alt={task.title}
             loading="lazy"
-            className="w-full h-full object-cover"
+            className={cn(
+              "w-full h-full object-cover",
+              cp.objectPositionClass,
+            )}
           />
-          {resolvedCover.colorToken && resolvedCover.colorToken !== "none" && coverPreset && (
-            <div className={cn("absolute inset-x-0 bottom-0 h-1.5", coverPreset.headerBarClass)} />
+          {(hasCustomBar || (resolvedCover.colorToken && resolvedCover.colorToken !== "none" && coverPreset)) && (
+            <div
+              style={coverBarStyle as React.CSSProperties | undefined}
+              className={cn(
+                "absolute inset-x-0 bottom-0 h-1.5",
+                hasCustomBar ? "waesy-dyn-bg" : coverPreset?.headerBarClass,
+                coverAnimClass,
+              )}
+            />
           )}
           {(resolvedCover.iconToken || resolvedCover.iconImageUrl) && (
             <div className="absolute left-2.5 bottom-2.5">
@@ -221,9 +259,19 @@ export function TaskItemCard({
       )}
 
       {/* Faixa de Capa de Cor no Topo (Header Strip) */}
-      {resolvedCover && resolvedCover.mode === "header" && resolvedCover.kind === "color" && resolvedCover.colorToken !== "none" && coverPreset && (
-        <div className={cn("h-2 w-full", coverPreset.headerBarClass)} />
-      )}
+      {resolvedCover &&
+        resolvedCover.mode === "header" &&
+        resolvedCover.kind === "color" &&
+        (hasCustomBar || (resolvedCover.colorToken !== "none" && coverPreset)) && (
+          <div
+            style={coverBarStyle as React.CSSProperties | undefined}
+            className={cn(
+              "h-2 w-full",
+              hasCustomBar ? "waesy-dyn-bg" : coverPreset?.headerBarClass,
+              coverAnimClass,
+            )}
+          />
+        )}
 
       {/* Presença em Tempo Real (absorvida do TaskCard widget) */}
       {task.active_editor && (
@@ -450,6 +498,19 @@ export function TaskItemCard({
                 <span className="inline-flex items-center gap-1 tabular-nums" title={`${watchersCount} observador(es)`}>
                   <Eye className="size-3" />
                   {watchersCount}
+                </span>
+              )}
+
+              {isStageLocked && (
+                <span className="inline-flex items-center gap-1 px-2 py-0 rounded-md bg-warning/15 text-warning-strong border border-warning/30 text-3xs font-semibold">
+                  <Lock className="size-3" />
+                  <span>Restrita</span>
+                </span>
+              )}
+
+              {isReviewStage && (
+                <span className="inline-flex items-center gap-1 px-2 py-0 rounded-md bg-primary/10 text-primary border border-primary/25 text-3xs font-semibold">
+                  <span>Revisão</span>
                 </span>
               )}
 

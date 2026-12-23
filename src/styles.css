@@ -2432,6 +2432,93 @@ u.copilot-underline {
   width: var(--dyn-w);
 }
 
+@utility waesy-dyn-stripe-left {
+  border-left-color: var(--dyn-bdr);
+}
+
+@keyframes waesyCardShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes waesyCardPulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+@keyframes waesyCardGradientFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes waesyCardGlow {
+  0%, 100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.08);
+  }
+}
+
+.waesy-card-anim-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+.waesy-card-anim-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgb(255 255 255 / 0.24) 45%,
+    transparent 70%
+  );
+  background-size: 220% 100%;
+  animation: waesyCardShimmer 3.6s ease-in-out infinite;
+}
+
+.waesy-card-anim-pulse {
+  animation: waesyCardPulse 2.8s ease-in-out infinite;
+}
+
+.waesy-card-anim-gradient-flow {
+  background-size: 240% 240%;
+  animation: waesyCardGradientFlow 7s ease infinite;
+}
+
+.waesy-card-anim-glow {
+  animation: waesyCardGlow 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waesy-card-anim-shimmer::after,
+  .waesy-card-anim-pulse,
+  .waesy-card-anim-gradient-flow,
+  .waesy-card-anim-glow {
+    animation: none;
+  }
+  .waesy-card-anim-shimmer::after {
+    display: none;
+  }
+}
+
 @utility waesy-app-font-shell {
   font-family: var(--brand-body-font, var(--font-sans));
   background-color: var(--brand-bg, var(--color-background));

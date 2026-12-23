@@ -607,45 +607,58 @@ export async function _getChatQuickActionsCatalog(
   const storeId = resolveTargetStoreId(identity, input.storeId);
   assertStoreAccess(identity, STAFF_ROLES, storeId);
 
-  const [storeRes, formsRes, proposalsRes, invoicesRes, contractsRes, productsRes] = await Promise.all([
-    db
-      .from("stores")
-      .select("id, name, slug, phone, address, city, state, zip_code, pix_key, settings")
-      .eq("id", storeId)
-      .maybeSingle(),
-    db
-      .from("lead_forms")
-      .select("id, title, slug, description, niche_id, status")
-      .eq("store_id", storeId)
-      .eq("status", "active")
-      .order("updated_at", { ascending: false })
-      .limit(15),
-    db
-      .from("travel_proposals")
-      .select("id, title, destination_city, public_token, pricing, status, lead_id, created_at")
-      .eq("store_id", storeId)
-      .order("created_at", { ascending: false })
-      .limit(20),
-    db
-      .from("commercial_invoices")
-      .select("id, invoice_code, document_type, status, public_token, total_cents, lead_id, customer_id, valid_until, created_at")
-      .eq("store_id", storeId)
-      .order("created_at", { ascending: false })
-      .limit(20),
-    db
-      .from("contracts")
-      .select("id, title, category, status, verification_code, lead_id, customer_id, metadata, created_at")
-      .eq("store_id", storeId)
-      .neq("status", "cancelled")
-      .order("created_at", { ascending: false })
-      .limit(20),
-    db
-      .from("products")
-      .select("id, title, slug, price_cents, status")
-      .eq("store_id", storeId)
-      .eq("status", "published")
-      .order("updated_at", { ascending: false })
-      .limit(25),
+  const storeRes = await db
+    .from("stores")
+    .select("id, name, slug, phone, address, city, state, zip_code, pix_key, is_platform_root, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings")
+    .eq("id", storeId)
+    .maybeSingle();
+  const { resolveC360Entitlements } = await import("@/lib/atendimento/c360-entitlements");
+  const ent = resolveC360Entitlements(storeRes?.data as any);
+
+  const [formsRes, proposalsRes, invoicesRes, contractsRes, productsRes] = await Promise.all([
+    ent.modules.omnipage
+      ? db
+          .from("lead_forms")
+          .select("id, title, slug, description, niche_id, status")
+          .eq("store_id", storeId)
+          .eq("status", "active")
+          .order("updated_at", { ascending: false })
+          .limit(15)
+      : Promise.resolve({ data: [] as any[] }),
+    ent.verticals.tourism
+      ? db
+          .from("travel_proposals")
+          .select("id, title, destination_city, public_token, pricing, status, lead_id, created_at")
+          .eq("store_id", storeId)
+          .order("created_at", { ascending: false })
+          .limit(20)
+      : Promise.resolve({ data: [] as any[] }),
+    ent.modules.financialErp || ent.modules.commercialQuotes
+      ? db
+          .from("commercial_invoices")
+          .select("id, invoice_code, document_type, status, public_token, total_cents, lead_id, customer_id, valid_until, created_at")
+          .eq("store_id", storeId)
+          .order("created_at", { ascending: false })
+          .limit(20)
+      : Promise.resolve({ data: [] as any[] }),
+    ent.modules.signflow
+      ? db
+          .from("contracts")
+          .select("id, title, category, status, verification_code, lead_id, customer_id, metadata, created_at")
+          .eq("store_id", storeId)
+          .neq("status", "cancelled")
+          .order("created_at", { ascending: false })
+          .limit(20)
+      : Promise.resolve({ data: [] as any[] }),
+    ent.verticals.commerceOrders
+      ? db
+          .from("products")
+          .select("id, title, slug, price_cents, status")
+          .eq("store_id", storeId)
+          .eq("status", "published")
+          .order("updated_at", { ascending: false })
+          .limit(25)
+      : Promise.resolve({ data: [] as any[] }),
   ]);
 
   const storeRow = storeRes?.data as any;

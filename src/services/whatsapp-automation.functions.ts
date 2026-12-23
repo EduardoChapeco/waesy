@@ -469,7 +469,7 @@ export async function executeLaunchWhatsAppCampaign(
       ? db.from("leads_crm").select("phone, source, status, pipeline_stage, tags, custom_fields, whatsapp_opt_out").eq("store_id", storeId).limit(2000)
       : Promise.resolve({ data: [] as any[] }),
     hasSegment
-      ? db.from("customers_crm").select("phone, rfv_segment, tags, last_purchase_at, metadata, whatsapp_opt_out").eq("store_id", storeId).limit(2000)
+      ? db.from("customers_crm").select("phone, rfv_segment, tags, last_purchase_at, metadata, whatsapp_opt_out").eq("store_id", storeId).is("deleted_at", null).neq("status", "merged").limit(2000)
       : Promise.resolve({ data: [] as any[] }),
     db.from("stores").select("name").eq("id", storeId).maybeSingle(),
     campaign.template_name

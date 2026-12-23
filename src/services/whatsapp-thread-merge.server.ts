@@ -8,12 +8,72 @@
 
 import type { getServerClient } from "@/lib/supabase";
 
+export function classifyChatThreadKind(row: Record<string, any> | null | undefined): "group" | "channel" | "individual" {
+  if (!row || typeof row !== "object") return "individual";
+  const meta = row.metadata && typeof row.metadata === "object" ? (row.metadata as Record<string, any>) : {};
+  const entityId = String(row.entity_id || "").toLowerCase();
+  const canonicalKey = String(row.canonical_key || "").toLowerCase();
+  const whatsappJid = String(meta.whatsapp_jid || meta.group_jid || meta.remote_jid || "").toLowerCase();
+  const entityDigits = entityId.replace(/\D/g, "");
+
+  if (
+    row.thread_type === "group" ||
+    Boolean(meta.is_group) ||
+    entityId.includes("@g.us") ||
+    whatsappJid.includes("@g.us") ||
+    canonicalKey.includes("|grp|") ||
+    canonicalKey.includes("@g.us") ||
+    /^120363\d{10,}$/.test(entityDigits)
+  ) {
+    return "group";
+  }
+  if (
+    row.thread_type === "channel" ||
+    Boolean(meta.is_channel) ||
+    entityId.includes("@newsletter") ||
+    whatsappJid.includes("@newsletter")
+  ) {
+    return "channel";
+  }
+  return "individual";
+}
+
 export async function mergeDuplicateChatThreadsSafe(
   db: ReturnType<typeof getServerClient> | any,
   keeperId: string,
   orphanId: string,
 ): Promise<{ merged: boolean; method: "rpc" | "fallback" | "noop" }> {
   if (!keeperId || !orphanId || keeperId === orphanId) {
+    return { merged: false, method: "noop" };
+  }
+
+  // INV-01 (Barreira Grupo != Individual != Canal):
+  // Valida tipo e tenant ANTES de chamar a RPC ou o fallback JS.
+  const [{ data: preKeeper }, { data: preOrphan }] = await Promise.all([
+    db
+      .from("chat_threads")
+      .select("id, store_id, thread_type, entity_id, canonical_key, metadata, last_message_at, last_message_text, tags, lead_id, customer_id, channel_instance_id, primary_phone_e164, guest_name, group_subject")
+      .eq("id", keeperId)
+      .maybeSingle(),
+    db
+      .from("chat_threads")
+      .select("id, store_id, thread_type, entity_id, canonical_key, metadata, last_message_at, last_message_text, tags, lead_id, customer_id, channel_instance_id, primary_phone_e164, guest_name, group_subject")
+      .eq("id", orphanId)
+      .maybeSingle(),
+  ]);
+
+  if (!preKeeper?.id || !preOrphan?.id) {
+    return { merged: false, method: "noop" };
+  }
+  if (preKeeper.store_id && preOrphan.store_id && preKeeper.store_id !== preOrphan.store_id) {
+    return { merged: false, method: "noop" };
+  }
+  const keeperKind = classifyChatThreadKind(preKeeper);
+  const orphanKind = classifyChatThreadKind(preOrphan);
+  if (keeperKind !== orphanKind) {
+    console.warn(
+      `[whatsapp-thread-merge] BLOQUEADO INV-01: tentativa de merge cruzado (${keeperKind}:${keeperId} <- ${orphanKind}:${orphanId})`,
+    );
     return { merged: false, method: "noop" };
   }
 
@@ -38,25 +98,8 @@ export async function mergeDuplicateChatThreadsSafe(
 
   try {
     const nowIso = new Date().toISOString();
-    const [{ data: keeperRow }, { data: orphanRow }] = await Promise.all([
-      db
-        .from("chat_threads")
-        .select("id, store_id, metadata, last_message_at, last_message_text, tags, lead_id, customer_id, channel_instance_id, primary_phone_e164, guest_name, group_subject")
-        .eq("id", keeperId)
-        .maybeSingle(),
-      db
-        .from("chat_threads")
-        .select("id, store_id, metadata, last_message_at, last_message_text, tags, lead_id, customer_id, channel_instance_id, primary_phone_e164, guest_name, group_subject")
-        .eq("id", orphanId)
-        .maybeSingle(),
-    ]);
-
-    if (!keeperRow?.id || !orphanRow?.id) {
-      return { merged: false, method: "noop" };
-    }
-    if (keeperRow.store_id && orphanRow.store_id && keeperRow.store_id !== orphanRow.store_id) {
-      return { merged: false, method: "noop" };
-    }
+    const keeperRow = preKeeper;
+    const orphanRow = preOrphan;
 
     // 1. Remove mensagens com mesmo external_message_id / provider / client_message_id / idempotency_key na órfã para evitar colisão 23505
     const [{ data: keeperMsgs }, { data: orphanMsgs }] = await Promise.all([

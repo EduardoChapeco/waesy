@@ -14,6 +14,10 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import {
+  classifyCustomerRecord,
+  isMissingColumnError,
+} from "@/lib/crm/customer-qualification";
 
 export const workspaceDashboardKpisInputSchema = z.object({
   period: z.enum(["today", "7d", "30d"]).default("30d"),
@@ -165,19 +169,41 @@ export const getWorkspaceDashboardKpisFn = createServerFn({ method: "GET" })
       }
     }
 
-    // 3. Consulta de Clientes (customers_crm)
-    const { count: totalCustomersCount } = await supabase
-      .from("customers_crm")
-      .select("id", { count: "exact", head: true })
-      .eq("store_id", targetStoreId)
-      .is("deleted_at", null);
+    // 3. Consulta de Clientes (customers_crm) — Qualificação estrita SSOT
+    const customerSelectWithRel =
+      "id, status, deleted_at, relationship_type, rfv_stage, total_orders, total_spent_cents, last_order_at, document, full_name, channel, tags, notes, lifetime_lead_count, custom_fields, created_at";
+    const customerSelectFallback =
+      "id, status, deleted_at, rfv_stage, total_orders, total_spent_cents, last_order_at, document, full_name, channel, tags, notes, lifetime_lead_count, custom_fields, created_at";
 
-    const { count: newCustomersCount } = await supabase
+    let crmCustomersRes = await supabase
       .from("customers_crm")
-      .select("id", { count: "exact", head: true })
+      .select(customerSelectWithRel)
       .eq("store_id", targetStoreId)
       .is("deleted_at", null)
-      .gte("created_at", startDateIso);
+      .limit(5000);
+
+    if (crmCustomersRes.error && isMissingColumnError(crmCustomersRes.error, "relationship_type")) {
+      crmCustomersRes = await supabase
+        .from("customers_crm")
+        .select(customerSelectFallback)
+        .eq("store_id", targetStoreId)
+        .is("deleted_at", null)
+        .limit(5000);
+    }
+
+    const startDateMs = Date.parse(startDateIso);
+    let totalCustomersCount = 0;
+    let newCustomersCount = 0;
+
+    for (const row of (crmCustomersRes.data || []) as Array<Record<string, any>>) {
+      const classification = classifyCustomerRecord(row);
+      if (!classification.isQualifiedCustomer) continue;
+      totalCustomersCount += 1;
+      const createdMs = Date.parse(String(row.created_at || "")) || 0;
+      if (createdMs >= startDateMs) {
+        newCustomersCount += 1;
+      }
+    }
 
     // 4. Consulta de Livro-Caixa e Finanças (financial_transactions)
     const { data: transactionsData } = await supabase

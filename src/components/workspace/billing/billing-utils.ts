@@ -33,8 +33,17 @@ export function translateSubscriptionStatus(status?: string | null, isExempt?: b
     case "active":
       return "Ativo";
     case "trialing":
+    case "trial_active":
       return "Período de Teste";
+    case "trial_expiring_soon":
+      return "Trial Encerrando";
+    case "trial_grace":
+      return "Trial Expirado (Carência)";
+    case "trial_expired":
+      return "Trial Expirado";
     case "past_due":
+    case "past_due_grace":
+    case "past_due_blocked":
       return "Pagamento Pendente";
     case "canceled":
     case "cancelled":

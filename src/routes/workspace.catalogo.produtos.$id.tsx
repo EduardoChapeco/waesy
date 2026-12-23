@@ -21,6 +21,8 @@ import { MasterCatalogSearchDialog } from "@/components/admin/catalog/master-cat
 import { TravelPackageForm } from "@/components/commerce/travel/travel-package-form";
 import { ProductEditorLayout } from "@/components/admin/product-editor/product-editor-layout";
 import { ProductModifiersCard } from "@/components/admin/catalog/product-modifiers-card";
+import { ProductDistributionPanel } from "@/components/admin/catalog/product-distribution-panel";
+import { Globe } from "lucide-react";
 import { ProductUpsellCard } from "@/components/admin/catalog/product-upsell-card";
 import { ProductBomCard } from "@/components/admin/catalog/product-bom-card";
 import { ProductFoodSpecsCard } from "@/components/admin/catalog/product-food-specs-card";
@@ -194,6 +196,7 @@ function EditProductPage() {
             { id: "midias", label: "Fotos", icon: <ImagePlus className="size-4" /> },
             { id: "variantes", label: nicheCtx.variationsSectionTitle, icon: <LayoutList className="size-4" /> },
             { id: "opcoes", label: "Adicionais", icon: <SlidersHorizontal className="size-4" /> },
+            { id: "distribuicao", label: "Canais & Pagto", icon: <Globe className="size-4" /> },
             { id: "ofertas", label: "Ofertas", icon: <Zap className="size-4" /> },
             ...(nicheCtx.isFoodBusiness ? [{ id: "ficha-tecnica", label: "Insumos", icon: <Boxes className="size-4" /> }] : []),
             { id: "fiscal", label: "Fiscal", icon: <ShieldCheck className="size-4" /> },
@@ -400,6 +403,10 @@ function EditProductPage() {
               onGroupsListChange={edit.setOptionGroups}
               store={store}
             />
+          </div>
+
+          <div id="distribuicao" className="scroll-mt-32 pt-12 border-t">
+            <ProductDistributionPanel productId={product.id} />
           </div>
 
           <div id="ofertas" className="scroll-mt-32 pt-12 border-t">

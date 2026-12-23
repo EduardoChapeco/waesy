@@ -18,7 +18,7 @@ export function CopilotSondagemChecklistCard({
   if (!sondagem && !adAttributionContext && !whatsappOptOut) return null;
 
   return (
-    <div className="rounded-lg border border-border bg-card p-3 space-y-3">
+    <div className="rounded-2xl border border-border/70 bg-card p-3 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-foreground flex items-center gap-2">
           <Compass className="size-4 text-primary" />
@@ -26,7 +26,7 @@ export function CopilotSondagemChecklistCard({
         </span>
         <div className="flex items-center gap-2">
           {whatsappOptOut && (
-            <Badge variant="destructive" className="text-xs">Opt-Out</Badge>
+            <Badge variant="destructive" className="text-xs">Descadastrado</Badge>
           )}
           {crmProposalStatus === "sent" && (
             <Badge variant="default" className="text-xs">Proposta Enviada</Badge>

@@ -20,6 +20,7 @@ import {
   type ConversationVitalityAiSummary,
 } from "@/lib/conversation-vitality";
 import { executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
+import { detectProposalSentInMessages } from "@/lib/ai/proposal-detection";
 
 export interface ThreadVitalityDiagnosisItem {
   threadId: string;
@@ -232,7 +233,9 @@ export async function diagnoseConversationVitalityWithAi(
   if (useAi) {
     try {
       const compactThreads = selected.map(({ thread, vitality }) => {
-        const recentMsgs = [...(msgsByThread.get(thread.id) || [])].reverse().map((m) => ({
+        const recentRaw = [...(msgsByThread.get(thread.id) || [])].reverse();
+        const proposalCheck = detectProposalSentInMessages({ messages: recentRaw });
+        const recentMsgs = recentRaw.map((m) => ({
           sender: m.is_staff_reply ? "EQUIPE" : "CLIENTE",
           at: m.created_at,
           text: String(m.message || `[${m.message_type || "midia"}]`).slice(0, 220),
@@ -243,6 +246,8 @@ export async function diagnoseConversationVitalityWithAi(
           department: thread.department || "geral",
           deterministicState: vitality.state,
           elapsed: vitality.elapsedLabel,
+          proposalSentDetected: proposalCheck.detected,
+          proposalSignal: proposalCheck.signal,
           messages: recentMsgs,
         };
       });

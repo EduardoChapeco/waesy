@@ -255,11 +255,15 @@ export async function upsertCanonicalChatThreadSafe(
     const candMeta = cand.metadata && typeof cand.metadata === "object" ? cand.metadata : {};
     const candContext = String(cand.context_type || "").toLowerCase();
     const candCanonical = String(cand.canonical_key || "").toLowerCase();
+    const candEntityStr = String(cand.entity_id || "").toLowerCase();
+    const candEntityDigits = candEntityStr.replace(/\D/g, "");
     const candIsGroup =
       cand.thread_type === "group" ||
       Boolean(candMeta.is_group) ||
-      String(cand.entity_id || "").toLowerCase().endsWith("@g.us") ||
-      String(candMeta.whatsapp_jid || "").toLowerCase().endsWith("@g.us");
+      candEntityStr.endsWith("@g.us") ||
+      String(candMeta.whatsapp_jid || "").toLowerCase().endsWith("@g.us") ||
+      String(candMeta.group_jid || "").toLowerCase().endsWith("@g.us") ||
+      /^120363\d{10,}$/.test(candEntityDigits);
 
     if (isWhatsApp) {
       if (candContext && candContext !== "whatsapp") return false;

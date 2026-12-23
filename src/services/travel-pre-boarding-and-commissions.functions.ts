@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { assertStoreAccess, getServerIdentity, STAFF_ROLES, type ServerIdentity } from "@/lib/server-access";
+import { isMissingColumnError } from "@/lib/crm/customer-qualification";
 
 // ============================================================================
 // 1. CATÁLOGO DOS 41 MÓDULOS DO GERADOR INTELIGENTE DE PRÉ-EMBARQUE
@@ -2529,10 +2530,36 @@ export const importUniversalCrmSpreadsheetBatchFn = createServerFn({ method: "PO
         .join(" | "),
     }));
 
-    const { data: inserted, error: crmErr } = await supabase
+    const crmRowsWithRel = crmRows.map((r: any) => ({
+      ...r,
+      relationship_type: "customer",
+      custom_fields: {
+        ...(r.custom_fields && typeof r.custom_fields === "object" ? r.custom_fields : {}),
+        customer_origin: "spreadsheet_import",
+      },
+    }));
+
+    let { data: inserted, error: crmErr } = await supabase
       .from("customers_crm")
-      .insert(crmRows)
+      .insert(crmRowsWithRel)
       .select("id");
+
+    if (crmErr && isMissingColumnError(crmErr, "relationship_type")) {
+      const retryRes = await supabase
+        .from("customers_crm")
+        .insert(
+          crmRows.map((r: any) => ({
+            ...r,
+            custom_fields: {
+              ...(r.custom_fields && typeof r.custom_fields === "object" ? r.custom_fields : {}),
+              customer_origin: "spreadsheet_import",
+            },
+          })),
+        )
+        .select("id");
+      inserted = retryRes.data;
+      crmErr = retryRes.error;
+    }
 
     if (crmErr) {
       throw new Error(crmErr.message || "Falha ao gravar clientes na carteira CRM.");

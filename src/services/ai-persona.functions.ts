@@ -21,6 +21,10 @@ import {
   type PersonaSearchSignal,
   type PersonaSignalEvent,
 } from "@/lib/crm/persona-intelligence-engine";
+import {
+  classifyCustomerRecord,
+  isMissingColumnError,
+} from "@/lib/crm/customer-qualification";
 
 export interface PersonaDenseContext {
   affinities: string[]; // ex: ["eletronicos:0.85", "calcados:0.60"]
@@ -395,14 +399,31 @@ export const listStorePersonasOverview = createServerFn({ method: "GET" })
         ? supabase.from("stores").select("primary_niche_id, name").eq("id", storeId).maybeSingle()
         : Promise.resolve({ data: null as any }),
       storeId
-        ? supabase
-            .from("customers_crm")
-            .select(
-              "id, full_name, name, phone, email, profile_id, channel, total_orders, total_spent_cents, last_order_at, last_nps_score, referrals_converted_count, rfv_stage, rfv_score, behavioral_profile, updated_at, created_at",
-            )
-            .eq("store_id", storeId)
-            .order("updated_at", { ascending: false })
-            .limit(150)
+        ? (async () => {
+            const selWithRel =
+              "id, full_name, name, phone, email, profile_id, channel, status, deleted_at, relationship_type, document, tags, notes, lifetime_lead_count, custom_fields, total_orders, total_spent_cents, last_order_at, last_nps_score, referrals_converted_count, rfv_stage, rfv_score, behavioral_profile, updated_at, created_at";
+            const selFallback =
+              "id, full_name, name, phone, email, profile_id, channel, status, deleted_at, document, tags, notes, lifetime_lead_count, custom_fields, total_orders, total_spent_cents, last_order_at, last_nps_score, referrals_converted_count, rfv_stage, rfv_score, behavioral_profile, updated_at, created_at";
+            let res = await supabase
+              .from("customers_crm")
+              .select(selWithRel)
+              .eq("store_id", storeId)
+              .is("deleted_at", null)
+              .neq("status", "merged")
+              .order("updated_at", { ascending: false })
+              .limit(200);
+            if (res.error && isMissingColumnError(res.error, "relationship_type")) {
+              res = await supabase
+                .from("customers_crm")
+                .select(selFallback)
+                .eq("store_id", storeId)
+                .is("deleted_at", null)
+                .neq("status", "merged")
+                .order("updated_at", { ascending: false })
+                .limit(200);
+            }
+            return res;
+          })()
         : Promise.resolve({ data: [] as any[] }),
       storeId
         ? supabase
@@ -915,7 +936,7 @@ export const listStorePersonasOverview = createServerFn({ method: "GET" })
       filteredCount: filtered.length,
       summaryStats: {
         avgPropensity,
-        customersCount: customers.length,
+        customersCount: customers.filter((c: any) => classifyCustomerRecord(c).isQualifiedCustomer).length,
         leadsCount: orphanLeads.length,
         decisionReadyCount: buyingStageCounts.decision,
         churnRiskCount: buyingStageCounts.churn_risk,

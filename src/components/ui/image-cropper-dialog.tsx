@@ -11,7 +11,7 @@ import getCroppedImg, {
   type ProportionalAppIconSetBlobs,
 } from "@/lib/crop-image";
 import { TOKEN_HEX } from "@/lib/design-tokens";
-import { Crop, ZoomIn, ZoomOut, RotateCw, Check, Maximize, Minimize, Info } from "lucide-react";
+import { Crop, ZoomIn, ZoomOut, RotateCw, RotateCcw, Check, Maximize, Minimize, Info } from "lucide-react";
 import { toast } from "sonner";
 
 const Cropper = lazy(() => import("react-easy-crop"));
@@ -80,6 +80,37 @@ export function ImageCropperDialog({
   const [logoPaddingPct, setLogoPaddingPct] = useState<number>(0);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<any>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(imageSrc);
+
+  React.useEffect(() => {
+    if (!open || !imageSrc) {
+      setResolvedSrc(imageSrc);
+      return;
+    }
+    setResolvedSrc(imageSrc);
+    // Fallback CORS-seguro ao re-recortar imagens remotas no Canvas
+    if (/^https?:\/\//i.test(imageSrc)) {
+      let cancelled = false;
+      fetch(imageSrc, { mode: "cors" })
+        .then((res) => (res.ok ? res.blob() : null))
+        .then((blob) => {
+          if (!blob || cancelled) return;
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            if (!cancelled && typeof reader.result === "string") {
+              setResolvedSrc(reader.result);
+            }
+          };
+          reader.readAsDataURL(blob);
+        })
+        .catch(() => {
+          // Mantém imageSrc original se CORS bloquear fetch direto
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [open, imageSrc]);
 
   React.useEffect(() => {
     if (open) {
@@ -131,7 +162,8 @@ export function ImageCropperDialog({
   }, [selectedAspect, targetPlatform]);
 
   const handleConfirm = async () => {
-    if (!imageSrc || !croppedAreaPixels) return;
+    const activeSrc = resolvedSrc || imageSrc;
+    if (!activeSrc || !croppedAreaPixels) return;
     setIsProcessing(true);
     try {
       const cropOpts = appLogoMode
@@ -140,7 +172,7 @@ export function ImageCropperDialog({
 
       // 1. Renderiza e grava fisicamente no Canvas com as dimensões canônicas exatas (Zero-Drift)
       const croppedBlob = await getCroppedCanvasBlob(
-        imageSrc,
+        activeSrc,
         croppedAreaPixels,
         rotation,
         { horizontal: false, vertical: false },
@@ -152,7 +184,7 @@ export function ImageCropperDialog({
       // 1.1 Se modo App Logo, gera também o pacote 192/512/maskable proporcionalizado
       if (appLogoMode && onAppIconSetComplete) {
         const iconBundle = await generateProportionalAppIconSet(
-          imageSrc,
+          activeSrc,
           croppedAreaPixels,
           rotation,
           { backgroundColor: logoBgColor, logoPaddingPct }
@@ -206,6 +238,12 @@ export function ImageCropperDialog({
     setZoom((prev) => Math.max(minZ, Number((prev - 0.2).toFixed(2))));
   };
   const handleRotate = () => setRotation((prev) => (prev + 90) % 360);
+  const handleResetFraming = () => {
+    setCrop({ x: 0, y: 0 });
+    setZoom(1);
+    setRotation(0);
+    setObjectFit("cover");
+  };
 
   const isRound = cropShape === "round";
 
@@ -235,6 +273,17 @@ export function ImageCropperDialog({
             <span className="truncate">{title}</span>
           </DialogTitle>
           <div className="flex items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary h-9 min-h-11 sm:min-h-0 px-3 rounded-xl text-xs gap-2 cursor-pointer"
+              onClick={handleResetFraming}
+              title="Restaurar enquadramento"
+            >
+              <RotateCcw className="size-3.5" />
+              <span className="hidden sm:inline">Resetar</span>
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -312,7 +361,7 @@ export function ImageCropperDialog({
                 }
               >
                 <Cropper
-                  image={imageSrc}
+                  image={resolvedSrc || imageSrc}
                   crop={crop}
                   zoom={zoom}
                   rotation={rotation}

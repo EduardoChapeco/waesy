@@ -1365,6 +1365,12 @@ function WorkspaceComercialPage() {
                       id={lead.id}
                       variant={nichePreset.cardVariant || "standard"}
                       cardCover={lead.card_cover || lead.custom_fields?.card_cover || null}
+                      isStageLocked={Boolean(
+                        stage.phase_rules?.lock_editing_to_assignees ||
+                          (stage.phase_rules?.allowed_editor_profile_ids?.length ?? 0) > 0 ||
+                          (stage.phase_rules?.allowed_editor_roles?.length ?? 0) > 0,
+                      )}
+                      isReviewStage={Boolean(stage.phase_rules?.is_review_stage)}
                       title={sanitizeKanbanLeadTitle(lead.full_name, lead.phone)}
                       subtitle={
                         sanitizeKanbanLeadDestination(lead.destination, lead.destination_tags) !== "Destino a definir"
@@ -1386,6 +1392,25 @@ function WorkspaceComercialPage() {
                         team.find((m: any) => (m.profile_id || m.id) === lead.assigned_to)?.full_name ||
                         team.find((m: any) => (m.profile_id || m.id) === lead.assigned_to)?.name
                       }
+                      assignees={(() => {
+                        const rawIds: string[] = Array.from(
+                          new Set(
+                            [
+                              ...(Array.isArray(lead.assignee_ids) ? lead.assignee_ids : []),
+                              ...(Array.isArray(lead.custom_fields?.assignee_ids) ? lead.custom_fields.assignee_ids : []),
+                              ...(lead.assigned_to ? [lead.assigned_to] : []),
+                            ].filter(Boolean),
+                          ),
+                        );
+                        return rawIds
+                          .map((id) => team.find((m: any) => (m.profile_id || m.id) === id))
+                          .filter(Boolean)
+                          .map((m: any) => ({
+                            id: String(m.profile_id || m.id),
+                            name: String(m.full_name || m.name || "Equipe"),
+                            avatarUrl: m.avatar_url || null,
+                          }));
+                      })()}
                       checklistTotal={Array.isArray(lead.checklist) ? lead.checklist.length : 0}
                       checklistDone={
                         Array.isArray(lead.checklist)

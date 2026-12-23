@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-r
 import { useWindowSizeClass } from "@/hooks/use-mobile";
 import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
-import { Plus, Search, MoreVertical, Copy, Eye, Edit3, Archive, CheckCircle2, FileText, Trash2, Download, Upload, Package, Filter, Layers, Palette, Globe, ArrowUpRight, List, LayoutGrid, Star, Store, Columns2 } from "lucide-react";
+import { Plus, Search, MoreVertical, Copy, Eye, Edit3, Archive, CheckCircle2, FileText, Trash2, Download, Upload, Package, Filter, Layers, Palette, Globe, ArrowUpRight, List, LayoutGrid, Star, Store, Columns2, Settings2, ArrowUp, ArrowDown, EyeOff, BookOpen, Users } from "lucide-react";
 import { ClassifiedImportModal } from "@/components/workspace/classified-import-modal";
 import { StoreHighlightsSheet } from "@/components/admin/catalog/StoreHighlightsSheet";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -25,8 +25,10 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { CatalogComplementsTab } from "@/components/commerce/catalog-complements-tab";
+import { CatalogPortfoliosTab } from "@/components/admin/catalog/catalog-portfolios-tab";
+import { SellerCommercialProfilesPanel } from "@/components/admin/catalog/seller-commercial-profiles-panel";
 import { ImportCatalogModal } from "@/components/admin/catalog/import-catalog-modal";
-import { listAdminProducts, listCategories, createCategory, duplicateProduct, toggleProductStatus, bulkUpdateProductStatus, updateProduct, replicateCatalogToStores } from "@/services/admin-catalog.functions";
+import { listAdminProducts, listCategories, createCategory, updateCategory, deleteCategory, reorderCategories, duplicateProduct, toggleProductStatus, bulkUpdateProductStatus, updateProduct, replicateCatalogToStores } from "@/services/admin-catalog.functions";
 import { listStoreUnitsOverviewFn, listLocationProductOverridesFn, upsertLocationProductOverrideFn } from "@/services/multi-store.functions";
 import { normalizeStoreUnitsList } from "@/lib/multi-store-units";
 import { getMyStoresList } from "@/services/store.functions";
@@ -240,7 +242,7 @@ function AdminProductsPage() {
 
   const [products, setProducts] = useState<AdminProductRow[]>(Array.isArray(initialProducts) ? initialProducts : []);
   const [categories, setCategories] = useState<any[]>(Array.isArray(initialCategories) ? initialCategories : []);
-  const [mainTab, setMainTab] = useState<"online_menu" | "products" | "complements">(
+  const [mainTab, setMainTab] = useState<"online_menu" | "portfolios" | "products" | "complements" | "sellers">(
     semantics.nicheId === "gastronomy" ? "online_menu" : "products",
   );
   const [searchQuery, setSearchQuery] = useState("");
@@ -262,7 +264,16 @@ function AdminProductsPage() {
   const [unitOverridesMap, setUnitOverridesMap] = useState<Record<string, { isAvailable: boolean; priceOverrideCents: number | null; unitStockQty: number | null }>>({});
   const [newCategoryOpen, setNewCategoryOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
+  const [newCategoryStatus, setNewCategoryStatus] = useState<"active" | "inactive">("active");
+  const [editingCategory, setEditingCategory] = useState<any | null>(null);
+  const [deletingCategory, setDeletingCategory] = useState<any | null>(null);
+  const [isDeletingCategory, setIsDeletingCategory] = useState(false);
   const [creatingCategory, setCreatingCategory] = useState(false);
+
+  const visibleCategories = useMemo(
+    () => (categories || []).filter((c: any) => c.status !== "archived"),
+    [categories],
+  );
 
   // Modal Replicar Catálogo para Lojas
   const [replicateOpen, setReplicateOpen] = useState(false);
@@ -306,30 +317,123 @@ function AdminProductsPage() {
     };
   }, [menuUnitId]);
 
-  const handleCreateQuickCategory = async () => {
+  const slugifyCategoryName = (name: string) =>
+    name
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || `cat-${Date.now()}`;
+
+  const openCreateCategoryModal = () => {
+    setEditingCategory(null);
+    setNewCategoryName("");
+    setNewCategoryStatus("active");
+    setNewCategoryOpen(true);
+  };
+
+  const openEditCategoryModal = (cat: any) => {
+    setEditingCategory(cat);
+    setNewCategoryName(cat.name || "");
+    setNewCategoryStatus(cat.status === "inactive" ? "inactive" : "active");
+    setNewCategoryOpen(true);
+  };
+
+  const handleSaveCategoryModal = async () => {
     const trimmed = newCategoryName.trim();
     if (!trimmed) return;
     setCreatingCategory(true);
     try {
-      const slug =
-        trimmed
-          .toLowerCase()
-          .normalize("NFD")
-          .replace(/[\u0300-\u036f]/g, "")
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-+|-+$/g, "") || `cat-${Date.now()}`;
-      const created = await createCategory({
-        data: { name: trimmed, slug, status: "active" },
-      });
-      setCategories((prev) => [...prev, created]);
-      setSelectedCategoryId((created as any).id);
+      const slug = slugifyCategoryName(trimmed);
+      if (editingCategory?.id) {
+        const updated = await updateCategory({
+          data: {
+            id: editingCategory.id,
+            name: trimmed,
+            slug,
+            status: newCategoryStatus,
+          },
+        });
+        setCategories((prev) =>
+          prev.map((c: any) => (c.id === editingCategory.id ? { ...c, ...updated } : c)),
+        );
+        toast.success("Categoria atualizada com sucesso.");
+      } else {
+        const created = await createCategory({
+          data: { name: trimmed, slug, status: newCategoryStatus },
+        });
+        setCategories((prev) => [...prev, created]);
+        setSelectedCategoryId((created as any).id);
+        toast.success("Categoria criada com sucesso.");
+      }
       setNewCategoryName("");
+      setEditingCategory(null);
       setNewCategoryOpen(false);
-      toast.success("Categoria criada com sucesso.");
     } catch (err: any) {
-      toast.error(err?.message || "Erro ao criar categoria.");
+      toast.error(err?.message || "Erro ao salvar categoria.");
     } finally {
       setCreatingCategory(false);
+    }
+  };
+
+  const handleToggleCategoryStatusQuick = async (cat: any, nextStatus: "active" | "inactive" | "archived") => {
+    const prev = categories;
+    setCategories((cur) =>
+      cur.map((c: any) => (c.id === cat.id ? { ...c, status: nextStatus } : c)),
+    );
+    if (nextStatus === "archived" && selectedCategoryId === cat.id) {
+      setSelectedCategoryId("all");
+    }
+    try {
+      await updateCategory({ data: { id: cat.id, status: nextStatus } });
+      toast.success(
+        nextStatus === "archived"
+          ? "Categoria arquivada."
+          : nextStatus === "inactive"
+            ? "Categoria ocultada da vitrine."
+            : "Categoria ativada na vitrine.",
+      );
+    } catch (err: any) {
+      setCategories(prev);
+      toast.error(err?.message || "Erro ao atualizar status da categoria.");
+    }
+  };
+
+  const handleMoveCategoryOrder = async (catId: string, direction: "up" | "down") => {
+    const idx = visibleCategories.findIndex((c: any) => c.id === catId);
+    if (idx < 0) return;
+    const swapIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= visibleCategories.length) return;
+    const nextVisible = [...visibleCategories];
+    const [moved] = nextVisible.splice(idx, 1);
+    nextVisible.splice(swapIdx, 0, moved);
+    const archived = categories.filter((c: any) => c.status === "archived");
+    const prev = categories;
+    setCategories([...nextVisible, ...archived]);
+    try {
+      await reorderCategories({ data: { orderedIds: nextVisible.map((c: any) => c.id) } });
+      toast.success("Ordem das categorias atualizada.");
+    } catch (err: any) {
+      setCategories(prev);
+      toast.error(err?.message || "Erro ao reordenar categorias.");
+    }
+  };
+
+  const handleConfirmDeleteCategory = async () => {
+    if (!deletingCategory?.id) return;
+    setIsDeletingCategory(true);
+    try {
+      await deleteCategory({ data: { id: deletingCategory.id } });
+      setCategories((prev) => prev.filter((c: any) => c.id !== deletingCategory.id));
+      if (selectedCategoryId === deletingCategory.id) {
+        setSelectedCategoryId("all");
+      }
+      toast.success(`Categoria "${deletingCategory.name}" excluída.`);
+      setDeletingCategory(null);
+    } catch (err: any) {
+      toast.error(err?.message || "Erro ao excluir categoria.");
+    } finally {
+      setIsDeletingCategory(false);
     }
   };
 
@@ -676,8 +780,8 @@ function AdminProductsPage() {
 
  return (
     <div className="space-y-6">
-      {/* 3 Abas Canônicas do Catálogo (Cardápio/Catálogo Online | Itens & Combos | Grupos de Adicionais) */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* 5 Abas Canônicas do Catálogo Omnichannel */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 flex-wrap">
         <SegmentedControl
           options={[
             {
@@ -685,11 +789,21 @@ function AdminProductsPage() {
               label: semantics.nicheId === "gastronomy" ? "Cardápio Online" : "Catálogo Online",
               icon: <Columns2 className="size-4" />,
             },
+            {
+              id: "portfolios",
+              label: "Portfólios & Catálogos",
+              icon: <BookOpen className="size-4" />,
+            },
             { id: "products", label: "Itens & Combos", icon: <Package className="size-4" /> },
             {
               id: "complements",
               label: semantics.modifiersLabel || "Grupos de Adicionais",
               icon: <Layers className="size-4" />,
+            },
+            {
+              id: "sellers",
+              label: "Vendedores & Alçadas",
+              icon: <Users className="size-4" />,
             },
           ]}
           value={mainTab}
@@ -798,47 +912,190 @@ function AdminProductsPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 min-h-96">
             <aside className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-border p-3 space-y-1">
-              <div className="flex items-center justify-between px-2 py-2">
+              <div className="flex items-center justify-between gap-2 px-2 py-2">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Categorias ({categories.length})
+                  Categorias ({visibleCategories.length})
                 </h2>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  aria-label="Nova categoria"
-                  onClick={() => setNewCategoryOpen(true)}
-                  className="size-11 min-h-11 min-w-11 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Plus className="size-4" />
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    asChild
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    aria-label="Gerenciar todas as categorias"
+                    title="Abrir gestor completo de categorias"
+                    className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-0 sm:min-w-0 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Link to="/workspace/catalogo/categorias">
+                      <Settings2 className="size-4 text-muted-foreground" />
+                    </Link>
+                  </Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="outline"
+                    aria-label="Nova categoria"
+                    title="Nova categoria"
+                    onClick={openCreateCategoryModal}
+                    className="size-11 min-h-11 min-w-11 sm:size-9 sm:min-h-0 sm:min-w-0 rounded-lg cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Plus className="size-4" />
+                  </Button>
+                </div>
               </div>
-              {[
-                { id: "all", name: "Todos os itens", count: catalogMetrics.total },
-                ...categories.map((c: any) => ({
-                  id: c.id,
-                  name: c.name,
-                  count: catalogMetrics.byCategory[c.id] || 0,
-                })),
-                { id: "uncategorized", name: "Sem categoria", count: catalogMetrics.uncategorizedCount },
-              ].map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setSelectedCategoryId(cat.id)}
-                  className={cn(
-                    "w-full flex items-center justify-between gap-2 px-3 min-h-11 rounded-xl text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    selectedCategoryId === cat.id
-                      ? "bg-primary/10 text-primary"
-                      : "text-foreground hover:bg-muted/50",
-                  )}
+              <button
+                type="button"
+                onClick={() => setSelectedCategoryId("all")}
+                className={cn(
+                  "w-full flex items-center justify-between gap-2 px-3 min-h-11 rounded-xl text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  selectedCategoryId === "all"
+                    ? "bg-primary/10 text-primary"
+                    : "text-foreground hover:bg-muted/50",
+                )}
+              >
+                <span className="truncate">Todos os itens</span>
+                <span className="font-mono tabular-nums text-muted-foreground shrink-0">
+                  {catalogMetrics.total}
+                </span>
+              </button>
+              {visibleCategories.map((cat: any, idx: number) => {
+                const count = catalogMetrics.byCategory[cat.id] || 0;
+                const isInactive = cat.status === "inactive";
+                return (
+                  <div
+                    key={cat.id}
+                    className={cn(
+                      "group flex items-center gap-1 rounded-xl transition-colors",
+                      selectedCategoryId === cat.id
+                        ? "bg-primary/10 text-primary"
+                        : "text-foreground hover:bg-muted/50",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategoryId(cat.id)}
+                      className="flex-1 min-w-0 flex items-center justify-between gap-2 pl-3 pr-1 min-h-11 text-left text-xs font-semibold cursor-pointer rounded-l-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className={cn("truncate", isInactive && "opacity-60")}>
+                        {cat.name}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isInactive && (
+                          <Badge variant="secondary" className="text-2xs px-2 py-0 h-5">
+                            Oculta
+                          </Badge>
+                        )}
+                        <span className="font-mono tabular-nums text-muted-foreground">
+                          {count}
+                        </span>
+                      </div>
+                    </button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Ações da categoria ${cat.name}`}
+                          className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 mr-1 rounded-lg shrink-0 text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <MoreVertical className="size-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-48 rounded-xl">
+                        <DropdownMenuLabel className="text-xs truncate">
+                          {cat.name}
+                        </DropdownMenuLabel>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => openEditCategoryModal(cat)}
+                          className="text-xs gap-2 cursor-pointer"
+                        >
+                          <Edit3 className="size-3.5" />
+                          <span>Renomear / Editar</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem asChild className="text-xs gap-2 cursor-pointer">
+                          <Link to={`/workspace/catalogo/categorias/${cat.id}` as any}>
+                            <Settings2 className="size-3.5" />
+                            <span>Edição completa</span>
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={idx === 0}
+                          onClick={() => handleMoveCategoryOrder(cat.id, "up")}
+                          className="text-xs gap-2 cursor-pointer"
+                        >
+                          <ArrowUp className="size-3.5" />
+                          <span>Mover para cima</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={idx === visibleCategories.length - 1}
+                          onClick={() => handleMoveCategoryOrder(cat.id, "down")}
+                          className="text-xs gap-2 cursor-pointer"
+                        >
+                          <ArrowDown className="size-3.5" />
+                          <span>Mover para baixo</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() =>
+                            handleToggleCategoryStatusQuick(
+                              cat,
+                              isInactive ? "active" : "inactive",
+                            )
+                          }
+                          className="text-xs gap-2 cursor-pointer"
+                        >
+                          {isInactive ? (
+                            <Eye className="size-3.5" />
+                          ) : (
+                            <EyeOff className="size-3.5" />
+                          )}
+                          <span>{isInactive ? "Ativar na vitrine" : "Ocultar da vitrine"}</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => handleToggleCategoryStatusQuick(cat, "archived")}
+                          className="text-xs gap-2 cursor-pointer"
+                        >
+                          <Archive className="size-3.5" />
+                          <span>Arquivar</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => setDeletingCategory({ ...cat, count })}
+                          className="text-xs gap-2 text-destructive focus:text-destructive cursor-pointer"
+                        >
+                          <Trash2 className="size-3.5" />
+                          <span>Excluir</span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setSelectedCategoryId("uncategorized")}
+                className={cn(
+                  "w-full flex items-center justify-between gap-2 px-3 min-h-11 rounded-xl text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  selectedCategoryId === "uncategorized"
+                    ? "bg-primary/10 text-primary"
+                    : "text-foreground hover:bg-muted/50",
+                )}
+              >
+                <span className="truncate">Sem categoria</span>
+                <span className="font-mono tabular-nums text-muted-foreground shrink-0">
+                  {catalogMetrics.uncategorizedCount}
+                </span>
+              </button>
+              <div className="pt-2 px-1">
+                <Link
+                  to="/workspace/catalogo/categorias"
+                  className="w-full min-h-11 px-3 rounded-xl flex items-center justify-center gap-2 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <span className="truncate">{cat.name}</span>
-                  <span className="font-mono tabular-nums text-muted-foreground shrink-0">
-                    {cat.count}
-                  </span>
-                </button>
-              ))}
+                  <Settings2 className="size-3.5" />
+                  <span>Gerenciar categorias</span>
+                </Link>
+              </div>
             </aside>
 
             <div className="lg:col-span-8 divide-y divide-border/40">
@@ -847,12 +1104,12 @@ function AdminProductsPage() {
                   <Package className="size-8 mx-auto text-muted-foreground opacity-50" aria-hidden="true" />
                   <div className="space-y-1">
                     <p className="text-sm font-bold text-foreground">
-                      {hasMenuFilters ? "Nenhum item encontrado para os filtros" : "Seu catálogo ainda está vazio"}
+                      {hasMenuFilters ? "Nenhum item encontrado para os filtros" : semantics.emptyCatalogText}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {hasMenuFilters
                         ? "Limpe os filtros ou cadastre um novo item nesta categoria."
-                        : "Cadastre produtos físicos, kits ou itens homecare para vender online e no PDV."}
+                        : `Cadastre ${semantics.itemPlural.toLowerCase()} para organizar e publicar nos seus canais de venda.`}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2">
@@ -1007,7 +1264,11 @@ function AdminProductsPage() {
         </div>
       )}
 
-      {mainTab === "complements" ? (
+      {mainTab === "portfolios" ? (
+        <CatalogPortfoliosTab />
+      ) : mainTab === "sellers" ? (
+        <SellerCommercialProfilesPanel />
+      ) : mainTab === "complements" ? (
         <CatalogComplementsTab store={store} />
       ) : mainTab === "products" ? (
         <>
@@ -1417,29 +1678,68 @@ function AdminProductsPage() {
  </>
  ) : null}
 
-      {/* Modal Nova Categoria Rápida (Cardápio / Catálogo Online) */}
-      <Dialog open={newCategoryOpen} onOpenChange={setNewCategoryOpen}>
+      {/* Modal Criar / Renomear Categoria Rápida (Catálogo Online) */}
+      <Dialog
+        open={newCategoryOpen}
+        onOpenChange={(open) => {
+          setNewCategoryOpen(open);
+          if (!open) {
+            setEditingCategory(null);
+            setNewCategoryName("");
+          }
+        }}
+      >
         <DialogContent className="max-w-sm pt-safe-modal rounded-2xl">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold">Nova Categoria</DialogTitle>
+            <DialogTitle className="text-base font-bold">
+              {editingCategory ? "Editar Categoria" : "Nova Categoria"}
+            </DialogTitle>
           </DialogHeader>
-          <div className="space-y-3 py-2">
-            <Label htmlFor="quick-cat-name" className="text-xs font-semibold">
-              Nome da categoria
-            </Label>
-            <Input
-              id="quick-cat-name"
-              value={newCategoryName}
-              onChange={(e) => setNewCategoryName(e.target.value)}
-              placeholder="Ex: Pizzas, Bebidas, Pacotes Nacionais..."
-              className="h-11 rounded-xl text-xs"
-            />
+          <div className="space-y-4 py-2">
+            <div className="space-y-2">
+              <Label htmlFor="quick-cat-name" className="text-xs font-semibold">
+                Nome da categoria
+              </Label>
+              <Input
+                id="quick-cat-name"
+                value={newCategoryName}
+                onChange={(e) => setNewCategoryName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && newCategoryName.trim()) {
+                    e.preventDefault();
+                    handleSaveCategoryModal();
+                  }
+                }}
+                placeholder={nicheCtx.categoryPlaceholder || "Ex: Pacotes Nacionais, Cruzeiros..."}
+                className="h-11 rounded-xl text-xs"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="quick-cat-status" className="text-xs font-semibold">
+                Visibilidade na vitrine
+              </Label>
+              <Select
+                value={newCategoryStatus}
+                onValueChange={(v) => setNewCategoryStatus(v as "active" | "inactive")}
+              >
+                <SelectTrigger id="quick-cat-status" className="h-11 rounded-xl text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">Ativa na vitrine</SelectItem>
+                  <SelectItem value="inactive">Oculta (rascunho)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
           <DialogFooter className="gap-2">
             <Button
               type="button"
               variant="outline"
-              onClick={() => setNewCategoryOpen(false)}
+              onClick={() => {
+                setNewCategoryOpen(false);
+                setEditingCategory(null);
+              }}
               className="h-11 min-h-11 px-4 rounded-xl text-xs"
             >
               Cancelar
@@ -1447,10 +1747,62 @@ function AdminProductsPage() {
             <Button
               type="button"
               disabled={creatingCategory || !newCategoryName.trim()}
-              onClick={handleCreateQuickCategory}
+              onClick={handleSaveCategoryModal}
               className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold"
             >
-              {creatingCategory ? "Criando..." : "Criar Categoria"}
+              {creatingCategory
+                ? "Salvando..."
+                : editingCategory
+                  ? "Salvar Alterações"
+                  : "Criar Categoria"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Confirmar Exclusão de Categoria */}
+      <Dialog
+        open={!!deletingCategory}
+        onOpenChange={(open) => {
+          if (!open) setDeletingCategory(null);
+        }}
+      >
+        <DialogContent className="max-w-sm pt-safe-modal rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">
+              Excluir categoria?
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-2 py-2 text-xs text-muted-foreground">
+            <p>
+              A categoria <strong className="text-foreground">{deletingCategory?.name}</strong> será excluída permanentemente.
+            </p>
+            {(deletingCategory?.count ?? 0) > 0 ? (
+              <p>
+                Os <strong className="text-foreground">{deletingCategory?.count}</strong> item(ns) vinculados não serão apagados — ficarão em <strong className="text-foreground">Sem categoria</strong>.
+              </p>
+            ) : (
+              <p>Nenhum item está vinculado a esta categoria.</p>
+            )}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isDeletingCategory}
+              onClick={() => setDeletingCategory(null)}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs"
+            >
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isDeletingCategory}
+              onClick={handleConfirmDeleteCategory}
+              className="h-11 min-h-11 px-4 rounded-xl text-xs font-semibold"
+            >
+              {isDeletingCategory ? "Excluindo..." : "Excluir"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, assertStoreAccess, requireAdmin } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, STAFF_ROLES } from "@/lib/server-access";
 import { executeAiCoreGateway } from "./ai-core-gateway.functions";
 
 // ============================================================
@@ -508,6 +508,9 @@ export const executeSquad = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     if (!identity?.id) {
       throw new Error("Autenticação obrigatória para executar Squads de IA.");
+    }
+    if (identity.store_id) {
+      assertStoreAccess(identity, STAFF_ROLES, identity.store_id);
     }
 
     return runSquadGraphExecution(

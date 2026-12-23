@@ -274,6 +274,21 @@ export const dispatchDocumentViaStoreWhatsApp = createServerFn({ method: "POST" 
       };
     }
 
+    if (
+      (finalStatus === "accepted" || finalStatus === "sent" || finalStatus === "pending" || finalStatus === "processing") &&
+      (documentType === "budget" || documentType === "contract")
+    ) {
+      const { syncLeadProposalSentOutbound } = await import("@/lib/ai/proposal-detection");
+      void syncLeadProposalSentOutbound(db, {
+        storeId: identity.store_id,
+        threadId: resolvedThreadId,
+        messageText,
+        messageType: "document",
+        fileName: documentTitle || documentCode,
+        mediaUrl: documentUrl,
+      }).catch(() => null);
+    }
+
     return {
       dispatched: finalStatus === "accepted" || finalStatus === "sent",
       queued: finalStatus === "pending" || finalStatus === "processing",

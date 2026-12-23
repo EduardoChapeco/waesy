@@ -656,7 +656,7 @@ describe("BLOCO 1-5 E2E: DM vs Group Isolation, Evolution Subject, Closed-Loop L
     const nowIso = new Date().toISOString();
     const threadUuid = "aaaaaaaa-1111-4111-8111-111111111111";
     const mock = createFilterAwareMockDb({
-      stores: [{ id: STORE_ID, name: "Agência Sul", slug: "agencia-sul", niche: "tourism", settings: {} }],
+      stores: [{ id: STORE_ID, name: "Agência Sul", slug: "agencia-sul", niche: "tourism", vertical_sku: "waesy_bundle_pro", plan_tier: "enterprise", settings: {} }],
       chat_threads: [
         {
           id: threadUuid,

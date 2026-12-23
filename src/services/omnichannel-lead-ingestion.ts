@@ -15,6 +15,7 @@ import { isSyntheticPlaceholderEmail } from "@/lib/contact-sanitize";
 import { sanitizeTripRange } from "@/lib/travel/trip-dates";
 import { mergeTouchpointWithFrequency } from "@/lib/attribution-journey";
 import { normalizeOmnichannelChannelBucket } from "@/services/omnichannel-lead-merge.server";
+import { isMissingColumnError } from "@/lib/crm/customer-qualification";
 
 export interface OmnichannelLeadInput {
   storeId: string;
@@ -935,24 +936,35 @@ export async function ingestOmnichannelLead(
             })
             .eq("id", custRow.id);
         } else if (canonicalLeadPhone || cleanPhone || cleanEmail) {
-          const { data: insertedCust, error: insCustErr } = await db
+          const leadCustPayload = {
+            store_id: input.storeId,
+            kind: "individual",
+            full_name: cleanName,
+            name: cleanName,
+            phone: rawPhoneDisplay,
+            ...(canonicalLeadPhone ? { canonical_phone_e164: canonicalLeadPhone } : {}),
+            email: cleanEmail,
+            document: resolvedDoc,
+            channel: input.source,
+            rfv_stage: "lead",
+            tags: ["Lead Omnichannel"],
+            custom_fields: normalizeCustomFieldMap(input.customFields),
+            last_commercial_touch_at: now,
+          };
+          let { data: insertedCust, error: insCustErr } = await db
             .from("customers_crm")
-            .insert({
-              store_id: input.storeId,
-              kind: "individual",
-              full_name: cleanName,
-              name: cleanName,
-              phone: rawPhoneDisplay,
-              ...(canonicalLeadPhone ? { canonical_phone_e164: canonicalLeadPhone } : {}),
-              email: cleanEmail,
-              document: resolvedDoc,
-              channel: input.source,
-              tags: ["Lead Omnichannel"],
-              custom_fields: normalizeCustomFieldMap(input.customFields),
-              last_commercial_touch_at: now,
-            })
+            .insert({ ...leadCustPayload, relationship_type: "lead" })
             .select("id")
             .maybeSingle();
+          if (insCustErr && isMissingColumnError(insCustErr, "relationship_type")) {
+            const retryIns = await db
+              .from("customers_crm")
+              .insert(leadCustPayload)
+              .select("id")
+              .maybeSingle();
+            insertedCust = retryIns.data;
+            insCustErr = retryIns.error;
+          }
           if (insertedCust?.id) {
             customerId = insertedCust.id;
           } else if (insCustErr && String((insCustErr as any).code || "") === "23505" && canonicalLeadPhone) {

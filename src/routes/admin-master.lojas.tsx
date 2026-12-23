@@ -37,6 +37,11 @@ import {
   updateStoreVerticalSubscription,
   toggleStoreModuleAddon,
 } from "@/services/store-modules.functions";
+import { adminManageStoreTrial } from "@/services/billing-lifecycle.functions";
+import {
+  evaluateStoreSubscriptionAccess,
+  formatShortBrDate,
+} from "@/lib/billing/subscription-lifecycle";
 import { adminSetCompanyApprovalFn } from "@/services/vertical-subsystems.functions";
 import { ErrorState } from "@/components/state/states";
 import { MultiBrandEcosystemGovernanceCard } from "@/components/workspace/multi-brand-ecosystem-governance-card";
@@ -151,6 +156,42 @@ function MasterLojasPage() {
      router.invalidate();
    } catch (e: unknown) {
      toast.error(e instanceof Error ? e.message : "Erro ao alterar plano.");
+   } finally {
+     setIsUpdatingPlan(false);
+   }
+ };
+
+ const handleManageTrialAction = async (
+   action: "grant_trial" | "extend_trial" | "expire_now" | "activate_paid" | "set_exempt",
+   days?: number,
+ ) => {
+   if (!selectedStoreForPlan) return;
+   setIsUpdatingPlan(true);
+   try {
+     const res = await adminManageStoreTrial({
+       data: {
+         storeId: selectedStoreForPlan.id,
+         action,
+         days,
+       },
+     });
+     toast.success(res.message);
+     setSelectedStoreForPlan((prev: any) =>
+       prev
+         ? {
+             ...prev,
+             subscription_status: res.subscriptionStatus,
+             settings: {
+               ...(prev.settings || {}),
+               blocked_due_to_debt: action === "expire_now",
+               subscription_status: res.subscriptionStatus,
+             },
+           }
+         : prev,
+     );
+     router.invalidate();
+   } catch (e: unknown) {
+     toast.error(e instanceof Error ? e.message : "Erro ao atualizar trial da loja.");
    } finally {
      setIsUpdatingPlan(false);
    }
@@ -341,16 +382,33 @@ function MasterLojasPage() {
  /{store.slug}
  </td>
  <td className="px-5 py-4">
-   <Button
-     type="button"
-     variant="outline"
-     size="sm"
-     onClick={() => handleOpenPlanModal(store)}
-     className="h-11 min-h-11 sm:h-8 px-2 rounded-lg text-2xs font-bold gap-1 border-border/60 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
-   >
-     <Sliders className="size-3 text-primary" />
-     <span className="capitalize">{STORE_PLANS[(store.plan_tier || store.settings?.plan_tier || "free").toLowerCase() as StorePlanTier]?.name || "Free"}</span>
-   </Button>
+   {(() => {
+     const access = evaluateStoreSubscriptionAccess(store);
+     return (
+       <div className="flex flex-col items-start gap-1">
+         <Button
+           type="button"
+           variant="outline"
+           size="sm"
+           onClick={() => handleOpenPlanModal(store)}
+           className="h-11 min-h-11 sm:h-8 px-2 rounded-lg text-2xs font-bold gap-1 border-border/60 hover:bg-muted focus-visible:ring-2 focus-visible:ring-primary"
+         >
+           <Sliders className="size-3 text-primary" />
+           <span className="capitalize">{STORE_PLANS[(store.plan_tier || store.settings?.plan_tier || "free").toLowerCase() as StorePlanTier]?.name || "Free"}</span>
+         </Button>
+         <div className="flex flex-wrap items-center gap-1">
+           <Badge variant={access.badgeVariant} className="text-3xs font-mono uppercase">
+             {access.label}
+           </Badge>
+           {access.isTrial && access.trialEndsAt && (
+             <span className={cn("text-3xs font-mono", access.isTrialExpired ? "text-destructive font-semibold" : "text-muted-foreground")}>
+               {access.isTrialExpired ? `Venceu ${formatShortBrDate(access.trialEndsAt)}` : `até ${formatShortBrDate(access.trialEndsAt)}`}
+             </span>
+           )}
+         </div>
+       </div>
+     );
+   })()}
  </td>
  <td className="px-5 py-4 text-muted-foreground text-2xs">
  {format(new Date(store.created_at || Date.now()), "dd/MM/yyyy", { locale: ptBR })}
@@ -443,6 +501,90 @@ function MasterLojasPage() {
      </DialogHeader>
 
      <div className="space-y-5 py-2">
+       {/* Gestão de Trial, Expiração e Bloqueio */}
+       {selectedStoreForPlan && (() => {
+         const modalAccess = evaluateStoreSubscriptionAccess(selectedStoreForPlan);
+         return (
+           <div className="rounded-lg border border-border/70 bg-muted/20 p-4 space-y-3">
+             <div className="flex flex-wrap items-center justify-between gap-2">
+               <div className="space-y-1">
+                 <Label className="text-xs font-bold text-foreground">
+                   Estado do Trial e Bloqueio
+                 </Label>
+                 <p className="text-2xs text-muted-foreground">
+                   {modalAccess.reason || (modalAccess.trialEndsAt ? `Trial até ${formatShortBrDate(modalAccess.trialEndsAt)}` : "Assinatura regular.")}
+                 </p>
+               </div>
+               <Badge variant={modalAccess.badgeVariant} className="text-2xs font-mono uppercase">
+                 {modalAccess.label}
+               </Badge>
+             </div>
+             <div className="flex flex-wrap items-center gap-2">
+               <Button
+                 type="button"
+                 variant="outline"
+                 size="sm"
+                 disabled={isUpdatingPlan}
+                 onClick={() => void handleManageTrialAction(modalAccess.isTrial ? "extend_trial" : "grant_trial", 7)}
+                 className="h-11 min-h-11 px-3 text-xs font-semibold"
+               >
+                 +7d Trial
+               </Button>
+               <Button
+                 type="button"
+                 variant="outline"
+                 size="sm"
+                 disabled={isUpdatingPlan}
+                 onClick={() => void handleManageTrialAction(modalAccess.isTrial ? "extend_trial" : "grant_trial", 14)}
+                 className="h-11 min-h-11 px-3 text-xs font-semibold"
+               >
+                 +14d Trial
+               </Button>
+               <Button
+                 type="button"
+                 variant="outline"
+                 size="sm"
+                 disabled={isUpdatingPlan}
+                 onClick={() => void handleManageTrialAction(modalAccess.isTrial ? "extend_trial" : "grant_trial", 30)}
+                 className="h-11 min-h-11 px-3 text-xs font-semibold"
+               >
+                 +30d Trial
+               </Button>
+               <Button
+                 type="button"
+                 variant="secondary"
+                 size="sm"
+                 disabled={isUpdatingPlan}
+                 onClick={() => void handleManageTrialAction("activate_paid")}
+                 className="h-11 min-h-11 px-3 text-xs font-semibold"
+               >
+                 Ativar Pago
+               </Button>
+               <Button
+                 type="button"
+                 variant="secondary"
+                 size="sm"
+                 disabled={isUpdatingPlan}
+                 onClick={() => void handleManageTrialAction("set_exempt")}
+                 className="h-11 min-h-11 px-3 text-xs font-semibold"
+               >
+                 Marcar Isento
+               </Button>
+               <Button
+                 type="button"
+                 variant="destructive"
+                 size="sm"
+                 disabled={isUpdatingPlan || Boolean(selectedStoreForPlan?.is_platform_root)}
+                 onClick={() => void handleManageTrialAction("expire_now")}
+                 className="h-11 min-h-11 px-3 text-xs font-semibold"
+               >
+                 Expirar e Bloquear
+               </Button>
+             </div>
+           </div>
+         );
+       })()}
+
        {/* Seletor de Sistema Vertical / SKU */}
        <div className="space-y-2">
          <Label className="text-xs font-bold text-foreground">Sistema Vertical / SKU</Label>

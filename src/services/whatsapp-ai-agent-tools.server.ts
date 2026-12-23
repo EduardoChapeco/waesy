@@ -334,8 +334,8 @@ export async function toolHandoffToHuman(
   const { error: msgInsertError } = await db.from("chat_messages").insert({
     store_id: input.storeId,
     thread_id: input.threadId,
-    message: `[TRANSBORDO IA para ${input.targetDepartment.toUpperCase()}]: ${input.summaryReason}`,
-    message_type: "system_event",
+    message: `[Transferência automática para ${input.targetDepartment.toUpperCase()}]: ${input.summaryReason}`,
+    message_type: "system_whisper",
     is_staff_reply: true,
     occurred_at: new Date().toISOString(),
     payload: {

@@ -52,6 +52,11 @@ import {
 import { createPlatformInvoice, getPlatformStoresList } from "@/services/master.functions";
 import { ExtensionWebStoreModal } from "@/components/extensions/ExtensionWebStoreModal";
 import { AdminMcpGovernancePanel } from "@/components/admin/AdminMcpGovernancePanel";
+import { AdminBillingPolicyPanel } from "@/components/admin/billing/AdminBillingPolicyPanel";
+import {
+  evaluateStoreSubscriptionAccess,
+  formatShortBrDate,
+} from "@/lib/billing/subscription-lifecycle";
 import { ErrorState } from "@/components/state/states";
 import {
   toggleStoreModuleAddon,
@@ -1287,101 +1292,39 @@ function AdminMasterModulosPage() {
       {categoryTab === "store_plans" && (
         <div className="space-y-8">
           {/* Header descritivo dos sistemas verticais */}
+          <AdminBillingPolicyPanel onSweepComplete={() => router.invalidate()} />
+
           <div className="space-y-2 border-b border-border/80 pb-4">
             <h2 className="text-base font-bold text-foreground flex items-center gap-2">
               <Layers className="size-5 text-primary" />
-              <span>Sistemas Verticais & Planos Comerciais</span>
+              <span>Sistemas Verticais & Planos Comerciais (SSOT)</span>
             </h2>
             <p className="text-xs text-muted-foreground">
-              Estrutura modular de comercialização Waesy: sistemas especializados comercializados de forma independente ou em conjunto no Waesy Pro.
+              Catálogo oficial lido diretamente de VERTICAL_PLAN_CATALOG com preços, limites e módulos sincronizados.
             </p>
           </div>
 
-          {/* Cards dos 6 Sistemas Verticais */}
+          {/* Cards dinâmicos da SSOT (sem preços hardcoded) */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div className="rounded-lg border border-border/80 bg-card p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <Badge variant="outline" className="text-2xs font-bold">Turismo & Viagens</Badge>
-                <span className="text-xs font-mono font-bold text-primary">R$ 249/mês</span>
+            {Object.values(VERTICAL_PLAN_CATALOG).map((skuDef) => (
+              <div key={skuDef.sku} className="rounded-lg border border-border/80 bg-card p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Badge variant={skuDef.sku === "waesy_bundle_pro" ? "default" : "outline"} className="text-2xs font-bold">
+                    {skuDef.name}
+                  </Badge>
+                  <span className="text-xs font-mono font-bold text-primary shrink-0">
+                    {formatMoney(skuDef.monthlyPriceCents)}/mês
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground">{skuDef.tagline}</p>
+                <div className="text-3xs font-mono text-muted-foreground space-y-1 border-t border-border/40 pt-2">
+                  <div>SKU: {skuDef.sku} • Base: {skuDef.baseTier}</div>
+                  <div>
+                    Limites: {skuDef.limits.maxTeamMembers >= 999 ? "Ilim." : skuDef.limits.maxTeamMembers} equipe · {skuDef.limits.maxWhatsappInstances} WA · {skuDef.limits.maxCatalogItems} itens
+                  </div>
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Roteiros dinâmicos, propostas em PDF, GDS Infotravel, central WhatsApp com Copilot IA e notas de voz.
-              </p>
-              <div className="text-3xs font-mono text-muted-foreground space-y-1 border-t border-border/40 pt-2">
-                <div>Rotas: /workspace/turismo/*, /workspace/atendimento</div>
-                <div>Módulos: module_tourism_studio, omnichannel, voice</div>
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-border/80 bg-card p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <Badge variant="outline" className="text-2xs font-bold">Gastronomia & Delivery</Badge>
-                <span className="text-xs font-mono font-bold text-primary">R$ 99/mês + R$ 0,99</span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                PDV touch, KDS de cozinha, impressão térmica, despachador de entregas Waesy Go e cardápio interativo.
-              </p>
-              <div className="text-3xs font-mono text-muted-foreground space-y-1 border-t border-border/40 pt-2">
-                <div>Rotas: /workspace/pdv, /workspace/pdv/cozinha</div>
-                <div>Módulos: module_food_delivery, omnichannel, mobilidade</div>
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-border/80 bg-card p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <Badge variant="outline" className="text-2xs font-bold">Varejo & Comércio</Badge>
-                <span className="text-xs font-mono font-bold text-primary">R$ 149/mês</span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Catálogo WMS com grade, controle de estoque em lote, emissão de pedidos e conciliação de pagamentos Pix.
-              </p>
-              <div className="text-3xs font-mono text-muted-foreground space-y-1 border-t border-border/40 pt-2">
-                <div>Rotas: /workspace/catalogo, /workspace/estoque</div>
-                <div>Módulos: WMS, module_financial_erp, omnichannel</div>
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-border/80 bg-card p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <Badge variant="outline" className="text-2xs font-bold">Especialistas & Agenda</Badge>
-                <span className="text-xs font-mono font-bold text-primary">R$ 89/mês</span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Agenda multiprofissional com slots inteligentes, perfil do cliente, confirmação WhatsApp e lembretes.
-              </p>
-              <div className="text-3xs font-mono text-muted-foreground space-y-1 border-t border-border/40 pt-2">
-                <div>Rotas: /workspace/agendamentos, /workspace/clientes</div>
-                <div>Módulos: Agenda Integrada, module_omnichannel_whatsapp</div>
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-border/80 bg-card p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <Badge variant="outline" className="text-2xs font-bold">Atendimento Multicanal</Badge>
-                <span className="text-xs font-mono font-bold text-primary">R$ 99 a R$ 199/mês</span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Modo dedicado standalone / full-screen com setores, notas internas, IA anti-esquecimento e estúdio de voz PTT.
-              </p>
-              <div className="text-3xs font-mono text-muted-foreground space-y-1 border-t border-border/40 pt-2">
-                <div>Rotas: /workspace/atendimento?view=standalone</div>
-                <div>Módulos: module_omnichannel_whatsapp, voice_copilot</div>
-              </div>
-            </div>
-
-            <div className="rounded-lg border border-border/80 bg-card p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <Badge variant="default" className="text-2xs font-bold">Waesy Pro (All-in-One)</Badge>
-                <span className="text-xs font-mono font-bold text-primary">R$ 599/mês</span>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Acesso irrestrito a todos os módulos, multi-loja, domínio próprio e suporte prioritário 24/7.
-              </p>
-              <div className="text-3xs font-mono text-muted-foreground space-y-1 border-t border-border/40 pt-2">
-                <div>Rotas: Shell completo multi-vertical</div>
-                <div>Módulos: Todos os 6 módulos comerciais ativos</div>
-              </div>
-            </div>
+            ))}
           </div>
 
           {/* Tabela de Lojas & Ativação de Add-ons */}
@@ -1457,6 +1400,21 @@ function AdminMasterModulosPage() {
                             <td className="p-3">
                               <div className="font-semibold text-foreground">{store.name}</div>
                               <div className="text-2xs font-mono text-muted-foreground">/{store.slug}</div>
+                              {(() => {
+                                const access = evaluateStoreSubscriptionAccess(store);
+                                return (
+                                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                                    <Badge variant={access.badgeVariant} className="text-3xs font-mono uppercase">
+                                      {access.label}
+                                    </Badge>
+                                    {access.isTrial && access.trialEndsAt && (
+                                      <span className={access.isTrialExpired ? "text-3xs font-mono text-destructive font-semibold" : "text-3xs font-mono text-muted-foreground"}>
+                                        {access.isTrialExpired ? `Venceu ${formatShortBrDate(access.trialEndsAt)}` : `até ${formatShortBrDate(access.trialEndsAt)}`}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()}
                               {!isExempt && (
                                 <div className="mt-1">
                                   <Select
