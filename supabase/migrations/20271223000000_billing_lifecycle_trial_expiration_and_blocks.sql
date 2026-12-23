@@ -80,7 +80,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.check_store_vertical_quota(
   p_store_id uuid,
   p_resource text,
-  p_increment integer DEFAULT 1
+  p_planned_increment integer DEFAULT 1
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -211,7 +211,7 @@ BEGIN
     v_current := 0;
   END IF;
 
-  IF (v_current + GREATEST(p_increment, 0)) > v_limit THEN
+  IF (v_current + GREATEST(p_planned_increment, 0)) > v_limit THEN
     RETURN jsonb_build_object(
       'allowed', false,
       'current', v_current,

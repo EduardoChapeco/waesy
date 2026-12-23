@@ -61,7 +61,7 @@ WHERE c.deleted_at IS NULL
     )
     OR EXISTS (
       SELECT 1 FROM public.orders o
-      WHERE o.customer_id = c.id AND COALESCE(o.status, '') <> 'cancelled'
+      WHERE o.customer_id = c.id AND o.status::text <> 'cancelled'
     )
     OR EXISTS (
       SELECT 1 FROM public.tourism_trips t
