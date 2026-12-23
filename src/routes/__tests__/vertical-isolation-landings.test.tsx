@@ -199,6 +199,9 @@ describe("Isolamento de Sistemas Verticais, Landings Editáveis & Conexão Auth 
       );
       expect(html).not.toContain("bg-foreground/65");
       expect(html).not.toContain("Envie uma imagem ou vídeo desta aba no painel CMS.");
+      expect(html).toContain("<footer");
+      expect(html).toContain('href="/privacidade"');
+      expect(html).toContain('href="/termos"');
     }
   });
 });
