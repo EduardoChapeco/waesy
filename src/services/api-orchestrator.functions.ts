@@ -616,14 +616,7 @@ function appendEnvKeysForProvider(
   if (provider === "gemini") {
     const alt =
       process.env.GOOGLE_API_KEY ||
-      process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-      process.env.VITE_GEMINI_API_KEY;
-    if (alt?.trim()) envCandidates.push(alt.trim());
-  } else if (provider === "firecrawl") {
-    const alt = process.env.VITE_FIRECRAWL_API_KEY;
-    if (alt?.trim()) envCandidates.push(alt.trim());
-  } else if (provider === "steel") {
-    const alt = process.env.VITE_STEEL_API_KEY;
+      process.env.GOOGLE_GENERATIVE_AI_API_KEY;
     if (alt?.trim()) envCandidates.push(alt.trim());
   }
 

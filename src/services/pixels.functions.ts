@@ -1163,6 +1163,7 @@ export const dispatchClosedLoopLeadQualification = createServerFn({ method: "POS
       sellerId: z.string().optional().nullable(),
       daysInGroup: z.number().nonnegative().optional().nullable(),
       assistedChannel: z.string().optional().nullable(),
+      consentGranted: z.boolean().optional(),
       customEventNameOverride: z
         .enum([
           "Lead",
@@ -1307,7 +1308,7 @@ export const dispatchClosedLoopLeadQualification = createServerFn({ method: "POS
           wbraid: data.wbraid || null,
           email: data.email || null,
           phone: data.phone || null,
-          consentGranted: true,
+          consentGranted: data.consentGranted === true,
         });
       } catch (dmErr: any) {
         results.googleDataManager = { sent: false, status: "error", details: dmErr?.message };
@@ -1329,7 +1330,7 @@ export const dispatchClosedLoopLeadQualification = createServerFn({ method: "POS
             email: data.email || null,
             phone: data.phone || null,
             value: data.conversionValue || 0,
-            consentGranted: true,
+            consentGranted: data.consentGranted === true,
           },
           delivered: Boolean(results.googleDataManager?.sent),
           errorText: results.googleDataManager?.status || null,

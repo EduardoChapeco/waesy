@@ -3302,6 +3302,7 @@ export const ingestAdConversionEventMcpFn = createServerFn({ method: "POST" })
       customerEmail: z.string().email().optional(),
       customerPhone: z.string().optional(),
       eventSourceUrl: z.string().optional(),
+      consentGranted: z.boolean().optional(),
     })
   )
   .handler(async ({ data }) => {
@@ -3323,6 +3324,7 @@ export async function executeIngestAdConversionEventMcp(
     customerEmail?: string;
     customerPhone?: string;
     eventSourceUrl?: string;
+    consentGranted?: boolean;
   }
 ) {
   const { createHash } = await import("node:crypto");
@@ -3442,8 +3444,8 @@ export async function executeIngestAdConversionEventMcp(
             },
           ],
           consent: {
-            adUserData: "GRANTED",
-            adPersonalization: "GRANTED",
+            adUserData: data.consentGranted === true ? "GRANTED" : "DENIED",
+            adPersonalization: data.consentGranted === true ? "GRANTED" : "DENIED",
           },
           events: [
             {
