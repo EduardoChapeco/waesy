@@ -146,7 +146,7 @@ export async function syncTourismSaleToFinancialSheetServer(params: {
     params.sellerProfileId
       ? supabase
           .from("profiles")
-          .select("id, full_name, email")
+          .select("id, full_name")
           .eq("id", params.sellerProfileId)
           .maybeSingle()
       : Promise.resolve({ data: null as any }),
@@ -462,7 +462,7 @@ export const getMySalesAndCommissionsSummaryFn = createServerFn({ method: "GET" 
           .limit(36),
         supabase
           .from("profiles")
-          .select("id, full_name, avatar_url, email, phone")
+          .select("id, full_name, avatar_url, phone")
           .eq("id", targetAgentProfileId)
           .maybeSingle(),
         supabase
@@ -549,7 +549,7 @@ export const getMySalesAndCommissionsSummaryFn = createServerFn({ method: "GET" 
         profileId: targetAgentProfileId,
         name: agentProfileRow?.full_name || ruleProfile?.agentName || "Consultor",
         avatarUrl: agentProfileRow?.avatar_url || null,
-        email: agentProfileRow?.email || null,
+        email: null,
         pixKey: ruleProfile?.pixKey || null,
         payoutMode: ruleProfile?.payoutMode || "off_payroll_award",
         releaseTrigger: ruleProfile?.releaseTrigger || "no_recebimento_operadora",
@@ -1240,7 +1240,7 @@ export const reassignTravelSaleSellerFn = createServerFn({ method: "POST" })
         .eq("id", data.sheetId)
         .eq("store_id", storeId)
         .single(),
-      supabase.from("profiles").select("id, full_name, email").eq("id", data.sellerProfileId).maybeSingle(),
+      supabase.from("profiles").select("id, full_name").eq("id", data.sellerProfileId).maybeSingle(),
       supabase
         .from("employees")
         .select("id, full_name")
@@ -1256,7 +1256,7 @@ export const reassignTravelSaleSellerFn = createServerFn({ method: "POST" })
       emp?.full_name ||
       prof?.full_name ||
       (ruleProfile?.profileId === data.sellerProfileId ? ruleProfile.agentName : null) ||
-      (prof?.email ? String(prof.email).split("@")[0] : "") ||
+      ((prof as any)?.email ? String((prof as any).email).split("@")[0] : "") ||
       "Consultor"
     ).trim();
 

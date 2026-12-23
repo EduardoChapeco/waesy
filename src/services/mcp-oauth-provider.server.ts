@@ -365,7 +365,7 @@ export async function resolveMcpOAuthAccessToken(
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("id, role, store_id")
+    .select("id, role")
     .eq("id", row.user_id)
     .maybeSingle();
 
@@ -404,11 +404,7 @@ export async function resolveMcpOAuthAccessToken(
     .eq("is_active", true)
     .maybeSingle();
 
-  const hasElevatedProfileRole = ["owner", "admin", "manager", "store_owner", "merchant"].includes(
-    String(profile.role || "").toLowerCase(),
-  );
-  const isStoreOwner = profile.store_id === row.store_id && hasElevatedProfileRole;
-  const resolvedRole = membership?.role || (isStoreOwner ? "owner" : null);
+  const resolvedRole = membership?.role || null;
   if (!resolvedRole) return null;
 
   return {

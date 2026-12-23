@@ -279,12 +279,12 @@ export const getOrInitUserItineraryFn = createServerFn({ method: "POST" })
     let verifiedTenantId: string | null = null;
     const { data: profileRow } = await db
       .from("profiles")
-      .select("role, email")
+      .select("role")
       .eq("id", identity.id)
       .maybeSingle();
     const isGlobalAdmin = Boolean(
       profileRow?.role &&
-        ["master", "admin", "platform_admin", "superadmin"].includes(profileRow.role),
+        ["master", "platform_admin", "superadmin"].includes(profileRow.role),
     );
 
     if (data.storeId) {
@@ -319,7 +319,7 @@ export const getOrInitUserItineraryFn = createServerFn({ method: "POST" })
         (Boolean(tripRow.store_id) &&
           verifiedTenantId === tripRow.store_id);
       let isTripOwner = tripRow.customer_id === identity.id;
-      const userEmail = String(profileRow?.email || identity.email || "").trim().toLowerCase();
+      const userEmail = String(identity.email || "").trim().toLowerCase();
       if (
         !isTripStaff &&
         !isTripOwner &&

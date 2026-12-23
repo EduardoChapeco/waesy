@@ -185,7 +185,7 @@ export async function listStoreProtectedTeamPhones(
     const [storeRes, instRes, staffRes] = await Promise.all([
       db
         .from("stores")
-        .select("id, name, phone, owner_id, settings")
+        .select("id, name, phone, context_profile_id, settings")
         .eq("id", storeId)
         .maybeSingle(),
       db
@@ -231,7 +231,7 @@ export async function listStoreProtectedTeamPhones(
     const profileIds = Array.from(
       new Set(
         [
-          ...(storeRow?.owner_id ? [String(storeRow.owner_id)] : []),
+          ...(storeRow?.context_profile_id ? [String(storeRow.context_profile_id)] : []),
           ...staffList.map((m: any) => String(m?.profile_id || "").trim()),
         ].filter(Boolean),
       ),
@@ -405,7 +405,7 @@ export async function resolveContactCaptureSuppression(
       const [{ data: storeRow }, { data: storeInstances }] = await Promise.all([
         db
           .from("stores")
-          .select("id, name, phone, owner_id, settings")
+          .select("id, name, phone, context_profile_id, settings")
           .eq("id", input.storeId)
           .maybeSingle(),
         db

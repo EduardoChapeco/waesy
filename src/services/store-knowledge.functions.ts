@@ -658,7 +658,7 @@ export const runAiAgentSandboxSimulationFn = createServerFn({ method: "POST" })
       Promise.resolve(
         db
           .from("stores")
-          .select("id, name, slug, address, city, state, latitude, longitude, phone, whatsapp, logo_url, cover_url, payment_instructions")
+          .select("id, name, slug, address, city, state, phone, logo_url, banner_url, payment_instructions, settings")
           .eq("id", storeId)
           .maybeSingle(),
       ).catch(() => ({ data: null })),
@@ -684,12 +684,12 @@ export const runAiAgentSandboxSimulationFn = createServerFn({ method: "POST" })
             address: storeMeta.address,
             city: storeMeta.city,
             state: storeMeta.state,
-            lat: typeof storeMeta.latitude === "number" ? storeMeta.latitude : null,
-            lng: typeof storeMeta.longitude === "number" ? storeMeta.longitude : null,
+            lat: typeof (storeMeta.settings as any)?.latitude === "number" ? (storeMeta.settings as any).latitude : null,
+            lng: typeof (storeMeta.settings as any)?.longitude === "number" ? (storeMeta.settings as any).longitude : null,
             phone: storeMeta.phone,
-            whatsapp: storeMeta.whatsapp,
+            whatsapp: (storeMeta.settings as any)?.whatsapp || storeMeta.phone || null,
             logoUrl: storeMeta.logo_url,
-            coverUrl: storeMeta.cover_url,
+            coverUrl: storeMeta.banner_url || null,
             paymentInstructions: storeMeta.payment_instructions,
           }
         : { id: storeId, name: brief.storeName },

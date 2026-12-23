@@ -295,7 +295,7 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
       if (targetStoreId) {
         const { data: st } = await ctx.supabase
           .from("stores")
-          .select("id, name, city, state, delivery_enabled, delivery_fee_cents, min_order_cents, settings")
+          .select("id, name, city, state, settings")
           .eq("id", targetStoreId)
           .maybeSingle();
         storeInfo = st || null;
@@ -315,8 +315,9 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
 
       const options: Array<Record<string, unknown>> = [];
       if (storeInfo) {
-        if (sameCity && storeInfo.delivery_enabled !== false) {
-          const feeCents = Number(storeInfo.delivery_fee_cents ?? 0);
+        const storeSettings = (storeInfo.settings || {}) as Record<string, any>;
+        if (sameCity && storeSettings.delivery_enabled !== false) {
+          const feeCents = Number(storeSettings.delivery_fee_cents ?? 0);
           options.push({
             modal: "Entrega Local / MotoLink",
             available: true,

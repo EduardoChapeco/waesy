@@ -92,7 +92,7 @@ async function resolveVerifiedStoreForCopilot(
     const { getServerClient } = await import("@/lib/supabase");
     const db = getServerClient();
     const [{ data: profile }, { data: membership }, { data: store }] = await Promise.all([
-      db.from("profiles").select("id, role, store_id").eq("id", userId).maybeSingle(),
+      db.from("profiles").select("id, role").eq("id", userId).maybeSingle(),
       db
         .from("workspace_members")
         .select("id, role, is_active")
@@ -107,7 +107,7 @@ async function resolveVerifiedStoreForCopilot(
         .maybeSingle(),
     ]);
     const isAdmin = ["platform_admin", "master"].includes(String(profile?.role || ""));
-    const authorized = Boolean(isAdmin || profile?.store_id === storeId || membership?.id);
+    const authorized = Boolean(isAdmin || membership?.id);
     return { authorized, storeRow: authorized ? ((store as any) || { id: storeId }) : null };
   } catch {
     return { authorized: false, storeRow: null };
@@ -1131,7 +1131,7 @@ async function generateStructuredAsset(params: {
         .limit(8);
       let storeQ = db
         .from("stores")
-        .select("id, slug, name, description, address, city, state, latitude, longitude, phone, whatsapp, is_verified, logo_url, cover_url, is_active")
+        .select("id, slug, name, description, address, city, state, phone, logo_url, banner_url, settings, is_active")
         .eq("is_active", true)
         .limit(8);
       if (searchClean.length >= 2) {
@@ -1422,14 +1422,17 @@ async function generateStructuredAsset(params: {
       if (params.context.storeId) {
         const { data: st } = await db
           .from("stores")
-          .select("id, slug, name, description, whatsapp, instagram, website")
+          .select("id, slug, name, description, phone, social_links, settings")
           .eq("id", params.context.storeId)
           .maybeSingle();
         if (st) {
           links.push({ id: `store-${st.id}`, title: st.name || "Vitrine Oficial", url: `/loja/${encodeURIComponent(st.slug || st.id)}`, category: "Vitrine" });
-          if (st.whatsapp) links.push({ id: "wa", title: "WhatsApp Oficial", url: `https://wa.me/${String(st.whatsapp).replace(/\D/g, "")}`, category: "Contato" });
-          if (st.website) links.push({ id: "web", title: "Site Oficial", url: String(st.website), category: "Link" });
-          if (st.instagram) links.push({ id: "ig", title: "Instagram", url: String(st.instagram).startsWith("http") ? String(st.instagram) : `https://instagram.com/${String(st.instagram).replace(/^@/, "")}`, category: "Social" });
+          const wa = st.phone || (st.settings as any)?.whatsapp || (st.social_links as any)?.whatsapp;
+          const web = (st.settings as any)?.website || (st.social_links as any)?.website;
+          const ig = (st.settings as any)?.instagram || (st.social_links as any)?.instagram;
+          if (wa) links.push({ id: "wa", title: "WhatsApp Oficial", url: `https://wa.me/${String(wa).replace(/\D/g, "")}`, category: "Contato" });
+          if (web) links.push({ id: "web", title: "Site Oficial", url: String(web), category: "Link" });
+          if (ig) links.push({ id: "ig", title: "Instagram", url: String(ig).startsWith("http") ? String(ig) : `https://instagram.com/${String(ig).replace(/^@/, "")}`, category: "Social" });
         }
       }
     } catch {

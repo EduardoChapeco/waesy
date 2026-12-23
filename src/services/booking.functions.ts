@@ -3165,7 +3165,7 @@ export const listWorkspaceTeamForBooking = createServerFn({ method: "GET" }).han
     const profileIds = Array.from(new Set(members.map((m: any) => m.profile_id).filter(Boolean)));
     const { data: profiles } = await db
       .from("profiles")
-      .select("id, full_name, email, avatar_url, phone")
+      .select("id, full_name, avatar_url, phone")
       .in("id", profileIds);
     const pMap = new Map<string, any>();
     for (const p of profiles || []) pMap.set(p.id, p);
