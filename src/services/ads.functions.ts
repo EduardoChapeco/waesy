@@ -492,19 +492,22 @@ export const toggleAdCampaignStatus = createServerFn({ method: "POST" })
               const cleanCustomerId = String(resolvedAuth.accountId || "").replace(/\D/g, "");
               const devToken = resolvedAuth.developerToken || process.env.GOOGLE_ADS_DEVELOPER_TOKEN || "";
               const gStatus = status === "active" ? "ENABLED" : "PAUSED";
-              if (cleanCustomerId && devToken) {
+              if (cleanCustomerId) {
+                const { buildGoogleAdsHeaders, GOOGLE_ADS_API_VERSION } = await import(
+                  "@/services/marketing-credentials.server"
+                );
                 const resourceName = extId.startsWith("customers/")
                   ? extId
                   : `customers/${cleanCustomerId}/campaigns/${extId}`;
                 const res = await fetch(
-                  `https://googleads.googleapis.com/v17/customers/${cleanCustomerId}/campaigns:mutate`,
+                  `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${cleanCustomerId}/campaigns:mutate`,
                   {
                     method: "POST",
-                    headers: {
-                      Authorization: `Bearer ${resolvedAuth.accessToken}`,
-                      "developer-token": devToken,
-                      "Content-Type": "application/json",
-                    },
+                    headers: buildGoogleAdsHeaders({
+                      accessToken: resolvedAuth.accessToken,
+                      developerToken: devToken,
+                      loginCustomerId: resolvedAuth.loginCustomerId,
+                    }),
                     body: JSON.stringify({
                       operations: [
                         {
@@ -1820,7 +1823,7 @@ export const dispatchExternalMetaOrGoogleCampaign = createServerFn({ method: "PO
         loginCustomerId: resolvedAuth.loginCustomerId,
       });
 
-      // Passo 2.1: Cria CampaignBudget obrigatório na Google Ads API v19 antes da Campanha
+      // Passo 2.1: Cria CampaignBudget obrigatório na Google Ads API antes da Campanha
       let budgetResourceName: string | undefined;
       try {
         const budgetRes = await fetch(
@@ -1861,6 +1864,7 @@ export const dispatchExternalMetaOrGoogleCampaign = createServerFn({ method: "PO
                 name: data.campaignTitle,
                 advertisingChannelType: "SEARCH",
                 status: "ENABLED",
+                containsEuPoliticalAdvertising: "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING",
                 ...(budgetResourceName ? { campaignBudget: budgetResourceName } : {}),
                 manualCpc: { enhancedCpcEnabled: false },
                 networkSettings: {
@@ -1882,7 +1886,7 @@ export const dispatchExternalMetaOrGoogleCampaign = createServerFn({ method: "PO
       externalCampaignId = String(googleJson.results[0].resourceName);
       externalApiStatus = "live_google_ads_api";
 
-      // Tenta provisionar AdGroup e ResponsiveSearchAd no Google Ads v19
+      // Tenta provisionar AdGroup e ResponsiveSearchAd no Google Ads
       try {
         const adGroupRes = await fetch(
           `https://googleads.googleapis.com/${GOOGLE_ADS_API_VERSION}/customers/${customerId}/adGroups:mutate`,
@@ -2631,7 +2635,7 @@ export async function executeDiscoverAccessibleAdAccounts(
     };
   }
 
-  // Google Ads MCP (v19 + MCC): listAccessibleCustomers
+  // Google Ads MCP (v26 + MCC): listAccessibleCustomers
   const { buildGoogleAdsHeaders, GOOGLE_ADS_API_VERSION, resolveMarketingCredentials } = await import(
     "@/services/marketing-credentials.server"
   );
