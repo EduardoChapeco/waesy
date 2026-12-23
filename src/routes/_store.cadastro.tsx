@@ -111,7 +111,13 @@ function RegisterPage() {
 
  const handleOAuth = async (provider: "google" | "github") => {
  try {
- const result = await signInWithOAuth({ data: { provider, redirectTo: returnUrl } });
+ const result = await signInWithOAuth({
+ data: {
+ provider,
+ redirectTo: returnUrl,
+ origin: typeof window !== "undefined" ? window.location.origin : undefined,
+ },
+ });
  if (result.status === "success" && result.url) {
  window.location.href = result.url;
  } else {

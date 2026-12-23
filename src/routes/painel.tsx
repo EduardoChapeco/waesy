@@ -35,6 +35,7 @@ import { LegalTermsSheet } from "@/components/legal/legal-terms-sheet";
 import { AuthSplitExperienceShell } from "@/components/auth/auth-split-shell";
 import { resolveBrandContextFromHost, getBrandVerticalById, type BrandVerticalId } from "@/lib/multi-brand-engine";
 import { getClientGeoTelemetry } from "@/lib/geo-analytics";
+import { normalizeInternalReturnPath } from "@/lib/return-path";
 
 export const Route = createFileRoute("/painel")({
   head: () => ({
@@ -100,10 +101,9 @@ export const Route = createFileRoute("/painel")({
           session?.role === "superadmin" ||
           Boolean(session?.isMaster || session?.isPlatformAdmin);
 
-        const customReturn = search?.returnUrl;
+        const customReturn = normalizeInternalReturnPath(search?.returnUrl, "");
         if (
           customReturn &&
-          customReturn.startsWith("/") &&
           !customReturn.startsWith("/painel") &&
           !customReturn.startsWith("/entrar")
         ) {
@@ -251,12 +251,12 @@ function PainelAuthPage() {
           userSession?.role === "platform_admin";
 
         if (hasStore) {
+          const normalizedReturn = normalizeInternalReturnPath(search.returnUrl, "");
           const customReturn =
-            search.returnUrl &&
-            search.returnUrl.startsWith("/") &&
-            !search.returnUrl.startsWith("/painel") &&
-            !search.returnUrl.startsWith("/entrar")
-              ? search.returnUrl
+            normalizedReturn &&
+            !normalizedReturn.startsWith("/painel") &&
+            !normalizedReturn.startsWith("/entrar")
+              ? normalizedReturn
               : "/workspace";
           navigate({ to: customReturn as any, replace: true });
         } else if (search.vertical || search.niche || search.sku) {
@@ -404,10 +404,18 @@ function PainelAuthPage() {
   const handleGoogleAuth = async () => {
     setIsOAuthLoading(true);
     try {
+      const normalizedReturn = normalizeInternalReturnPath(search.returnUrl, "");
+      const googleReturnTo =
+        normalizedReturn &&
+        !normalizedReturn.startsWith("/painel") &&
+        !normalizedReturn.startsWith("/entrar")
+          ? normalizedReturn
+          : "/workspace";
       const result = await signInWithOAuth({
         data: {
           provider: "google",
-          redirectTo: "/workspace",
+          redirectTo: googleReturnTo,
+          origin: typeof window !== "undefined" ? window.location.origin : undefined,
         },
       });
 
