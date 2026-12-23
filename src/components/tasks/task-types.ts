@@ -54,6 +54,16 @@ export interface TaskChecklistItem {
   created_at?: string;
 }
 
+export type WorkspaceProjectType =
+  | "internal"
+  | "kanban"
+  | "scrum"
+  | "tickets"
+  | "campaign"
+  | "client_delivery";
+
+export type WorkspaceProjectVisibility = "store" | "private";
+
 export interface WorkspaceProject {
   id: string;
   store_id: string;
@@ -62,10 +72,15 @@ export interface WorkspaceProject {
   color_token: CardColorToken;
   icon?: string | null;
   status: "active" | "paused" | "completed" | "archived";
+  project_type?: WorkspaceProjectType;
+  visibility?: WorkspaceProjectVisibility;
+  budget_cents?: number;
+  chat_channel_id?: string | null;
   cover_image_url?: string | null;
   start_date?: string | null;
   due_date?: string | null;
   owner_profile_id?: string | null;
+  owner_name?: string | null;
   member_ids: string[];
   customer_id?: string | null;
   crm_lead_id?: string | null;
@@ -75,7 +90,36 @@ export interface WorkspaceProject {
   sort_order?: number;
   created_at: string;
   updated_at: string;
+  // Agregados server-side (estritamente tarefas vinculadas a este projeto)
+  total_tasks?: number;
+  open_tasks?: number;
+  done_tasks?: number;
+  overdue_tasks?: number;
+  progress_pct?: number;
+  members_count?: number;
+  budget_spent_cents?: number;
 }
+
+export const PROJECT_TYPE_LABELS: Record<WorkspaceProjectType, string> = {
+  internal: "Interno",
+  kanban: "Kanban",
+  scrum: "Scrum / Sprints",
+  tickets: "Chamados",
+  campaign: "Campanha",
+  client_delivery: "Entrega a Cliente",
+};
+
+export const PROJECT_VISIBILITY_LABELS: Record<WorkspaceProjectVisibility, string> = {
+  store: "Toda a equipe",
+  private: "Privado",
+};
+
+export const PROJECT_STATUS_LABELS: Record<WorkspaceProject["status"], string> = {
+  active: "Ativo",
+  paused: "Pausado",
+  completed: "Concluído",
+  archived: "Arquivado",
+};
 
 export interface TaskApprovalRecord {
   id: string;

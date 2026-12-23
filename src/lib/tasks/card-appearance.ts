@@ -13,8 +13,19 @@ export type CardColorToken =
   | "accent"
   | "muted";
 
-export type CardCoverMode = "none" | "header" | "full";
+export type CardCoverMode = "none" | "header" | "full" | "stripe";
 export type CardCoverKind = "color" | "image";
+export type CardAnimationPreset = "none" | "shimmer" | "pulse" | "gradient_flow" | "glow";
+export type CardCoverHeight = "compact" | "default" | "tall";
+export type CardCoverObjectPosition = "top" | "center" | "bottom";
+export type CardGradientPreset =
+  | "none"
+  | "ocean"
+  | "sunset"
+  | "forest"
+  | "aurora"
+  | "graphite"
+  | "royal";
 
 /** Proporção canônica única para recorte e exibição de capa em cards Kanban e cabeçalhos de dossiê */
 export const KANBAN_COVER_ASPECT = 21 / 9;
@@ -30,6 +41,16 @@ export interface TaskCardCover {
   mode: CardCoverMode;
   kind: CardCoverKind;
   colorToken?: CardColorToken;
+  /** Cor hexadecimal personalizada escolhida pelo usuário ou conta-gotas (EyeDropper) */
+  customColorHex?: string | null;
+  /** Preset de gradiente semântico opcional */
+  gradientPreset?: CardGradientPreset;
+  /** Efeito de animação sutil (desativado automaticamente em prefers-reduced-motion) */
+  animationPreset?: CardAnimationPreset;
+  /** Altura da capa de imagem no card */
+  coverHeight?: CardCoverHeight;
+  /** Ponto focal vertical da imagem */
+  objectPosition?: CardCoverObjectPosition;
   /** Quando true junto com imageUrl, mantém cor (faixa ou tint) simultaneamente à capa de imagem */
   showColorWithImage?: boolean;
   imageUrl?: string | null;
@@ -39,6 +60,185 @@ export interface TaskCardCover {
   iconLabel?: string | null;
   iconImageUrl?: string | null;
   reactions?: CardStickerReaction[];
+}
+
+export const CARD_GRADIENT_PRESETS: Array<{
+  id: CardGradientPreset;
+  label: string;
+  cssValue: string;
+}> = [
+  { id: "none", label: "Sólido", cssValue: "" },
+  {
+    id: "ocean",
+    label: "Oceano",
+    cssValue: "linear-gradient(135deg, var(--color-info, var(--primary)) 0%, var(--primary) 100%)",
+  },
+  {
+    id: "sunset",
+    label: "Pôr do Sol",
+    cssValue: "linear-gradient(135deg, var(--warning) 0%, var(--destructive) 100%)",
+  },
+  {
+    id: "forest",
+    label: "Floresta",
+    cssValue: "linear-gradient(135deg, var(--success) 0%, var(--info, var(--primary)) 100%)",
+  },
+  {
+    id: "aurora",
+    label: "Aurora",
+    cssValue: "linear-gradient(135deg, var(--primary) 0%, var(--success) 55%, var(--warning) 100%)",
+  },
+  {
+    id: "graphite",
+    label: "Grafite",
+    cssValue: "linear-gradient(135deg, var(--foreground) 0%, var(--muted-foreground) 100%)",
+  },
+  {
+    id: "royal",
+    label: "Real",
+    cssValue: "linear-gradient(135deg, var(--accent-foreground) 0%, var(--primary) 100%)",
+  },
+];
+
+export const CARD_ANIMATION_PRESETS: Array<{
+  id: CardAnimationPreset;
+  label: string;
+  className: string;
+}> = [
+  { id: "none", label: "Estático", className: "" },
+  { id: "shimmer", label: "Brilho", className: "waesy-card-anim-shimmer" },
+  { id: "pulse", label: "Pulso", className: "waesy-card-anim-pulse" },
+  { id: "gradient_flow", label: "Fluxo", className: "waesy-card-anim-gradient-flow" },
+  { id: "glow", label: "Aura", className: "waesy-card-anim-glow" },
+];
+
+export const COVER_HEIGHT_CLASSES: Record<CardCoverHeight, string> = {
+  compact: "h-16",
+  default: "aspect-banner-hero",
+  tall: "aspect-video",
+};
+
+export const COVER_OBJECT_POSITION_CLASSES: Record<CardCoverObjectPosition, string> = {
+  top: "object-top",
+  center: "object-center",
+  bottom: "object-bottom",
+};
+
+export function normalizeHexColor(raw?: string | null): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  const shortMatch = trimmed.match(/^#([0-9a-fA-F]{3})$/);
+  if (shortMatch) {
+    const [r, g, b] = shortMatch[1].split("");
+    return `#${r}${r}${g}${g}${b}${b}`.toUpperCase();
+  }
+  const fullMatch = trimmed.match(/^#([0-9a-fA-F]{6})$/);
+  if (fullMatch) return `#${fullMatch[1].toUpperCase()}`;
+  return null;
+}
+
+export function getContrastInkForHex(hex: string): "dark" | "light" {
+  const clean = normalizeHexColor(hex);
+  if (!clean) return "light";
+  const r = parseInt(clean.slice(1, 3), 16) / 255;
+  const g = parseInt(clean.slice(3, 5), 16) / 255;
+  const b = parseInt(clean.slice(5, 7), 16) / 255;
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return lum > 0.52 ? "dark" : "light";
+}
+
+export function resolveCardGradientCss(preset?: CardGradientPreset | null): string | null {
+  if (!preset || preset === "none") return null;
+  return CARD_GRADIENT_PRESETS.find((g) => g.id === preset)?.cssValue || null;
+}
+
+export function resolveCardAnimationClass(preset?: CardAnimationPreset | null): string {
+  if (!preset || preset === "none") return "";
+  return CARD_ANIMATION_PRESETS.find((a) => a.id === preset)?.className || "";
+}
+
+export function getCoverSurfaceStyle(
+  cover?: TaskCardCover | null,
+  variant: "bar" | "full" | "stripe" = "bar",
+): Record<string, string> | undefined {
+  if (!cover) return undefined;
+  const gradientCss = resolveCardGradientCss(cover.gradientPreset);
+  const hex = normalizeHexColor(cover.customColorHex);
+  if (variant === "stripe") {
+    if (hex) return { "--dyn-bdr": hex };
+    return undefined;
+  }
+  if (gradientCss) {
+    if (variant === "full") {
+      return {
+        "--dyn-bg": `color-mix(in srgb, transparent 84%, ${hex || "var(--primary)"})`,
+      };
+    }
+    return { "--dyn-bg": gradientCss };
+  }
+  if (hex) {
+    return {
+      "--dyn-bg": variant === "full" ? `${hex}1F` : hex,
+      "--dyn-bdr": `${hex}66`,
+    };
+  }
+  return undefined;
+}
+
+export interface CardCoverPresentation {
+  cover: TaskCardCover | null;
+  preset: CardColorPreset | null;
+  animClass: string;
+  barStyle: Record<string, string> | undefined;
+  fullStyle: Record<string, string> | undefined;
+  stripeStyle: Record<string, string> | undefined;
+  hasCustomBar: boolean;
+  isFullColor: boolean;
+  isStripe: boolean;
+  hasHeaderBar: boolean;
+  hasImage: boolean;
+  heightClass: string;
+  objectPositionClass: string;
+}
+
+/**
+ * SSOT pura de apresentação de capa compartilhada por todos os cards Kanban e Dossiês.
+ * Elimina lógica duplicada entre TaskItemCard, UniversalKanbanCard, LeadCard, NicheKanbanBoard e TaskDetailSheet.
+ */
+export function resolveCardCoverPresentation(rawCover: unknown): CardCoverPresentation {
+  const cover = normalizeTaskCardCover(rawCover);
+  const preset = cover?.colorToken ? resolveCardColorPreset(cover.colorToken) : null;
+  const animClass = resolveCardAnimationClass(cover?.animationPreset);
+  const barStyle = getCoverSurfaceStyle(cover, "bar");
+  const fullStyle = getCoverSurfaceStyle(cover, "full");
+  const stripeStyle = getCoverSurfaceStyle(cover, "stripe");
+  const hasCustomBar = Boolean(barStyle);
+  const hasColorIntent = Boolean(
+    cover &&
+      (cover.customColorHex ||
+        (cover.gradientPreset && cover.gradientPreset !== "none") ||
+        (cover.colorToken && cover.colorToken !== "none" && preset)),
+  );
+  const isFullColor = Boolean(cover && cover.mode === "full" && hasColorIntent);
+  const isStripe = Boolean(cover && cover.mode === "stripe" && hasColorIntent);
+  const hasHeaderBar = Boolean(cover && cover.mode === "header" && cover.kind === "color" && hasColorIntent);
+  const hasImage = Boolean(cover && cover.kind === "image" && cover.imageUrl);
+  return {
+    cover,
+    preset,
+    animClass,
+    barStyle,
+    fullStyle,
+    stripeStyle,
+    hasCustomBar,
+    isFullColor,
+    isStripe,
+    hasHeaderBar,
+    hasImage,
+    heightClass: COVER_HEIGHT_CLASSES[cover?.coverHeight || "default"],
+    objectPositionClass: COVER_OBJECT_POSITION_CLASSES[cover?.objectPosition || "center"],
+  };
 }
 
 export const KANBAN_ICON_PRESETS: Array<{ token: string; label: string }> = [
@@ -217,11 +417,32 @@ export function normalizeTaskCardCover(raw: unknown): TaskCardCover | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, any>;
   const mode: CardCoverMode =
-    obj.mode === "full" ? "full" : obj.mode === "header" ? "header" : "none";
+    obj.mode === "full"
+      ? "full"
+      : obj.mode === "stripe"
+        ? "stripe"
+        : obj.mode === "header"
+          ? "header"
+          : "none";
   if (mode === "none") return null;
   const cleanImage =
     typeof obj.imageUrl === "string" && obj.imageUrl.trim() ? obj.imageUrl.trim() : null;
   const kind: CardCoverKind = obj.kind === "image" && cleanImage ? "image" : "color";
+  const customColorHex = normalizeHexColor(obj.customColorHex);
+  const gradientPreset: CardGradientPreset =
+    typeof obj.gradientPreset === "string" &&
+    CARD_GRADIENT_PRESETS.some((g) => g.id === obj.gradientPreset)
+      ? (obj.gradientPreset as CardGradientPreset)
+      : "none";
+  const animationPreset: CardAnimationPreset =
+    typeof obj.animationPreset === "string" &&
+    CARD_ANIMATION_PRESETS.some((a) => a.id === obj.animationPreset)
+      ? (obj.animationPreset as CardAnimationPreset)
+      : "none";
+  const coverHeight: CardCoverHeight =
+    obj.coverHeight === "compact" || obj.coverHeight === "tall" ? obj.coverHeight : "default";
+  const objectPosition: CardCoverObjectPosition =
+    obj.objectPosition === "top" || obj.objectPosition === "bottom" ? obj.objectPosition : "center";
   const colorToken: CardColorToken =
     obj.colorToken && obj.colorToken in CARD_COLOR_PRESETS
       ? (obj.colorToken as CardColorToken)
@@ -234,7 +455,16 @@ export function normalizeTaskCardCover(raw: unknown): TaskCardCover | null {
     typeof obj.iconImageUrl === "string" && obj.iconImageUrl.trim()
       ? obj.iconImageUrl.trim()
       : null;
-  if (kind === "color" && colorToken === "none" && !iconToken && !iconImageUrl) return null;
+  if (
+    kind === "color" &&
+    colorToken === "none" &&
+    !customColorHex &&
+    gradientPreset === "none" &&
+    !iconToken &&
+    !iconImageUrl
+  ) {
+    return null;
+  }
   const reactions = Array.isArray(obj.reactions)
     ? obj.reactions
         .filter((r: any) => r && typeof r.token === "string" && r.token.trim())
@@ -249,7 +479,15 @@ export function normalizeTaskCardCover(raw: unknown): TaskCardCover | null {
     mode,
     kind,
     colorToken,
-    showColorWithImage: Boolean(obj.showColorWithImage ?? (cleanImage && colorToken !== "none")),
+    ...(customColorHex ? { customColorHex } : {}),
+    ...(gradientPreset !== "none" ? { gradientPreset } : {}),
+    ...(animationPreset !== "none" ? { animationPreset } : {}),
+    ...(coverHeight !== "default" ? { coverHeight } : {}),
+    ...(objectPosition !== "center" ? { objectPosition } : {}),
+    showColorWithImage: Boolean(
+      obj.showColorWithImage ??
+        (cleanImage && (colorToken !== "none" || Boolean(customColorHex) || gradientPreset !== "none")),
+    ),
     imageUrl: cleanImage,
     attachmentId: typeof obj.attachmentId === "string" ? obj.attachmentId : null,
     aspectRatio:

@@ -26,6 +26,11 @@ import { WelcomeOnboardingModal } from "@/components/workspace/welcome-onboardin
 import { setClientContextCookies, getClientActiveTenant } from "@/lib/context-auth";
 import { isPlatformAdminSession } from "@/lib/identity-core";
 import { checkStoreVerticalAccess } from "@/lib/architecture/vertical-entitlement";
+import {
+  evaluateStoreSubscriptionAccess,
+  isSubscriptionAllowedPath,
+} from "@/lib/billing/subscription-lifecycle";
+import { SubscriptionLockScreen } from "@/components/workspace/billing/SubscriptionLockScreen";
 
 function isPlatformAdminUser(session: any): boolean {
   return isPlatformAdminSession(session);
@@ -736,6 +741,23 @@ function WorkspaceLayout() {
     loaderData?.store ||
     null;
 
+  const subscriptionAccess = evaluateStoreSubscriptionAccess(resolvedWorkspaceStore);
+  const isSubscriptionLockedHere =
+    !isPlatformAdmin &&
+    subscriptionAccess.isBlocked &&
+    !isSubscriptionAllowedPath(pathname);
+
+  if (isSubscriptionLockedHere) {
+    return (
+      <WorkspaceStoreProvider store={resolvedWorkspaceStore}>
+        <SubscriptionLockScreen
+          storeName={resolvedWorkspaceStore?.name || activeMembership?.name}
+          evaluation={subscriptionAccess}
+        />
+      </WorkspaceStoreProvider>
+    );
+  }
+
   // Fullscreen Immersion Mode para o Construtor Visual (Wix/Framer), Estúdio, App Studio e Studio de Propostas
   if (isImmersiveEditor) {
     const IMMERSION_ALLOWED_ROLES = [
@@ -884,6 +906,26 @@ function WorkspaceLayout() {
         session={session}
         disabledModuleKeys={loaderData?.ecosystemConfig?.disabledModuleKeys || []}
       >
+        {isPlatformAdmin && subscriptionAccess.isBlocked && (
+          <div
+            role="status"
+            className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <div className="flex items-center gap-2 text-foreground min-w-0">
+              <ShieldAlert className="size-4 text-destructive shrink-0" />
+              <span>
+                <strong>Visão Admin Master:</strong> este tenant está bloqueado para clientes ({subscriptionAccess.label}).{" "}
+                {subscriptionAccess.reason || ""}
+              </span>
+            </div>
+            <Link
+              to="/workspace/configuracoes/planos"
+              className="font-semibold text-destructive underline shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+            >
+              Ver Plano
+            </Link>
+          </div>
+        )}
         <Outlet />
       </WorkspaceShell>
 

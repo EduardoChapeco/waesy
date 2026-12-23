@@ -299,8 +299,13 @@ export default function WorkspaceCrmPage() {
     }
   };
 
+  const qualifiedCustomers = useMemo(
+    () => customers.filter((c: any) => (c.relationshipType || "customer") === "customer"),
+    [customers],
+  );
+
   const filteredCustomers = useMemo(() => {
-    let list = customers;
+    let list = qualifiedCustomers;
     if (channelFilter !== "all") {
       list = list.filter((c: any) => (c.channel || "").toLowerCase() === channelFilter.toLowerCase());
     }
@@ -321,13 +326,13 @@ export default function WorkspaceCrmPage() {
         buildEntityTraceHash("customer", c.id || c.phone).toLowerCase().includes(q) ||
         (Array.isArray(c.tags) && c.tags.some((tg: string) => tg.toLowerCase().includes(q)))
     );
-  }, [customers, search, channelFilter, tagFilter]);
+  }, [qualifiedCustomers, search, channelFilter, tagFilter]);
 
   const metrics = useMemo(() => {
-    const total = customers.length;
-    const active = customers.filter((c: any) => c.status === "active").length;
-    const totalLtvCents = customers.reduce((acc: number, c: any) => acc + Number(c.ltvCents ?? c.total_spent_cents ?? 0), 0);
-    const avgTicketCents = total > 0 ? Math.round(totalLtvCents / total) : 0;
+    const total = dashboardMetrics?.totalCustomersCount ?? qualifiedCustomers.length;
+    const active = qualifiedCustomers.filter((c: any) => c.status === "active").length;
+    const totalLtvCents = qualifiedCustomers.reduce((acc: number, c: any) => acc + Number(c.ltvCents ?? c.total_spent_cents ?? 0), 0);
+    const avgTicketCents = qualifiedCustomers.length > 0 ? Math.round(totalLtvCents / qualifiedCustomers.length) : 0;
     return {
       total,
       active,
@@ -335,7 +340,7 @@ export default function WorkspaceCrmPage() {
       avgTicketCents,
       newCustomers30d: dashboardMetrics?.newCustomers30d ?? 0,
     };
-  }, [customers, dashboardMetrics]);
+  }, [qualifiedCustomers, dashboardMetrics]);
 
   const activeFiltersCount =
     (statusFilter !== "all" ? 1 : 0) +
@@ -461,7 +466,7 @@ export default function WorkspaceCrmPage() {
 
       {activeTab === "dashboard" ? (
         <CrmDashboardView
-          customers={customers}
+          customers={qualifiedCustomers}
           leads={leads as any[]}
           leadStats={leadStats}
           newCustomers30d={metrics.newCustomers30d}

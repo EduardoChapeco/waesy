@@ -26,6 +26,8 @@ import {
   buildPlanUpgradeNotes,
   type PlanUpgradeIntent,
 } from "./plan-activation.server";
+import { evaluateStoreSubscriptionAccess } from "@/lib/billing/subscription-lifecycle";
+import { loadPlatformBillingPolicy } from "./billing-lifecycle.server";
 
 const STORE_GOVERNANCE_SELECT =
   "id, name, slug, is_platform_root, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings, created_at";
@@ -100,6 +102,27 @@ export const getStorePlanOverview = createServerFn({ method: "GET" })
     const activeAddons: string[] = Array.isArray(storeSettings.active_modules) ? storeSettings.active_modules : [];
     const exempt = isStorePlanExempt(store);
     const resolved = resolveStoreWorkspaceCapabilities(store);
+    const invoicesList = (invoicesRes.data || []) as any[];
+    const nowMs = Date.now();
+    const overdueInvoices = invoicesList.filter((inv) => {
+      if (inv.status === "paid" || inv.status === "cancelled" || inv.status === "canceled") return false;
+      if (inv.status === "overdue") return true;
+      const dueMs = inv.due_date ? Date.parse(inv.due_date) : NaN;
+      return Number.isFinite(dueMs) && dueMs < nowMs;
+    });
+    const maxOverdueDays = overdueInvoices.reduce((max, inv) => {
+      const dueMs = inv.due_date ? Date.parse(inv.due_date) : NaN;
+      if (!Number.isFinite(dueMs)) return max;
+      return Math.max(max, Math.max(1, Math.floor((nowMs - dueMs) / (24 * 60 * 60 * 1000))));
+    }, 0);
+    const totalOverdueCents = overdueInvoices.reduce((sum, inv) => sum + Number(inv.amount_cents || 0), 0);
+    const { policy } = await loadPlatformBillingPolicy(db).catch(() => ({ policy: undefined }));
+    const subscriptionAccess = evaluateStoreSubscriptionAccess(store, {
+      nowMs,
+      policy,
+      hasOverdueInvoice: overdueInvoices.length > 0,
+      overdueDays: maxOverdueDays,
+    });
 
     const modulesStatus = getScopedCommercialModulesForStore(store).map((mod) => {
       const isIncludedInPlan =
@@ -134,6 +157,9 @@ export const getStorePlanOverview = createServerFn({ method: "GET" })
       plan: currentPlan,
       verticalPlan: resolved.hasExplicitVerticalPlan ? resolved.verticalPlan : null,
       pendingPlanUpgrade: storeSettings.pending_plan_upgrade || null,
+      subscriptionAccess,
+      overdueInvoicesCount: overdueInvoices.length,
+      totalOverdueCents,
       capabilities: resolved.capabilities,
       usage: {
         staffCount: staffRes.count || 0,
@@ -288,6 +314,13 @@ export const updateStorePlanTier = createServerFn({ method: "POST" })
       subscription_tier: subscriptionTier,
       enabled_modules: mergedModules,
       subscription_status: exempt ? "exempt" : "active",
+      trial_ends_at: null,
+      trial_expired_at: null,
+      grace_ends_at: null,
+      blocked_due_to_debt: false,
+      blocked_at: null,
+      debt_block_type: null,
+      debt_block_reason: null,
       master_license: isMasterGrant ? true : Boolean(currentSettings.master_license),
       all_modules_enabled: isMasterGrant ? true : Boolean(currentSettings.all_modules_enabled),
       updated_at: new Date().toISOString(),
@@ -299,6 +332,8 @@ export const updateStorePlanTier = createServerFn({ method: "POST" })
         plan_tier: planTier,
         subscription_tier: subscriptionTier,
         subscription_status: exempt ? "exempt" : "active",
+        trial_ends_at: null,
+        is_active: true,
         enabled_modules: mergedModules,
         settings: nextSettings,
       })
@@ -367,6 +402,7 @@ export const updateStoreVerticalSubscription = createServerFn({ method: "POST" }
     const existingAddons = Array.isArray(currentSettings.active_modules) ? currentSettings.active_modules : [];
     const mergedModules = Array.from(new Set([...skuDef.includedModules, ...skuDef.includedCapabilities, ...existingAddons]));
 
+    const clearTrialAndBlock = nextStatus === "active" || nextStatus === "exempt";
     const nextSettings = {
       ...currentSettings,
       plan_tier: skuDef.baseTier,
@@ -376,6 +412,17 @@ export const updateStoreVerticalSubscription = createServerFn({ method: "POST" }
       niche: resolvedPrimaryNiche,
       type: resolvedPrimaryNiche,
       subscription_status: nextStatus,
+      ...(clearTrialAndBlock
+        ? {
+            trial_ends_at: null,
+            trial_expired_at: null,
+            grace_ends_at: null,
+            blocked_due_to_debt: false,
+            blocked_at: null,
+            debt_block_type: null,
+            debt_block_reason: null,
+          }
+        : {}),
       billing_cycle: data.billingCycle,
       updated_at: new Date().toISOString(),
     };
@@ -389,6 +436,7 @@ export const updateStoreVerticalSubscription = createServerFn({ method: "POST" }
         plan_tier: skuDef.baseTier,
         subscription_tier: skuDef.isStandalone ? "vertical_standalone" : "enterprise",
         subscription_status: nextStatus,
+        ...(clearTrialAndBlock ? { trial_ends_at: null, is_active: true } : {}),
         billing_cycle: data.billingCycle,
         enabled_modules: mergedModules,
         settings: nextSettings,
@@ -452,7 +500,84 @@ export const requestStorePlanCheckout = createServerFn({ method: "POST" })
 
     if (data.targetType === "tier") {
       const tier = data.targetId as StorePlanTier;
-      if (!(tier in STORE_PLANS) || tier === "free" || STORE_PLANS[tier]?.adminOnly) {
+      if (tier === "free") {
+        const currentSettings =
+          store.settings && typeof store.settings === "object"
+            ? (store.settings as Record<string, any>)
+            : {};
+        // Não permite escapar de faturas vencidas já emitidas via downgrade
+        const { data: overdueRows } = await db
+          .from("platform_invoices")
+          .select("id")
+          .eq("store_id", data.storeId)
+          .in("status", ["pending", "overdue"])
+          .lt("due_date", new Date().toISOString())
+          .limit(1);
+        if (overdueRows && overdueRows.length > 0) {
+          throw new Error(
+            "Existem faturas vencidas em aberto nesta loja. Regularize as pendências antes de migrar para o plano Gratuito.",
+          );
+        }
+
+        const nowIso = new Date().toISOString();
+        const { error: freeErr } = await db
+          .from("stores")
+          .update({
+            plan_tier: "free",
+            subscription_tier: "free",
+            subscription_status: "active",
+            trial_ends_at: null,
+            vertical_sku: null,
+            enabled_modules: [],
+            is_active: true,
+            settings: {
+              ...currentSettings,
+              plan_tier: "free",
+              subscription_tier: "free",
+              subscription_status: "active",
+              trial_ends_at: null,
+              trial_expired_at: null,
+              grace_ends_at: null,
+              vertical_sku: null,
+              active_modules: [],
+              enabled_modules: [],
+              pending_plan_upgrade: null,
+              blocked_due_to_debt: false,
+              blocked_at: null,
+              debt_block_type: null,
+              debt_block_reason: null,
+              updated_at: nowIso,
+            },
+          })
+          .eq("id", data.storeId);
+
+        if (freeErr) {
+          throw new Error("Erro ao migrar para o plano Gratuito: " + freeErr.message);
+        }
+
+        await db
+          .from("platform_invoices")
+          .update({ status: "cancelled" })
+          .eq("store_id", data.storeId)
+          .eq("status", "pending");
+
+        await import("@/lib/server-access").then((m) => m.clearIdentityCache?.()).catch(() => undefined);
+
+        return {
+          success: true,
+          invoiceId: null,
+          status: "paid" as const,
+          amountCents: 0,
+          description: "Plano Gratuito ativado",
+          pixQrCodeBase64: null,
+          pixCopyPaste: null,
+          pixKey: null,
+          beneficiaryName: null,
+          gatewayMessage: "Sua empresa foi migrada para o plano Gratuito com acesso aos recursos básicos.",
+        };
+      }
+
+      if (!(tier in STORE_PLANS) || STORE_PLANS[tier]?.adminOnly) {
         throw new Error("Plano selecionado inválido para checkout.");
       }
       intent = { kind: "tier", targetTier: tier, billingCycle: data.billingCycle };

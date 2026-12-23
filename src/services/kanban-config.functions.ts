@@ -401,6 +401,14 @@ const TaskPhaseRulesSchema = z
     require_due_date: z.boolean().optional(),
     require_description: z.boolean().optional(),
     require_comment: z.boolean().optional(),
+    lock_editing_to_assignees: z.boolean().optional(),
+    allowed_editor_profile_ids: z.array(z.string().uuid()).optional(),
+    allowed_editor_roles: z.array(z.string().min(1).max(32)).optional(),
+    is_review_stage: z.boolean().optional(),
+    review_approver_profile_ids: z.array(z.string().uuid()).optional(),
+    auto_hide_on_enter: z.boolean().optional(),
+    auto_hide_after_days: z.number().int().min(0).max(365).nullable().optional(),
+    hide_from_non_assignees: z.boolean().optional(),
   })
   .optional();
 
@@ -410,6 +418,9 @@ const TaskPhaseAutomationsSchema = z
     notify_whatsapp: z.boolean().optional(),
     spawn_next_recurrence: z.boolean().optional(),
     sync_crm_lead_status: z.string().nullable().optional(),
+    auto_assign_profile_ids: z.array(z.string().uuid()).optional(),
+    auto_assign_mode: z.enum(["keep", "replace", "append"]).optional(),
+    auto_hide_on_enter: z.boolean().optional(),
   })
   .optional();
 

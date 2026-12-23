@@ -125,7 +125,18 @@ export function createBrowserRunnerServer(options = {}) {
 
   const getBrowser = async () => {
     if (!browserPromise) {
-      browserPromise = Promise.resolve().then(() => browserFactory());
+      browserPromise = Promise.resolve()
+        .then(() => browserFactory())
+        .then((browser) => {
+          browser?.on?.("disconnected", () => {
+            browserPromise = null;
+          });
+          return browser;
+        })
+        .catch((err) => {
+          browserPromise = null;
+          throw err;
+        });
     }
     return browserPromise;
   };
@@ -385,6 +396,21 @@ export function createBrowserRunnerServer(options = {}) {
             const ms = Math.min(Math.max(Number(step.ms || 800), 100), 5_000);
             await new Promise((r) => setTimeout(r, ms));
             stepsExecuted.push({ action: `wait:${ms}ms`, detail: "Aguardou estabilização", outcome: "ok" });
+          } else if (step.type === "screenshot") {
+            if (typeof page.screenshot === "function") {
+              await page.screenshot({ type: "png", fullPage: false });
+            }
+            stepsExecuted.push({ action: "screenshot", detail: "Captura intermediária executada", outcome: "ok" });
+          } else if (step.type === "extract") {
+            const extractedLen = await page.evaluate?.((sel) => {
+              const target = sel ? document.querySelector(sel) : document.body;
+              return String(target?.innerText || "").trim().length;
+            }, step.selector || null);
+            stepsExecuted.push({
+              action: `extract:${step.selector || "body"}`,
+              detail: `Texto verificado (${Number(extractedLen || 0)} chars)`,
+              outcome: "ok",
+            });
           }
         } catch (stepErr) {
           stepsExecuted.push({

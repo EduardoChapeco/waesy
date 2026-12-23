@@ -12,6 +12,7 @@ import { getServerClient, getAnonServerClient } from "@/lib/supabase";
 import { getServerIdentity, requireStaff, assertStoreAccess } from "@/lib/server-access";
 import { syncTourismSaleToFinancialSheetServer } from "./travel-commissions-unified.functions";
 import { getNextActiveKey, executeUnifiedAiCall } from "@/services/api-orchestrator.functions";
+import { isMissingColumnError } from "@/lib/crm/customer-qualification";
 import {
   extractJsonFromAiText,
   inferMimeTypeFromFileName,
@@ -4419,7 +4420,7 @@ export const submitTravelerRegistrationForm = createServerFn({ method: "POST" })
         .maybeSingle();
 
       if (!existingCustomer) {
-        await supabase.from("customers_crm").insert({
+        const travelerPayload = {
           store_id: storeId,
           full_name: data.fullName.trim(),
           document: cleanCpf,
@@ -4427,8 +4428,15 @@ export const submitTravelerRegistrationForm = createServerFn({ method: "POST" })
           phone: data.phone || null,
           channel: "traveler_form",
           kind: "individual",
+          custom_fields: { customer_origin: "trip_booking" },
           notes: `Cadastrado via Ficha Segura do Viajante (Token: ${token})`,
-        });
+        };
+        const { error: insTravErr } = await supabase
+          .from("customers_crm")
+          .insert({ ...travelerPayload, relationship_type: "customer" });
+        if (insTravErr && isMissingColumnError(insTravErr, "relationship_type")) {
+          await supabase.from("customers_crm").insert(travelerPayload);
+        }
       }
     } catch (crmErr) {
       console.warn("[submitTravelerRegistrationForm] CRM sync notice:", crmErr);
@@ -5565,32 +5573,43 @@ export const promoteTravelerToCustomer = createServerFn({ method: "POST" })
         .eq("id", customerId)
         .eq("store_id", identity.store_id);
     } else {
-      const { data: newCust, error: insertErr } = await supabase
+      const leadTravelerPayload = {
+        store_id: identity.store_id,
+        kind: "individual",
+        status: "active",
+        full_name: traveler.full_name,
+        name: traveler.full_name,
+        document: cleanCpf || null,
+        rg: traveler.rg || null,
+        birth_date: traveler.birth_date || null,
+        address: traveler.address || null,
+        phone: traveler.phone || null,
+        email: traveler.email || null,
+        tags: ["Viajante CRM", traveler.is_primary ? "Titular" : "Acompanhante"],
+        custom_fields: {
+          customer_origin: "trip_booking",
+          lead_origin_id: lead.id,
+          passport_number: traveler.passport_number,
+          passport_expiry: traveler.passport_expiry_date,
+          address: traveler.address,
+          visas: traveler.visas,
+          vaccines: traveler.vaccines,
+        },
+      };
+      let { data: newCust, error: insertErr } = await supabase
         .from("customers_crm")
-        .insert({
-          store_id: identity.store_id,
-          kind: "individual",
-          status: "active",
-          full_name: traveler.full_name,
-          name: traveler.full_name,
-          document: cleanCpf || null,
-          rg: traveler.rg || null,
-          birth_date: traveler.birth_date || null,
-          address: traveler.address || null,
-          phone: traveler.phone || null,
-          email: traveler.email || null,
-          tags: ["Viajante CRM", traveler.is_primary ? "Titular" : "Acompanhante"],
-          custom_fields: {
-            lead_origin_id: lead.id,
-            passport_number: traveler.passport_number,
-            passport_expiry: traveler.passport_expiry_date,
-            address: traveler.address,
-            visas: traveler.visas,
-            vaccines: traveler.vaccines,
-          },
-        })
+        .insert({ ...leadTravelerPayload, relationship_type: "customer" })
         .select("id")
         .single();
+      if (insertErr && isMissingColumnError(insertErr, "relationship_type")) {
+        const retryRes = await supabase
+          .from("customers_crm")
+          .insert(leadTravelerPayload)
+          .select("id")
+          .single();
+        newCust = retryRes.data;
+        insertErr = retryRes.error;
+      }
 
       if (insertErr) {
         throw new Error("Erro ao cadastrar cliente: " + insertErr.message);
@@ -6403,28 +6422,39 @@ export const promoteTripPassengerToCustomer = createServerFn({ method: "POST" })
         throw new Error(`Erro ao atualizar cliente CRM: ${updErr.message}`);
       }
     } else {
-      const { data: newCust, error: insCustErr } = await supabase
+      const tripPassengerPayload = {
+        store_id: trip.store_id,
+        kind: "individual",
+        status: "active",
+        full_name: fullName,
+        name: fullName,
+        document: cpfValue,
+        rg: passenger?.document_type === "rg" && rawDoc ? rawDoc : null,
+        birth_date: passenger?.birth_date || null,
+        phone: phoneValue,
+        email: emailValue,
+        tags: ["Viajante CRM", !passenger || passenger.is_lead_passenger ? "Titular" : "Acompanhante"],
+        custom_fields: {
+          customer_origin: "trip_booking",
+          trip_origin_id: trip.id,
+          ...(trip.lead_id ? { lead_origin_id: trip.lead_id } : {}),
+          ...passportFields,
+        },
+      };
+      let { data: newCust, error: insCustErr } = await supabase
         .from("customers_crm")
-        .insert({
-          store_id: trip.store_id,
-          kind: "individual",
-          status: "active",
-          full_name: fullName,
-          name: fullName,
-          document: cpfValue,
-          rg: passenger?.document_type === "rg" && rawDoc ? rawDoc : null,
-          birth_date: passenger?.birth_date || null,
-          phone: phoneValue,
-          email: emailValue,
-          tags: ["Viajante CRM", !passenger || passenger.is_lead_passenger ? "Titular" : "Acompanhante"],
-          custom_fields: {
-            trip_origin_id: trip.id,
-            ...(trip.lead_id ? { lead_origin_id: trip.lead_id } : {}),
-            ...passportFields,
-          },
-        })
+        .insert({ ...tripPassengerPayload, relationship_type: "customer" })
         .select("id")
         .single();
+      if (insCustErr && isMissingColumnError(insCustErr, "relationship_type")) {
+        const retryRes = await supabase
+          .from("customers_crm")
+          .insert(tripPassengerPayload)
+          .select("id")
+          .single();
+        newCust = retryRes.data;
+        insCustErr = retryRes.error;
+      }
       if (insCustErr || !newCust) {
         throw new Error(`Erro ao criar cliente no CRM: ${insCustErr?.message || "falha desconhecida"}`);
       }

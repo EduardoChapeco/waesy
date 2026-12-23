@@ -10,12 +10,14 @@ import { getSSRClient, getServerIdentity, assertStoreAccess, STAFF_ROLES, MANAGE
 import { getAllActiveKeysForProvider } from "@/services/api-orchestrator.functions";
 import { isSyntheticMetaLid, isRawLidOrSyntheticName } from "@/lib/chat-media-attachment";
 import { buildBrandedAppBaseUrl, buildBrandedClientPortalUrl } from "@/lib/branded-app-links";
+import { resolveC360Entitlements } from "@/lib/atendimento/c360-entitlements";
 import { buildBrazilPhoneVariants } from "@/lib/phone-match";
 import {
   isBrokenOrMissingMediaUri,
   normalizeMediaDataUri,
   resolveDefaultMimeByMessageType,
 } from "@/lib/whatsapp-media-utils";
+import { isMissingColumnError } from "@/lib/crm/customer-qualification";
 
 export interface StaffOutboxDispatchInput {
   message?: string | null;
@@ -587,7 +589,13 @@ export const listChatThreads = createServerFn({ method: "GET" })
   is_lid: isMetaLidWithoutPhone,
   group_subject: groupSubject,
   group_jid: threadIsGroup ? (threadMeta.whatsapp_jid || threadMeta.remote_jid || thread.entity_id || null) : null,
-  participants_count: Array.isArray(threadMeta.participants) ? threadMeta.participants.length : 0,
+  participants_count: threadIsGroup
+    ? Math.max(
+        Array.isArray(threadMeta.participants) ? threadMeta.participants.length : 0,
+        Number(threadMeta.participants_count || 0),
+        Number(threadMeta.group_size || 0),
+      )
+    : 0,
   lead_id: thread.lead_id || threadMeta.active_lead_id || null,
   attribution: threadAttribution,
   avatar_url: threadAvatar,
@@ -1720,7 +1728,28 @@ export const sendChatMessage = createServerFn({ method: "POST" })
   .validator(sendStaffMessageSchema)
   .handler(async ({ data: input }) => {
     try {
-      return await _sendChatMessage(input);
+      const result = await _sendChatMessage(input);
+      if (!input.is_internal && input.threadId) {
+        const db = getServerClient();
+        const { data: threadMeta } = await db
+          .from("chat_threads")
+          .select("store_id, lead_id")
+          .eq("id", input.threadId)
+          .maybeSingle();
+        if (threadMeta?.store_id) {
+          const { syncLeadProposalSentOutbound } = await import("@/lib/ai/proposal-detection");
+          void syncLeadProposalSentOutbound(db, {
+            storeId: threadMeta.store_id,
+            threadId: input.threadId,
+            leadId: threadMeta.lead_id || null,
+            messageText: input.message || "",
+            messageType: input.messageType || "text",
+            fileName: (input as any).fileName || (input as any).payload?.fileName || null,
+            mediaUrl: (input as any).mediaUrl || (input as any).payload?.url || null,
+          }).catch(() => null);
+        }
+      }
+      return result;
     } catch (e: any) {
       console.error("[chat] sendChatMessage error:", e);
       throw new Error(e.message || "Erro ao enviar mensagem.");
@@ -1800,16 +1829,24 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
 
  const db = getServerClient();
 
- let threadContext: any = null;
- if (threadId) {
-   const { data: threadRow } = await db
-     .from("chat_threads")
-     .select("id, customer_id, channel_identity_id, lead_id, guest_name, guest_email, group_subject, primary_phone_e164, entity_id, thread_type, department, priority, status, internal_notes, tags, assigned_to_profile_id, metadata, attribution")
-     .eq("id", threadId)
-     .eq("store_id", storeId)
-     .maybeSingle();
-   threadContext = threadRow || null;
- }
+ const [threadRes, storeGovRes] = await Promise.all([
+   threadId
+     ? db
+         .from("chat_threads")
+         .select("id, customer_id, channel_identity_id, lead_id, guest_name, guest_email, group_subject, primary_phone_e164, entity_id, thread_type, department, priority, status, internal_notes, tags, assigned_to_profile_id, metadata, attribution")
+         .eq("id", threadId)
+         .eq("store_id", storeId)
+         .maybeSingle()
+     : Promise.resolve({ data: null as any }),
+   db
+     .from("stores")
+     .select("id, name, slug, custom_domain, is_platform_root, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings")
+     .eq("id", storeId)
+     .maybeSingle(),
+ ]);
+ const threadContext: any = threadRes?.data || null;
+ const storeRow: any = storeGovRes?.data || null;
+ const entitlements = resolveC360Entitlements(storeRow);
 
  const threadMeta = ((threadContext?.metadata as any) || {}) as Record<string, any>;
  const entityDigits = String(threadContext?.entity_id || "").replace(/\D/g, "");
@@ -1819,11 +1856,18 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
      String(threadContext?.entity_id || "").includes("@g.us") ||
      /^120363\d{10,}$/.test(entityDigits),
  );
+ const isChannelThread = Boolean(
+   threadContext?.thread_type === "channel" ||
+     threadMeta.is_channel ||
+     String(threadContext?.entity_id || "").includes("@newsletter"),
+ );
  let resolvedProfileId: string | null = null;
- const candidateProfileId = isGroupThread ? null : (customerId || threadContext?.customer_id || null);
- const rawPhone = isGroupThread
-   ? null
-   : (guestPhone || threadContext?.primary_phone_e164 || threadContext?.entity_id || null);
+ const candidateProfileId =
+   isGroupThread || isChannelThread ? null : (customerId || threadContext?.customer_id || null);
+ const rawPhone =
+   isGroupThread || isChannelThread
+     ? null
+     : (guestPhone || threadContext?.primary_phone_e164 || threadContext?.entity_id || null);
  const cleanDigits = rawPhone ? String(rawPhone).replace(/\D/g, "") : "";
 
  let profileData: any = null;
@@ -1946,9 +1990,9 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
    }
  }
 
- // P0-03: Resolve estritamente traveler_profiles pertencentes a este cliente antes de consultar air_ticket_credits
+ // P0-03: Resolve estritamente traveler_profiles apenas se a vertical de turismo estiver licenciada
  let customerTravelerIds: string[] = [];
- if (!isGroupThread) {
+ if (!isGroupThread && entitlements.verticals.tourism) {
    const travelerOrParts: string[] = [];
    if (resolvedProfileId) travelerOrParts.push(`profile_id.eq.${resolvedProfileId}`);
    const cleanCpf = String(profileData?.document_cpf || "").replace(/\D/g, "");
@@ -1965,6 +2009,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
        const { data: tpRows } = await db
          .from("traveler_profiles")
          .select("id")
+         .eq("company_id", storeId)
          .or(travelerOrParts.join(","))
          .limit(10);
        customerTravelerIds = ((tpRows as any[]) || []).map((r) => r.id).filter(Boolean);
@@ -1975,7 +2020,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
  }
 
  const [ordersRes, ticketsRes, opTicketsRes, tasksRes, tripsRes, creditsRes, leadsRes, quotesRes, contractsRes, debtRes, docsRes, proposalsRes] = await Promise.all([
-   resolvedProfileId
+   entitlements.verticals.commerceOrders && resolvedProfileId
      ? db.from("orders").select("id, total_cents, status, created_at, payments(method)").eq("store_id", storeId).eq("customer_id", resolvedProfileId).order("created_at", { ascending: false }).limit(10)
      : Promise.resolve({ data: [] as any[] }),
    (() => {
@@ -1988,6 +2033,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
        : Promise.resolve({ data: [] as any[] });
    })(),
    (() => {
+     if (!entitlements.verticals.tourism) return Promise.resolve({ data: [] as any[] });
      const opOrFilters: string[] = [];
      if (resolvedProfileId) opOrFilters.push(`customer_id.eq.${resolvedProfileId}`);
      if (resolvedCrmCustomerId && resolvedCrmCustomerId !== resolvedProfileId) opOrFilters.push(`customer_id.eq.${resolvedCrmCustomerId}`);
@@ -2019,10 +2065,10 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
      }
      return taskQuery.order("created_at", { ascending: false }).limit(200);
    })(),
-   resolvedProfileId
+   entitlements.verticals.tourism && resolvedProfileId
      ? db.from("tourism_trips").select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, total_cents, status, financial_details").eq("store_id", storeId).eq("customer_id", resolvedProfileId).order("travel_start_date", { ascending: false }).limit(5)
      : Promise.resolve({ data: [] as any[] }),
-   customerTravelerIds.length > 0
+   entitlements.verticals.tourism && customerTravelerIds.length > 0
      ? db.from("air_ticket_credits").select("id, airline, original_pnr, remaining_amount_cents, expires_at, status").eq("agency_id", storeId).eq("status", "active").in("traveler_id", customerTravelerIds).limit(5)
      : Promise.resolve({ data: [] as any[] }),
    leadOrFilters.length > 0
@@ -2035,6 +2081,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
          .limit(20)
      : Promise.resolve({ data: [] as any[] }),
    (() => {
+     if (!entitlements.verticals.tourism) return Promise.resolve({ data: [] as any[] });
      const quoteOrParts: string[] = [];
      if (profileData?.email) quoteOrParts.push(`contact_email.eq.${profileData.email}`);
      if (customerPhone) quoteOrParts.push(`contact_whatsapp.eq.${customerPhone}`);
@@ -2048,7 +2095,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
        .order("created_at", { ascending: false })
        .limit(5);
    })(),
-   (resolvedCrmCustomerId || resolvedProfileId || threadContext?.lead_id)
+   entitlements.modules.signflow && (resolvedCrmCustomerId || resolvedProfileId || threadContext?.lead_id)
      ? db
          .from("contracts")
          .select("id, verification_code, title, status, metadata, created_at")
@@ -2063,7 +2110,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
          .order("created_at", { ascending: false })
          .limit(8)
      : Promise.resolve({ data: [] as any[] }),
-   resolvedProfileId
+   entitlements.hasAllAccess && resolvedProfileId
      ? db.from("customer_debt_ledger").select("id, amount_cents, status, reason, created_at").eq("customer_id", resolvedProfileId).eq("status", "pending")
      : Promise.resolve({ data: [] as any[] }),
    (resolvedCrmCustomerId || resolvedProfileId)
@@ -2079,6 +2126,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
          .limit(20)
      : Promise.resolve({ data: [] as any[] }),
    (() => {
+     if (!entitlements.verticals.tourism) return Promise.resolve({ data: [] as any[] });
      const propOrParts: string[] = [];
      const activeLeadHint =
        typeof (threadContext?.metadata as any)?.active_lead_id === "string" &&
@@ -2107,8 +2155,8 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
 
  const customerOrderIds = ((ordersRes?.data as any[]) || []).map((o) => o.id).filter(Boolean);
  const customerQuoteIds = ((quotesRes?.data as any[]) || []).map((q) => q.id).filter(Boolean);
- const [invoicesRes, commercialInvoicesRes, linkedPropsByQuoteRes, storeInfoRes, formSubmissionsRes, customerCreditsRes, installmentPlansRes, clinicalRecordsRes, appointmentsRes] = await Promise.all([
-   customerOrderIds.length > 0
+ const [invoicesRes, commercialInvoicesRes, linkedPropsByQuoteRes, formSubmissionsRes, customerCreditsRes, installmentPlansRes, clinicalRecordsRes, appointmentsRes] = await Promise.all([
+   entitlements.modules.financialErp && customerOrderIds.length > 0
      ? db
          .from("financial_transactions")
          .select("id, type, description, amount_cents, category, reference_date, created_at, order_id")
@@ -2117,13 +2165,15 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
          .order("created_at", { ascending: false })
          .limit(10)
      : Promise.resolve({ data: [] as any[] }),
-   db
-     .from("commercial_invoices")
-     .select("id, invoice_code, document_type, status, customer_id, lead_id, customer_snapshot, total_cents, public_token, valid_until, created_at")
-     .eq("store_id", storeId)
-     .order("created_at", { ascending: false })
-     .limit(100),
-   customerQuoteIds.length > 0
+   entitlements.modules.financialErp
+     ? db
+         .from("commercial_invoices")
+         .select("id, invoice_code, document_type, status, customer_id, lead_id, customer_snapshot, total_cents, public_token, valid_until, created_at")
+         .eq("store_id", storeId)
+         .order("created_at", { ascending: false })
+         .limit(100)
+     : Promise.resolve({ data: [] as any[] }),
+   entitlements.verticals.tourism && customerQuoteIds.length > 0
      ? db
          .from("travel_proposals")
          .select("id, quote_id, title, destination_city, public_token, pricing, status, visibility_mode, created_at")
@@ -2132,42 +2182,41 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
          .in("quote_id", customerQuoteIds)
          .order("updated_at", { ascending: false })
      : Promise.resolve({ data: [] as any[] }),
-   db
-     .from("stores")
-     .select("id, name, slug, custom_domain, primary_niche_id, settings")
-     .eq("id", storeId)
-     .maybeSingle(),
-   resolvedProfileId
-     ? db
-         .from("user_form_submissions_log")
-         .select("id, form_type, form_name, route, route_path, metadata, created_at")
-         .eq("store_id", storeId)
-         .eq("user_id", resolvedProfileId)
-         .order("created_at", { ascending: false })
-         .limit(25)
-     : db
-         .from("user_form_submissions_log")
-         .select("id, form_type, form_name, route, route_path, metadata, created_at")
-         .eq("store_id", storeId)
-         .order("created_at", { ascending: false })
-         .limit(40),
-   resolvedProfileId
+   entitlements.modules.omnipage
+     ? (resolvedProfileId
+         ? db
+             .from("user_form_submissions_log")
+             .select("id, form_type, form_name, route, route_path, metadata, created_at")
+             .eq("store_id", storeId)
+             .eq("user_id", resolvedProfileId)
+             .order("created_at", { ascending: false })
+             .limit(25)
+         : db
+             .from("user_form_submissions_log")
+             .select("id, form_type, form_name, route, route_path, metadata, created_at")
+             .eq("store_id", storeId)
+             .order("created_at", { ascending: false })
+             .limit(40))
+     : Promise.resolve({ data: [] as any[] }),
+   entitlements.modules.financialErp && resolvedProfileId
      ? db
          .from("customer_credits")
          .select("id, balance_cents, created_at")
+         .eq("store_id", storeId)
          .eq("customer_id", resolvedProfileId)
          .order("created_at", { ascending: false })
          .limit(10)
      : Promise.resolve({ data: [] as any[] }),
-   resolvedProfileId
+   entitlements.modules.financialErp && resolvedProfileId
      ? db
          .from("installment_plans")
          .select("id, order_id, total_cents, status, created_at, installments(id, amount_cents, due_date, status, paid_at)")
+         .eq("store_id", storeId)
          .eq("customer_id", resolvedProfileId)
          .order("created_at", { ascending: false })
          .limit(10)
      : Promise.resolve({ data: [] as any[] }),
-   (resolvedCrmCustomerId || resolvedProfileId)
+   entitlements.verticals.clinicalRecords && (resolvedCrmCustomerId || resolvedProfileId)
      ? db
          .from("crm_clinical_records")
          .select("id, record_type, content, appointment_id, created_at")
@@ -2180,6 +2229,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
          .limit(20)
      : Promise.resolve({ data: [] as any[] }),
    (() => {
+     if (!entitlements.verticals.appointments) return Promise.resolve({ data: [] as any[] });
      const apptOrParts: string[] = [];
      if (resolvedProfileId) apptOrParts.push(`customer_id.eq.${resolvedProfileId}`);
      if (!isGroupThread) {
@@ -2198,9 +2248,13 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
    })(),
  ]);
 
- // Tambem carrega orcamentos canonicos da tabela `quotes` (multi-nicho) quando houver vinculo
+ // Tambem carrega orcamentos canonicos da tabela `quotes` apenas quando comercial/vertical estiver liberado
  let canonicalGeneralQuotes: any[] = [];
- if (!isGroupThread && (resolvedProfileId || resolvedCrmCustomerId || cleanDigits.length >= 8)) {
+ if (
+   !isGroupThread &&
+   entitlements.modules.commercialQuotes &&
+   (resolvedProfileId || resolvedCrmCustomerId || cleanDigits.length >= 8)
+ ) {
    try {
      const qOrParts: string[] = [];
      if (resolvedProfileId) qOrParts.push(`customer_id.eq.${resolvedProfileId}`);
@@ -2384,9 +2438,10 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
    aiAutoReplyEnabled: (threadContext?.metadata as any)?.ai_auto_reply_enabled !== false,
  };
 
+ const tracePrefix = isGroupThread ? "#GRP" : isChannelThread ? "#CNL" : "#CLI";
  const customerSeed = resolvedCustomerId || cleanDigits || threadId || "0000";
  const shortSeed = String(customerSeed).replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(-4) || "0000";
- const customerTraceHash = `#CLI-${shortSeed}`;
+ const customerTraceHash = `${tracePrefix}-${shortSeed}`;
 
  const allStoreTasks = ((tasksRes?.data as any[]) || []);
  const customerTasks = allStoreTasks.filter((t: any) => {
@@ -2588,10 +2643,9 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
    threadContext?.attribution || threadMeta?.attribution || null,
  );
 
- const storeRow = (storeInfoRes?.data as any) || null;
  const storeSettings = (storeRow?.settings && typeof storeRow.settings === "object" ? storeRow.settings : {}) as Record<string, any>;
  let activeAppTokenRow: any = null;
- if (!isGroupThread && storeRow?.slug) {
+ if (!isGroupThread && entitlements.modules.brandedApp && storeRow?.slug) {
    try {
      const tokenMatchOr: string[] = [];
      if (resolvedCustomerId) tokenMatchOr.push(`customer_id.eq.${resolvedCustomerId}`, `crm_customer_id.eq.${resolvedCustomerId}`);
@@ -2629,18 +2683,22 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
    customDomainStatus: storeSettings?.custom_domain_status || null,
    fallbackOrigin: "https://waesy.com.br",
  };
- const baseCompanyAppUrl = buildBrandedAppBaseUrl(brandedAppHostInput);
+ const baseCompanyAppUrl =
+   entitlements.modules.brandedApp && !isGroupThread && !isChannelThread
+     ? buildBrandedAppBaseUrl(brandedAppHostInput)
+     : "";
  const resolvedClientCode = activeAppTokenRow?.client_code || customerTraceHash.replace(/^#/, "");
- const storePortalUrl = storeRow?.slug
-   ? buildBrandedClientPortalUrl({
-       ...brandedAppHostInput,
-       magicToken: activeAppTokenRow?.magic_token || null,
-       clientCode: resolvedClientCode,
-     })
-   : "";
+ const storePortalUrl =
+   entitlements.modules.brandedApp && !isGroupThread && !isChannelThread && storeRow?.slug
+     ? buildBrandedClientPortalUrl({
+         ...brandedAppHostInput,
+         magicToken: activeAppTokenRow?.magic_token || null,
+         clientCode: resolvedClientCode,
+       })
+     : "";
 
  const rawFormSubs = (formSubmissionsRes?.data as any[]) || [];
- const matchedFormSubmissions = resolvedCustomerId
+ const matchedFormSubmissions = resolvedProfileId
    ? rawFormSubs
    : rawFormSubs.filter((sub: any) => {
        const meta = (sub.metadata && typeof sub.metadata === "object" ? sub.metadata : {}) as Record<string, any>;
@@ -2720,6 +2778,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
   ].slice(0, 50);
 
  return {
+   entitlements,
    storeInfo: {
      id: storeRow?.id || storeId,
      name: storeRow?.name || null,
@@ -2729,18 +2788,19 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
      niche: storeRow?.primary_niche_id || storeRow?.niche || storeSettings?.niche || null,
      app_url: baseCompanyAppUrl || null,
      portal_url: storePortalUrl || null,
-     client_app_access: storeRow?.slug
-       ? {
-           app_url: baseCompanyAppUrl,
-           portal_url: storePortalUrl,
-           client_code: resolvedClientCode,
-           magic_token: activeAppTokenRow?.magic_token || null,
-           expires_at: activeAppTokenRow?.expires_at || null,
-           last_accessed_at: activeAppTokenRow?.last_accessed_at || null,
-           access_count: Number(activeAppTokenRow?.access_count || 0),
-           has_active_token: Boolean(activeAppTokenRow?.magic_token),
-         }
-       : null,
+     client_app_access:
+       entitlements.modules.brandedApp && !isGroupThread && !isChannelThread && storeRow?.slug
+         ? {
+             app_url: baseCompanyAppUrl,
+             portal_url: storePortalUrl,
+             client_code: resolvedClientCode,
+             magic_token: activeAppTokenRow?.magic_token || null,
+             expires_at: activeAppTokenRow?.expires_at || null,
+             last_accessed_at: activeAppTokenRow?.last_accessed_at || null,
+             access_count: Number(activeAppTokenRow?.access_count || 0),
+             has_active_token: Boolean(activeAppTokenRow?.magic_token),
+           }
+         : null,
    },
    profile: {
      ...profileData,
@@ -2778,7 +2838,7 @@ export const getCustomer360Context = createServerFn({ method: "GET" })
    },
    orders,
    trips: tripsList,
-   travelDossiers: rawTravelDossiers,
+   travelDossiers: entitlements.verticals.tourism ? rawTravelDossiers : [],
    linkedEmails: mergedLinkedEmails,
    aiAgentConfig,
    onboardingSteps,
@@ -2969,9 +3029,9 @@ export const updateCustomerFunnelStage = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { storeId: inputStoreId, leadId, threadId, customerId, customerName, customerPhone, stage } = data;
     const identity = await getServerIdentity();
-    assertStoreAccess(identity);
     const storeId = inputStoreId || identity.store_id;
     if (!storeId) throw new Error("Loja obrigatória.");
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
     const db = getServerClient();
 
     if (leadId) {
@@ -3149,9 +3209,7 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
      .eq("id", existingCrmCustomer.id);
    }
   } else {
-   const { data: newCustomer, error: newCustErr } = await db
-    .from("customers_crm")
-    .insert({
+   const chatContactPayload = {
      store_id: storeId,
      full_name: fullName,
      phone: phone || null,
@@ -3160,13 +3218,26 @@ export const convertChatThreadToCrmLead = createServerFn({ method: "POST" })
      kind: "individual",
      channel: thread.context_type === "whatsapp" ? "whatsapp" : "chat",
      status: "active",
+     rfv_stage: "unknown",
      tags: ["lead", "atendimento"],
      notes: data.notes || `Contato originado via Atendimento da Thread ${thread.id}`,
      created_at: new Date().toISOString(),
      updated_at: new Date().toISOString(),
-    })
+   };
+   let { data: newCustomer, error: newCustErr } = await db
+    .from("customers_crm")
+    .insert({ ...chatContactPayload, relationship_type: "contact" })
     .select("id")
     .maybeSingle();
+   if (newCustErr && isMissingColumnError(newCustErr, "relationship_type")) {
+    const retryRes = await db
+     .from("customers_crm")
+     .insert(chatContactPayload)
+     .select("id")
+     .maybeSingle();
+    newCustomer = retryRes.data;
+    newCustErr = retryRes.error;
+   }
    if (newCustomer?.id) {
     resolvedCustomerId = newCustomer.id;
    } else if (newCustErr && String((newCustErr as any).code || "") === "23505" && canonicalPhone) {
@@ -3511,6 +3582,23 @@ export const mutateCustomerChatThreadAction = createServerFn({ method: "POST" })
 
     const db = getServerClient();
     const rawId = data.threadId.replace(/^dm_/, "");
+
+    const { data: threadAuthRow } = await db
+      .from("chat_threads")
+      .select("id, store_id, customer_id")
+      .eq("id", rawId)
+      .maybeSingle();
+    if (!threadAuthRow) {
+      return { ok: false, error: "Conversa não encontrada" };
+    }
+    const isThreadOwner = Boolean(threadAuthRow.customer_id && threadAuthRow.customer_id === identity.id);
+    if (!isThreadOwner) {
+      try {
+        assertStoreAccess(identity, STAFF_ROLES, threadAuthRow.store_id);
+      } catch {
+        return { ok: false, error: "Sem permissão para alterar esta conversa" };
+      }
+    }
 
     try {
       if (data.action === "archive" || data.action === "unarchive") {
@@ -4370,24 +4458,35 @@ export const updateCustomerProfileFromChat = createServerFn({ method: "POST" })
             })
             .eq("id", existing.id);
         } else {
-          const { error: custInsErr } = await db
+          const contactInsertPayload = {
+            store_id: storeId,
+            full_name: fullName,
+            name_locked_by_staff: true,
+            phone: normalizedPhone,
+            ...(canonicalCustPhone ? { canonical_phone_e164: canonicalCustPhone } : {}),
+            email: email || null,
+            document: documentCpf || null,
+            city: city || null,
+            kind: "individual",
+            channel: "chat",
+            status: "active",
+            rfv_stage: documentCpf ? "lead" : "unknown",
+            tags: ["contato", "atendimento"],
+            created_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          };
+          let { error: custInsErr } = await db
             .from("customers_crm")
             .insert({
-              store_id: storeId,
-              full_name: fullName,
-              name_locked_by_staff: true,
-              phone: normalizedPhone,
-              ...(canonicalCustPhone ? { canonical_phone_e164: canonicalCustPhone } : {}),
-              email: email || null,
-              document: documentCpf || null,
-              city: city || null,
-              kind: "individual",
-              channel: "chat",
-              status: "active",
-              tags: ["contato", "atendimento"],
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
+              ...contactInsertPayload,
+              relationship_type: documentCpf ? "customer" : "contact",
             });
+          if (custInsErr && isMissingColumnError(custInsErr, "relationship_type")) {
+            const retryIns = await db
+              .from("customers_crm")
+              .insert(contactInsertPayload);
+            custInsErr = retryIns.error;
+          }
           if (custInsErr && String((custInsErr as any).code || "") === "23505" && canonicalCustPhone) {
             await db
               .from("customers_crm")
@@ -6694,7 +6793,13 @@ export const syncContactProfileFromWhatsApp = createServerFn({ method: "POST" })
       ...(isGroup ? { is_group: true } : {}),
       ...(isLidOnly ? { is_lid: true } : {}),
       ...(isGroup && resolvedName && resolvedName !== "Grupo WhatsApp" ? { group_subject: resolvedName } : {}),
-      ...(isGroup && fetchedParticipants.length > 0 ? { participants: fetchedParticipants, participants_count: fetchedParticipants.length } : {}),
+      ...(isGroup && fetchedParticipants.length > 0
+        ? {
+            participants: fetchedParticipants,
+            participants_count: fetchedParticipants.length,
+            group_size: fetchedParticipants.length,
+          }
+        : {}),
       ...(fetchedAvatarUrl ? { avatar_url: fetchedAvatarUrl, avatar_synced_at: new Date().toISOString() } : {}),
       ...(!isGroup && fetchedName ? { push_name: fetchedName } : {}),
       last_whatsapp_profile_sync_at: new Date().toISOString(),
@@ -6705,9 +6810,14 @@ export const syncContactProfileFromWhatsApp = createServerFn({ method: "POST" })
       metadata: updatedMeta,
       updated_at: new Date().toISOString(),
     };
-    if (isGroup && resolvedName !== "Grupo WhatsApp") {
-      threadSyncPatch.group_subject = resolvedName;
-      threadSyncPatch.subject = `Grupo: ${resolvedName}`;
+    if (isGroup) {
+      threadSyncPatch.thread_type = "group";
+      threadSyncPatch.customer_id = null;
+      threadSyncPatch.primary_phone_e164 = null;
+      if (resolvedName !== "Grupo WhatsApp") {
+        threadSyncPatch.group_subject = resolvedName;
+        threadSyncPatch.subject = `Grupo: ${resolvedName}`;
+      }
     } else if (!isGroup && normalizedDirectPhone) {
       threadSyncPatch.primary_phone_e164 = normalizedDirectPhone;
     }
@@ -6832,6 +6942,21 @@ export const updateThreadAiAgentConfig = createServerFn({ method: "POST" })
     assertStoreAccess(identity, STAFF_ROLES, storeId);
     const db = getServerClient();
 
+    if (aiAgentId === "tourism_concierge" || aiAutoReplyEnabled === true || handoffMode === "ai_triage") {
+      const { data: storeGov } = await db
+        .from("stores")
+        .select("id, is_platform_root, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings")
+        .eq("id", storeId)
+        .maybeSingle();
+      const ent = resolveC360Entitlements(storeGov);
+      if ((aiAutoReplyEnabled === true || handoffMode === "ai_triage") && !ent.modules.aiCopilotVoice) {
+        throw new Error("O módulo de Assistente IA não está ativo no plano atual.");
+      }
+      if (aiAgentId === "tourism_concierge" && !ent.verticals.tourism) {
+        throw new Error("O especialista de Turismo não está incluído no plano atual.");
+      }
+    }
+
     const { data: current } = await db
       .from("chat_threads")
       .select("metadata")
@@ -6909,6 +7034,15 @@ export const upsertCustomerTravelDossier = createServerFn({ method: "POST" })
     if (!storeId) throw new Error("Loja obrigatória.");
     assertStoreAccess(identity, STAFF_ROLES, storeId);
     const db = getServerClient();
+
+    const { data: storeGov } = await db
+      .from("stores")
+      .select("id, is_platform_root, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings")
+      .eq("id", storeId)
+      .maybeSingle();
+    if (!resolveC360Entitlements(storeGov).verticals.tourism) {
+      throw new Error("O módulo de Turismo não está ativo no plano atual.");
+    }
 
     const { data: thread } = await db
       .from("chat_threads")
@@ -7009,6 +7143,15 @@ export const deleteCustomerTravelDossier = createServerFn({ method: "POST" })
     if (!storeId) throw new Error("Loja obrigatória.");
     assertStoreAccess(identity, STAFF_ROLES, storeId);
     const db = getServerClient();
+
+    const { data: storeGov } = await db
+      .from("stores")
+      .select("id, is_platform_root, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings")
+      .eq("id", storeId)
+      .maybeSingle();
+    if (!resolveC360Entitlements(storeGov).verticals.tourism) {
+      throw new Error("O módulo de Turismo não está ativo no plano atual.");
+    }
 
     const { data: thread } = await db
       .from("chat_threads")

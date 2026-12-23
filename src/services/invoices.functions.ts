@@ -61,8 +61,8 @@ export const getStoreInvoicesList = createServerFn({ method: "GET" }).handler(
       let totalPayableCents = isCancelled ? 0 : inv.amount_cents || 0;
       let isOverdue = false;
 
-      if (!isPaid && !isCancelled && dueDate && now.getTime() > dueDate.getTime()) {
-        const diffMs = now.getTime() - dueDate.getTime();
+      if (!isPaid && !isCancelled && (inv.status === "overdue" || (dueDate && now.getTime() > dueDate.getTime()))) {
+        const diffMs = dueDate ? Math.max(0, now.getTime() - dueDate.getTime()) : 0;
         daysOverdue = Math.max(1, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
         isOverdue = true;
         // Multa padrão brasileira de 2%

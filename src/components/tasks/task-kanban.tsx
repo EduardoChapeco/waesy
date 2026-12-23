@@ -228,6 +228,12 @@ export function TaskKanbanBoard({
           <TaskItemCard
             task={task}
             stageSlaMinutes={col.sla_minutes}
+            isStageLocked={Boolean(
+              col.phase_rules?.lock_editing_to_assignees ||
+                (col.phase_rules?.allowed_editor_profile_ids?.length ?? 0) > 0 ||
+                (col.phase_rules?.allowed_editor_roles?.length ?? 0) > 0,
+            )}
+            isReviewStage={Boolean(col.phase_rules?.is_review_stage)}
             labelsCatalog={labelsCatalog}
             projectsCatalog={projectsCatalog}
             showProjectBadge={showProjectBadges}

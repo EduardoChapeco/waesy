@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 
 import { ErrorState } from "@/components/state/states";
 import { ImageUpload } from "@/components/ui/image-upload";
+import { AdminBillingPolicyPanel } from "@/components/admin/billing/AdminBillingPolicyPanel";
 
 function safeFormatDate(rawDate?: string | null, pattern: string = "dd/MM/yyyy"): string {
   if (!rawDate) return "—";
@@ -87,6 +88,7 @@ function MasterFaturasPage() {
   }
 
   const [isCreating, setIsCreating] = useState(false);
+  const [showPolicyPanel, setShowPolicyPanel] = useState(false);
   const [loadingAction, setLoadingAction] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -270,17 +272,30 @@ function MasterFaturasPage() {
             Emissão de cobranças, cálculo automático de juros pós-vencimento e gestão de bloqueio por inadimplência.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setShowPolicyPanel((prev) => !prev)}
+            className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ShieldCheck className="size-3.5" />
+            <span>{showPolicyPanel ? "Ocultar Regras" : "Regras e Bloqueios"}</span>
+          </Button>
           <Button
             size="sm"
             onClick={() => setIsCreating(!isCreating)}
-            className="rounded-lg text-xs font-semibold gap-2"
+            className="h-11 min-h-11 sm:h-9 rounded-lg text-xs font-semibold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="size-3.5" />
             <span>{isCreating ? "Fechar Formulário" : "Nova Fatura"}</span>
           </Button>
         </div>
       </div>
+
+      {showPolicyPanel && (
+        <AdminBillingPolicyPanel onSweepComplete={() => router.invalidate()} />
+      )}
 
       {/* Metrics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

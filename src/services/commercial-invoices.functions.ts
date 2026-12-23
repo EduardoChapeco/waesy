@@ -300,12 +300,22 @@ export const createCommercialInvoice = createServerFn({ method: "POST" })
 
     const supabase = getServerClient();
 
-    // 1. Obter dados da loja para snapshot do emissor
+    // 1. Obter dados da loja para snapshot do emissor e governança de plano
     const { data: store } = await supabase
       .from("stores")
-      .select("id, name, cnpj, phone, email, address, city, state, logo_url, pix_key, payment_instructions, settings")
+      .select("id, name, cnpj, phone, email, address, city, state, logo_url, pix_key, payment_instructions, is_platform_root, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings")
       .eq("id", storeId)
       .maybeSingle();
+
+    const { resolveC360Entitlements } = await import("@/lib/atendimento/c360-entitlements");
+    const ent = resolveC360Entitlements(store as any);
+    const isFinancialDoc = data.documentType === "invoice" || data.documentType === "receipt";
+    if (isFinancialDoc && !ent.modules.financialErp) {
+      throw new Error("O módulo Financeiro / Faturas não está ativo no plano atual.");
+    }
+    if (!isFinancialDoc && !ent.modules.commercialQuotes && !ent.modules.financialErp) {
+      throw new Error("O módulo de Orçamentos Comerciais não está ativo no plano atual.");
+    }
 
     const storeSettings = (store?.settings as Record<string, any>) || {};
     const storePaySettings = storeSettings.payment_settings || {};
@@ -401,6 +411,7 @@ export const listCommercialInvoices = createServerFn({ method: "GET" })
     const identity = await requireStaff();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não associada.");
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
 
     const supabase = getServerClient();
     let query = supabase
@@ -500,8 +511,18 @@ export const convertInvoiceToContract = createServerFn({ method: "POST" })
     const identity = await requireStaff();
     const storeId = identity.store_id;
     if (!storeId) throw new Error("Loja não associada.");
+    assertStoreAccess(identity, STAFF_ROLES, storeId);
 
     const supabase = getServerClient();
+    const { data: storeGov } = await supabase
+      .from("stores")
+      .select("id, is_platform_root, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings")
+      .eq("id", storeId)
+      .maybeSingle();
+    const { resolveC360Entitlements } = await import("@/lib/atendimento/c360-entitlements");
+    if (!resolveC360Entitlements(storeGov as any).modules.signflow) {
+      throw new Error("O módulo de Contratos (SignFlow) não está ativo no plano atual.");
+    }
 
     // 1. Carregar a fatura
     const { data: invoice, error: invErr } = await supabase

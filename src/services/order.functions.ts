@@ -13,6 +13,7 @@ import { requireAdmin } from "@/lib/server-access";
 import { emitOrderNFeAutomated } from "@/services/fiscal-nfe.functions";
 import { sendWhatsAppNotification } from "@/services/integrations.functions";
 import { withDataPayload } from "@/services/cart-helpers";
+import { isMissingColumnError } from "@/lib/crm/customer-qualification";
 import { recordLedgerEntryCore } from "@/services/immutable-ledger.functions";
 import { DEFAULT_CANONICAL_TABLES } from "@/services/reservations.functions";
 import { pushOrderUpdateToOriginMarketplace } from "@/lib/marketplace-vault.server";
@@ -1391,15 +1392,22 @@ export const closePdvComanda = createServerFn({ method: "POST" })
             .single();
 
           if (customer) {
-            await db
+            const orderCustPatch = {
+              total_orders: (customer.total_orders || 0) + 1,
+              total_spent_cents: (customer.total_spent_cents || 0) + (order.total_cents || 0),
+              last_order_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            };
+            const { error: orderCustErr } = await db
               .from("customers_crm")
-              .update({
-                total_orders: (customer.total_orders || 0) + 1,
-                total_spent_cents: (customer.total_spent_cents || 0) + (order.total_cents || 0),
-                last_order_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-              })
+              .update({ ...orderCustPatch, relationship_type: "customer" })
               .eq("id", order.customer_id);
+            if (orderCustErr && isMissingColumnError(orderCustErr, "relationship_type")) {
+              await db
+                .from("customers_crm")
+                .update(orderCustPatch)
+                .eq("id", order.customer_id);
+            }
           }
         } catch (crmErr: any) {
           console.warn("[closePdvComanda] Erro defensivo ao atualizar CRM do cliente:", crmErr.message);

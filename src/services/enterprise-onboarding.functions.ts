@@ -300,14 +300,21 @@ export const registerEnterpriseOnboardingFn = createServerFn({ method: "POST" })
       data.niche === "pro";
     const selectedPlanRaw = String(data.selectedPlan || "free").trim().toLowerCase();
     const isFreePlan = !selectedPlanRaw || selectedPlanRaw === "free";
-    const resolvedTier = isFreePlan ? "free" : isAllInOnePro ? "pro" : verticalPlan.baseTier;
-    const resolvedPlanTier = isFreePlan ? "free" : verticalPlan.baseTier;
-    const resolvedVerticalSku = isFreePlan ? null : verticalPlan.sku;
-    const resolvedEnabledModules = isFreePlan ? [] : verticalPlan.includedModules;
-    const resolvedSubscriptionStatus = isFreePlan ? "active" : "trialing";
+    const { loadPlatformBillingPolicy } = await import("./billing-lifecycle.server");
+    const { policy: billingPolicy } = await loadPlatformBillingPolicy(adminDb).catch(() => ({
+      policy: { onboardingTrialDays: 0 },
+    }));
+    const hasAdminTrial = !isFreePlan && billingPolicy.onboardingTrialDays > 0;
+    const resolvedTier = isFreePlan ? "free" : hasAdminTrial ? (isAllInOnePro ? "pro" : verticalPlan.baseTier) : "free";
+    const resolvedPlanTier = isFreePlan || !hasAdminTrial ? "free" : verticalPlan.baseTier;
+    const resolvedVerticalSku = isFreePlan || !hasAdminTrial ? null : verticalPlan.sku;
+    const resolvedEnabledModules = isFreePlan || !hasAdminTrial ? [] : verticalPlan.includedModules;
+    const resolvedSubscriptionStatus = isFreePlan || !hasAdminTrial ? "active" : "trialing";
     const resolvedMarketplaceOptIn =
       resolvedBrandOrigin === "waesy" || resolvedBrandOrigin === "waesy_studio";
-    const trialEndsAt = isFreePlan ? null : new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+    const trialEndsAt = hasAdminTrial
+      ? new Date(Date.now() + billingPolicy.onboardingTrialDays * 24 * 60 * 60 * 1000).toISOString()
+      : null;
 
     const defaultBiolinks = buildDefaultStoreBiolinks({
       slug: storeSlug,

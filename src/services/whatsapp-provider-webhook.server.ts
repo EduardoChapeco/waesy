@@ -318,11 +318,14 @@ function normalizedMessage(provider: UnofficialWhatsAppProvider, body: JsonObjec
       // IMPORTANTE: nunca usar `body.sender` em mensagens inbound — na Evolution API v2, `body.sender` é o JID da própria loja!
       : firstString(key.senderPn, resolvedRemoteJid, key.cleanedSenderPn, item.from, item.sender);
 
-  const rawLidJid =
-    extractWhatsAppLidJid(rawRemoteJid) ||
-    extractWhatsAppLidJid(key.senderLid) ||
-    extractWhatsAppLidJid(item.lid) ||
-    null;
+  // INV-02: Em mensagens de grupo (@g.us), o @lid pertence apenas ao remetente da mensagem,
+  // NUNCA à thread do grupo (evita contaminação ou criação de thread individual).
+  const rawLidJid = groupCtx.isGroup
+    ? null
+    : extractWhatsAppLidJid(rawRemoteJid) ||
+      extractWhatsAppLidJid(key.senderLid) ||
+      extractWhatsAppLidJid(item.lid) ||
+      null;
 
   const rawPhone = groupCtx.isGroup
     ? (fromMe ? null : groupCtx.senderPhone)

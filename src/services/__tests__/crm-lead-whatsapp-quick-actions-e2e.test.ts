@@ -327,6 +327,8 @@ describe("CRM Lead <-> WhatsApp Bidirecional & Painel de Acoes Rapidas 2.0", () 
           city: "Sao Miguel do Oeste",
           state: "SC",
           pix_key: "pix@agencia.com.br",
+          vertical_sku: "waesy_bundle_pro",
+          plan_tier: "enterprise",
         },
       ],
       proposals: [

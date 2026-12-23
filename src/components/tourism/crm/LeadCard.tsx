@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { MessageSquare, Clock, MapPin, Calendar, Users, CheckCircle2, ChevronRight, ChevronLeft, UserCheck, MoreVertical, Edit3, FileText, Plane, Trash2, AlertTriangle, Paperclip, ShieldCheck, Bell, Tag, EyeOff, PawPrint } from 'lucide-react';
+import { MessageSquare, Clock, MapPin, Calendar, Users, CheckCircle2, ChevronRight, ChevronLeft, UserCheck, MoreVertical, Edit3, FileText, Plane, Trash2, AlertTriangle, Paperclip, ShieldCheck, Bell, Tag, EyeOff, PawPrint, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -16,13 +16,14 @@ import {
 import { formatTravelPetsSummary, normalizeTravelPetsList } from '@/lib/tourism/pets';
 import { KanbanCardIconBadge } from '@/components/tasks/task-card-cover-picker';
 import {
-  normalizeTaskCardCover,
-  resolveCardColorPreset,
+  resolveCardCoverPresentation,
 } from '@/lib/tasks/card-appearance';
 
 export interface LeadCardProps {
   lead: any;
   currentStageId?: string;
+  isStageLocked?: boolean;
+  isReviewStage?: boolean;
   stages?: Array<{ id: string; title: string }>;
   team?: Array<{ profile_id?: string; id?: string; name?: string; full_name?: string }>;
   onOpenDetails?: (lead: any) => void;
@@ -321,16 +322,36 @@ export function LeadCard({
     };
   }, [lead]);
 
-  const resolvedCover = useMemo(
-    () => normalizeTaskCardCover(lead.card_cover || lead.custom_fields?.card_cover),
+  const cp = useMemo(
+    () => resolveCardCoverPresentation(lead.card_cover || lead.custom_fields?.card_cover),
     [lead.card_cover, lead.custom_fields?.card_cover],
   );
-  const coverPreset = resolvedCover?.colorToken
-    ? resolveCardColorPreset(resolvedCover.colorToken)
-    : null;
-  const isFullColorCover = Boolean(
-    resolvedCover && resolvedCover.mode === 'full' && resolvedCover.colorToken && resolvedCover.colorToken !== 'none' && coverPreset,
-  );
+  const {
+    cover: resolvedCover,
+    preset: coverPreset,
+    animClass: coverAnimClass,
+    barStyle: coverBarStyle,
+    fullStyle: coverFullStyle,
+    stripeStyle: coverStripeStyle,
+    hasCustomBar,
+    isFullColor: isFullColorCover,
+    isStripe: isStripeCover,
+  } = cp;
+
+  const assigneeIdsList = useMemo(() => {
+    const rawIds: string[] = [];
+    if (Array.isArray(lead.assignee_ids)) rawIds.push(...lead.assignee_ids);
+    if (Array.isArray(lead.custom_fields?.assignee_ids)) rawIds.push(...lead.custom_fields.assignee_ids);
+    if (lead.assigned_to) rawIds.push(lead.assigned_to);
+    return Array.from(new Set(rawIds.filter(Boolean)));
+  }, [lead.assignee_ids, lead.custom_fields?.assignee_ids, lead.assigned_to]);
+
+  const multiAssignedMembers = useMemo(() => {
+    if (assigneeIdsList.length === 0) return [];
+    return assigneeIdsList
+      .map((id) => team.find((m) => (m.profile_id || m.id) === id))
+      .filter((m): m is NonNullable<typeof m> => Boolean(m));
+  }, [assigneeIdsList, team]);
 
   return (
     <div
@@ -349,23 +370,52 @@ export function LeadCard({
         }
       }}
       onClick={() => onOpenDetails?.(lead)}
+      style={
+        isFullColorCover && coverFullStyle
+          ? (coverFullStyle as React.CSSProperties)
+          : isStripeCover && coverStripeStyle
+            ? (coverStripeStyle as React.CSSProperties)
+            : undefined
+      }
       className={cn(
         "rounded-2xl border transition-colors duration-150 text-xs group cursor-grab active:cursor-grabbing relative select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        isFullColorCover && coverPreset
-          ? cn(coverPreset.fullCardClass, coverPreset.fullBorderClass)
+        isStripeCover && "border-l-4",
+        isStripeCover && (coverStripeStyle ? "waesy-dyn-stripe-left" : coverPreset?.fullBorderClass),
+        isFullColorCover
+          ? coverFullStyle
+            ? "waesy-dyn-bg border-border/70"
+            : coverPreset
+              ? cn(coverPreset.fullCardClass, coverPreset.fullBorderClass)
+              : "bg-card border-border/60"
           : "bg-card border-border/60 hover:border-border",
+        isFullColorCover && resolvedCover?.kind !== 'image' && coverAnimClass,
       )}
     >
       {resolvedCover && resolvedCover.kind === 'image' && resolvedCover.imageUrl && (
-        <div className="relative w-full aspect-banner-hero bg-muted overflow-hidden border-b border-border/40">
+        <div
+          className={cn(
+            "relative w-full bg-muted overflow-hidden border-b border-border/40",
+            cp.heightClass,
+          )}
+        >
           <img
             src={resolvedCover.imageUrl}
             alt={displayFullName}
             loading="lazy"
-            className="w-full h-full object-cover"
+            className={cn(
+              "w-full h-full object-cover",
+              cp.objectPositionClass,
+            )}
           />
-          {resolvedCover.colorToken && resolvedCover.colorToken !== 'none' && coverPreset && (
-            <div className={cn("absolute inset-x-0 bottom-0 h-1.5", coverPreset.headerBarClass)} />
+          {(hasCustomBar || (resolvedCover.colorToken && resolvedCover.colorToken !== 'none' && coverPreset)) && (
+            <div
+              style={coverBarStyle as React.CSSProperties | undefined}
+              className={cn(
+                "absolute inset-x-0 bottom-0 h-1.5",
+                hasCustomBar ? "waesy-dyn-bg" : coverPreset?.headerBarClass,
+                coverAnimClass,
+              )}
+            />
           )}
           {(resolvedCover.iconToken || resolvedCover.iconImageUrl) && (
             <div className="absolute left-2.5 bottom-2.5">
@@ -378,9 +428,19 @@ export function LeadCard({
           )}
         </div>
       )}
-      {resolvedCover && resolvedCover.mode === 'header' && resolvedCover.kind === 'color' && resolvedCover.colorToken !== 'none' && coverPreset && (
-        <div className={cn("h-2 w-full", coverPreset.headerBarClass)} />
-      )}
+      {resolvedCover &&
+        resolvedCover.mode === 'header' &&
+        resolvedCover.kind === 'color' &&
+        (hasCustomBar || (resolvedCover.colorToken !== 'none' && coverPreset)) && (
+          <div
+            style={coverBarStyle as React.CSSProperties | undefined}
+            className={cn(
+              "h-2 w-full",
+              hasCustomBar ? "waesy-dyn-bg" : coverPreset?.headerBarClass,
+              coverAnimClass,
+            )}
+          />
+        )}
       <div className="p-4 space-y-3">
       {/* Topo do Card: Nome em Destaque + WhatsApp 1-Clique + Menu Contextual */}
       <div className="flex items-start justify-between gap-2">
@@ -530,7 +590,22 @@ export function LeadCard({
             {(() => {
               const cardPets = normalizeTravelPetsList(lead.custom_fields?.pets);
               if (cardPets.length === 0) return null;
-              return (
+              const assigneeIdsList = useMemo(() => {
+    const rawIds: string[] = [];
+    if (Array.isArray(lead.assignee_ids)) rawIds.push(...lead.assignee_ids);
+    if (Array.isArray(lead.custom_fields?.assignee_ids)) rawIds.push(...lead.custom_fields.assignee_ids);
+    if (lead.assigned_to) rawIds.push(lead.assigned_to);
+    return Array.from(new Set(rawIds.filter(Boolean)));
+  }, [lead.assignee_ids, lead.custom_fields?.assignee_ids, lead.assigned_to]);
+
+  const multiAssignedMembers = useMemo(() => {
+    if (assigneeIdsList.length === 0) return [];
+    return assigneeIdsList
+      .map((id) => team.find((m) => (m.profile_id || m.id) === id))
+      .filter((m): m is NonNullable<typeof m> => Boolean(m));
+  }, [assigneeIdsList, team]);
+
+  return (
                 <span className="inline-flex items-center gap-1 text-primary font-medium shrink-0">
                   <PawPrint className="size-3 shrink-0" />
                   <span>{formatTravelPetsSummary(cardPets)}</span>
@@ -679,13 +754,43 @@ export function LeadCard({
           </span>
         </div>
 
-        {/* Avatar do Responsável + Botões de Avanço Rápido Squircle Simétricos */}
+        {/* Pilha de Múltiplos Responsáveis + Selos de Etapa + Botões de Avanço Rápido */}
         <div /* design-lint-ignore DL-15 reason:"Conteiner nao interativo; onClick apenas isola propagacao de evento" expiry:"2027-12-31" */ className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
-          <Avatar className="size-7 rounded-lg border border-border/60" title={assignedMember?.full_name || assignedMember?.name || lead.full_name}>
-            <AvatarFallback className="text-3xs font-bold rounded-lg bg-muted text-foreground">
-              {assignedInitials}
-            </AvatarFallback>
-          </Avatar>
+          {isStageLocked && (
+            <span title="Edição restrita nesta etapa" className="inline-flex items-center justify-center size-6 rounded-md bg-warning/15 text-warning-strong border border-warning/30">
+              <Lock className="size-3" />
+            </span>
+          )}
+          {isReviewStage && (
+            <span title="Etapa de revisão" className="inline-flex items-center justify-center size-6 rounded-md bg-primary/10 text-primary border border-primary/25">
+              <ShieldCheck className="size-3" />
+            </span>
+          )}
+          {multiAssignedMembers.length > 1 ? (
+            <div className="flex items-center -space-x-1" title={multiAssignedMembers.map((m) => m.full_name || m.name).join(", ")}>
+              {multiAssignedMembers.slice(0, 3).map((m) => {
+                const name = m.full_name || m.name || "E";
+                return (
+                  <Avatar key={m.profile_id || m.id} className="size-7 rounded-lg border border-background">
+                    <AvatarFallback className="text-3xs font-bold rounded-lg bg-muted text-foreground">
+                      {initials(name)}
+                    </AvatarFallback>
+                  </Avatar>
+                );
+              })}
+              {multiAssignedMembers.length > 3 && (
+                <span className="size-7 rounded-lg border border-background bg-muted text-muted-foreground text-3xs font-mono font-bold inline-flex items-center justify-center">
+                  +{multiAssignedMembers.length - 3}
+                </span>
+              )}
+            </div>
+          ) : (
+            <Avatar className="size-7 rounded-lg border border-border/60" title={assignedMember?.full_name || assignedMember?.name || lead.full_name}>
+              <AvatarFallback className="text-3xs font-bold rounded-lg bg-muted text-foreground">
+                {assignedInitials}
+              </AvatarFallback>
+            </Avatar>
+          )}
 
           {prevStageId && (
             <Button

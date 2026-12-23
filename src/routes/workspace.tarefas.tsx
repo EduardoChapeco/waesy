@@ -108,6 +108,7 @@ import { TaskCalendarView } from "@/components/tasks/task-calendar-view";
 import {
   evaluatePhaseTransition,
   resolveCanonicalStatusForPhase,
+  shouldHideCardInStage,
 } from "@/lib/tasks/pipe-engine";
 import { computeTasksAnalyticsMetrics } from "@/lib/support/helpdesk-engine";
 import { SAC_FUNCTION_ROLES } from "@/lib/entity-trace-hash";
@@ -340,6 +341,8 @@ function WorkspaceTasksPage() {
   const [sectorFilter, setSectorFilter] = useState<string>("all");
   const [dueFilter, setDueFilter] = useState<string>(routeSearch?.due || "all");
   const [contextFilter, setContextFilter] = useState<string>("all");
+  const [projectLinkFilter, setProjectLinkFilter] = useState<"all" | "standalone" | "with_project">("all");
+  const [showAutoHidden, setShowAutoHidden] = useState(false);
   const [sortBy, setSortBy] = useState<"default" | "due_asc" | "priority_desc" | "newest">("default");
 
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
@@ -837,8 +840,9 @@ function WorkspaceTasksPage() {
 
   const handleExportCsv = () => {
     const escapeCsv = (val: unknown) => {
-      const s = String(val ?? "").replace(/"/g, '""');
-      return `"${s}"`;
+      const raw = String(val ?? "");
+      const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      return `"${safe.replace(/"/g, '""')}"`;
     };
     const header = ["Código", "Título", "Fase", "Prioridade", "Responsável", "Prazo", "Meu Dia", "Tags"];
     const rows = filteredTasks.map((t) => [
@@ -874,9 +878,27 @@ function WorkspaceTasksPage() {
       const cf = (t.custom_fields || {}) as Record<string, any>;
       if ((t.inbox_status || cf.inbox_status) === "inbox") return false;
 
+      const taskProjectId = t.project_id || cf.project_id || null;
       if (selectedProjectId) {
-        const taskProjectId = t.project_id || cf.project_id || null;
         if (taskProjectId !== selectedProjectId) return false;
+      } else if (projectLinkFilter === "standalone" && taskProjectId) {
+        return false;
+      } else if (projectLinkFilter === "with_project" && !taskProjectId) {
+        return false;
+      }
+
+      if (!showAutoHidden && activeTab !== "archived") {
+        const stageKey = t.kanban_column_id || t.status || "todo";
+        const stageCfg = stages.find((s) => s.stage_key === stageKey);
+        if (
+          shouldHideCardInStage({
+            card: t as any,
+            stage: stageCfg || null,
+            actorId: currentUserId || null,
+          })
+        ) {
+          return false;
+        }
       }
 
       if (activeTab === "archived") {
@@ -961,6 +983,10 @@ function WorkspaceTasksPage() {
   }, [
     tasks,
     selectedProjectId,
+    projectLinkFilter,
+    showAutoHidden,
+    stages,
+    currentUserId,
     labelFilter,
     activeTab,
     priorityFilter,
@@ -971,6 +997,21 @@ function WorkspaceTasksPage() {
     searchQuery,
     sortBy,
   ]);
+
+  const autoHiddenCount = useMemo(() => {
+    if (activeTab === "archived") return 0;
+    return tasks.filter((t) => {
+      const cf = (t.custom_fields || {}) as Record<string, any>;
+      if ((t.inbox_status || cf.inbox_status) === "inbox" || t.status === "archived") return false;
+      const stageKey = t.kanban_column_id || t.status || "todo";
+      const stageCfg = stages.find((s) => s.stage_key === stageKey);
+      return shouldHideCardInStage({
+        card: t as any,
+        stage: stageCfg || null,
+        actorId: currentUserId || null,
+      });
+    }).length;
+  }, [tasks, stages, currentUserId, activeTab]);
 
   // Higieniza seleção em lote sempre que a coleção visível ou aba mudar
   useEffect(() => {
@@ -1047,6 +1088,7 @@ function WorkspaceTasksPage() {
     setDueFilter("all");
     setSectorFilter("all");
     setContextFilter("all");
+    setProjectLinkFilter("all");
     setLabelFilter("all");
   };
 
@@ -1062,6 +1104,7 @@ function WorkspaceTasksPage() {
     dueFilter !== "all",
     sectorFilter !== "all",
     contextFilter !== "all",
+    projectLinkFilter !== "all",
     labelFilter !== "all",
   ].filter(Boolean).length;
 
@@ -1071,6 +1114,7 @@ function WorkspaceTasksPage() {
     dueFilter !== "all" && dueFilter !== "overdue",
     sectorFilter !== "all",
     contextFilter !== "all",
+    projectLinkFilter !== "all",
     labelFilter !== "all",
   ].filter(Boolean).length;
 
@@ -1130,8 +1174,15 @@ function WorkspaceTasksPage() {
         onRemove: () => setContextFilter("all"),
       });
     }
+    if (projectLinkFilter !== "all") {
+      chips.push({
+        id: "projectLink",
+        label: projectLinkFilter === "standalone" ? "Vínculo: Sem projeto" : "Vínculo: Com projeto",
+        onRemove: () => setProjectLinkFilter("all"),
+      });
+    }
     return chips;
-  }, [assigneeFilter, currentUserId, resources.staff, priorityFilter, dueFilter, sectorFilter, contextFilter]);
+  }, [assigneeFilter, currentUserId, resources.staff, priorityFilter, dueFilter, sectorFilter, contextFilter, projectLinkFilter]);
 
   const mobileFilterGroups: FilterGroup[] = useMemo(
     () => [
@@ -1180,8 +1231,19 @@ function WorkspaceTasksPage() {
           ...Object.entries(CONTEXT_TYPE_LABELS).map(([value, label]) => ({ value, label })),
         ],
       },
+      {
+        id: "projectLink",
+        label: "Vínculo com Projeto",
+        value: projectLinkFilter,
+        onChange: (v) => setProjectLinkFilter(v as "all" | "standalone" | "with_project"),
+        options: [
+          { value: "all", label: "Todas" },
+          { value: "standalone", label: "Sem projeto (avulsas)" },
+          { value: "with_project", label: "Vinculadas a projeto" },
+        ],
+      },
     ],
-    [assigneeFilter, priorityFilter, dueFilter, sectorFilter, contextFilter, resources.staff],
+    [assigneeFilter, priorityFilter, dueFilter, sectorFilter, contextFilter, projectLinkFilter, resources.staff],
   );
 
   if (loadError) {
@@ -1493,6 +1555,28 @@ function WorkspaceTasksPage() {
                           </SelectContent>
                         </Select>
                       </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <span className="text-xs font-medium text-muted-foreground">Vínculo com Projeto</span>
+                      <Select
+                        value={projectLinkFilter}
+                        onValueChange={(v) =>
+                          setProjectLinkFilter(v as "all" | "standalone" | "with_project")
+                        }
+                      >
+                        <SelectTrigger
+                          aria-label="Filtrar por vínculo com projeto"
+                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <SelectValue placeholder="Todas" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all" className="text-xs">Todas</SelectItem>
+                          <SelectItem value="standalone" className="text-xs">Sem projeto (avulsas)</SelectItem>
+                          <SelectItem value="with_project" className="text-xs">Vinculadas a projeto</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
 
                     {labelsCatalog.length > 0 && (
@@ -1953,6 +2037,22 @@ function WorkspaceTasksPage() {
                 onAction={clearAllFilters}
               />
             ) : (
+              <div className="space-y-2">
+                {autoHiddenCount > 0 && (
+                  <div className="flex items-center justify-end px-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setShowAutoHidden((prev) => !prev)}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      {showAutoHidden
+                        ? `Ocultar automáticos (${autoHiddenCount})`
+                        : `Mostrar ocultos (${autoHiddenCount})`}
+                    </Button>
+                  </div>
+                )}
               <TaskKanbanBoard
                 tasks={filteredTasks.map((t) =>
                   boardPresenceByTaskId[t.id]
@@ -1980,6 +2080,7 @@ function WorkspaceTasksPage() {
                 onNewTaskClick={(stageKey) => openNewTask({ stageKey })}
                 onQuickAddTask={handleQuickAdd}
               />
+              </div>
             )
           ) : (
           <div className="flex flex-col gap-3 flex-1 min-h-0">

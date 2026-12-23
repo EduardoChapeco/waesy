@@ -1259,6 +1259,17 @@ export function AtendimentoChatWorkspace({
   const activeThreadIdRef = useRef<string | null>(activeThreadId);
   useEffect(() => {
     activeThreadIdRef.current = activeThreadId;
+    if (typeof window !== "undefined" && activeThreadId) {
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get("threadId") !== activeThreadId) {
+          url.searchParams.set("threadId", activeThreadId);
+          window.history.replaceState(window.history.state, "", url.toString());
+        }
+      } catch {
+        // non-blocking URL sync
+      }
+    }
   }, [activeThreadId]);
 
   const statusFilterRef = useRef(statusFilter);
@@ -4197,11 +4208,11 @@ export function AtendimentoChatWorkspace({
                         activeThread.attribution?.ad_id ||
                         activeThread.attribution?.ctwa_clid ||
                         activeThread.attribution?.platform) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-semibold bg-primary/10 text-primary shrink-0 border border-primary/20">
+                        <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary shrink-0 border border-primary/20">
                           <span>
                             {activeThread.attribution.campaign ||
                               activeThread.attribution.utm_campaign ||
-                              (activeThread.attribution.ctwa_clid ? "Anúncio CTWA" : activeThread.attribution.platform || "Anúncio")}
+                              (activeThread.attribution.ctwa_clid ? "Anúncio WhatsApp" : activeThread.attribution.platform || "Anúncio")}
                           </span>
                         </span>
                       )}
@@ -4210,9 +4221,11 @@ export function AtendimentoChatWorkspace({
                     <p className="text-xs text-muted-foreground truncate font-mono select-all">
                       {activeThread.is_group || activeThread.thread_type === "group"
                         ? (activeThread.participants_count > 0
-                            ? `${activeThread.participants_count} participantes • Grupo WhatsApp`
+                            ? `${activeThread.participants_count} ${activeThread.participants_count === 1 ? "participante" : "participantes"} • Grupo WhatsApp`
                             : "Grupo WhatsApp")
-                        : activeThread.channel === "instagram" || activeThread.context_type === "instagram"
+                        : activeThread.is_channel || activeThread.thread_type === "channel"
+                          ? "Canal WhatsApp"
+                          : activeThread.channel === "instagram" || activeThread.context_type === "instagram"
                           ? activeThread.metadata?.instagram_username
                             ? `@${String(activeThread.metadata.instagram_username).replace(/^@/, "")}`
                             : "Instagram Direct"
@@ -4712,13 +4725,26 @@ export function AtendimentoChatWorkspace({
                                 ? "Celular WhatsApp"
                                 : "Equipe / Você"
                               : (() => {
-                                  const sName = msg.metadata?.sender_name || msg.payload?.sender_name;
-                                  const sPhone = msg.metadata?.sender_phone || msg.payload?.sender_phone;
+                                  const rawSName = msg.metadata?.sender_name || msg.payload?.sender_name;
+                                  const rawSPhone = msg.metadata?.sender_phone || msg.payload?.sender_phone;
+                                  const isRawLidPhone =
+                                    Boolean(rawSPhone) &&
+                                    (String(rawSPhone).includes("@lid") ||
+                                      isSyntheticMetaLid(rawSPhone, rawSPhone, msg.payload) ||
+                                      (/^\+?\d{14,}$/.test(String(rawSPhone).replace(/\D/g, "")) &&
+                                        !String(rawSPhone).replace(/\D/g, "").startsWith("55")));
+                                  const safeSName =
+                                    rawSName &&
+                                    !isRawLidOrSyntheticName(rawSName, rawSPhone, msg.payload) &&
+                                    !/^\+?\d{12,}$/.test(String(rawSName).replace(/\D/g, ""))
+                                      ? String(rawSName).trim()
+                                      : null;
+                                  const safeSPhone = rawSPhone && !isRawLidPhone ? String(rawSPhone).trim() : null;
                                   if (activeThread.is_group || activeThread.thread_type === "group") {
-                                    if (sName && sPhone) return `${sName} (${sPhone})`;
-                                    return sName || sPhone || "Participante";
+                                    if (safeSName && safeSPhone) return `${safeSName} (${safeSPhone})`;
+                                    return safeSName || safeSPhone || "Membro do grupo";
                                   }
-                                  return activeThread.customer?.full_name || sPhone || "Cliente";
+                                  return activeThread.customer?.full_name || safeSPhone || "Contato WhatsApp";
                                 })()}{" "}
                             •{" "}
                             {formatDate(msg.created_at)}
@@ -5322,11 +5348,11 @@ export function AtendimentoChatWorkspace({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <Bot className="size-4 text-primary shrink-0" />
-                      <span className="font-semibold text-foreground">Copiloto SDR IA</span>
+                      <span className="font-semibold text-foreground">Assistente de Vendas</span>
                       {copilotInsight && (
                         <>
                           <Badge variant="outline" className="text-2xs px-2 py-0 h-5 bg-primary/10 text-primary border-primary/30 font-semibold">
-                            Score {copilotInsight.sdrScore ?? "--"}/100 · {copilotInsight.buyerIntent === "hot" ? "Quente" : copilotInsight.buyerIntent === "financial" ? "Financeiro" : copilotInsight.buyerIntent === "support" ? "Suporte" : copilotInsight.buyerIntent === "warm" ? "Morno" : "Inicial"}
+                            Pontuação {copilotInsight.sdrScore ?? "--"}/100 · {copilotInsight.buyerIntent === "hot" ? "Quente" : copilotInsight.buyerIntent === "financial" ? "Financeiro" : copilotInsight.buyerIntent === "support" ? "Suporte" : copilotInsight.buyerIntent === "warm" ? "Morno" : "Inicial"}
                           </Badge>
                           {copilotInsight.recommendedNextStep && (
                             <span className="text-2xs text-muted-foreground truncate hidden sm:inline">
@@ -5352,7 +5378,7 @@ export function AtendimentoChatWorkspace({
                         className="h-11 sm:h-8 min-h-11 sm:min-h-8 px-3 rounded-md border border-border/70 bg-background hover:bg-muted text-2xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                       >
                         <Zap className="size-3.5 text-primary" />
-                        <span>{isLoadingCopilotInsight ? "Analisando..." : "Sugerir SDR"}</span>
+                        <span>{isLoadingCopilotInsight ? "Analisando..." : "Sugerir Resposta"}</span>
                       </button>
                       <button
                         type="button"
@@ -5361,7 +5387,7 @@ export function AtendimentoChatWorkspace({
                         className="h-11 sm:h-8 min-h-11 sm:min-h-8 px-3 rounded-md border border-primary/30 bg-primary/5 text-primary hover:bg-primary/15 text-2xs font-semibold inline-flex items-center gap-1 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
                       >
                         <FileText className="size-3.5" />
-                        <span>{isAutoFillingLeadFromChat ? "Preenchendo..." : "Auto-preencher Ficha via IA"}</span>
+                        <span>{isAutoFillingLeadFromChat ? "Preenchendo..." : "Preencher Ficha"}</span>
                       </button>
                     </div>
                   </div>
@@ -5964,15 +5990,15 @@ export function AtendimentoChatWorkspace({
             </div>
           )}
 
-          {/* COLUNA 3: Customer 360 (Lateral Direita Recolhível — Identidade no Topo, Seguida de Tags/Notas, IA, Viagens/PNR, Faturas/Imagens e E-mail) */}
+          {/* COLUNA 3: Customer 360 (Lateral Direita Recolhível) */}
           {activeThread && showCustomer360 && (
-            <div className="hidden lg:block w-80 xl:w-96 border-l border-border/80 bg-background overflow-y-auto no-scrollbar shrink-0 p-3">
-              <div className="flex items-center justify-between pb-2 border-b border-border/60 mb-3">
+            <div className="hidden lg:block w-80 xl:w-96 border-l border-border/80 bg-background overflow-y-auto no-scrollbar shrink-0">
+              <div className="flex items-center justify-between px-3 py-2 border-b border-border/60">
                 <span className="font-bold text-2xs uppercase tracking-wider text-muted-foreground">
                   {activeThread?.is_group || activeThread?.thread_type === "group"
-                    ? "Dossiê do Grupo WhatsApp"
+                    ? "Dados do Grupo"
                     : activeThread?.is_channel || activeThread?.thread_type === "channel"
-                    ? "Dossiê do Canal"
+                    ? "Dados do Canal"
                     : "Perfil do Cliente"}
                 </span>
                 <button

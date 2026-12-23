@@ -124,7 +124,7 @@ export function AtendimentoOverviewView({
     URL.revokeObjectURL(url);
   };
 
-  const recentDays = (bi.dailySeries || []).slice(-14);
+  const recentDays = bi.dailySeries || [];
 
   return (
     <div className="w-full px-0 sm:px-4 space-y-6">

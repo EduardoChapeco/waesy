@@ -435,16 +435,9 @@ export const getOnboardingPlanCatalogFn = createServerFn({ method: "GET" })
     const db = getServerClient();
     let adminTrialDays = 0;
     try {
-      const { data: rootStore } = await db
-        .from("stores")
-        .select("settings")
-        .eq("is_platform_root", true)
-        .limit(1)
-        .maybeSingle();
-      const rawDays = Number((rootStore?.settings as Record<string, any> | null)?.onboarding_trial_days ?? 0);
-      if (Number.isFinite(rawDays) && rawDays > 0) {
-        adminTrialDays = Math.min(30, Math.floor(rawDays));
-      }
+      const { loadPlatformBillingPolicy } = await import("./billing-lifecycle.server");
+      const { policy } = await loadPlatformBillingPolicy(db);
+      adminTrialDays = policy.onboardingTrialDays;
     } catch {
       adminTrialDays = 0;
     }
@@ -1089,14 +1082,9 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
     // Consultar política real de trial do Admin Master (0 dias por padrão — sem trial ilimitado sem regra Master)
     let adminTrialDays = 0;
     try {
-      const { data: rootStore } = await db
-        .from("stores")
-        .select("settings")
-        .eq("is_platform_root", true)
-        .limit(1)
-        .maybeSingle();
-      const rawDays = Number((rootStore?.settings as Record<string, any> | null)?.onboarding_trial_days ?? 0);
-      if (Number.isFinite(rawDays) && rawDays > 0) adminTrialDays = Math.min(30, Math.floor(rawDays));
+      const { loadPlatformBillingPolicy } = await import("./billing-lifecycle.server");
+      const { policy } = await loadPlatformBillingPolicy(db);
+      adminTrialDays = policy.onboardingTrialDays;
     } catch {
       adminTrialDays = 0;
     }

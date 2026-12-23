@@ -7,6 +7,7 @@ import {
 } from "@/lib/travel-operator-sync";
 import { mergeApiPayloadRespectingManualLocks } from "@/lib/commercial/commercial-policies";
 import { loadStoreCommercialPolicyServer } from "@/services/commercial-policies.functions";
+import { isMissingColumnError } from "@/lib/crm/customer-qualification";
 
 export const OperatorSyncPassengerSchema = z.object({
   nome: z.string().min(1),
@@ -292,10 +293,16 @@ async function findOrUpsertTravelerCustomer(params: {
     if (!existing.birth_date && params.birthDateIso) patch.birth_date = params.birthDateIso;
 
     try {
-      await supabase
+      const { error: updErr } = await supabase
         .from("customers_crm")
-        .update(patch)
+        .update({ ...patch, relationship_type: "customer" })
         .eq("id", existing.id);
+      if (updErr && isMissingColumnError(updErr, "relationship_type")) {
+        await supabase
+          .from("customers_crm")
+          .update(patch)
+          .eq("id", existing.id);
+      }
     } catch {
       // Não bloqueia sincronização se atualização de enriquecimento falhar
     }
@@ -318,14 +325,24 @@ async function findOrUpsertTravelerCustomer(params: {
       linked_trip_numbers: [params.tripNumber],
       travel_history: [tripHistoryEntry],
       ...(params.passport ? { passport_number: params.passport } : {}),
+      customer_origin: "trip_booking",
     },
   };
 
-  const { data: newCust } = await supabase
+  let { data: newCust, error: insErr } = await supabase
     .from("customers_crm")
-    .insert(insertPayload)
+    .insert({ ...insertPayload, relationship_type: "customer" })
     .select("id")
     .maybeSingle();
+
+  if (insErr && isMissingColumnError(insErr, "relationship_type")) {
+    const retryRes = await supabase
+      .from("customers_crm")
+      .insert(insertPayload)
+      .select("id")
+      .maybeSingle();
+    newCust = retryRes.data;
+  }
 
   return {
     customerId: newCust?.id || null,

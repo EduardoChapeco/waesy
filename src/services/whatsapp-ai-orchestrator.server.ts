@@ -46,6 +46,10 @@ import {
 } from "@/services/whatsapp-memory-layers.server";
 import { resolveDestinationTravelRequirements } from "@/services/travel-advisor-enrichment.server";
 import { renderAndUploadProposalVisualCard } from "@/services/proposal-card-renderer.server";
+import {
+  detectProposalSentInMessages,
+  shouldAdvanceStageOnProposalSent,
+} from "@/lib/ai/proposal-detection";
 
 export interface MultimodalInboundAttachment {
   kind: "image" | "audio" | "pdf" | "document";
@@ -275,8 +279,10 @@ export async function orchestrateWhatsAppAiReply(params: {
   });
   const { dossier, rollingSummary, recentWindow, ragSnippets } = memoryLayers;
 
-  // Verifica se já existe proposta/orçamento enviado no CRM/Kanban para este lead
+  // Verifica se já existe proposta/orçamento enviado no CRM/Kanban OU detectado ao vivo no histórico do WhatsApp
   let crmProposalStatus: "sent" | "draft" | "none" = "none";
+  let liveProposalDetectedAt: string | null = null;
+  let liveProposalSignal: string | null = null;
   if (isTourism && primaryLead?.id) {
     const { data: proposals } = await db
       .from("travel_proposals")
@@ -308,6 +314,45 @@ export async function orchestrateWhatsAppAiReply(params: {
       }
     } catch {
       // ignora caso tabela quotes não esteja populada no mock
+    }
+  }
+  const liveProposalEvidence = detectProposalSentInMessages({
+    messages: recentWindow,
+    leadCustomFields:
+      primaryLead?.custom_fields && typeof primaryLead.custom_fields === "object"
+        ? (primaryLead.custom_fields as Record<string, any>)
+        : null,
+  });
+  if (liveProposalEvidence.detected && crmProposalStatus !== "sent") {
+    crmProposalStatus = "sent";
+    liveProposalDetectedAt = liveProposalEvidence.sentAt || new Date().toISOString();
+    liveProposalSignal = liveProposalEvidence.signal;
+  }
+
+  // Lê governança da etapa atual do lead no Kanban para contextualizar a IA ao vivo
+  let activeStageContext: string | null = null;
+  if (primaryLead) {
+    try {
+      const leadStageKey = String((primaryLead as any).pipeline_stage || primaryLead.status || "").trim();
+      if (leadStageKey) {
+        const { data: stageCfg } = await db
+          .from("kanban_stage_configs")
+          .select("title, purpose, phase_rules")
+          .eq("store_id", storeId)
+          .in("module", ["commercial_crm", "turismo", "crm"])
+          .eq("stage_key", leadStageKey)
+          .maybeSingle();
+        if (stageCfg) {
+          const rules = ((stageCfg as any).phase_rules || {}) as Record<string, any>;
+          const flags = [
+            rules.is_review_stage ? "etapa de revisão/aprovação" : null,
+            rules.lock_editing_to_assignees ? "edição restrita aos responsáveis" : null,
+          ].filter(Boolean);
+          activeStageContext = `Etapa Kanban Atual: ${(stageCfg as any).title || leadStageKey} (${(stageCfg as any).purpose || "fluxo"})${flags.length ? ` [${flags.join(", ")}]` : ""}`;
+        }
+      }
+    } catch {
+      // ignora em ambientes enxutos
     }
   }
 
@@ -462,23 +507,6 @@ export async function orchestrateWhatsAppAiReply(params: {
       sondagem.pillars?.find((p: any) => p.key === "ambiente" || p.key === "aonde" || p.key === "destination")?.extractedSnippet ||
       "";
 
-    if (!isTourism) {
-      try {
-        const domainIntel = buildUnifiedDomainIntelligence({
-          nicheId,
-          serviceName: (primaryLead as any)?.destination || null,
-          referenceDate: (primaryLead as any)?.travel_start || null,
-          hasMinor: Number((primaryLead as any)?.pax_children || 0) > 0,
-        });
-        if (domainIntel.whatsappSummary) {
-          toolsExecuted.push("resolve_domain_compliance_intelligence");
-          toolSnippets.push(`Inteligência Regulatória & Preparo do Nicho (${nicheId}):\n${domainIntel.whatsappSummary}`);
-        }
-      } catch {
-        // não-bloqueante
-      }
-    }
-
     if (resolvedDestination) {
       try {
         const advisorReq = await resolveDestinationTravelRequirements({
@@ -508,23 +536,6 @@ export async function orchestrateWhatsAppAiReply(params: {
     }
 
     // Cotação GDS em Tempo Real (InfoTravel & Wooba) usando parâmetros reais da Ficha Estruturada e App Oficial (zero hardcodes)
-    if (!isTourism) {
-      try {
-        const domainIntel = buildUnifiedDomainIntelligence({
-          nicheId,
-          serviceName: (primaryLead as any)?.destination || null,
-          referenceDate: (primaryLead as any)?.travel_start || null,
-          hasMinor: Number((primaryLead as any)?.pax_children || 0) > 0,
-        });
-        if (domainIntel.whatsappSummary) {
-          toolsExecuted.push("resolve_domain_compliance_intelligence");
-          toolSnippets.push(`Inteligência Regulatória & Preparo do Nicho (${nicheId}):\n${domainIntel.whatsappSummary}`);
-        }
-      } catch {
-        // não-bloqueante
-      }
-    }
-
     if (resolvedDestination) {
       try {
         const hasSomenteAereo = dossier.comandos_detectados.includes("somente_aereo");
@@ -1084,7 +1095,8 @@ export async function orchestrateWhatsAppAiReply(params: {
     rollingSummary ? `Resumo Compactado Anterior: ${rollingSummary}` : null,
     ragSnippets.length > 0 ? `Memória Semântica Relevante:\n${ragSnippets.join("\n")}` : null,
     adAttributionContext ? `Origem do Anúncio: ${adAttributionContext}` : null,
-    `Status Proposta CRM: ${crmProposalStatus === "sent" ? "PROPOSTA JÁ ENVIADA" : crmProposalStatus === "draft" ? "RASCUNHO EM PREPARO" : "NENHUMA PROPOSTA ENVIADA AINDA"}`,
+    activeStageContext,
+    `Status Proposta CRM: ${crmProposalStatus === "sent" ? (liveProposalSignal ? `PROPOSTA JÁ ENVIADA (detectada ao vivo via ${liveProposalSignal})` : "PROPOSTA JÁ ENVIADA") : crmProposalStatus === "draft" ? "RASCUNHO EM PREPARO" : "NENHUMA PROPOSTA ENVIADA AINDA"}`,
     `Sondagem (${sondagem.completedCount}/${sondagem.totalCount}): ${sondagem.pillars.map((p) => `${p.label}=${p.completed ? "OK" : "FALTA"}`).join(", ")}`,
     sondagem.nextMissingPillar
       ? `Próximo pilar faltante (faça no máximo 1 pergunta leve sobre isto): ${sondagem.nextMissingPillar.label} (${sondagem.nextMissingPillar.hint})`
@@ -1121,7 +1133,7 @@ export async function orchestrateWhatsAppAiReply(params: {
     const currentPipeline = String((primaryLead as any).pipeline_stage || primaryLead.status || "").toLowerCase();
     const earlyIntakeStages = new Set(["", "new", "novo", "novo_lead", "intake", "lead", "triagem"]);
     const nextPipelineStage =
-      crmProposalStatus === "sent" && (earlyIntakeStages.has(currentPipeline) || currentPipeline === "qualificacao")
+      crmProposalStatus === "sent" && shouldAdvanceStageOnProposalSent(currentPipeline)
         ? "proposta_enviada"
         : sondagem.completionPct >= 75 && earlyIntakeStages.has(currentPipeline)
           ? "qualificacao"
@@ -1136,6 +1148,13 @@ export async function orchestrateWhatsAppAiReply(params: {
         ai_sdr_score: copilotInsight.sdrScore,
         ai_buyer_intent: copilotInsight.buyerIntent,
         ai_recommended_next_step: copilotInsight.recommendedNextStep,
+        ...(liveProposalDetectedAt
+          ? {
+              proposal_status: "sent",
+              proposal_sent_at: prevCustom.proposal_sent_at || liveProposalDetectedAt,
+              proposal_detection_source: liveProposalSignal || "live_whatsapp",
+            }
+          : {}),
         ...(dossier.demanda_principal ? { primary_demand: dossier.demanda_principal } : {}),
         ...(dossier.modalidade_atendimento ? { fulfillment_mode: dossier.modalidade_atendimento } : {}),
         ...(dossier.forma_pagamento ? { payment_preference: dossier.forma_pagamento } : {}),

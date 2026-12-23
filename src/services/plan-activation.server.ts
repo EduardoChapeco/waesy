@@ -116,17 +116,17 @@ export async function activateStorePlanFromInvoice(
     actorId?: string | null;
     actorRole?: string;
   },
-): Promise<{ activated: boolean; intent: PlanUpgradeIntent | null }> {
+): Promise<{ activated: boolean; reactivated: boolean; intent: PlanUpgradeIntent | null }> {
   const { data: store, error: storeErr } = await db
     .from("stores")
     .select(
-      "id, name, plan_tier, subscription_tier, subscription_status, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, settings",
+      "id, name, is_active, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, settings",
     )
     .eq("id", params.storeId)
     .single();
 
   if (storeErr || !store) {
-    return { activated: false, intent: null };
+    return { activated: false, reactivated: false, intent: null };
   }
 
   const currentSettings =
@@ -139,11 +139,106 @@ export async function activateStorePlanFromInvoice(
     params.invoiceId,
   );
 
-  if (!intent) {
-    return { activated: false, intent: null };
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const rawStatus = String(store.subscription_status || currentSettings.subscription_status || "active").toLowerCase();
+  const wasBlockedByDebt = Boolean(currentSettings.blocked_due_to_debt);
+  const wasTrialOrPastDue = rawStatus === "trialing" || rawStatus === "past_due" || rawStatus === "cancelled";
+
+  // Verifica se restam outras faturas vencidas antes de remover bloqueio de dívida
+  let hasOtherOverdueInvoices = false;
+  try {
+    const { data: remainingOverdue } = await db
+      .from("platform_invoices")
+      .select("id")
+      .eq("store_id", params.storeId)
+      .neq("id", params.invoiceId)
+      .neq("status", "paid")
+      .neq("status", "cancelled")
+      .lt("due_date", nowIso)
+      .limit(1);
+    hasOtherOverdueInvoices = Boolean(remainingOverdue && remainingOverdue.length > 0);
+  } catch {
+    hasOtherOverdueInvoices = false;
   }
 
-  const nowIso = new Date().toISOString();
+  const clearBlockSettings: Record<string, any> = hasOtherOverdueInvoices
+    ? {}
+    : {
+        blocked_due_to_debt: false,
+        blocked_at: null,
+        debt_block_type: null,
+        debt_block_reason: null,
+        debt_unblocked_at: wasBlockedByDebt ? nowIso : currentSettings.debt_unblocked_at || null,
+        debt_unblock_reason: wasBlockedByDebt
+          ? "Quitação integral de faturas pendentes da plataforma."
+          : currentSettings.debt_unblock_reason || null,
+      };
+
+  const nextPeriodEndFor = (cycle: "monthly" | "annual") => {
+    const d = new Date(now);
+    d.setMonth(d.getMonth() + (cycle === "annual" ? 12 : 1));
+    return d.toISOString();
+  };
+
+  // Se não houver intenção de upgrade (ex.: fatura mensal manual ou renovação), ainda reativa assinatura/trial/dívida
+  if (!intent) {
+    if (!wasBlockedByDebt && !wasTrialOrPastDue) {
+      return { activated: false, reactivated: false, intent: null };
+    }
+    const effectiveCycle: "monthly" | "annual" = store.billing_cycle === "annual" ? "annual" : "monthly";
+    const reactivatePayload: Record<string, any> = {
+      ...(!hasOtherOverdueInvoices
+        ? {
+            subscription_status: "active",
+            trial_ends_at: null,
+            ...(wasBlockedByDebt ? { is_active: true } : {}),
+          }
+        : {}),
+      settings: {
+        ...currentSettings,
+        ...clearBlockSettings,
+        ...(!hasOtherOverdueInvoices
+          ? {
+              subscription_status: "active",
+              trial_ends_at: null,
+              trial_expired_at: null,
+              grace_ends_at: null,
+              current_period_end: nextPeriodEndFor(effectiveCycle),
+            }
+          : {}),
+        updated_at: nowIso,
+      },
+    };
+    const { error: reactErr } = await db
+      .from("stores")
+      .update(reactivatePayload)
+      .eq("id", params.storeId);
+    if (reactErr) {
+      throw new Error("Falha ao reativar assinatura pós-pagamento: " + reactErr.message);
+    }
+    await import("@/lib/server-access").then((m) => m.clearIdentityCache?.()).catch(() => undefined);
+    try {
+      await db.from("forensic_audit_events").insert({
+        actor_id: params.actorId || null,
+        actor_role: params.actorRole || "system",
+        target_entity_type: "store",
+        target_entity_id: params.storeId,
+        action: "store_subscription_reactivated_from_invoice",
+        payload_snapshot: {
+          invoice_id: params.invoiceId,
+          was_blocked_by_debt: wasBlockedByDebt,
+          previous_status: rawStatus,
+          has_other_overdue: hasOtherOverdueInvoices,
+          reactivated_at: nowIso,
+        },
+      });
+    } catch {
+      // auditoria não bloqueia reativação
+    }
+    return { activated: false, reactivated: !hasOtherOverdueInvoices, intent: null };
+  }
+
   const existingActiveModules: string[] = Array.isArray(currentSettings.active_modules)
     ? [...currentSettings.active_modules]
     : [];
@@ -163,19 +258,27 @@ export async function activateStorePlanFromInvoice(
     );
     const nextVerticalSku =
       intent.targetTier === "enterprise" ? "waesy_bundle_pro" : store.vertical_sku || null;
+    const periodEndIso = nextPeriodEndFor(intent.billingCycle);
 
     updatePayload = {
       plan_tier: intent.targetTier,
       subscription_tier: intent.targetTier === "professional" ? "pro" : intent.targetTier,
-      subscription_status: "active",
+      subscription_status: hasOtherOverdueInvoices ? store.subscription_status : "active",
+      trial_ends_at: null,
       billing_cycle: intent.billingCycle,
       vertical_sku: nextVerticalSku,
       enabled_modules: mergedEnabled,
+      ...(!hasOtherOverdueInvoices && wasBlockedByDebt ? { is_active: true } : {}),
       settings: {
         ...currentSettings,
+        ...clearBlockSettings,
         plan_tier: intent.targetTier,
         subscription_tier: intent.targetTier === "professional" ? "pro" : intent.targetTier,
-        subscription_status: "active",
+        subscription_status: hasOtherOverdueInvoices ? currentSettings.subscription_status : "active",
+        trial_ends_at: null,
+        trial_expired_at: null,
+        grace_ends_at: null,
+        current_period_end: periodEndIso,
         billing_cycle: intent.billingCycle,
         vertical_sku: nextVerticalSku,
         active_modules: mergedModules,
@@ -197,6 +300,7 @@ export async function activateStorePlanFromInvoice(
     const mergedEnabled = Array.from(
       new Set([...existingEnabledModules, ...skuDef.includedModules, ...skuDef.includedCapabilities]),
     );
+    const periodEndIso = nextPeriodEndFor(intent.billingCycle);
 
     updatePayload = {
       vertical_sku: skuDef.sku,
@@ -204,16 +308,23 @@ export async function activateStorePlanFromInvoice(
       enabled_niches: resolvedNiches,
       plan_tier: skuDef.baseTier,
       subscription_tier: skuDef.isStandalone ? "vertical_standalone" : "enterprise",
-      subscription_status: "active",
+      subscription_status: hasOtherOverdueInvoices ? store.subscription_status : "active",
+      trial_ends_at: null,
       billing_cycle: intent.billingCycle,
       enabled_modules: mergedEnabled,
+      ...(!hasOtherOverdueInvoices && wasBlockedByDebt ? { is_active: true } : {}),
       settings: {
         ...currentSettings,
+        ...clearBlockSettings,
         plan_tier: skuDef.baseTier,
         subscription_tier: skuDef.isStandalone ? "vertical_standalone" : "enterprise",
         vertical_sku: skuDef.sku,
         primary_niche_id: resolvedPrimaryNiche,
-        subscription_status: "active",
+        subscription_status: hasOtherOverdueInvoices ? currentSettings.subscription_status : "active",
+        trial_ends_at: null,
+        trial_expired_at: null,
+        grace_ends_at: null,
+        current_period_end: periodEndIso,
         billing_cycle: intent.billingCycle,
         active_modules: mergedActive,
         enabled_modules: mergedEnabled,
@@ -228,6 +339,7 @@ export async function activateStorePlanFromInvoice(
       enabled_modules: mergedEnabled,
       settings: {
         ...currentSettings,
+        ...clearBlockSettings,
         active_modules: mergedActive,
         enabled_modules: mergedEnabled,
         pending_plan_upgrade: null,
@@ -244,6 +356,8 @@ export async function activateStorePlanFromInvoice(
   if (updateErr) {
     throw new Error("Falha ao ativar plano pós-pagamento: " + updateErr.message);
   }
+
+  await import("@/lib/server-access").then((m) => m.clearIdentityCache?.()).catch(() => undefined);
 
   try {
     await db.from("forensic_audit_events").insert({
@@ -262,5 +376,5 @@ export async function activateStorePlanFromInvoice(
     console.warn("[plan-activation] Falha ao registrar auditoria:", e);
   }
 
-  return { activated: true, intent };
+  return { activated: true, reactivated: !hasOtherOverdueInvoices && (wasBlockedByDebt || wasTrialOrPastDue), intent };
 }

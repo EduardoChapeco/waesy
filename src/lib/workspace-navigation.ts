@@ -405,6 +405,7 @@ const GROUP_TURISMO_OPERATIONS: NavGroup = {
   section: "niche",
   items: [
     { path: "/workspace/catalogo/produtos", label: "Pacotes & Roteiros", icon: Package },
+    { path: "/workspace/catalogo/categorias", label: "Categorias", icon: Tags },
     { path: "/workspace/turismo/viagens", label: "Viagens & Reservas", icon: Compass },
     { path: "/workspace/turismo/grupos", label: "Grupos & Excursões", icon: Bus },
     { path: "/workspace/turismo/embarques", label: "Embarques", icon: Calendar },

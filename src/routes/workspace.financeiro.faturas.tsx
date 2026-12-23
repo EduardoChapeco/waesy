@@ -29,20 +29,28 @@ export const Route = createFileRoute("/workspace/financeiro/faturas")({
   head: () => ({
     meta: [{ title: "Faturas | Workspace Waesy" }],
   }),
-  loader: async (): Promise<StoreInvoiceDTO[]> => {
+  loader: async (): Promise<{ invoices: StoreInvoiceDTO[]; loadError: string | null }> => {
     try {
       const res = await getStoreInvoicesList();
-      return Array.isArray(res) ? res : [];
+      return { invoices: Array.isArray(res) ? res : [], loadError: null };
     } catch (err) {
       console.error("[loader:workspace.financeiro.faturas] Erro ao carregar faturas:", err);
-      return [];
+      return {
+        invoices: [],
+        loadError: err instanceof Error ? err.message : "Não foi possível carregar as faturas da loja.",
+      };
     }
   },
   component: WorkspaceFaturasPage,
 });
 
 function WorkspaceFaturasPage() {
-  const initialInvoices = (Route.useLoaderData?.() as StoreInvoiceDTO[]) || [];
+  const loaderData = (Route.useLoaderData?.() as { invoices: StoreInvoiceDTO[]; loadError: string | null }) || {
+    invoices: [],
+    loadError: null,
+  };
+  const initialInvoices = loaderData.invoices || [];
+  const loadError = loaderData.loadError;
   const router = useRouter();
 
   const [invoices, setInvoices] = useState<StoreInvoiceDTO[]>(initialInvoices);
@@ -211,6 +219,18 @@ function WorkspaceFaturasPage() {
       setIsSubmittingProof(false);
     }
   };
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-2xl py-16 px-4">
+        <ErrorState
+          title="Faturas Indisponíveis"
+          description={loadError}
+          onRetry={() => router.invalidate()}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="w-full px-0 sm:px-4 space-y-6 pb-20">
@@ -737,37 +757,61 @@ function WorkspaceFaturasPage() {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <Label className="text-xs font-semibold">Chave PIX Oficial (E-mail)</Label>
-                <div className="flex gap-2">
-                  <Input readOnly value={pixDetails.pixKey} className="h-9 font-mono text-xs bg-muted/20" />
+              {pixDetails.pixQrCodeBase64 && (
+                <div className="flex justify-center">
+                  <img
+                    src={
+                      pixDetails.pixQrCodeBase64.startsWith("data:")
+                        ? pixDetails.pixQrCodeBase64
+                        : `data:image/png;base64,${pixDetails.pixQrCodeBase64}`
+                    }
+                    alt="QR Code Pix"
+                    className="size-44 rounded-lg border border-border p-2 bg-background object-contain"
+                  />
+                </div>
+              )}
+
+              {pixDetails.pixKey && (
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold">Chave PIX Oficial</Label>
+                  <div className="flex gap-2">
+                    <Input readOnly value={pixDetails.pixKey} className="h-11 min-h-11 font-mono text-xs bg-muted/20" />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        navigator.clipboard.writeText(pixDetails.pixKey);
+                        toast.success("Chave PIX copiada!");
+                      }}
+                      className="h-11 min-h-11 rounded-lg font-bold"
+                    >
+                      <Copy className="size-4" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {pixDetails.pixCopyPaste && (
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold">Código PIX Copia e Cola</Label>
+                  <div className="p-3 rounded-lg bg-muted/40 border border-border/60 text-xs font-mono break-all max-h-20 overflow-y-auto">
+                    {pixDetails.pixCopyPaste}
+                  </div>
                   <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      navigator.clipboard.writeText(pixDetails.pixKey);
-                      toast.success("Chave PIX copiada!");
-                    }}
-                    className="h-9 rounded-lg font-bold min-h-11 sm:min-h-0"
+                    onClick={handleCopyPix}
+                    className="w-full rounded-lg font-bold h-11 min-h-11 text-xs bg-foreground text-background gap-2 mt-2"
                   >
-                    <Copy className="size-3.5" />
+                    <Copy className="size-4" />
+                    <span>Copiar Código PIX Copia e Cola</span>
                   </Button>
                 </div>
-              </div>
+              )}
 
-              <div className="space-y-2">
-                <Label className="text-xs font-semibold">Código PIX Copia e Cola</Label>
-                <div className="p-3 rounded-lg bg-muted/40 border border-border/60 text-xs font-mono break-all max-h-20 overflow-y-auto">
-                  {pixDetails.pixCopyPaste}
-                </div>
-                <Button
-                  onClick={handleCopyPix}
-                  className="w-full rounded-lg font-bold h-10 text-xs bg-foreground text-background gap-2 mt-2 min-h-11 sm:min-h-0"
-                >
-                  <Copy className="size-3.5" />
-                  <span>Copiar Código PIX Copia e Cola</span>
-                </Button>
-              </div>
+              {pixDetails.gatewayMessage && (
+                <p className="text-xs text-muted-foreground text-center">
+                  {pixDetails.gatewayMessage}
+                </p>
+              )}
 
               <p className="text-xs text-muted-foreground text-center">
                 Após efetuar a transferência no app do seu banco, anexe o comprovante na tabela para agilizar a conferência.

@@ -7,6 +7,10 @@ import {
   getAllowedLocationIds,
 } from "@/lib/server-access";
 import { getOnboardingStatus } from "@/services/onboarding.functions";
+import {
+  classifyCustomerRecord,
+  isMissingColumnError,
+} from "@/lib/crm/customer-qualification";
 
 export type DashboardPeriod = "today" | "7d" | "30d" | "month" | "custom";
 
@@ -133,6 +137,8 @@ export interface DashboardMetrics {
  }>;
  criticalStockCount: number;
  newCustomers30d: number;
+ totalCustomersCount?: number;
+ newContacts30d?: number;
 	newLeads30d?: number;
 	abandonedCartsCount: number;
  recentActivities: DashboardActivity[];
@@ -338,6 +344,8 @@ async function _getDashboardData(
  lowStockItems: [],
  criticalStockCount: 0,
  newCustomers30d: 0,
+ totalCustomersCount: 0,
+ newContacts30d: 0,
 		newLeads30d: 0,
 		abandonedCartsCount: 0,
  recentActivities: [],
@@ -1053,18 +1061,52 @@ async function _getDashboardData(
    growthPercentage = Math.round(((salesMonthCents - salesLastMonthCents) / salesLastMonthCents) * 100);
  }
 
- // 4. New Customers (last 30d)
- const { count: newCustomers30d } = await db
- .from("customers_crm")
- .select("id", { count: "exact", head: true })
- .eq("store_id", storeId)
- .gte("created_at", last30Days);
+ // 4. New Customers (last 30d) — Qualificação estrita SSOT (exclui contatos automáticos de chat, leads não convertidos, merged e deletados)
+ const customerSelectWithRel =
+   "id, status, deleted_at, relationship_type, rfv_stage, total_orders, total_spent_cents, last_order_at, document, full_name, channel, tags, notes, lifetime_lead_count, custom_fields, created_at";
+ const customerSelectFallback =
+   "id, status, deleted_at, rfv_stage, total_orders, total_spent_cents, last_order_at, document, full_name, channel, tags, notes, lifetime_lead_count, custom_fields, created_at";
 
- // 4.1. New Leads CRM (last 30d)
+ let crmRowsRes = await db
+   .from("customers_crm")
+   .select(customerSelectWithRel)
+   .eq("store_id", storeId)
+   .is("deleted_at", null)
+   .limit(5000);
+
+ if (crmRowsRes.error && isMissingColumnError(crmRowsRes.error, "relationship_type")) {
+   crmRowsRes = await db
+     .from("customers_crm")
+     .select(customerSelectFallback)
+     .eq("store_id", storeId)
+     .is("deleted_at", null)
+     .limit(5000);
+ }
+
+ const last30DaysMs = Date.parse(last30Days);
+ let newCustomers30d = 0;
+ let totalCustomersCount = 0;
+ let newContacts30d = 0;
+
+ for (const row of (crmRowsRes.data || []) as Array<Record<string, any>>) {
+   const classification = classifyCustomerRecord(row);
+   if (classification.isExcluded) continue;
+   const createdMs = Date.parse(String(row.created_at || "")) || 0;
+   const isLast30d = createdMs >= last30DaysMs;
+   if (classification.isQualifiedCustomer) {
+     totalCustomersCount += 1;
+     if (isLast30d) newCustomers30d += 1;
+   } else if (classification.relationshipType === "contact" && isLast30d) {
+     newContacts30d += 1;
+   }
+ }
+
+ // 4.1. New Leads CRM (last 30d — exclui arquivados/ignorados)
 	const { count: newLeads30d } = await db
 		.from("leads_crm")
 		.select("id", { count: "exact", head: true })
 		.eq("store_id", storeId)
+		.neq("status", "archived")
 		.gte("created_at", last30Days);
 
 	// 5. Abandoned Carts (last 7d - Strict Scoped to Store)
@@ -1251,7 +1293,9 @@ async function _getDashboardData(
  ordersBreakdown,
  lowStockItems,
  criticalStockCount: exactCriticalStockCount ?? lowStockItems.length,
- newCustomers30d: newCustomers30d ?? 0,
+ newCustomers30d,
+ totalCustomersCount,
+ newContacts30d,
 		newLeads30d: newLeads30d ?? 0,
 		abandonedCartsCount: abandonedCartsCount ?? 0,
  recentActivities: mergedActivities,

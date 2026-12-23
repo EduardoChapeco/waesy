@@ -23,7 +23,9 @@ import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
 import {
   addProjectBudgetEntry,
   convertProjectMessageToTask,
+  createProjectTask,
   deleteProjectBudgetEntry,
+  linkTaskToProject,
   listProjectBudgetEntries,
   listProjectMembers,
   listProjectMessages,
@@ -34,6 +36,15 @@ import {
   updateWorkspaceProject,
   upsertProjectMember,
 } from "@/services/task-projects-and-inbox.functions";
+import {
+  PROJECT_STATUS_LABELS,
+  PROJECT_TYPE_LABELS,
+  PROJECT_VISIBILITY_LABELS,
+  STATUS_LABELS,
+  type WorkspaceProjectType,
+  type WorkspaceProjectVisibility,
+} from "@/components/tasks/task-types";
+import { ErrorState } from "@/components/state/states";
 import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { listWorkspaceTasks } from "@/services/tasks.functions";
 import { ContextualMetricsDashboard } from "@/components/workspace/metrics/ContextualMetricsDashboard";
@@ -74,6 +85,15 @@ function WorkspaceProjectDetailHubPage() {
   const [editStatus, setEditStatus] = useState<"active" | "paused" | "completed" | "archived">(
     "active",
   );
+  const [editType, setEditType] = useState<WorkspaceProjectType>("internal");
+  const [editVisibility, setEditVisibility] = useState<WorkspaceProjectVisibility>("store");
+  const [editBudget, setEditBudget] = useState("");
+  const [editStartDate, setEditStartDate] = useState("");
+  const [editDueDate, setEditDueDate] = useState("");
+  // Quick task & link state
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [newTaskDueDate, setNewTaskDueDate] = useState("");
+  const [selectedStandaloneTaskId, setSelectedStandaloneTaskId] = useState("");
   // Team state
   const [newMemberId, setNewMemberId] = useState("");
   const [newMemberRole, setNewMemberRole] = useState<"owner" | "manager" | "member" | "viewer">("member");
@@ -86,7 +106,13 @@ function WorkspaceProjectDetailHubPage() {
   // Chat state
   const [chatText, setChatText] = useState("");
 
-  const { data: projects = [], isLoading: loadingProj } = useQuery({
+  const {
+    data: projects = [],
+    isLoading: loadingProj,
+    isError: isProjError,
+    error: projError,
+    refetch: refetchProjects,
+  } = useQuery({
     queryKey: ["workspace-projects", storeId, true],
     enabled: Boolean(storeId),
     queryFn: () =>
@@ -100,18 +126,35 @@ function WorkspaceProjectDetailHubPage() {
     [projects, projectId],
   );
 
-  const { data: tasksData, isLoading: loadingTasks } = useQuery({
+  // Estritamente tarefas vinculadas a ESTE projeto
+  const {
+    data: projectTasksData = [],
+    isLoading: loadingTasks,
+    isError: isTasksError,
+    error: tasksError,
+    refetch: refetchTasks,
+  } = useQuery({
     queryKey: ["workspace-project-tasks", storeId, projectId],
     enabled: Boolean(storeId && projectId),
     queryFn: () =>
       listWorkspaceTasks({
-        data: { store_id: storeId, limit: 500 } as any,
-      }).catch(() => [] as any[]),
+        data: { store_id: storeId, project_id: projectId, scope: "project_only", limit: 500 },
+      }),
   });
 
-  const { data: projectMembers = [] } = useQuery({
+  // Tarefas avulsas (sem projeto) apenas para vincular sob demanda
+  const { data: standaloneTasks = [] } = useQuery({
+    queryKey: ["workspace-standalone-tasks-picker", storeId],
+    enabled: Boolean(storeId && tab === "tasks"),
+    queryFn: () =>
+      listWorkspaceTasks({
+        data: { store_id: storeId, scope: "standalone", limit: 200 },
+      }),
+  });
+
+  const { data: projectMembers = [], isError: isMembersError, error: membersError } = useQuery({
     queryKey: ["workspace-project-members", storeId, projectId],
-    enabled: Boolean(storeId && projectId && tab === "team"),
+    enabled: Boolean(storeId && projectId && (tab === "team" || tab === "overview")),
     queryFn: () => listProjectMembers({ data: { store_id: storeId, project_id: projectId } }),
   });
 
@@ -121,16 +164,61 @@ function WorkspaceProjectDetailHubPage() {
     queryFn: () => listStoreProjectMemberCandidates({ data: { store_id: storeId } }),
   });
 
-  const { data: budgetEntries = [] } = useQuery({
+  const { data: budgetEntries = [], isError: isBudgetError, error: budgetError } = useQuery({
     queryKey: ["workspace-project-budget", storeId, projectId],
-    enabled: Boolean(storeId && projectId && tab === "budget"),
+    enabled: Boolean(storeId && projectId && (tab === "budget" || tab === "overview")),
     queryFn: () => listProjectBudgetEntries({ data: { store_id: storeId, project_id: projectId } }),
   });
 
-  const { data: projectMessages = [] } = useQuery({
+  const { data: projectMessages = [], isError: isChatError, error: chatError } = useQuery({
     queryKey: ["workspace-project-messages", storeId, projectId],
     enabled: Boolean(storeId && projectId && tab === "chat"),
     queryFn: () => listProjectMessages({ data: { store_id: storeId, project_id: projectId } }),
+  });
+
+  const createTaskMutation = useMutation({
+    mutationFn: () =>
+      createProjectTask({
+        data: {
+          store_id: storeId,
+          project_id: projectId,
+          title: newTaskTitle.trim(),
+          due_date: newTaskDueDate || null,
+        },
+      }),
+    onSuccess: () => {
+      toast.success("Entrega criada no projeto.");
+      setNewTaskTitle("");
+      setNewTaskDueDate("");
+      queryClient.invalidateQueries({ queryKey: ["workspace-project-tasks", storeId, projectId] });
+      queryClient.invalidateQueries({ queryKey: ["workspace-projects", storeId] });
+      queryClient.invalidateQueries({ queryKey: ["workspace-projects-linked-tasks", storeId] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Erro ao criar entrega."),
+  });
+
+  const linkTaskMutation = useMutation({
+    mutationFn: (params: { taskId: string; targetProjectId: string | null }) =>
+      linkTaskToProject({
+        data: {
+          store_id: storeId,
+          task_id: params.taskId,
+          project_id: params.targetProjectId,
+        },
+      }),
+    onSuccess: (_, vars) => {
+      toast.success(
+        vars.targetProjectId
+          ? "Tarefa vinculada ao projeto."
+          : "Tarefa desvinculada e mantida no módulo de Tarefas.",
+      );
+      setSelectedStandaloneTaskId("");
+      queryClient.invalidateQueries({ queryKey: ["workspace-project-tasks", storeId, projectId] });
+      queryClient.invalidateQueries({ queryKey: ["workspace-standalone-tasks-picker", storeId] });
+      queryClient.invalidateQueries({ queryKey: ["workspace-projects", storeId] });
+      queryClient.invalidateQueries({ queryKey: ["workspace-projects-linked-tasks", storeId] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Erro ao atualizar vínculo da tarefa."),
   });
 
   const addMemberMutation = useMutation({
@@ -233,9 +321,9 @@ function WorkspaceProjectDetailHubPage() {
   }, [budgetEntries]);
 
   const projectTasks = useMemo(() => {
-    const list = Array.isArray(tasksData) ? tasksData : (tasksData as any)?.items || [];
+    const list = Array.isArray(projectTasksData) ? projectTasksData : [];
     return list.filter((t: any) => t?.project_id === projectId && t.status !== "archived");
-  }, [tasksData, projectId]);
+  }, [projectTasksData, projectId]);
 
   const stats = useMemo(() => {
     const now = Date.now();
@@ -250,16 +338,26 @@ function WorkspaceProjectDetailHubPage() {
   }, [projectTasks]);
 
   const updateMutation = useMutation({
-    mutationFn: () =>
-      updateWorkspaceProject({
+    mutationFn: () => {
+      const parsedBudget = editBudget.trim() ? parseReaisToCents(editBudget) : 0;
+      if (editBudget.trim() && (parsedBudget === null || parsedBudget < 0)) {
+        throw new Error("Informe um orçamento válido.");
+      }
+      return updateWorkspaceProject({
         data: {
           store_id: storeId,
           project_id: projectId,
           name: editName.trim(),
           description: editDesc.trim() || null,
           status: editStatus,
+          project_type: editType,
+          visibility: editVisibility,
+          budget_cents: parsedBudget ?? 0,
+          start_date: editStartDate || null,
+          due_date: editDueDate || null,
         },
-      }),
+      });
+    },
     onSuccess: () => {
       toast.success("Projeto atualizado.");
       setEditOpen(false);
@@ -273,8 +371,29 @@ function WorkspaceProjectDetailHubPage() {
     setEditName(project.name);
     setEditDesc(project.description || "");
     setEditStatus((project.status as any) || "active");
+    setEditType((project.project_type as WorkspaceProjectType) || "internal");
+    setEditVisibility((project.visibility as WorkspaceProjectVisibility) || "store");
+    setEditBudget(
+      Number(project.budget_cents || 0) > 0
+        ? (Number(project.budget_cents) / 100).toFixed(2).replace(".", ",")
+        : "",
+    );
+    setEditStartDate(project.start_date ? project.start_date.slice(0, 10) : "");
+    setEditDueDate(project.due_date ? project.due_date.slice(0, 10) : "");
     setEditOpen(true);
   };
+
+  if (isProjError) {
+    return (
+      <div className="mx-auto max-w-2xl py-16 px-4">
+        <ErrorState
+          title="Erro ao carregar projeto"
+          description={projError instanceof Error ? projError.message : "Não foi possível carregar este projeto."}
+          onRetry={() => void refetchProjects()}
+        />
+      </div>
+    );
+  }
 
   if (loadingProj) {
     return (
@@ -315,13 +434,13 @@ function WorkspaceProjectDetailHubPage() {
               {project.name}
             </h1>
             <Badge variant={project.status === "active" ? "default" : "secondary"}>
-              {project.status === "active"
-                ? "Ativo"
-                : project.status === "paused"
-                  ? "Pausado"
-                  : project.status === "completed"
-                    ? "Concluído"
-                    : "Arquivado"}
+              {PROJECT_STATUS_LABELS[project.status] || project.status}
+            </Badge>
+            <Badge variant="outline" className="text-xs">
+              {PROJECT_TYPE_LABELS[project.project_type || "internal"] || "Interno"}
+            </Badge>
+            <Badge variant="outline" className="text-xs">
+              {PROJECT_VISIBILITY_LABELS[project.visibility || "store"] || "Toda a equipe"}
             </Badge>
           </div>
           {project.description && (
@@ -411,6 +530,27 @@ function WorkspaceProjectDetailHubPage() {
             </div>
           </div>
 
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="p-4 rounded-lg border border-border/70 bg-card space-y-1">
+              <span className="text-xs text-muted-foreground">Equipe alocada</span>
+              <div className="text-lg font-bold font-mono tabular-nums text-foreground">
+                {(projectMembers as any[]).length || project.members_count || 0} membro(s)
+              </div>
+            </div>
+            <div className="p-4 rounded-lg border border-border/70 bg-card space-y-1">
+              <span className="text-xs text-muted-foreground">Orçamento previsto</span>
+              <div className="text-lg font-bold font-mono tabular-nums text-foreground">
+                {formatMoney(Number(project.budget_cents || 0))}
+              </div>
+            </div>
+            <div className="p-4 rounded-lg border border-border/70 bg-card space-y-1">
+              <span className="text-xs text-muted-foreground">Gasto registrado</span>
+              <div className="text-lg font-bold font-mono tabular-nums text-destructive">
+                {formatMoney(budgetSummary.expense)}
+              </div>
+            </div>
+          </div>
+
           <div className="p-5 rounded-2xl bg-muted/30 space-y-3">
             <div className="flex items-center justify-between text-sm">
               <span className="font-semibold text-foreground">Andamento das Entregas</span>
@@ -435,20 +575,91 @@ function WorkspaceProjectDetailHubPage() {
       )}
 
       {tab === "tasks" && (
-        <div className="space-y-3">
-          {loadingTasks ? (
+        <div className="space-y-4">
+          {/* Criar tarefa já vinculada ou vincular tarefa avulsa existente */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <div className="rounded-lg border border-border/70 bg-card p-4 space-y-2">
+              <span className="text-xs font-bold text-foreground block">Nova tarefa neste projeto</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  value={newTaskTitle}
+                  onChange={(e) => setNewTaskTitle(e.target.value)}
+                  placeholder="Título da entrega..."
+                  className="h-11 sm:h-9 rounded-lg text-xs flex-1 min-w-44"
+                />
+                <Input
+                  type="date"
+                  value={newTaskDueDate}
+                  onChange={(e) => setNewTaskDueDate(e.target.value)}
+                  aria-label="Prazo da nova tarefa"
+                  className="h-11 sm:h-9 rounded-lg text-xs w-36"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={newTaskTitle.trim().length < 2 || createTaskMutation.isPending}
+                  onClick={() => createTaskMutation.mutate()}
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold gap-1"
+                >
+                  <Plus className="size-4" /> Criar
+                </Button>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-border/70 bg-card p-4 space-y-2">
+              <span className="text-xs font-bold text-foreground block">Vincular tarefa avulsa existente</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label="Selecionar tarefa avulsa para vincular"
+                  value={selectedStandaloneTaskId}
+                  onChange={(e) => setSelectedStandaloneTaskId(e.target.value)}
+                  className="flex-1 min-w-44 h-11 sm:h-9 rounded-lg border border-input bg-background px-3 text-xs"
+                >
+                  <option value="">Selecionar tarefa sem projeto...</option>
+                  {(standaloneTasks as any[])
+                    .filter((t) => t.status !== "archived")
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title}
+                      </option>
+                    ))}
+                </select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={!selectedStandaloneTaskId || linkTaskMutation.isPending}
+                  onClick={() =>
+                    linkTaskMutation.mutate({
+                      taskId: selectedStandaloneTaskId,
+                      targetProjectId: projectId,
+                    })
+                  }
+                  className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold"
+                >
+                  Vincular
+                </Button>
+              </div>
+            </div>
+          </div>
+
+          {isTasksError ? (
+            <ErrorState
+              title="Erro ao carregar tarefas do projeto"
+              description={tasksError instanceof Error ? tasksError.message : "Tente novamente."}
+              onRetry={() => void refetchTasks()}
+            />
+          ) : loadingTasks ? (
             <Skeleton className="h-48 rounded-2xl" />
           ) : projectTasks.length === 0 ? (
-            <div className="p-8 rounded-2xl bg-muted/30 text-center space-y-3">
+            <div className="p-8 rounded-2xl bg-muted/30 text-center space-y-2">
               <ClipboardList className="size-8 text-muted-foreground mx-auto" />
               <p className="text-sm font-semibold text-foreground">
                 Nenhuma tarefa vinculada ainda
               </p>
-              <Button asChild size="sm" className="h-11 sm:h-9 rounded-xl">
-                <Link to="/workspace/tarefas" search={{ projectId } as any}>
-                  Criar Tarefas no Kanban
-                </Link>
-              </Button>
+              <p className="text-xs text-muted-foreground">
+                Crie uma entrega acima ou vincule uma tarefa existente do módulo Tarefas.
+              </p>
             </div>
           ) : (
             <div className="divide-y divide-border/60 rounded-2xl border border-border/60 bg-card overflow-hidden">
@@ -458,13 +669,15 @@ function WorkspaceProjectDetailHubPage() {
                   t.due_date &&
                   new Date(t.due_date).getTime() < Date.now();
                 return (
-                  <Link
+                  <div
                     key={t.id}
-                    to="/workspace/tarefas"
-                    search={{ taskId: t.id, projectId } as any}
-                    className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-muted/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-muted/40 transition-colors"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <Link
+                      to="/workspace/tarefas"
+                      search={{ taskId: t.id, projectId } as any}
+                      className="flex items-center gap-3 min-w-0 flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                    >
                       {t.status === "done" ? (
                         <CheckCircle2 className="size-4 text-success shrink-0" />
                       ) : isOverdue ? (
@@ -481,7 +694,7 @@ function WorkspaceProjectDetailHubPage() {
                       >
                         {t.title}
                       </span>
-                    </div>
+                    </Link>
                     <div className="flex items-center gap-2 shrink-0">
                       {t.due_date && (
                         <span
@@ -493,10 +706,25 @@ function WorkspaceProjectDetailHubPage() {
                         </span>
                       )}
                       <Badge variant="outline" className="text-xs">
-                        {t.status}
+                        {STATUS_LABELS[t.status as keyof typeof STATUS_LABELS] || t.status}
                       </Badge>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={linkTaskMutation.isPending}
+                        onClick={() =>
+                          linkTaskMutation.mutate({
+                            taskId: t.id,
+                            targetProjectId: null,
+                          })
+                        }
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-0 px-2 text-xs text-muted-foreground hover:text-destructive"
+                      >
+                        Desvincular
+                      </Button>
                     </div>
-                  </Link>
+                  </div>
                 );
               })}
             </div>
@@ -506,6 +734,12 @@ function WorkspaceProjectDetailHubPage() {
 
       {tab === "team" && (
         <div className="space-y-4">
+          {isMembersError && (
+            <ErrorState
+              title="Erro ao carregar equipe"
+              description={membersError instanceof Error ? membersError.message : "Falha ao consultar membros."}
+            />
+          )}
           <div className="rounded-lg border border-border/70 bg-card p-4 flex flex-wrap items-end gap-3">
             <div className="space-y-1 flex-1 min-w-48">
               <Label htmlFor="proj-member-select" className="text-xs font-semibold">Colaborador</Label>
@@ -595,6 +829,12 @@ function WorkspaceProjectDetailHubPage() {
 
       {tab === "budget" && (
         <div className="space-y-4">
+          {isBudgetError && (
+            <ErrorState
+              title="Erro ao carregar orçamento"
+              description={budgetError instanceof Error ? budgetError.message : "Falha ao consultar lançamentos."}
+            />
+          )}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="p-4 rounded-lg bg-card border border-border/70 space-y-1">
               <span className="text-xs text-muted-foreground">Investimento</span>
@@ -714,6 +954,12 @@ function WorkspaceProjectDetailHubPage() {
 
       {tab === "chat" && (
         <div className="rounded-lg border border-border/70 bg-card p-4 space-y-4">
+          {isChatError && (
+            <ErrorState
+              title="Erro ao carregar chat"
+              description={chatError instanceof Error ? chatError.message : "Falha ao consultar mensagens."}
+            />
+          )}
           <div className="space-y-3 max-h-96 overflow-y-auto pr-1">
             {(projectMessages as any[]).length === 0 ? (
               <div className="py-10 text-center space-y-1">
@@ -814,19 +1060,85 @@ function WorkspaceProjectDetailHubPage() {
                 className="rounded-xl"
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-proj-status">Status</Label>
-              <select
-                id="edit-proj-status"
-                value={editStatus}
-                onChange={(e) => setEditStatus(e.target.value as any)}
-                className="w-full h-11 rounded-xl border border-input bg-background px-3 text-sm"
-              >
-                <option value="active">Ativo</option>
-                <option value="paused">Pausado</option>
-                <option value="completed">Concluído</option>
-                <option value="archived">Arquivado</option>
-              </select>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="edit-proj-status">Status</Label>
+                <select
+                  id="edit-proj-status"
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as any)}
+                  className="w-full h-11 rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                  <option value="active">Ativo</option>
+                  <option value="paused">Pausado</option>
+                  <option value="completed">Concluído</option>
+                  <option value="archived">Arquivado</option>
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-proj-type">Tipo</Label>
+                <select
+                  id="edit-proj-type"
+                  value={editType}
+                  onChange={(e) => setEditType(e.target.value as WorkspaceProjectType)}
+                  className="w-full h-11 rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                  {Object.entries(PROJECT_TYPE_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="edit-proj-visibility">Visibilidade</Label>
+                <select
+                  id="edit-proj-visibility"
+                  value={editVisibility}
+                  onChange={(e) => setEditVisibility(e.target.value as WorkspaceProjectVisibility)}
+                  className="w-full h-11 rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                  {Object.entries(PROJECT_VISIBILITY_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-proj-budget">Orçamento (R$)</Label>
+                <Input
+                  id="edit-proj-budget"
+                  value={editBudget}
+                  onChange={(e) => setEditBudget(e.target.value)}
+                  placeholder="0,00"
+                  className="h-11 rounded-xl font-mono"
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="edit-proj-start">Início</Label>
+                <Input
+                  id="edit-proj-start"
+                  type="date"
+                  value={editStartDate}
+                  onChange={(e) => setEditStartDate(e.target.value)}
+                  className="h-11 rounded-xl"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-proj-due">Prazo alvo</Label>
+                <Input
+                  id="edit-proj-due"
+                  type="date"
+                  value={editDueDate}
+                  onChange={(e) => setEditDueDate(e.target.value)}
+                  className="h-11 rounded-xl"
+                />
+              </div>
             </div>
           </div>
           <DialogFooter>

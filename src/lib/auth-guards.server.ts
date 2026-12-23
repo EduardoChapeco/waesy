@@ -286,12 +286,21 @@ export async function requireStoreVerticalAccess(
   const db = getServerClient();
   const { data: store, error } = await db
     .from("stores")
-    .select("id, name, slug, is_platform_root, is_active, approval_status, brand_origin, subscription_tier, plan_tier, subscription_status, vertical_sku, enabled_modules, settings")
+    .select("id, name, slug, is_platform_root, is_active, approval_status, brand_origin, subscription_tier, plan_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, enabled_modules, settings")
     .eq("id", targetStoreId)
     .maybeSingle();
 
   if (error || !store) {
     throw new Error("Empresa ativa não encontrada ou inacessível.");
+  }
+
+  const { evaluateStoreSubscriptionAccess } = await import("./billing/subscription-lifecycle");
+  const subAccess = evaluateStoreSubscriptionAccess(store as any);
+  if (subAccess.isBlocked) {
+    throw new Error(
+      subAccess.reason ||
+        `A assinatura da empresa está bloqueada (${subAccess.label}). Regularize em Meu Plano para continuar.`,
+    );
   }
 
   const access = checkStoreVerticalAccess(store, {
@@ -355,7 +364,7 @@ export async function requireStoreModuleAccess(
   const { data: store, error } = await db
     .from("stores")
     .select(
-      "id, name, slug, is_platform_root, is_active, approval_status, brand_origin, subscription_tier, plan_tier, subscription_status, vertical_sku, enabled_modules, settings",
+      "id, name, slug, is_platform_root, is_active, approval_status, brand_origin, subscription_tier, plan_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, enabled_modules, settings",
     )
     .eq("id", targetStoreId)
     .maybeSingle();
@@ -392,10 +401,12 @@ export async function requireStoreModuleAccess(
     return { identity, store, moduleActive: true };
   }
 
-  const subStatus = String(store.subscription_status || "active").toLowerCase();
-  if (!opts?.allowInactiveSubscription && (subStatus === "past_due" || subStatus === "cancelled" || subStatus === "canceled" || subStatus === "suspended")) {
+  const { evaluateStoreSubscriptionAccess } = await import("./billing/subscription-lifecycle");
+  const subAccess = evaluateStoreSubscriptionAccess(store as any);
+  if (!opts?.allowInactiveSubscription && subAccess.isBlocked) {
     throw new Error(
-      `A assinatura da empresa está ${subStatus === "past_due" ? "pendente de regularização" : "inativa"}. Regularize em Assinatura para utilizar "${label}".`,
+      subAccess.reason ||
+        `A assinatura da empresa está ${subAccess.label.toLowerCase()}. Regularize em Meu Plano para utilizar "${label}".`,
     );
   }
 

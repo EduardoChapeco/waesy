@@ -37,6 +37,35 @@ async function requireStoreStaff(storeId: string) {
 // 1. GESTAO DE PROJETOS (workspace_projects) — 100% Nativo no Supabase
 // ============================================================================
 
+const ProjectTypeSchema = z.enum([
+  "internal",
+  "kanban",
+  "scrum",
+  "tickets",
+  "campaign",
+  "client_delivery",
+]);
+
+const ProjectVisibilitySchema = z.enum(["store", "private"]);
+
+async function syncProjectMemberIds(db: any, storeId: string, projectId: string) {
+  const { data: members } = await db
+    .from("workspace_project_members")
+    .select("profile_id")
+    .eq("store_id", storeId)
+    .eq("project_id", projectId);
+
+  const memberIds = Array.from(
+    new Set(((members || []) as any[]).map((m) => m.profile_id).filter(Boolean)),
+  );
+  await db
+    .from("workspace_projects")
+    .update({ member_ids: memberIds, updated_at: new Date().toISOString() })
+    .eq("id", projectId)
+    .eq("store_id", storeId);
+  return memberIds;
+}
+
 export const listWorkspaceProjects = createServerFn({ method: "GET" })
   .validator(
     z.object({
@@ -60,13 +89,91 @@ export const listWorkspaceProjects = createServerFn({ method: "GET" })
     }
 
     const { data: rows, error } = await q;
-    if (error) throw error;
+    if (error) throw new Error("Erro ao listar projetos: " + error.message);
+    const projects = (rows || []) as any[];
+    if (projects.length === 0) return [];
 
-    return (rows || []).map((r: any) => ({
-      ...r,
-      color_token: (r.color_token || "primary") as CardColorToken,
-      member_ids: Array.isArray(r.member_ids) ? r.member_ids : [],
-    }));
+    const projectIds = projects.map((p) => p.id);
+    const ownerIds = Array.from(new Set(projects.map((p) => p.owner_profile_id).filter(Boolean)));
+
+    const [tasksRes, membersRes, budgetRes, ownersRes] = await Promise.all([
+      (db as any)
+        .from("workspace_tasks")
+        .select("project_id, status, due_date")
+        .eq("store_id", data.store_id)
+        .not("project_id", "is", null)
+        .neq("status", "archived")
+        .in("project_id", projectIds),
+      (db as any)
+        .from("workspace_project_members")
+        .select("project_id, profile_id")
+        .eq("store_id", data.store_id)
+        .in("project_id", projectIds),
+      (db as any)
+        .from("workspace_project_budget_entries")
+        .select("project_id, entry_type, amount_cents")
+        .eq("store_id", data.store_id)
+        .eq("entry_type", "expense")
+        .in("project_id", projectIds),
+      ownerIds.length > 0
+        ? (db as any).from("profiles").select("id, full_name").in("id", ownerIds)
+        : Promise.resolve({ data: [] }),
+    ]);
+
+    const taskStats = new Map<string, { total: number; open: number; done: number; overdue: number }>();
+    const nowMs = Date.now();
+    for (const t of (tasksRes?.data || []) as any[]) {
+      if (!t?.project_id) continue;
+      const curr = taskStats.get(t.project_id) || { total: 0, open: 0, done: 0, overdue: 0 };
+      curr.total += 1;
+      if (t.status === "done") curr.done += 1;
+      else {
+        curr.open += 1;
+        if (t.due_date && new Date(t.due_date).getTime() < nowMs) curr.overdue += 1;
+      }
+      taskStats.set(t.project_id, curr);
+    }
+
+    const memberCountMap = new Map<string, Set<string>>();
+    for (const m of (membersRes?.data || []) as any[]) {
+      if (!m?.project_id || !m?.profile_id) continue;
+      const set = memberCountMap.get(m.project_id) || new Set<string>();
+      set.add(m.profile_id);
+      memberCountMap.set(m.project_id, set);
+    }
+
+    const spentMap = new Map<string, number>();
+    for (const b of (budgetRes?.data || []) as any[]) {
+      if (!b?.project_id) continue;
+      spentMap.set(b.project_id, (spentMap.get(b.project_id) || 0) + Number(b.amount_cents || 0));
+    }
+
+    const ownerMap = new Map<string, string>();
+    for (const o of (ownersRes?.data || []) as any[]) {
+      if (o?.id && o?.full_name) ownerMap.set(o.id, o.full_name);
+    }
+
+    return projects.map((r: any) => {
+      const st = taskStats.get(r.id) || { total: 0, open: 0, done: 0, overdue: 0 };
+      const memberIds = Array.isArray(r.member_ids) ? r.member_ids : [];
+      const uniqueMembers = memberCountMap.get(r.id);
+      return {
+        ...r,
+        color_token: (r.color_token || "primary") as CardColorToken,
+        project_type: r.project_type || "internal",
+        visibility: r.visibility || "store",
+        budget_cents: Number(r.budget_cents || 0),
+        member_ids: memberIds,
+        owner_name: r.owner_profile_id ? ownerMap.get(r.owner_profile_id) || null : null,
+        total_tasks: st.total,
+        open_tasks: st.open,
+        done_tasks: st.done,
+        overdue_tasks: st.overdue,
+        progress_pct: st.total > 0 ? Math.round((st.done / st.total) * 100) : 0,
+        members_count: uniqueMembers ? uniqueMembers.size : memberIds.length,
+        budget_spent_cents: spentMap.get(r.id) || 0,
+      };
+    });
   });
 
 export const createWorkspaceProject = createServerFn({ method: "POST" })
@@ -77,6 +184,9 @@ export const createWorkspaceProject = createServerFn({ method: "POST" })
       description: z.string().trim().max(1000).optional().nullable(),
       color_token: ColorTokenSchema.default("primary"),
       icon: z.string().max(40).default("folder"),
+      project_type: ProjectTypeSchema.default("internal"),
+      visibility: ProjectVisibilitySchema.default("store"),
+      budget_cents: z.number().int().min(0).default(0),
       cover_image_url: z.string().url().optional().nullable(),
       start_date: z.string().optional().nullable(),
       due_date: z.string().optional().nullable(),
@@ -104,6 +214,9 @@ export const createWorkspaceProject = createServerFn({ method: "POST" })
         description: data.description || null,
         color_token: data.color_token,
         icon: data.icon,
+        project_type: data.project_type,
+        visibility: data.visibility,
+        budget_cents: data.budget_cents,
         cover_image_url: data.cover_image_url || null,
         status: "active",
         start_date: data.start_date ? new Date(data.start_date).toISOString() : null,
@@ -122,6 +235,24 @@ export const createWorkspaceProject = createServerFn({ method: "POST" })
       .single();
 
     if (error || !created) throw error || new Error("Erro ao criar projeto.");
+
+    if (memberIds.length > 0) {
+      await (db as any)
+        .from("workspace_project_members")
+        .upsert(
+          memberIds.map((pid) => ({
+            store_id: data.store_id,
+            project_id: created.id,
+            profile_id: pid,
+            role: pid === identity.id ? "owner" : "member",
+            allocation_pct: 100,
+            added_by: identity.id,
+          })),
+          { onConflict: "project_id,profile_id" },
+        )
+        .then(() => null, () => null);
+    }
+
     return created as WorkspaceProject;
   });
 
@@ -134,6 +265,9 @@ export const updateWorkspaceProject = createServerFn({ method: "POST" })
       description: z.string().trim().max(1000).optional().nullable(),
       color_token: ColorTokenSchema.optional(),
       icon: z.string().max(40).optional(),
+      project_type: ProjectTypeSchema.optional(),
+      visibility: ProjectVisibilitySchema.optional(),
+      budget_cents: z.number().int().min(0).optional(),
       cover_image_url: z.string().url().optional().nullable(),
       status: z.enum(["active", "paused", "completed", "archived"]).optional(),
       start_date: z.string().optional().nullable(),
@@ -147,7 +281,7 @@ export const updateWorkspaceProject = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }): Promise<WorkspaceProject> => {
-    await requireStoreStaff(data.store_id);
+    const identity = await requireStoreStaff(data.store_id);
     const db = getServerClient();
     const nowIso = new Date().toISOString();
 
@@ -156,6 +290,9 @@ export const updateWorkspaceProject = createServerFn({ method: "POST" })
     if (data.description !== undefined) patch.description = data.description;
     if (data.color_token !== undefined) patch.color_token = data.color_token;
     if (data.icon !== undefined) patch.icon = data.icon;
+    if (data.project_type !== undefined) patch.project_type = data.project_type;
+    if (data.visibility !== undefined) patch.visibility = data.visibility;
+    if (data.budget_cents !== undefined) patch.budget_cents = data.budget_cents;
     if (data.cover_image_url !== undefined) patch.cover_image_url = data.cover_image_url;
     if (data.status !== undefined) patch.status = data.status;
     if (data.start_date !== undefined) patch.start_date = data.start_date ? new Date(data.start_date).toISOString() : null;
@@ -176,6 +313,24 @@ export const updateWorkspaceProject = createServerFn({ method: "POST" })
       .single();
 
     if (error || !updated) throw error || new Error("Projeto não encontrado.");
+
+    if (Array.isArray(data.member_ids) && data.member_ids.length > 0) {
+      await (db as any)
+        .from("workspace_project_members")
+        .upsert(
+          data.member_ids.map((pid) => ({
+            store_id: data.store_id,
+            project_id: data.project_id,
+            profile_id: pid,
+            role: pid === updated.owner_profile_id ? "owner" : "member",
+            allocation_pct: 100,
+            added_by: identity.id,
+          })),
+          { onConflict: "project_id,profile_id", ignoreDuplicates: true },
+        )
+        .then(() => null, () => null);
+    }
+
     return updated as WorkspaceProject;
   });
 
@@ -834,7 +989,8 @@ export const listProjectMembers = createServerFn({ method: "GET" })
       .eq("project_id", data.project_id)
       .order("created_at", { ascending: true });
 
-    if (error || !Array.isArray(rows)) return [];
+    if (error) throw new Error("Erro ao listar membros do projeto: " + error.message);
+    if (!Array.isArray(rows)) return [];
 
     const profileIds = Array.from(new Set(rows.map((r: any) => r.profile_id).filter(Boolean)));
     const profileMap = new Map<string, { full_name: string; avatar_url: string | null }>();
@@ -865,7 +1021,8 @@ export const listStoreProjectMemberCandidates = createServerFn({ method: "GET" }
       .select("profile_id, role, profiles(id, full_name, avatar_url)")
       .eq("store_id", data.store_id);
 
-    if (error || !Array.isArray(members)) return [];
+    if (error) throw new Error("Erro ao listar colaboradores da equipe: " + error.message);
+    if (!Array.isArray(members)) return [];
     return members.map((m: any) => ({
       profile_id: m.profile_id,
       store_role: m.role,
@@ -904,6 +1061,7 @@ export const upsertProjectMember = createServerFn({ method: "POST" })
       .single();
 
     if (error || !saved) throw new Error(error?.message || "Erro ao adicionar membro ao projeto.");
+    await syncProjectMemberIds(db, data.store_id, data.project_id).catch(() => null);
     return saved;
   });
 
@@ -926,6 +1084,7 @@ export const removeProjectMember = createServerFn({ method: "POST" })
       .eq("profile_id", data.profile_id);
 
     if (error) throw new Error(error.message);
+    await syncProjectMemberIds(db, data.store_id, data.project_id).catch(() => null);
     return { ok: true };
   });
 
@@ -942,7 +1101,8 @@ export const listProjectBudgetEntries = createServerFn({ method: "GET" })
       .order("reference_date", { ascending: false })
       .order("created_at", { ascending: false });
 
-    if (error || !Array.isArray(rows)) return [];
+    if (error) throw new Error("Erro ao listar orçamento do projeto: " + error.message);
+    if (!Array.isArray(rows)) return [];
     return rows;
   });
 
@@ -1015,7 +1175,8 @@ export const listProjectMessages = createServerFn({ method: "GET" })
       .order("created_at", { ascending: true })
       .limit(200);
 
-    if (error || !Array.isArray(rows)) return [];
+    if (error) throw new Error("Erro ao listar mensagens do projeto: " + error.message);
+    if (!Array.isArray(rows)) return [];
 
     const authorIds = Array.from(new Set(rows.map((r: any) => r.author_profile_id).filter(Boolean)));
     const authorMap = new Map<string, string>();
@@ -1116,4 +1277,134 @@ export const convertProjectMessageToTask = createServerFn({ method: "POST" })
       .eq("store_id", data.store_id);
 
     return { taskId: task.id, alreadyExisted: false };
+  });
+
+// ============================================================================
+// 6. VINCULAÇÃO / DESVINCULAÇÃO E CRIAÇÃO DIRETA DE TAREFAS EM PROJETO
+// ============================================================================
+
+export const linkTaskToProject = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+      task_id: z.string().uuid(),
+      project_id: z.string().uuid().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+
+    if (data.project_id) {
+      const { data: projectRow, error: pErr } = await (db as any)
+        .from("workspace_projects")
+        .select("id")
+        .eq("id", data.project_id)
+        .eq("store_id", data.store_id)
+        .maybeSingle();
+      if (pErr || !projectRow) {
+        throw new Error("Projeto não encontrado nesta empresa.");
+      }
+    }
+
+    const { data: taskRow, error: tErr } = await (db as any)
+      .from("workspace_tasks")
+      .select("id, custom_fields")
+      .eq("id", data.task_id)
+      .eq("store_id", data.store_id)
+      .maybeSingle();
+
+    if (tErr || !taskRow) {
+      throw new Error("Tarefa não encontrada nesta empresa.");
+    }
+
+    const nextCustomFields = {
+      ...((taskRow.custom_fields && typeof taskRow.custom_fields === "object"
+        ? taskRow.custom_fields
+        : {}) as Record<string, any>),
+      project_id: data.project_id,
+    };
+
+    const { data: updated, error: updErr } = await (db as any)
+      .from("workspace_tasks")
+      .update({
+        project_id: data.project_id,
+        custom_fields: nextCustomFields,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", data.task_id)
+      .eq("store_id", data.store_id)
+      .select("id, title, project_id, status, due_date, priority")
+      .single();
+
+    if (updErr || !updated) {
+      throw new Error(updErr?.message || "Erro ao atualizar vínculo da tarefa.");
+    }
+
+    return updated;
+  });
+
+export const createProjectTask = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      store_id: z.string().uuid(),
+      project_id: z.string().uuid(),
+      title: z.string().trim().min(2, "Informe o título da tarefa").max(200),
+      description: z.string().trim().max(2000).optional().nullable(),
+      priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
+      due_date: z.string().optional().nullable(),
+      assigned_to_profile_id: z.string().uuid().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await requireStoreStaff(data.store_id);
+    const db = getServerClient();
+
+    const { data: projectRow, error: pErr } = await (db as any)
+      .from("workspace_projects")
+      .select("id, name")
+      .eq("id", data.project_id)
+      .eq("store_id", data.store_id)
+      .maybeSingle();
+
+    if (pErr || !projectRow) {
+      throw new Error("Projeto não encontrado nesta empresa.");
+    }
+
+    const assigneeId = data.assigned_to_profile_id || identity.id;
+    const taskCode = `TSK-${Math.floor(1000 + Math.random() * 9000)}`;
+    const nowIso = new Date().toISOString();
+
+    const { data: created, error } = await (db as any)
+      .from("workspace_tasks")
+      .insert({
+        store_id: data.store_id,
+        task_code: taskCode,
+        created_by_profile_id: identity.id,
+        assigned_to_profile_id: assigneeId,
+        assignee_ids: assigneeId ? [assigneeId] : [],
+        project_id: data.project_id,
+        title: data.title,
+        description: data.description || null,
+        priority: data.priority,
+        status: "todo",
+        kanban_column_id: "todo",
+        due_date: data.due_date ? new Date(data.due_date).toISOString() : null,
+        tags: [],
+        inbox_status: "board",
+        source_channel: "project",
+        phase_entered_at: nowIso,
+        custom_fields: {
+          project_id: data.project_id,
+          project_name: projectRow.name,
+        },
+      })
+      .select("*")
+      .single();
+
+    if (error || !created) {
+      throw new Error(error?.message || "Erro ao criar tarefa do projeto.");
+    }
+
+    return created;
   });

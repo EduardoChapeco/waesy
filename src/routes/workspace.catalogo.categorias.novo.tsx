@@ -7,6 +7,7 @@ import { NativeBackButton } from "@/components/ui/native-back-button";
 import { PageHeader } from "@/components/commerce/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Surface } from "@/components/ui/surface";
@@ -42,6 +43,7 @@ function NewCategoryPage() {
  defaultValues: {
  name: "",
  slug: "",
+ description: "",
  status: "active",
  parent_id: "none",
  },
@@ -57,6 +59,7 @@ function NewCategoryPage() {
         data: {
           name: values.name.trim(),
           slug: values.slug.trim(),
+          description: values.description?.trim() || null,
           status: values.status,
           parent_id: values.parent_id === "none" ? null : values.parent_id,
           cover_url: coverUrl || undefined,
@@ -147,6 +150,16 @@ function NewCategoryPage() {
  <SelectItem value="inactive" className="text-xs font-medium">Oculta (Rascunho)</SelectItem>
  </SelectContent>
  </Select>
+ </div>
+
+ <div className="space-y-2">
+ <Label className="text-xs font-bold text-foreground">Descrição (Opcional)</Label>
+ <Textarea
+ {...register("description")}
+ placeholder="Texto breve exibido na vitrine ou em SEO"
+ className="rounded-lg text-xs"
+ rows={3}
+ />
  </div>
 
  <div className="space-y-2">

@@ -65,6 +65,8 @@
     "src/components/news/economic-indicators-bar.tsx": "barra de indicadores econômicos e cotações para o portal de notícias",
     "src/components/tourism/checkout/TravelerVerificationFlow.tsx": "fluxo de verificação de identidade e documentação de viajantes",
     "src/components/admin/services/service-bom-card.tsx": "componente modular para ficha técnica de insumos em serviços compostos",
-    "src/lib/adapters.ts": "barrel legado deprecado preservado apenas para teste de paridade E2E (WAESY-007)"
+    "src/lib/adapters.ts": "barrel legado deprecado preservado apenas para teste de paridade E2E (WAESY-007)",
+    "src/components/checkout/payment-tranches-summary.tsx": "componente reutilizável de resumo de entrada/tranches para Checkout (DEC-701 / Onda 4)",
+    "src/components/finance/omnichannel-catalog-kpis-panel.tsx": "painel reutilizável de KPIs por catálogo e canal para Financeiro/DRE (DEC-701 / Onda 5)"
   }
 }

@@ -2098,6 +2098,12 @@ export default function WorkspaceTurismoCockpitPage() {
                   key={lead.id}
                   lead={lead}
                   currentStageId={stage.id}
+                  isStageLocked={Boolean(
+                    stage.phase_rules?.lock_editing_to_assignees ||
+                      (stage.phase_rules?.allowed_editor_profile_ids?.length ?? 0) > 0 ||
+                      (stage.phase_rules?.allowed_editor_roles?.length ?? 0) > 0,
+                  )}
+                  isReviewStage={Boolean(stage.phase_rules?.is_review_stage)}
                   stages={visibleStages.map((s: any) => ({ id: s.id, title: s.title }))}
                   team={team}
                   onOpenDetails={openLeadDetails}

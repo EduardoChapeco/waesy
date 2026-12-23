@@ -271,7 +271,13 @@ export function normalizeClientAccessCode(raw?: string | null): string {
     .replace(/^#/, "")
     .replace(/[^A-Z0-9-]/g, "");
   if (!cleaned) return "";
-  if (cleaned.startsWith("CLI-")) return cleaned;
+  if (
+    cleaned.startsWith("CLI-") ||
+    cleaned.startsWith("GRP-") ||
+    cleaned.startsWith("CNL-")
+  ) {
+    return cleaned;
+  }
   return `CLI-${cleaned}`;
 }
 

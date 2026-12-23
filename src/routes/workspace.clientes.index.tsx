@@ -14,7 +14,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState, ErrorState } from "@/components/state/states";
-import { listCustomers, archiveCustomer, restoreCustomer } from "@/services/crm.functions";
+import {
+  listCustomers,
+  archiveCustomer,
+  restoreCustomer,
+  promoteContactToCustomer,
+  markCustomerAsNonClient,
+} from "@/services/crm.functions";
 import { recalculateCustomerRfvLifecycleFn } from "@/services/rfv-and-referrals.functions";
 import { listTeamMembers } from "@/services/admin-team.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
@@ -80,6 +86,7 @@ function CarteiraClientesPage() {
  const [selectedDrawerCustomer, setSelectedDrawerCustomer] = useState<any | null>(null);
  const [searchTerm, setSearchTerm] = useState(() => String(routeSearch?.search || ""));
  const [statusFilter, setStatusFilter] = useState(() => String(routeSearch?.status || "all"));
+ const [relationshipFilter, setRelationshipFilter] = useState<string>("customer");
  const [kindFilter, setKindFilter] = useState("all");
  const [channelFilter, setChannelFilter] = useState("all");
  const [docAlertOnly, setDocAlertOnly] = useState(false);
@@ -94,9 +101,29 @@ function CarteiraClientesPage() {
     defaultMode: "table",
   });
 
+ // Clientes qualificados (Carteira real, sem contatos avulsos de chat ou leads frios)
+ const qualifiedCustomers = useMemo(
+   () => customers.filter((c: any) => (c.relationshipType || "customer") === "customer"),
+   [customers],
+ );
+ const nonQualifiedContactsCount = useMemo(
+   () => customers.filter((c: any) => (c.relationshipType || "customer") === "contact").length,
+   [customers],
+ );
+ const leadsInBaseCount = useMemo(
+   () => customers.filter((c: any) => (c.relationshipType || "customer") === "lead").length,
+   [customers],
+ );
+
  // Filtros em memória
  const filteredCustomers = useMemo(() => {
  return customers.filter((c: any) => {
+ // Filtro de qualificação (Clientes confirmados vs Leads vs Contatos Chat vs Não-Clientes)
+ const relType = String(c.relationshipType || "customer");
+ if (relationshipFilter !== "all" && relType !== relationshipFilter) {
+   return false;
+ }
+
  // Busca textual
  if (searchTerm.trim()) {
  const q = searchTerm.toLowerCase().trim();
@@ -133,16 +160,36 @@ function CarteiraClientesPage() {
 
  return true;
  });
- }, [customers, searchTerm, statusFilter, kindFilter, channelFilter, docAlertOnly]);
+ }, [customers, relationshipFilter, searchTerm, statusFilter, kindFilter, channelFilter, docAlertOnly]);
 
- // Contagens para métricas
- const totalCount = customers.length;
- const activeCount = customers.filter((c: any) => c.status === "active").length;
- const b2bCount = customers.filter((c: any) => c.kind === "company").length;
- const b2cCount = customers.filter((c: any) => c.kind !== "company").length;
- const docsExpiringCount = customers.filter(
+ // Contagens para métricas (sempre refletindo clientes/viajantes reais da carteira)
+ const totalCount = qualifiedCustomers.length;
+ const activeCount = qualifiedCustomers.filter((c: any) => c.status === "active").length;
+ const b2bCount = qualifiedCustomers.filter((c: any) => c.kind === "company").length;
+ const b2cCount = qualifiedCustomers.filter((c: any) => c.kind !== "company").length;
+ const docsExpiringCount = qualifiedCustomers.filter(
  (c: any) => (c.docAlerts?.expired || 0) > 0 || (c.docAlerts?.soon || 0) > 0
  ).length;
+
+ const handlePromoteToCustomer = async (customerId: string, name: string) => {
+   try {
+     await promoteContactToCustomer({ data: { customerId } });
+     toast.success(`"${name}" promovido para a carteira de clientes.`);
+     router.invalidate();
+   } catch (err: any) {
+     toast.error(err?.message || "Erro ao promover contato.");
+   }
+ };
+
+ const handleMarkNonClient = async (customerId: string, name: string) => {
+   try {
+     await markCustomerAsNonClient({ data: { customerId } });
+     toast.success(`"${name}" marcado como não-cliente.`);
+     router.invalidate();
+   } catch (err: any) {
+     toast.error(err?.message || "Erro ao reclassificar registro.");
+   }
+ };
 
  const handleArchive = async (customerId: string, name: string) => {
  try {
@@ -298,6 +345,19 @@ function CarteiraClientesPage() {
         searchPlaceholder={`Buscar ${t("client").toLowerCase()} por nome, CPF, e-mail, cidade...`}
         filters={[
           {
+            id: "relationship",
+            label: "Base",
+            value: relationshipFilter,
+            options: [
+              { label: `Clientes Confirmados (${totalCount})`, value: "customer" },
+              { label: `Leads no Funil (${leadsInBaseCount})`, value: "lead" },
+              { label: `Contatos Chat (${nonQualifiedContactsCount})`, value: "contact" },
+              { label: "Não-Clientes", value: "non_client" },
+              { label: `Todos os Registros (${customers.length})`, value: "all" },
+            ],
+            onChange: setRelationshipFilter,
+          },
+          {
             id: "status",
             label: "Status",
             value: statusFilter,
@@ -388,16 +448,17 @@ function CarteiraClientesPage() {
       />
 
  {/* Resumo de Filtro e Limpeza Rápida */}
- {(searchTerm || statusFilter !== "all" || kindFilter !== "all" || channelFilter !== "all") && (
+ {(searchTerm || relationshipFilter !== "customer" || statusFilter !== "all" || kindFilter !== "all" || channelFilter !== "all") && (
  <div className="flex items-center justify-between pt-2 border-t border-border/60 text-xs text-muted-foreground px-1">
  <span>
- Exibindo <strong>{filteredCustomers.length}</strong> de <strong>{customers.length}</strong> clientes
+ Exibindo <strong>{filteredCustomers.length}</strong> de <strong>{relationshipFilter === "customer" ? totalCount : customers.length}</strong> registros
  </span>
  <Button
  variant="ghost"
  size="sm"
  onClick={() => {
  setSearchTerm("");
+ setRelationshipFilter("customer");
  setStatusFilter("all");
  setKindFilter("all");
  setChannelFilter("all");
@@ -617,6 +678,20 @@ function CarteiraClientesPage() {
  icon: Plane,
  onClick: () => router.navigate({ to: "/workspace/comercial" }),
  },
+ ...(c.relationshipType && c.relationshipType !== "customer"
+ ? [{
+ label: "Promover para Cliente",
+ icon: CheckCircle2,
+ onClick: () => handlePromoteToCustomer(c.id, c.fullName),
+ }]
+ : []),
+ ...(c.relationshipType !== "non_client"
+ ? [{
+ label: "Marcar como Não-Cliente",
+ icon: AlertTriangle,
+ onClick: () => handleMarkNonClient(c.id, c.fullName),
+ }]
+ : []),
  {
  label: "Iniciar Cotação",
  icon: DollarSign,
@@ -749,6 +824,22 @@ function CarteiraClientesPage() {
                       <CrudActionsMenu
                         onView={() => router.navigate({ to: "/workspace/clientes/$id", params: { id: c.id } })}
                         viewLabel="Ver Ficha Completa"
+                        customActions={[
+                          ...(c.relationshipType && c.relationshipType !== "customer"
+                            ? [{
+                                label: "Promover para Cliente",
+                                icon: CheckCircle2,
+                                onClick: () => handlePromoteToCustomer(c.id, c.fullName),
+                              }]
+                            : []),
+                          ...(c.relationshipType !== "non_client"
+                            ? [{
+                                label: "Marcar como Não-Cliente",
+                                icon: AlertTriangle,
+                                onClick: () => handleMarkNonClient(c.id, c.fullName),
+                              }]
+                            : []),
+                        ]}
                         onArchive={() => handleArchive(c.id, c.fullName)}
                         archiveTitle={`Arquivar cliente "${c.fullName}"?`}
                         archiveDescription="O cliente será arquivado e não aparecerá nas listagens ativas, podendo ser restaurado futuramente."

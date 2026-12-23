@@ -18,6 +18,7 @@ import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { getSSRClient } from "@/lib/server-access";
 import { isSafeHttpUrl } from "@/lib/branded-app-links";
+import { isMissingColumnError } from "@/lib/crm/customer-qualification";
 import { buildBrazilPhoneVariants, sanitizePhoneDigits } from "@/lib/phone-match";
 import { canonicalizeWhatsAppPhoneE164 } from "@/lib/whatsapp-canonical-phone";
 import { resolveScopedClientPortalToken } from "@/services/branded-app.functions";
@@ -1144,7 +1145,8 @@ async function ensureScopedCrmCustomerRow(
     email: identity.customerEmail || null,
     phone: identity.customerPhone || null,
     ...(canonicalPhone ? { canonical_phone_e164: canonicalPhone } : {}),
-    custom_fields: { app_documents: [] },
+    relationship_type: "customer",
+    custom_fields: { app_documents: [], customer_origin: "app_portal" },
   };
 
   let { data: created, error } = await db
@@ -1153,8 +1155,12 @@ async function ensureScopedCrmCustomerRow(
     .select("id, custom_fields")
     .single();
 
-  if (error && /canonical_phone_e164|42703/i.test(String(error.message || error.code || ""))) {
-    const { canonical_phone_e164: _cp, ...strippedPayload } = insertPayload;
+  if (
+    error &&
+    (/canonical_phone_e164|42703/i.test(String(error.message || error.code || "")) ||
+      isMissingColumnError(error, "relationship_type"))
+  ) {
+    const { canonical_phone_e164: _cp, relationship_type: _rt, ...strippedPayload } = insertPayload;
     const retry = await db
       .from("customers_crm")
       .insert(strippedPayload)

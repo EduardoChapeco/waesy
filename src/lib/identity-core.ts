@@ -26,6 +26,8 @@ export interface ServerIdentity {
     plan_tier?: string | null;
     subscription_tier?: string | null;
     subscription_status?: string | null;
+    trial_ends_at?: string | null;
+    billing_cycle?: string | null;
     vertical_sku?: string | null;
     brand_origin?: string | null;
     enabled_modules?: string[] | null;

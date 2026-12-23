@@ -2506,6 +2506,15 @@ export const generateCustomerAppMagicAccessFn = createServerFn({ method: "POST" 
     }
 
     const db = getServerClient();
+    const { resolveC360Entitlements } = await import("@/lib/atendimento/c360-entitlements");
+    const { data: storeGov } = await db
+      .from("stores")
+      .select("id, is_platform_root, plan_tier, subscription_tier, subscription_status, trial_ends_at, billing_cycle, vertical_sku, primary_niche_id, enabled_niches, enabled_modules, quota_overrides, settings")
+      .eq("id", resolvedStoreId)
+      .maybeSingle();
+    if (!resolveC360Entitlements(storeGov).modules.brandedApp) {
+      throw new Error("O App do Cliente não está incluído no plano atual. Ative o módulo para gerar links de acesso.");
+    }
     const issued = await issueOrReuseCustomerAppTokenInternal(db, {
       storeId: resolvedStoreId,
       customerId: data.customerId || null,

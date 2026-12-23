@@ -55,13 +55,37 @@ export interface TaskPhaseRules {
   require_due_date?: boolean;
   require_description?: boolean;
   require_comment?: boolean;
+  /** Bloqueia edição apenas aos responsáveis do card na etapa */
+  lock_editing_to_assignees?: boolean;
+  /** Lista explícita de perfis autorizados a editar quando o card está nesta etapa */
+  allowed_editor_profile_ids?: string[];
+  /** Cargos autorizados a editar (ex: owner, admin, manager) */
+  allowed_editor_roles?: string[];
+  /** Marca a etapa como etapa de revisão/aprovação */
+  is_review_stage?: boolean;
+  /** Aprovadores designados para esta etapa de revisão */
+  review_approver_profile_ids?: string[];
+  /** Oculta o card automaticamente ao entrar nesta etapa */
+  auto_hide_on_enter?: boolean;
+  /** Oculta automaticamente após N dias na etapa */
+  auto_hide_after_days?: number | null;
+  /** Oculta o card para usuários que não são responsáveis nem aprovadores */
+  hide_from_non_assignees?: boolean;
 }
+
+export type StageAutoAssignMode = "keep" | "replace" | "append";
 
 export interface TaskPhaseAutomations {
   notify_assignees?: boolean;
   notify_whatsapp?: boolean;
   spawn_next_recurrence?: boolean;
   sync_crm_lead_status?: string | null;
+  /** Perfis atribuídos automaticamente quando o card entra na etapa */
+  auto_assign_profile_ids?: string[];
+  /** Como aplicar os novos responsáveis ao entrar na etapa */
+  auto_assign_mode?: StageAutoAssignMode;
+  /** Se true, ao entrar na etapa o card é marcado como oculto automaticamente */
+  auto_hide_on_enter?: boolean;
 }
 
 export interface WorkspaceStaffMember {
@@ -492,4 +516,217 @@ export function formatFileSizeLabel(bytes?: number | null): string {
   if (val < 1024) return `${val} B`;
   if (val < 1024 * 1024) return `${(val / 1024).toFixed(0)} KB`;
   return `${(val / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+// ── Governança por Etapa: Multi-Responsáveis, Bloqueio de Edição, Revisão e Auto-Ocultação ──
+
+export function collectCardAssigneeIds(card: {
+  assigned_to_profile_id?: string | null;
+  assigned_to?: string | null;
+  assignee_ids?: string[] | null;
+  custom_fields?: Record<string, any> | null;
+}): string[] {
+  const cf = (card.custom_fields || {}) as Record<string, any>;
+  return Array.from(
+    new Set(
+      [
+        ...(Array.isArray(card.assignee_ids) ? card.assignee_ids : []),
+        ...(Array.isArray(cf.assignee_ids) ? cf.assignee_ids : []),
+        ...(card.assigned_to_profile_id ? [card.assigned_to_profile_id] : []),
+        ...(card.assigned_to ? [card.assigned_to] : []),
+      ].filter((v): v is string => typeof v === "string" && v.trim().length > 0),
+    ),
+  );
+}
+
+export function resolveStageAutoAssignees(params: {
+  currentAssigneeIds: string[];
+  automations?: TaskPhaseAutomations | null;
+}): string[] {
+  const { currentAssigneeIds, automations } = params;
+  const targets = Array.isArray(automations?.auto_assign_profile_ids)
+    ? automations.auto_assign_profile_ids.filter((v) => typeof v === "string" && v.trim().length > 0)
+    : [];
+  if (targets.length === 0) return currentAssigneeIds;
+  const mode: StageAutoAssignMode = automations?.auto_assign_mode || "append";
+  if (mode === "keep") return currentAssigneeIds;
+  if (mode === "replace") return Array.from(new Set(targets));
+  return Array.from(new Set([...currentAssigneeIds, ...targets]));
+}
+
+export function evaluateCardEditPermission(params: {
+  card: {
+    assigned_to_profile_id?: string | null;
+    assigned_to?: string | null;
+    assignee_ids?: string[] | null;
+    custom_fields?: Record<string, any> | null;
+  };
+  stage?: {
+    title?: string;
+    purpose?: string;
+    phase_rules?: TaskPhaseRules | null;
+  } | null;
+  actorId?: string | null;
+  actorRole?: string | null;
+  isPlatformAdmin?: boolean;
+}): { canEdit: boolean; isLocked: boolean; reason: string | null } {
+  const { card, stage, actorId, actorRole, isPlatformAdmin = false } = params;
+  if (!stage?.phase_rules) return { canEdit: true, isLocked: false, reason: null };
+
+  const rules = stage.phase_rules;
+  const hasAssigneeLock = Boolean(rules.lock_editing_to_assignees);
+  const explicitEditors = Array.isArray(rules.allowed_editor_profile_ids)
+    ? rules.allowed_editor_profile_ids.filter(Boolean)
+    : [];
+  const allowedRoles = Array.isArray(rules.allowed_editor_roles)
+    ? rules.allowed_editor_roles.filter(Boolean).map((r) => r.toLowerCase())
+    : [];
+  const hasAnyLock = hasAssigneeLock || explicitEditors.length > 0 || allowedRoles.length > 0;
+
+  if (!hasAnyLock) return { canEdit: true, isLocked: false, reason: null };
+  if (isPlatformAdmin) return { canEdit: true, isLocked: true, reason: null };
+
+  const normalizedRole = String(actorRole || "").toLowerCase();
+  const assignees = collectCardAssigneeIds(card);
+  const approvers = Array.isArray(rules.review_approver_profile_ids)
+    ? rules.review_approver_profile_ids.filter(Boolean)
+    : [];
+
+  const isRoleAllowed =
+    allowedRoles.length > 0
+      ? allowedRoles.includes(normalizedRole)
+      : ["owner", "admin"].includes(normalizedRole) && explicitEditors.length === 0;
+  const isExplicitEditor = Boolean(actorId && explicitEditors.includes(actorId));
+  const isAssignee = Boolean(actorId && assignees.includes(actorId));
+  const isApprover = Boolean(actorId && approvers.includes(actorId));
+
+  if (explicitEditors.length > 0) {
+    if (isExplicitEditor || isApprover || isRoleAllowed) {
+      return { canEdit: true, isLocked: true, reason: null };
+    }
+    return {
+      canEdit: false,
+      isLocked: true,
+      reason: `Edição bloqueada na etapa "${stage.title || "atual"}": apenas editores autorizados podem alterar este card.`,
+    };
+  }
+
+  if (hasAssigneeLock) {
+    if (isAssignee || isApprover || (allowedRoles.length > 0 && isRoleAllowed)) {
+      return { canEdit: true, isLocked: true, reason: null };
+    }
+    if (assignees.length === 0 && isRoleAllowed) {
+      return { canEdit: true, isLocked: true, reason: null };
+    }
+    return {
+      canEdit: false,
+      isLocked: true,
+      reason: `Edição bloqueada na etapa "${stage.title || "atual"}": somente os responsáveis pelo card podem editar.`,
+    };
+  }
+
+  if (allowedRoles.length > 0 && !isRoleAllowed && !isApprover) {
+    return {
+      canEdit: false,
+      isLocked: true,
+      reason: `Edição bloqueada na etapa "${stage.title || "atual"}": cargo sem permissão de edição.`,
+    };
+  }
+
+  return { canEdit: true, isLocked: true, reason: null };
+}
+
+export function shouldHideCardInStage(params: {
+  card: {
+    assigned_to_profile_id?: string | null;
+    assigned_to?: string | null;
+    assignee_ids?: string[] | null;
+    is_auto_hidden?: boolean | null;
+    phase_entered_at?: string | null;
+    stage_entered_at?: string | null;
+    updated_at?: string | null;
+    custom_fields?: Record<string, any> | null;
+  };
+  stage?: {
+    phase_rules?: TaskPhaseRules | null;
+    automations?: TaskPhaseAutomations | null;
+  } | null;
+  actorId?: string | null;
+  isPlatformAdmin?: boolean;
+  nowMs?: number;
+}): boolean {
+  const { card, stage, actorId, isPlatformAdmin = false, nowMs = Date.now() } = params;
+  const cf = (card.custom_fields || {}) as Record<string, any>;
+  if (card.is_auto_hidden === true || cf.is_auto_hidden === true) return true;
+  if (!stage?.phase_rules && !stage?.automations) return false;
+
+  const rules = stage.phase_rules || {};
+  const autos = stage.automations || {};
+  if (rules.auto_hide_on_enter || autos.auto_hide_on_enter) return true;
+
+  if (rules.hide_from_non_assignees && !isPlatformAdmin) {
+    const assignees = collectCardAssigneeIds(card);
+    const approvers = Array.isArray(rules.review_approver_profile_ids)
+      ? rules.review_approver_profile_ids.filter(Boolean)
+      : [];
+    if (assignees.length > 0 && (!actorId || (!assignees.includes(actorId) && !approvers.includes(actorId)))) {
+      return true;
+    }
+  }
+
+  const afterDays = Number(rules.auto_hide_after_days || 0);
+  if (afterDays > 0) {
+    const enteredRaw =
+      card.phase_entered_at ||
+      card.stage_entered_at ||
+      cf.phase_entered_at ||
+      card.updated_at ||
+      null;
+    if (enteredRaw) {
+      const enteredMs = new Date(enteredRaw).getTime();
+      if (Number.isFinite(enteredMs) && nowMs - enteredMs >= afterDays * 86_400_000) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+const RESERVED_CUSTOM_FIELD_KEYS = new Set([
+  "is_auto_hidden",
+  "hidden_at",
+  "proposal_status",
+  "proposal_sent_at",
+  "proposal_detection_source",
+  "billing_policy",
+  "subscription_status",
+  "trial_ends_at",
+  "trial_expired_at",
+  "grace_ends_at",
+  "blocked_due_to_debt",
+  "debt_block_type",
+  "debt_block_reason",
+  "debt_unblocked_at",
+  "master_license",
+  "all_modules_enabled",
+]);
+
+/**
+ * Remove chaves reservadas de governança/faturamento/detecção de proposta de payloads
+ * `custom_fields` enviados pelo cliente (previne mass assignment / privilege escalation).
+ */
+export function stripReservedCustomFieldKeys(
+  raw: Record<string, any> | null | undefined,
+): Record<string, any> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const clean: Record<string, any> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const lower = key.toLowerCase();
+    if (RESERVED_CUSTOM_FIELD_KEYS.has(lower) || lower.startsWith("billing_") || lower.startsWith("debt_")) {
+      continue;
+    }
+    clean[key] = value;
+  }
+  return clean;
 }

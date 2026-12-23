@@ -106,9 +106,23 @@ export function SubscriptionPaymentModal({
             )}
 
             {!modal.pixCopyPaste && modal.pixKey && (
-              <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-1 text-xs">
+              <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-2 text-xs">
                 <p className="font-semibold text-foreground">Chave Pix da Plataforma</p>
-                <p className="font-mono text-foreground break-all">{modal.pixKey}</p>
+                <div className="flex items-center gap-2">
+                  <p className="flex-1 font-mono text-foreground break-all">{modal.pixKey}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      navigator.clipboard.writeText(modal.pixKey || "");
+                      toast.success("Chave Pix copiada!");
+                    }}
+                    className="h-11 min-h-11 px-3 text-xs font-semibold gap-1 shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Copy className="size-4" />
+                    <span>Copiar</span>
+                  </Button>
+                </div>
                 {modal.beneficiaryName && (
                   <p className="text-muted-foreground">Favorecido: {modal.beneficiaryName}</p>
                 )}

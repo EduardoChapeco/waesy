@@ -3,6 +3,8 @@ import { cn } from "@/lib/utils";
 
 export type TraceableEntityType =
   | "customer"
+  | "group"
+  | "channel"
   | "trip"
   | "group_tour"
   | "order"
@@ -130,6 +132,8 @@ export const SAC_FUNCTION_ROLES: Array<{
 
 const ENTITY_PREFIX_MAP: Record<TraceableEntityType, string> = {
   customer: "CLI",
+  group: "GRP",
+  channel: "CNL",
   trip: "TRP",
   group_tour: "TRP",
   order: "PED",
@@ -181,8 +185,8 @@ export function buildEntityTraceHash(
 
   if (raw.startsWith("#")) return raw.toUpperCase();
 
-  // Se já vier no formato TRP-1234, TKT-ABCD, TSK-1234, preserva com #
-  if (/^(CLI|TRP|PED|AGD|CTR|SAC|TKT|INC|TSK|OPR|SRV)-[A-Z0-9]{3,10}$/i.test(raw)) {
+  // Se já vier no formato TRP-1234, GRP-1234, CNL-1234, TKT-ABCD, TSK-1234, preserva com #
+  if (/^(CLI|GRP|CNL|TRP|PED|AGD|CTR|SAC|TKT|INC|TSK|OPR|SRV)-[A-Z0-9]{3,10}$/i.test(raw)) {
     return `#${raw.toUpperCase()}`;
   }
 

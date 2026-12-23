@@ -39,6 +39,7 @@ import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 import { resolveNicheDashboardConfig } from "@/lib/niches/niche-dashboard-config";
 import { isStorePlanExempt } from "@/lib/architecture/module-plan-governance";
+import { evaluateStoreSubscriptionAccess } from "@/lib/billing/subscription-lifecycle";
 import { formatMoney } from "@/lib/money";
 import { SeasonalMarketingCalendarWidget } from "@/components/admin/marketing/seasonal-marketing-calendar-widget";
 import { DashboardSalesChart } from "@/components/workspace/dashboard/DashboardSalesChart";
@@ -224,6 +225,7 @@ export default function WorkspaceDashboardPage() {
   const pendingSetupSteps = (dashboardMetrics?.setupChecklist || []).filter((s) => !s.completed);
   const subStatus = activeStore?.subscription_status || activeStore?.settings?.subscription_status;
   const isExemptFromBillingBanner = isStorePlanExempt(activeStore?.store || activeStore);
+  const subscriptionAccess = evaluateStoreSubscriptionAccess(activeStore?.store || activeStore);
 
   const updatedTimeLabel = useMemo(() => {
     if (!perf?.updatedAt) return "";
@@ -261,16 +263,13 @@ export default function WorkspaceDashboardPage() {
         to: nicheConfig.ordersDestination,
       };
     }
-    if (!isExemptFromBillingBanner && (subStatus === "past_due" || subStatus === "trialing")) {
+    if (!isExemptFromBillingBanner && subscriptionAccess.shouldShowBanner && subscriptionAccess.bannerTitle) {
       return {
-        tone: subStatus === "past_due" ? ("destructive" as const) : ("warning" as const),
-        title:
-          subStatus === "past_due"
-            ? "Assinatura com fatura pendente. Regularize para manter a operação ativa."
-            : "Período de avaliação ativo. Ative seu plano para manter todos os módulos liberados.",
-        ctaLabel: "Gerenciar Plano",
+        tone: subscriptionAccess.bannerTone === "destructive" ? ("destructive" as const) : ("warning" as const),
+        title: subscriptionAccess.bannerTitle,
+        ctaLabel: subscriptionAccess.ctaLabel,
         onClick: null,
-        to: "/workspace/configuracoes/planos",
+        to: subscriptionAccess.ctaTo || "/workspace/configuracoes/planos",
       };
     }
     return null;
@@ -300,8 +299,8 @@ export default function WorkspaceDashboardPage() {
         },
         {
           label: "Viajantes (30d)",
-          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
-          sub: "Novos no CRM",
+          value: (dashboardMetrics?.newCustomers30d ?? 0) > 0 ? `+${dashboardMetrics?.newCustomers30d}` : "0",
+          sub: "Novos clientes na carteira",
           to: "/workspace/clientes",
         },
       );
@@ -321,13 +320,13 @@ export default function WorkspaceDashboardPage() {
         },
         {
           label: "Novos Clientes (30d)",
-          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
-          sub: "Base CRM",
+          value: (dashboardMetrics?.newCustomers30d ?? 0) > 0 ? `+${dashboardMetrics?.newCustomers30d}` : "0",
+          sub: "Carteira confirmada",
           to: "/workspace/clientes",
         },
         {
           label: "Novos Leads (30d)",
-          value: `+${dashboardMetrics?.newLeads30d ?? 0}`,
+          value: (dashboardMetrics?.newLeads30d ?? 0) > 0 ? `+${dashboardMetrics?.newLeads30d}` : "0",
           sub: "Captação ativa",
           to: "/workspace/crm",
         },
@@ -354,8 +353,8 @@ export default function WorkspaceDashboardPage() {
         },
         {
           label: "Clientes (30d)",
-          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
-          sub: "Novos registros",
+          value: (dashboardMetrics?.newCustomers30d ?? 0) > 0 ? `+${dashboardMetrics?.newCustomers30d}` : "0",
+          sub: "Novos na carteira",
           to: "/workspace/clientes",
         },
       );
@@ -381,8 +380,8 @@ export default function WorkspaceDashboardPage() {
         },
         {
           label: "Clientes (30d)",
-          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
-          sub: "Novos no período",
+          value: (dashboardMetrics?.newCustomers30d ?? 0) > 0 ? `+${dashboardMetrics?.newCustomers30d}` : "0",
+          sub: "Novos na carteira",
           to: "/workspace/clientes",
         },
       );
@@ -408,7 +407,7 @@ export default function WorkspaceDashboardPage() {
         },
         {
           label: semantics.customerLabel || "Clientes",
-          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
+          value: (dashboardMetrics?.newCustomers30d ?? 0) > 0 ? `+${dashboardMetrics?.newCustomers30d}` : "0",
           sub: "Novos em 30 dias",
           to: "/workspace/clientes",
         },

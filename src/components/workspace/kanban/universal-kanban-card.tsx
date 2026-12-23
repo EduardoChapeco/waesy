@@ -3,16 +3,9 @@ import {
   Clock,
   User,
   CheckCircle2,
-  AlertTriangle,
-  FileText,
-  DollarSign,
-  Package,
-  Wrench,
-  GraduationCap,
-  ClipboardList,
-  ShoppingCart,
+  Lock,
+  ShieldCheck,
   ChevronRight,
-  Flame,
   Bell,
   Share2,
   EyeOff,
@@ -24,8 +17,7 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { KanbanCardIconBadge } from "@/components/tasks/task-card-cover-picker";
 import {
-  normalizeTaskCardCover,
-  resolveCardColorPreset,
+  resolveCardCoverPresentation,
   type TaskCardCover,
 } from "@/lib/tasks/card-appearance";
 
@@ -41,6 +33,9 @@ export interface UniversalKanbanCardProps {
   elapsedMinutes?: number;
   assigneeName?: string;
   assigneeAvatar?: string;
+  assignees?: Array<{ id: string; name: string; avatarUrl?: string | null }>;
+  isStageLocked?: boolean;
+  isReviewStage?: boolean;
   checklistTotal?: number;
   checklistDone?: number;
   tags?: string[];
@@ -65,6 +60,9 @@ export function UniversalKanbanCard({
   slaMinutes,
   elapsedMinutes,
   assigneeName,
+  assignees = [],
+  isStageLocked = false,
+  isReviewStage = false,
   checklistTotal,
   checklistDone,
   tags = [],
@@ -102,14 +100,21 @@ export function UniversalKanbanCard({
   }, [followUpAt, metadata.follow_up_at]);
 
   const effectiveSource = source || metadata.source || metadata.channel;
-  const resolvedCover = React.useMemo(
-    () => normalizeTaskCardCover(cardCover || metadata.card_cover),
+  const cp = React.useMemo(
+    () => resolveCardCoverPresentation(cardCover || metadata.card_cover),
     [cardCover, metadata.card_cover],
   );
-  const coverPreset = resolvedCover?.colorToken
-    ? resolveCardColorPreset(resolvedCover.colorToken)
-    : null;
-  const isFullColorCover = Boolean(resolvedCover && resolvedCover.mode === "full" && resolvedCover.colorToken && resolvedCover.colorToken !== "none" && coverPreset);
+  const {
+    cover: resolvedCover,
+    preset: coverPreset,
+    animClass: coverAnimClass,
+    barStyle: coverBarStyle,
+    fullStyle: coverFullStyle,
+    stripeStyle: coverStripeStyle,
+    hasCustomBar,
+    isFullColor: isFullColorCover,
+    isStripe: isStripeCover,
+  } = cp;
 
   return (
     <div
@@ -122,24 +127,53 @@ export function UniversalKanbanCard({
           onSelect?.();
         }
       }}
+      style={
+        isFullColorCover && coverFullStyle
+          ? (coverFullStyle as React.CSSProperties)
+          : isStripeCover && coverStripeStyle
+            ? (coverStripeStyle as React.CSSProperties)
+            : undefined
+      }
       className={cn(
         "rounded-2xl text-left transition-colors cursor-pointer select-none overflow-hidden min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring border",
-        isFullColorCover && coverPreset
-          ? cn(coverPreset.fullCardClass, coverPreset.fullBorderClass)
+        isStripeCover && "border-l-4",
+        isStripeCover && (coverStripeStyle ? "waesy-dyn-stripe-left" : coverPreset?.fullBorderClass),
+        isFullColorCover
+          ? coverFullStyle
+            ? "waesy-dyn-bg border-border/70"
+            : coverPreset
+              ? cn(coverPreset.fullCardClass, coverPreset.fullBorderClass)
+              : "bg-card border-border/60"
           : "bg-card border-border/60 hover:border-border",
+        isFullColorCover && resolvedCover?.kind !== "image" && coverAnimClass,
         className
       )}
     >
       {resolvedCover && resolvedCover.kind === "image" && resolvedCover.imageUrl && (
-        <div className="relative w-full aspect-banner-hero bg-muted overflow-hidden border-b border-border/40">
+        <div
+          className={cn(
+            "relative w-full bg-muted overflow-hidden border-b border-border/40",
+            cp.heightClass,
+          )}
+        >
           <img
             src={resolvedCover.imageUrl}
             alt={title}
             loading="lazy"
-            className="w-full h-full object-cover"
+            className={cn(
+              "w-full h-full object-cover",
+              cp.objectPositionClass,
+            )}
           />
-          {resolvedCover.colorToken && resolvedCover.colorToken !== "none" && coverPreset && (
-            <div className={cn("absolute inset-x-0 bottom-0 h-1.5", coverPreset.headerBarClass)} />
+          {(hasCustomBar || (resolvedCover.colorToken && resolvedCover.colorToken !== "none" && coverPreset)) && (
+            <div
+              style={coverBarStyle as React.CSSProperties | undefined}
+              className={cn(
+                "absolute inset-x-0 bottom-0 h-1.5",
+                hasCustomBar ? "waesy-dyn-bg" : coverPreset?.headerBarClass,
+                coverAnimClass,
+              )}
+            />
           )}
           {(resolvedCover.iconToken || resolvedCover.iconImageUrl) && (
             <div className="absolute left-2.5 bottom-2.5">
@@ -152,9 +186,19 @@ export function UniversalKanbanCard({
           )}
         </div>
       )}
-      {resolvedCover && resolvedCover.mode === "header" && resolvedCover.kind === "color" && resolvedCover.colorToken !== "none" && coverPreset && (
-        <div className={cn("h-2 w-full", coverPreset.headerBarClass)} />
-      )}
+      {resolvedCover &&
+        resolvedCover.mode === "header" &&
+        resolvedCover.kind === "color" &&
+        (hasCustomBar || (resolvedCover.colorToken !== "none" && coverPreset)) && (
+          <div
+            style={coverBarStyle as React.CSSProperties | undefined}
+            className={cn(
+              "h-2 w-full",
+              hasCustomBar ? "waesy-dyn-bg" : coverPreset?.headerBarClass,
+              coverAnimClass,
+            )}
+          />
+        )}
       <div className="p-4 space-y-3">
       {/* ── 1. CABEÇALHO DO CARD ── */}
       <div className="flex items-start justify-between gap-2">
@@ -370,12 +414,49 @@ export function UniversalKanbanCard({
           )}
         </div>
 
-        {assigneeName && (
+        {(isStageLocked || isReviewStage) && (
+          <div className="flex flex-wrap items-center gap-1 pt-1">
+            {isStageLocked && (
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-warning/15 text-warning-strong border border-warning/30 text-3xs font-semibold">
+                <Lock className="size-3 shrink-0" />
+                <span>Edição restrita</span>
+              </span>
+            )}
+            {isReviewStage && (
+              <span className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-primary/10 text-primary border border-primary/25 text-3xs font-semibold">
+                <ShieldCheck className="size-3 shrink-0" />
+                <span>Revisão</span>
+              </span>
+            )}
+          </div>
+        )}
+
+        {assignees.length > 0 ? (
+          <div className="flex items-center -space-x-1 shrink-0" title={assignees.map((a) => a.name).join(", ")}>
+            {assignees.slice(0, 3).map((person) => (
+              <span
+                key={person.id}
+                className="size-6 rounded-full border border-background bg-muted text-foreground text-3xs font-bold inline-flex items-center justify-center overflow-hidden"
+              >
+                {person.avatarUrl ? (
+                  <img src={person.avatarUrl} alt={person.name} className="size-full object-cover" />
+                ) : (
+                  person.name.slice(0, 1).toUpperCase()
+                )}
+              </span>
+            ))}
+            {assignees.length > 3 && (
+              <span className="size-6 rounded-full border border-background bg-muted text-muted-foreground text-3xs font-mono font-semibold inline-flex items-center justify-center">
+                +{assignees.length - 3}
+              </span>
+            )}
+          </div>
+        ) : assigneeName ? (
           <div className="flex items-center gap-1 text-3xs font-medium text-foreground truncate max-w-28">
             <User className="size-3 text-muted-foreground shrink-0" />
             <span className="truncate">{assigneeName}</span>
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* ── 4. BOTÃO RÁPIDO DE AVANÇO SE FORNECIDO ── */}

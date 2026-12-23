@@ -338,7 +338,8 @@ const PRESETS: Record<string, NichePresetSeed> = {
 };
 
 function buildPlansForSeed(displayName: string, seed: NichePresetSeed): VerticalLandingPlanDTO[] {
-  const catalogSku = seed.sku ? VERTICAL_PLAN_CATALOG[seed.sku] : VERTICAL_PLAN_CATALOG.waesy_retail_commerce;
+  const catalogSku =
+    (seed.sku && VERTICAL_PLAN_CATALOG[seed.sku]) || VERTICAL_PLAN_CATALOG.waesy_retail_commerce;
   const starterPrice = Math.max(7900, Math.round(catalogSku.monthlyPriceCents * 0.65));
   const proPrice = catalogSku.monthlyPriceCents;
   const entPrice = Math.max(proPrice + 12000, VERTICAL_PLAN_CATALOG.waesy_bundle_pro.monthlyPriceCents);

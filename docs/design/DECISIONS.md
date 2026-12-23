@@ -1,5 +1,25 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-709: Auditoria Global End-to-End de Curadoria de Clientes em Todos os 57 Módulos (`contextual-metrics`, LTV/CAC, AI Personas, MCP, Turismo, Pedidos, Portal, B2B Rotary, Geomarketing e Campanhas)
+- **Data (ISO):** 2026-12-23
+- **ID da Decisão:** DEC-709
+- **Contexto:** Varredura exaustiva de todos os 57 arquivos de produção que consomem `public.customers_crm` revelou 10 pontos adicionais de contaminação de métricas e registros além do Dashboard inicial (`DEC-708`): (1) `contextual-metrics.functions.ts` (`module === "clientes"`) lia `customer_type` inexistente sem `deleted_at IS NULL` nem qualificação; (2) `crm.functions.ts` (`getExecutiveTelemetryFn`) usava `Math.max(customers.length, 1)` sobre linhas brutas, inflando `totalCustomers` e distorcendo LTV/CAC; (3) `ai-persona.functions.ts` não filtrava `deleted_at IS NULL`/`merged` e incluía contatos de chat em `summaryStats.customersCount`; (4) `mcp-tools-db.server.ts` (`crm_search_customers`) retornava contatos de chat e `merged` ao Copilot; (5) `geomarketing-cortex.functions.ts` consultava `customers_crm` para calcular `storeLeadsLast30d`; (6) `b2b-portfolio-routes.functions.ts` listava contatos avulsos na carteira rotativa; (7) `whatsapp-automation.functions.ts` segmentava `customers_crm` sem excluir `deleted_at`/`merged`; (8) produtores legítimos (`order.functions.ts`, `travel-lifecycle.functions.ts`, `travel-operator-sync.server.ts`, `travel-pre-boarding-and-commissions.functions.ts`, `branded-app-portal-actions.functions.ts`) não marcavam `relationship_type = 'customer'`.
+- **Decisão Adotada:** Propagada a qualificação SSOT (`classifyCustomerRecord` + `relationship_type` com fallback pré-migração `isMissingColumnError`) em 100% dos leitores analíticos, relatórios, ferramentas MCP/IA e produtores comerciais, garantindo curadoria única de ponta a ponta.
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261223-CRM-CUSTOMER-QUALIFICATION-SSOT.md`, `AGENTS.md` (B.4–B.11, B.25, B.31, B.33).
+- **Consequências:** Coerência numérica absoluta entre Dashboard (`/workspace`), Métricas (`/workspace/metricas`), Relatórios (`/workspace/relatorios`), CRM (`/workspace/crm`), Carteira (`/workspace/clientes`), Personas, Copilot MCP, Telemetria Executiva (LTV/CAC), B2B Rotary e Geomarketing.
+
+## DEC-708: Qualificação SSOT de Clientes vs. Contatos de Chat/Leads em `customers_crm` (Erradicação de Dados Sujos em Viajantes 30d / Novos Clientes)
+- **Data (ISO):** 2026-12-23
+- **ID da Decisão:** DEC-708
+- **Contexto:** O KPI `Viajantes (30d)` / `Novos Clientes (30d)` no Dashboard (`/workspace`) exibia valores contaminados (ex: `+7` em loja com `0` vendas, `0` cotações e `0` propostas) porque `customers_crm` atua simultaneamente como grafo de identidade de atendimento WhatsApp/Instagram (`resolve_canonical_chat_thread`), espelho de leads (`sync_lead_to_customer_crm`, `omnichannel-lead-ingestion.ts`, `crm.functions.ts`) e carteira de clientes, e `dashboard.functions.ts` contava linhas brutas sem filtrar `deleted_at IS NULL`, `status = 'merged'` nem qualificação de cliente real. Além disso, `listCustomers` omitia colunas no `.select(...)` (`rfv_stage`, `rfv_score`, `credit_limit_cents`, `assigned_to`, `custom_fields`) e `createCustomer` não promovia contatos existentes ao cadastrar manualmente.
+- **Decisão Adotada:**
+  1. **Motor Puro SSOT (`src/lib/crm/customer-qualification.ts`)**: Criada taxonomia canônica `relationship_type` (`customer | lead | contact | non_client`) com `classifyCustomerRecord` determinístico e fallback automático pré-migração (`isMissingColumnError`).
+  2. **Migração SQL Aditiva (`supabase/migrations/20271223060000_customers_crm_relationship_qualification_ssot.sql`)**: Adicionada coluna `relationship_type` (default `'contact'`), backfill determinístico dos registros existentes, trigger de proteção anti-rebaixamento de `'customer'` com auto-promoção em vendas e índice parcial `idx_customers_crm_store_relationship_active`.
+  3. **BFFs & Produtores (`dashboard.functions.ts`, `workspace-dashboard.functions.ts`, `crm.functions.ts`, `chat.functions.ts`, `omnichannel-lead-ingestion.ts`, `voucher-parties-crm-enrichment.server.ts`)**: `newCustomers30d` e `totalCustomersCount` contabilizam exclusivamente clientes qualificados ativos; `listCustomers` corrigido com select completo, exclusão de `merged` e filtro `relationshipType`; `createCustomer` promove registros existentes; adicionadas Server Functions `promoteContactToCustomer` e `markCustomerAsNonClient`; chat grava `'contact'`, leads gravam `'lead'` e contratantes de voucher gravam `'customer'`.
+  4. **UI (`workspace.index.tsx`, `workspace.clientes.index.tsx`, `workspace.crm.tsx`)**: Removido `+0` no Dashboard, Carteira filtrada por padrão em `Clientes Confirmados` com seletor de segmento (`Clientes`, `Leads`, `Contatos Chat`, `Não-Clientes`, `Todos`) e ações de 1 clique para promover ou reclassificar; `CrmDashboardView` alimentado apenas por clientes qualificados.
+- **Fundamentação Teórica:** `docs/specs/SPEC-20261223-CRM-CUSTOMER-QUALIFICATION-SSOT.md`, `AGENTS.md` (B.4–B.11, B.25, B.31, B.33).
+- **Consequências:** Zero poluição de contatos de WhatsApp/leads frios nos KPIs de Clientes/Viajantes; migration pronta para aplicação controlada no banco remoto; testes unitários, `typecheck`, `build` e `design-lint --ratchet` aprovados.
+
 ## DEC-707: Fechamento de Refatorações P0/P1 (Pixels Sem Duplicação/EMQ Real, Publicações Agendáveis, Afiliados Sem DL-31, Automações Contraste & RH Compliance Header Único)
 - **Data (ISO):** 2026-12-22
 - **ID da Decisão:** DEC-707
@@ -14026,3 +14046,198 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
 - **Decisão Adotada:** Home AI-First (`TravelerHomeChatView`, split desktop `7/5` + cronômetro configurável + Noor Dock + Chat Dock com voz/GenUI overlay), trava manual de vouchers (`is_released_to_client` + espelho `released_voucher_ids` com sincronia entre `travel_vouchers`/`tourism_vouchers`), Menu List minimalista (`TravelerMoreMenuTab`), `TravelerStagesAndAgendaTab` (`custom_steps` + agenda `.ics` + check-in), `TravelerMemoriesFeedTab` (templates, timeline, locais, exclusão e bridge do Roteiro), e propostas estruturadas com aceite "OK" em tickets (`HelpdeskTriPaneWorkspace` ⇄ `TravelerEmergencyAndSupportTab`).
 - **Segurança & Qualidade:** Correção de Rules of Hooks em `TravelerOverviewTab`, eliminação de vazamento de PII cross-customer (`travel_visas`) e de margem B2B/tokens em `getTravelerTripPortalDossier`, comparação em tempo constante em `isMagicPortalTokenValid`, validação de protocolo de URL em Memórias e validação de decisão em `respondToTicketProposalFn`.
 - **Evidência:** `node scripts/design-lint.mjs` (0 P0 em 2.837 arquivos) e `npm.cmd run build` (Exit Code 0, worker + `_routes.json` gerados).
+
+---
+
+### DEC-687: Refatoração End-to-End do Ciclo de Vida de Trial, Expirações, Bloqueios e Faturamento
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-687
+- **Contexto:** Lojas com `subscription_status = "trialing"` e `trial_ends_at` vencido (ex.: `05/12/2026` avaliado em `23/12/2026`) permaneciam com `SISTEMA ATIVO`, banner amarelo de avaliação e acesso total ao Workspace e APIs BFF. Baixa de fatura não reativava `is_active` nem limpava `trial_ends_at`, preços dos cards verticais no Admin Master estavam hardcoded e não existia UI/cron para política global de trial e bloqueios.
+- **Decisão Adotada:**
+  1. Criada SSOT pura `src/lib/billing/subscription-lifecycle.ts` (`evaluateStoreSubscriptionAccess`, `resolvePlatformBillingPolicy`, `isSubscriptionAllowedPath`) com bloqueio em tempo real de trial expirado, carência configurável, inadimplência e cancelamento, preservando whitelist anti-lockout.
+  2. Criado motor `src/services/billing-lifecycle.server.ts`, Server Functions `src/services/billing-lifecycle.functions.ts`, cron `/api/cron/billing-lifecycle` e migração `supabase/migrations/20271223000000_billing_lifecycle_trial_expiration_and_blocks.sql` (índices parciais, chaves reservadas no trigger e `check_store_vertical_quota` temporal).
+  3. Integrado bloqueio em tempo real em `module-plan-governance.ts`, `multi-brand-engine.ts`, `identity.server.ts`, `auth-guards.server.ts` e `workspace.tsx` (com `SubscriptionLockScreen` e banner diagnóstico para Admin Master).
+  4. Corrigidos `plan-activation.server.ts`, `master.functions.ts`, `store-modules.functions.ts`, `invoices.functions.ts`, `onboarding.functions.ts`, `enterprise-onboarding.functions.ts` e `company-mvp.functions.ts` para reativação bilateral pós-pagamento, downgrade Free e política global unificada.
+  5. Atualizados Workspace (`workspace.index.tsx`, `workspace.configuracoes.planos.tsx`, `workspace.financeiro.faturas.tsx`, `SubscriptionPaymentModal.tsx`) e Admin Master (`AdminBillingPolicyPanel.tsx`, `admin-master.lojas.tsx`, `admin-master.modulos.tsx`, `admin-master.faturas.tsx`) com gestão de trial, política global, varredura manual e cards SSOT dinâmicos.
+- **Evidência:** Vitest 80/80, `check-bff-table-contracts` (0), `check-bff-column-contracts` (0), `design-lint --ratchet` (0 violações em 2.890 arquivos).
+
+---
+
+### DEC-688: Separação Estrita entre Módulos de Projetos e Tarefas
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-688
+- **Contexto:** Em `/workspace/projetos` apareciam tarefas operacionais avulsas (`project_id = null`), `contextual-metrics.functions.ts` poluía séries de projetos com tarefas sem vínculo, `workspace_project_*` carecia de `FORCE RLS`/FK/trigger multi-tenant e `member_ids` divergia de `workspace_project_members`.
+- **Decisão Adotada:**
+  1. Migração `20271223010000_workspace_projects_strict_isolation_and_integrity.sql`: FK e índice em `workspace_project_messages.linked_task_id`, índice parcial `idx_workspace_tasks_standalone`, trigger `enforce_workspace_project_child_store_match`, `FORCE RLS`, `REVOKE anon` e backfill de `workspace_project_members`.
+  2. BFF: `ListWorkspaceTasksSchema` ganhou `scope: "all" | "project_only" | "standalone"` e `limit`; `contextual-metrics.functions.ts` filtra `.not("project_id", "is", null)`; `task-projects-and-inbox.functions.ts` expõe `linkTaskToProject`, `createProjectTask`, sincronia `member_ids` ↔ `workspace_project_members`, campos `project_type`/`visibility`/`budget_cents` e propagação real de erros.
+  3. UI: `/workspace/projetos` refatorado como Portfólio estrito (apenas entregas vinculadas com link ao projeto), `/workspace/projetos/$projectId` ganhou criação/vinculação/desvinculação inline e edição completa, e `/workspace/tarefas` ganhou filtro de vínculo (`Sem projeto` / `Vinculadas a projeto`).
+
+---
+
+### DEC-689: Capas Avançadas, Multi-Responsáveis, Governança por Etapa e Detecção Ao Vivo de Propostas na IA
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-689
+- **Contexto:** O seletor de capa de cards oferecia apenas 7 swatches fixos sem cor customizada/conta-gotas, sem upload de ícone próprio, sem gradientes/animações e com corte no popover do dossiê. Regras de etapa em `KanbanColumnCustomizerModal` só apareciam em `tasks` e não suportavam handoff automático de responsável, bloqueio de edição por etapa/pessoa nem auto-ocultação. O orquestrador de IA não detectava propostas enviadas ao vivo pelo WhatsApp fora das tabelas `travel_proposals`/`quotes`.
+- **Decisão Adotada:**
+  1. Migração `supabase/migrations/20271223020000_kanban_multi_assignees_and_stage_governance.sql`: `assignee_ids UUID[]`, `card_cover JSONB`, `stage_entered_at`, `is_auto_hidden`, `hidden_at` e índices GIN em `leads_crm`, `workspace_tasks`, `travel_quotes`, `support_tickets`, `store_support_tickets` e `operator_support_tickets`, além do trigger `sync_leads_crm_assignees`.
+  2. Capas & Cropper: `src/styles.css` (keyframes sutis + `prefers-reduced-motion` + `waesy-dyn-stripe-left`), `src/lib/tasks/card-appearance.ts` (modo `stripe`, `customColorHex`, gradientes, animações, altura/foco, mantendo `CARD_COLOR_PRESETS` 100% sem hex literal), `TaskCardCoverPicker` (`EyeDropper` com fallback, hex, upload de ícone, altura/foco, fix de preservação de estado ao selecionar anexo), `ImageCropperDialog` (botão Resetar + fallback CORS para re-recorte) e propagação em `TaskItemCard`, `UniversalKanbanCard`, `LeadCard` e `TaskDetailSheet` (popover rolável `max-h-96 overflow-y-auto`).
+  3. Governança Universal & Multi-Responsáveis: `pipe-engine.ts` (`collectCardAssigneeIds`, `resolveStageAutoAssignees`, `evaluateCardEditPermission`, `shouldHideCardInStage`), `kanban-config.functions.ts`, `tasks.functions.ts` (guard zero-trust `assertTaskStageEditAllowed` + handoff/auto-hide), `crm.functions.ts` (`assignee_ids`, `card_cover`, guard de edição e handoff/auto-hide) e `KanbanColumnCustomizerModal` expandido para todos os módulos de Kanban.
+  4. IA Ao Vivo & Propostas: criado `src/lib/ai/proposal-detection.ts` (`detectProposalSentInMessages`), integrado em `whatsapp-ai-orchestrator.server.ts` (com injeção de `activeStageContext` do Kanban e persistência de `proposal_status`/`proposal_sent_at`) e em `conversation-vitality-ai.server.ts`.
+
+---
+
+### DEC-690: Auditoria Forense, Benchmark de Mercado e Fechamento de Lacunas P0/P1
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-690
+- **Contexto:** Auditoria ponta a ponta das 3 rodadas frente ao benchmark de mercado (Pipefy, Trello, Jira, Linear, ClickUp, Asana, monday.com, Notion) identificou lacunas reais: guardas de bloqueio por etapa ausentes em checklists/bulk/move/restore, ausência de detecção outbound de proposta enviada e trava anti-regressão de estágio, ausência de `shouldHideCardInStage` nas telas de tarefas e ausência de pilha de múltiplos responsáveis em `LeadCard`/`workspace.comercial.tsx`.
+- **Decisão Adotada:**
+  1. `proposal-detection.ts`: criados `shouldAdvanceStageOnProposalSent` (impede regressão de estágios avançados/ganhos/perdidos) e `syncLeadProposalSentOutbound`, plugados em `chat.functions.ts` (`sendChatMessage`), `whatsapp-messaging.functions.ts` (`dispatchDocumentViaStoreWhatsApp`) e `whatsapp-ai-orchestrator.server.ts`.
+  2. `tasks.functions.ts`: `assertTaskStageEditAllowed` estendido para `moveTaskToPhase`, `updateTaskStatus`, `toggleTaskMyDay`, `restoreWorkspaceTask`, `bulkUpdateWorkspaceTasks`, `toggleChecklistItem`, `addChecklistItem`, `deleteChecklistItem`, `reorderChecklistItems`, `deleteChecklistGroup` e `renameChecklistGroup`.
+  3. UI P1: `TaskDetailSheet` (tint `mode="full"`, `KanbanCardIconBadge` sobre capa e banner de bloqueio `Edição restrita nesta etapa`), `TaskItemCard`/`TaskKanbanBoard` (selos de bloqueio/revisão), `TaskCardCoverPicker` (validador WCAG ao vivo para hex customizado), `LeadCard` e `workspace.comercial.tsx` (pilha de múltiplos responsáveis + selos de etapa) e `workspace.tarefas.tsx` (filtro `shouldHideCardInStage` com toggle `Mostrar ocultos`).
+  4. Itens P2 (Multi-View Engine completo, SLA útil, campos condicionais por etapa, automação `AND/OR`, cards conectados Pai/Filho e AI Triage automático) registrados em `docs/specs/SPEC-20261223-FORENSIC-AUDIT-BENCHMARK-AND-REMEDIATION.md`.
+
+---
+
+### DEC-691: Revisão Forense de Paridade Total & Consolidação SSOT de Capas
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-691
+- **Contexto:** Varredura forense identificou duplicação da computação de capa em 4 componentes de card e defasagem visual no `NicheKanbanBoard` (usado por `/workspace/crm`), além de falta de propagação de `isStageLocked`/`isReviewStage` em `workspace.comercial.tsx` e `workspace.turismo.index.tsx`.
+- **Decisão Adotada:**
+  1. Criada SSOT pura `resolveCardCoverPresentation` em `src/lib/tasks/card-appearance.ts` e migrados `TaskItemCard`, `UniversalKanbanCard`, `LeadCard` e `NicheKanbanBoard`.
+  2. Propagados `isStageLocked` e `isReviewStage` em `workspace.comercial.tsx` e `workspace.turismo.index.tsx`.
+  3. Confirmados: 0 mocks/stocks/fakes/empty-catches nas áreas novas; 3 migrations locais pendentes de `db push` remoto (`jfuebqmltksyznovhlwa`).
+
+---
+
+### DEC-692: Auditoria Forense de Segurança Zero-Trust, Anti-XSS, Anti-Mass-Assignment e Hardening SQL
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-692
+- **Contexto:** Varredura Zero-Trust sobre escopo de Billing, Projetos/Tarefas, Capas/Cropper, Governança Kanban e IA ao vivo identificou 4 riscos residuais P1: SVG permitido no seletor de ícone customizado, exportação CSV sem neutralização de fórmulas, ausência de filtro de chaves reservadas em `custom_fields` e ausência de `REVOKE ALL FROM PUBLIC, anon` explícito nos novos triggers `SECURITY DEFINER`.
+- **Decisão Adotada:**
+  1. `stripReservedCustomFieldKeys` criado em `pipe-engine.ts` e aplicado em `tasks.functions.ts` e `crm.functions.ts`.
+  2. CSV formula injection neutralizado em `workspace.tarefas.tsx` (`/^[=+\-@\t\r]/`).
+  3. Upload de ícone em `TaskCardCoverPicker` restringido a imagens raster (SVG bloqueado no cliente).
+  4. Migration `20271223030000_security_hardening_reserved_keys_and_rls.sql` revoga `PUBLIC, anon` de `sync_leads_crm_assignees` e `enforce_workspace_project_child_store_match`.
+  5. Confirmados: `worker-auth.ts` já usa `timingSafeEqual`; `getBrowserClient()` restrito a presença/realtime; zero secrets em client bundles.
+
+---
+
+### DEC-693: Validador Permanente de Paridade RPC e Fechamento 100% do Catálogo de Rotas (R53)
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-693
+- **Contexto:** Varredura completa sobre 779 migrations, 176 RPCs, CMS Branded App, contratos BFF e catálogo de rotas identificou 14 rotas em disco sem registro em `src/lib/routes.ts` (incluindo `/workspace/projetos`, `/workspace/projetos/:projectId`, `/workspace/configuracoes/planos/escolher` e `/workspace/configuracoes/planos/modulos`).
+- **Decisão Adotada:**
+  1. Criado `scripts/check-rpc-parity.mjs` validando todas as chamadas `.rpc(...)` de `src/` contra as funções SQL declaradas nas migrations (176/176 OK, 0 ausentes).
+  2. Catalogadas as 14 rotas ausentes em `src/lib/routes.ts` com `roles`, `navGroup` e `navIcon`, zerando alertas R53 em `audit-route-parity.mjs`.
+  3. Confirmados: 0 prefixos de migration duplicados, 0 tabelas BFF ausentes, 0 colunas divergentes, 106/106 `section_type`, 18/18 `source_type`, 6/6 `layout_mode`, 0 violações Zero-Trust e 0 imports legados mortos.
+
+---
+
+### DEC-693: Refatoração End-to-End Customer 360 & Isolamento Zero-Trust Standalone (`talk`/`task`)
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-693
+- **Contexto:** O painel lateral Customer 360 (`workspace/atendimento/chat`) duplicava o cartão "App Oficial & Magic Link" (topo + aba Perfil), apresentava sobreposição de botões em `w-80`/`w-96`, exibia jargões técnicos (`Magic Link`, `Copiloto SDR IA`, `Sugerir SDR`) e executava todas as queries verticais (`tourism_trips`, `orders`, `crm_clinical_records`, etc.) mesmo para planos standalone (`talk.waesy.com.br` / `task.waesy.com.br`).
+- **Decisão Adotada:**
+  1. Criada SSOT pura `src/lib/atendimento/c360-entitlements.ts` (`resolveC360Entitlements`, `getCoreOnlyC360Entitlements`) com testes unitários (`c360-entitlements.test.ts`, 8/8 aprovados).
+  2. `task.waesy.com.br` adicionado como alias do subsistema `talk` em `src/lib/vertical-subsystems.ts`.
+  3. `getCustomer360Context` (`src/services/chat.functions.ts`) busca governança de `stores` antes do primeiro `Promise.all`, injeta `entitlements` e aplica short-circuit em queries verticais/add-on não licenciadas.
+  4. `customer-360-sidebar.tsx` e `C360ProfileAndDocsView.tsx` deduplicados (cartão único de App do Cliente), grid `grid-cols-2` sem overflow, linguagem 100% comercial PT-BR, tokens `DEC-683` (`rounded-2xl`, `border-border/70`, `focus-visible:ring-ring`) e gating estrito por `entitlements`.
+  5. `C360ContractsFinanceFormsView.tsx` recebeu prop explícita `allowClinicalRecords` e `AtendimentoChatWorkspace.tsx` / `C360AttributionJourneyCard.tsx` tiveram copy comercial padronizada.
+
+---
+
+### DEC-694: Isolamento Completo `waesy_talk` Standalone (`commercialQuotes`, `#GRP-`/`#CNL-` & Grupos)
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-694
+- **Contexto:** Complemento da `DEC-693` para garantir que o plano `waesy_talk` (`talk.waesy.com.br` / `task.waesy.com.br`) opere estritamente como Atendimento Omnichannel + CRM + Grupos + Canais + Equipe, bloqueando orçamentos/cotações genéricas e corrigindo bugs de grupos/canais.
+- **Decisão Adotada:**
+  1. Adicionado `modules.commercialQuotes` em `src/lib/atendimento/c360-entitlements.ts` (`false` no `talk` standalone sem add-on financeiro/orçamento).
+  2. `chat.functions.ts`: short-circuit da query `quotes` por `entitlements.modules.commercialQuotes` e prefixo de rastreio dinâmico `#GRP-` (grupo), `#CNL-` (canal) e `#CLI-` (individual).
+  3. `customer-360-sidebar.tsx`: aba `Cotações` e bloco 5 (`Financeiro e Pedidos`, `Fatura PIX`, `Emitir Boleto`, `Orçamento`, `Situação Financeira`) estritamente ocultados quando fora do entitlement; pluralização corrigida (`1 participante` vs `N participantes`); estado vazio honesto com botão `Sincronizar` em grupos sem participantes; removidos `emerald-*` hardcoded.
+  4. Testes em `c360-entitlements.test.ts` atualizados cobrindo `commercialQuotes`.
+
+---
+
+### DEC-695: Remediação Completa Pós-Auditoria Multi-Agente (SEV-0/SEV-1/SEV-2) — C360 & `waesy_talk`
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-695
+- **Contexto:** Auditoria read-only multi-agente identificou bug SEV-0 de TDZ (`effectiveIsGroup`), leituras/mutações sem `store_id` (`customer_credits`, `installment_plans`, `user_form_submissions_log`, `updateCustomerFunnelStage`, `createLinkedCustomerTask`, `toggleCustomerOnboardingStep`, `mutateCustomerChatThreadAction`), falta de guards server-side em Turismo/IA/Branded App, descritor `talk` classificado como `waesy_retail_commerce`, prefixo duplo `CLI-CNL-`/`CLI-GRP-`, vazamento de blocos CRM em grupos/canais e jargões/cores hardcoded residuais.
+- **Decisão Adotada:**
+  1. **SEV-0:** Corrigida ordem de declaração TDZ de `effectiveIsGroup`; adicionado `.eq("store_id", storeId)` em `customer_credits`, `installment_plans` e `.eq("company_id", storeId)` em `traveler_profiles`; corrigido filtro `user_form_submissions_log` (`resolvedProfileId`); restringido `customer_debt_ledger` a `hasAllAccess`; `assertStoreAccess(identity, STAFF_ROLES, storeId)` em `updateCustomerFunnelStage`, `createLinkedCustomerTask`, `toggleCustomerOnboardingStep`; ownership check em `mutateCustomerChatThreadAction`.
+  2. **SEV-1 BFF & SSOT:** Guards server-side de entitlement em `updateThreadAiAgentConfig`, `upsertCustomerTravelDossier`, `deleteCustomerTravelDossier` e `generateCustomerAppMagicAccessFn`; `isChannelThread` içado antes de `candidateProfileId`/`rawPhone`; `client_app_access`/`portal_url` e `travelDossiers` zerados fora do plano; `vertical-subsystems.ts` atualizado (`primaryNicheId: "talk"`, `defaultVerticalSku: "waesy_talk"`, removido `voice_ptt`).
+  3. **SEV-1/2 Rastreio & UI:** `entity-trace-hash.tsx` suporta `group`/`GRP` e `channel`/`CNL`; `branded-app-links.ts` preserva `GRP-`/`CNL-`; `key={resolvedCustomerId || threadId}` em `C360ProfileAndDocsView`; blocos 4/5/6/7 isolados por `!effectiveIsGroup && !isChannel`; removido duplo `p-3` e `sm:grid-cols-4` no `w-80`; pluralização de grupo e subtítulo de canal no header; removidos `emerald-*`/`sky-*`/`rose-*`/`purple-*` e jargões (`Pepino`, `SAC`, `Copilot Geral`, `CTWA`, `Meta Pixel`, `CAPI`, `Opt-Out`, `Dossiê`, `Anamnese` em não-saúde).
+
+---
+
+### DEC-696: Fechamento de Gaps BFF (`commercial-invoices`, `chat-quick-actions`, `squads`), BI Overview & `browser-runner`
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-696
+- **Contexto:** Fechamento do Ledger único de gaps P0/P1 abertos após a auditoria holística multi-agente.
+- **Decisão Adotada:**
+  1. `commercial-invoices.functions.ts`: adicionados `assertStoreAccess` em `listCommercialInvoices`/`convertInvoiceToContract` e guards server-side `resolveC360Entitlements` (`financialErp`/`commercialQuotes`/`signflow`).
+  2. `chat-quick-actions.functions.ts`: `_getChatQuickActionsCatalog` lê governança de `stores` primeiro e aplica short-circuit em `lead_forms`, `travel_proposals`, `commercial_invoices`, `contracts` e `products`.
+  3. `ai-agent-squad-orchestrator.functions.ts`: `executeSquad` exige `assertStoreAccess(identity, STAFF_ROLES, identity.store_id)`.
+  4. `AtendimentoOverviewView.tsx`: removida fatia `.slice(-14)` do gráfico diário para respeitar filtros 30d/90d.
+  5. `infra/browser-runner/server.mjs`: auto-recuperação de `browserPromise` em evento `disconnected`/erro de launch.
+  6. Regressões adicionadas em `c360-entitlements.test.ts` (9/9 testes cobrindo `#GRP-`/`#CNL-`, `normalizeClientAccessCode`, `waesy_talk` SKU e isolamento por plano).
+
+---
+
+### DEC-697: Fechamento de Higiene IA, Gating OmniPage Builder & `browser-runner` Steps
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-697
+- **Contexto:** Continuidade do Executor Zero-Gap (Ondas 3–5) cobrindo padronização de notas internas de transferência IA, remoção de branches mortos no orquestrador, gating de geração de página completa no `waesy_talk` e suporte a steps `screenshot`/`extract` no `browser-runner`.
+- **Decisão Adotada:**
+  1. `whatsapp-ai-agent-tools.server.ts`: `toolHandoffToHuman` padronizado para `message_type: "system_whisper"` com texto comercial (`Transferência automática para ...`).
+  2. `whatsapp-ai-orchestrator.server.ts`: removidos 2 blocos mortos duplicados `if (!isTourism)` dentro do ramo `isTourism` (`-34 linhas`).
+  3. `ai-builder-squad.functions.ts`: bloqueio server-side de `mode: "full_page"` quando `!resolveC360Entitlements(store).modules.omnipage` (mantendo geração de seção/card único liberada).
+  4. `infra/browser-runner/server.mjs`: implementados steps `screenshot` e `extract` no loop de execução.
+
+---
+
+### DEC-698: Blindagem P0 Anti-Contaminação Grupo ↔ Individual, `@lid` & SSOT de Participantes
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-698
+- **Contexto:** Threads WhatsApp apresentavam 3 bugs P0: (1) `mergeDuplicateChatThreadsSafe` podia fundir thread de grupo `@g.us` com thread individual/`@lid` antes de validar tipo; (2) `whatsapp-provider-webhook.server.ts` extraía `senderLid` em `lidJid` mesmo em mensagens de grupo; (3) `listChatThreads` lia apenas `metadata.participants.length` (divergindo de `group_size`/`participants_count`), URL `?threadId=` não sincronizava com `activeThreadId` e `@lid` numérico cru aparecia como remetente em grupos.
+- **Decisão Adotada:**
+  1. `whatsapp-thread-merge.server.ts`: adicionada barreira pré-RPC `classifyChatThreadKind` bloqueando qualquer merge entre `group`, `channel` e `individual` ou entre tenants distintos (INV-01).
+  2. `whatsapp-provider-webhook.server.ts`: `rawLidJid` zerado para `null` quando `groupCtx.isGroup === true` (INV-02).
+  3. `chat.functions.ts`: `participants_count` em `listChatThreads` unificado via `Math.max(participants.length, participants_count, group_size)` (INV-04).
+  4. `AtendimentoChatWorkspace.tsx`: sincronização de `?threadId=` via `history.replaceState` (INV-05) e ocultação de `@lid` numérico cru no remetente de grupo com fallback `"Membro do grupo"` (INV-03).
+  5. Regressões adicionadas em `src/services/whatsapp-thread-merge-isolation.test.ts` (4/4).
+
+---
+
+### DEC-699: Auto-Cura de Sincronização de Grupos (`group_size` + `thread_type`) & Barreira Canônica `120363`
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-699
+- **Contexto:** Complemento à `DEC-698` para assegurar persistência consistente de participantes em `syncContactProfileFromWhatsApp` e bloquear matching cruzado no fallback canônico JS.
+- **Decisão Adotada:**
+  1. `whatsapp-thread-canonical.server.ts`: `candIsGroup` agora detecta `metadata.group_jid` e padrão numérico `^120363\d{10,}$`.
+  2. `chat.functions.ts`: `syncContactProfileFromWhatsApp` persiste `participants`, `participants_count` e `group_size`, além de auto-curar `thread_type: "group"`, `customer_id: null` e `primary_phone_e164: null` em threads de grupo.
+
+---
+
+### DEC-700: Execução e Prova do Saneamento SQL em Produção (`wlxapubsesiwtxzbuygt`)
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-700
+- **Contexto:** Após aprovação explícita do usuário, executado o saneamento atômico em produção cobrindo `public.merge_duplicate_chat_threads`, threads de grupo, nomes `@lid` crus e `metadata.group_size`.
+- **Decisão Adotada:**
+  1. RPC `public.merge_duplicate_chat_threads` atualizada com barreira **INV-01** (`group` vs `non-group` e `channel` vs `non-channel`) + `REVOKE ALL FROM PUBLIC, anon`.
+  2. Migration versionada salva em `supabase/migrations/20271223040000_sanitize_whatsapp_groups_lids_and_merge_guard.sql`.
+  3. 71 mensagens com `@lid`/ID numérico cru em `payload.sender_name` preservadas em `payload.sender_lid` e limpas de `sender_name`; 4 grupos sincronizados (`participants_count = group_size`); thread `@lid` com `guest_name: "4926411436199"` sanitizada para `"Contato WhatsApp #6199"` (sem arquivar conversas reais com mensagens).
+  4. Schema cache do PostgREST recarregado (`NOTIFY pgrst, 'reload schema'`).
+
+---
+
+### DEC-701: Arquitetura Omnichannel de Catálogos, Portfólios, Modificadores Unificados, Vendedores (Mercos) & Tranches Zero-Trust
+- **Data (ISO):** `2026-12-23`
+- **ID da Decisão:** DEC-701
+- **Contexto:** Revisão arquitetural completa aprovada pelo usuário para desacoplar o cadastro mestre de itens (`products`) de Cardápios/Portfólios/Catálogos (`store_catalogs`), suportar App Próprio, unificar modificadores sem perda de features, adicionar alçada de vendedores nível Mercos (`max_discount_bps` + `flex_balance_cents`) e preservar regras individuais de pagamento/entrada por item sem sobrescrita.
+- **Decisão Adotada:**
+  1. Spec normativa registrada em `docs/specs/SPEC-20261223-OMNICHANNEL-CATALOG-PORTFOLIOS-PRICING-ENGINE.md`.
+  2. Migration `supabase/migrations/20271223050000_omnichannel_catalogs_pricing_sellers_payments_v3.sql` com `store_catalogs`, `store_catalog_categories`, `store_catalog_items`, `product_combo_slots`, `price_table_bindings`, `price_table_tiers`, `seller_commercial_profiles`, `seller_flex_ledger`, `order_payment_tranches`, unificação idempotente de `product_modifier_groups`/`product_modifiers` em `option_groups`/`option_values`, backfill de Catálogo Padrão (`single`), RLS Deny-by-Default e RPC `process_omnichannel_checkout_v3`.
+  3. Motor puro Zero-Trust `src/lib/commerce/commercial-resolution-engine.ts` com suíte Vitest (7/7 aprovados).
+  4. BFFs `catalog-portfolios.functions.ts`, `commercial-quote.functions.ts` e unificação de `modifiers.functions.ts` / `admin-catalog.functions.ts`.
+  5. UIs no Workspace e Checkout: `catalog-portfolios-tab.tsx`, `product-distribution-panel.tsx`, `seller-commercial-profiles-panel.tsx`, `payment-tranches-summary.tsx`, `omnichannel-catalog-kpis-panel.tsx` (0 violações de Design Lint nos novos componentes).
+- **Pendência de Deploy:** Aplicar migration `20271223050000_omnichannel_catalogs_pricing_sellers_payments_v3.sql` no Supabase remoto após confirmação do usuário (Protocolo B.31).

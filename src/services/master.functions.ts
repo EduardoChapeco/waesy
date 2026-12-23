@@ -121,18 +121,31 @@ export const toggleStoreDebtBlock = createServerFn({ method: "POST" })
       ...currentSettings,
       blocked_due_to_debt: data.blocked,
       blocked_at: data.blocked ? new Date().toISOString() : null,
+      debt_block_type: data.blocked ? "debt_manual" : null,
       debt_block_reason: data.blocked ? (data.reason || "Inadimplência de fatura da plataforma") : null,
+      ...(data.blocked
+        ? { subscription_status: "past_due" }
+        : {
+            subscription_status: "active",
+            trial_expired_at: null,
+            grace_ends_at: null,
+            debt_unblocked_at: new Date().toISOString(),
+            debt_unblock_reason: data.reason || "Desbloqueio regular",
+          }),
     };
 
     const { error } = await db
       .from("stores")
       .update({
         settings: updatedSettings,
+        subscription_status: data.blocked ? "past_due" : "active",
         is_active: data.blocked ? false : true,
       })
       .eq("id", data.storeId);
 
     if (error) throw new Error("Erro ao atualizar bloqueio por dívida: " + error.message);
+
+    await import("@/lib/server-access").then((m) => m.clearIdentityCache?.()).catch(() => undefined);
 
     await db.from("forensic_audit_events").insert({
       actor_id: admin.id,
@@ -306,23 +319,37 @@ export const updateInvoiceStatus = createServerFn({ method: "POST" })
       if (!remainingOverdue || remainingOverdue.length === 0) {
         const { data: targetStore } = await db
           .from("stores")
-          .select("id, name, settings")
+          .select("id, name, is_active, settings")
           .eq("id", currentInv.store_id)
           .single();
 
         const currentSettings = (targetStore?.settings as Record<string, any>) || {};
-        if (currentSettings.blocked_due_to_debt) {
+        if (currentSettings.blocked_due_to_debt || targetStore?.is_active === false) {
           const updatedSettings = {
             ...currentSettings,
+            subscription_status: "active",
+            trial_ends_at: null,
+            trial_expired_at: null,
+            grace_ends_at: null,
             blocked_due_to_debt: false,
+            blocked_at: null,
+            debt_block_type: null,
+            debt_block_reason: null,
             debt_unblocked_at: nowIso,
             debt_unblock_reason: "Quitação integral de faturas pendentes da plataforma.",
           };
 
           await db
             .from("stores")
-            .update({ settings: updatedSettings })
+            .update({
+              is_active: true,
+              subscription_status: "active",
+              trial_ends_at: null,
+              settings: updatedSettings,
+            })
             .eq("id", currentInv.store_id);
+
+          await import("@/lib/server-access").then((m) => m.clearIdentityCache?.()).catch(() => undefined);
 
           // Registra auditoria forense do desbloqueio bilateral automático
           try {

@@ -11,6 +11,7 @@
 
 import type { NicheId, NicheModuleKey, NicheEntityNomenclature } from "./niches/niche-manifest";
 import { isStorePlanExempt } from "./architecture/module-plan-governance";
+import { evaluateStoreSubscriptionAccess } from "./billing/subscription-lifecycle";
 
 export type CanonicalBrandVerticalId =
   | "waesy"
@@ -888,8 +889,7 @@ export function canAccessModule(
   if (
     rawAny.is_active === false ||
     (rawAny.approval_status && rawAny.approval_status !== "approved") ||
-    rawAny.subscription_status === "cancelled" ||
-    rawAny.subscription_status === "past_due"
+    evaluateStoreSubscriptionAccess(rawAny).isBlocked
   ) {
     return false;
   }
@@ -954,8 +954,7 @@ export function canAccessWorkspaceGroup(
   if (
     rawAny.is_active === false ||
     (rawAny.approval_status && rawAny.approval_status !== "approved") ||
-    rawAny.subscription_status === "cancelled" ||
-    rawAny.subscription_status === "past_due"
+    evaluateStoreSubscriptionAccess(rawAny).isBlocked
   ) {
     return false;
   }

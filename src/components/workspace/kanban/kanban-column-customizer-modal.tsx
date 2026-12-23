@@ -25,7 +25,8 @@ import {
   KANBAN_PRESETS_CATALOG,
 } from "@/services/kanban-config.functions";
 import { listWhatsAppFlows } from "@/services/whatsapp-automation.functions";
-import type { TaskPhaseAutomations, TaskPhaseRules } from "@/lib/tasks/pipe-engine";
+import { listTaskWorkspaceResources } from "@/services/tasks.functions";
+import type { TaskPhaseAutomations, TaskPhaseRules, WorkspaceStaffMember } from "@/lib/tasks/pipe-engine";
 import {
   formatKanbanActionError,
   listAllNicheKanbanPresets,
@@ -95,6 +96,7 @@ export function KanbanColumnCustomizerModal({
   const [isSaving, setIsSaving] = useState(false);
   const [expandedStageKey, setExpandedStageKey] = useState<string | null>(null);
   const [cadenceWorkflows, setCadenceWorkflows] = useState<Array<{ id: string; title: string; status: string }>>([]);
+  const [staffMembers, setStaffMembers] = useState<WorkspaceStaffMember[]>([]);
   const isTasksPipe = module === "tasks";
 
   useEffect(() => {
@@ -111,6 +113,11 @@ export function KanbanColumnCustomizerModal({
             );
           })
           .catch(() => setCadenceWorkflows([]));
+        listTaskWorkspaceResources({ data: { store_id: storeId } })
+          .then((res: any) => {
+            setStaffMembers(Array.isArray(res?.staff) ? res.staff : []);
+          })
+          .catch(() => setStaffMembers([]));
       }
     }
   }, [open, currentStages, propStages, storeId]);
@@ -205,6 +212,21 @@ export function KanbanColumnCustomizerModal({
       automations: { ...current, ...patch },
     };
     setStages(copy);
+  };
+
+  const handleRulePatch = (index: number, patch: Partial<TaskPhaseRules>) => {
+    const copy = [...stages];
+    const current = copy[index].phase_rules || {};
+    copy[index] = {
+      ...copy[index],
+      phase_rules: { ...current, ...patch },
+    };
+    setStages(copy);
+  };
+
+  const toggleIdInList = (list: string[] | undefined, id: string): string[] => {
+    const base = Array.isArray(list) ? list : [];
+    return base.includes(id) ? base.filter((item) => item !== id) : [...base, id];
   };
 
   const handleStageConversionConfig = (
@@ -656,6 +678,187 @@ export function KanbanColumnCustomizerModal({
                           </div>
                         </div>
                       )}
+
+                      {/* Governança Universal da Etapa (Todos os Kanbans): Auto-Responsável, Bloqueio, Revisão & Auto-Ocultação */}
+                      <div className="pt-3 border-t border-border/40 space-y-4">
+                        <span className="text-2xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                          Governança de Responsáveis, Bloqueio e Visibilidade
+                        </span>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          {/* Bloqueio de Edição & Revisão */}
+                          <div className="space-y-2">
+                            <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(stage.phase_rules?.lock_editing_to_assignees)}
+                                onChange={(e) =>
+                                  handleRulePatch(idx, { lock_editing_to_assignees: e.target.checked })
+                                }
+                                className="size-4 rounded border-border accent-primary cursor-pointer"
+                              />
+                              <span>Somente responsáveis editam nesta etapa</span>
+                            </label>
+                            <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(stage.phase_rules?.is_review_stage)}
+                                onChange={(e) =>
+                                  handleRulePatch(idx, { is_review_stage: e.target.checked })
+                                }
+                                className="size-4 rounded border-border accent-primary cursor-pointer"
+                              />
+                              <span>Etapa de revisão / aprovação</span>
+                            </label>
+                            <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(
+                                  stage.phase_rules?.auto_hide_on_enter || stage.automations?.auto_hide_on_enter,
+                                )}
+                                onChange={(e) => {
+                                  handleRulePatch(idx, { auto_hide_on_enter: e.target.checked });
+                                  handleAutomationChange(idx, { auto_hide_on_enter: e.target.checked });
+                                }}
+                                className="size-4 rounded border-border accent-primary cursor-pointer"
+                              />
+                              <span>Ocultar card automaticamente nesta etapa</span>
+                            </label>
+                            <label className="flex items-center gap-2 py-1 text-xs text-foreground cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(stage.phase_rules?.hide_from_non_assignees)}
+                                onChange={(e) =>
+                                  handleRulePatch(idx, { hide_from_non_assignees: e.target.checked })
+                                }
+                                className="size-4 rounded border-border accent-primary cursor-pointer"
+                              />
+                              <span>Ocultar de quem não é responsável</span>
+                            </label>
+                          </div>
+
+                          {/* Handoff Automático & Prazo de Auto-Ocultação */}
+                          <div className="space-y-3">
+                            <div className="space-y-1">
+                              <span className="text-3xs font-medium text-muted-foreground block">
+                                Transferência automática ao entrar
+                              </span>
+                              <select
+                                aria-label={`Modo de atribuição automática para ${stage.title}`}
+                                value={stage.automations?.auto_assign_mode || "append"}
+                                onChange={(e) =>
+                                  handleAutomationChange(idx, {
+                                    auto_assign_mode: e.target.value as "keep" | "replace" | "append",
+                                  })
+                                }
+                                className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-2 rounded-lg text-xs bg-muted/40 border border-border/60 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                <option value="append">Adicionar aos responsáveis atuais</option>
+                                <option value="replace">Substituir responsáveis (handoff)</option>
+                                <option value="keep">Manter responsáveis atuais</option>
+                              </select>
+                            </div>
+
+                            <div className="space-y-1">
+                              <span className="text-3xs font-medium text-muted-foreground block">
+                                Auto-ocultar após N dias na etapa
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={365}
+                                aria-label={`Dias para auto-ocultar em ${stage.title}`}
+                                value={stage.phase_rules?.auto_hide_after_days ?? ""}
+                                onChange={(e) =>
+                                  handleRulePatch(idx, {
+                                    auto_hide_after_days: e.target.value ? Number(e.target.value) : null,
+                                  })
+                                }
+                                placeholder="0 = desativado"
+                                className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-mono tabular-nums bg-muted/40 border border-border/60 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {staffMembers.length > 0 && (
+                          <div className="space-y-3 pt-2 border-t border-border/30">
+                            <div className="space-y-2">
+                              <span className="text-3xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                                Responsáveis automáticos desta etapa
+                              </span>
+                              <div className="flex flex-wrap gap-2">
+                                {staffMembers.slice(0, 12).map((member) => {
+                                  const selected = Boolean(
+                                    stage.automations?.auto_assign_profile_ids?.includes(member.id),
+                                  );
+                                  return (
+                                    <button
+                                      key={member.id}
+                                      type="button"
+                                      onClick={() =>
+                                        handleAutomationChange(idx, {
+                                          auto_assign_profile_ids: toggleIdInList(
+                                            stage.automations?.auto_assign_profile_ids,
+                                            member.id,
+                                          ),
+                                        })
+                                      }
+                                      className={cn(
+                                        "h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg border text-2xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                        selected
+                                          ? "border-primary bg-primary/10 text-primary"
+                                          : "border-border/60 bg-background text-muted-foreground hover:text-foreground",
+                                      )}
+                                    >
+                                      {member.full_name.split(" ")[0]}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="space-y-2">
+                              <span className="text-3xs font-semibold uppercase tracking-wider text-muted-foreground block">
+                                Editores / Aprovadores autorizados na etapa
+                              </span>
+                              <div className="flex flex-wrap gap-2">
+                                {staffMembers.slice(0, 12).map((member) => {
+                                  const selected = Boolean(
+                                    stage.phase_rules?.allowed_editor_profile_ids?.includes(member.id),
+                                  );
+                                  return (
+                                    <button
+                                      key={member.id}
+                                      type="button"
+                                      onClick={() => {
+                                        const nextEditors = toggleIdInList(
+                                          stage.phase_rules?.allowed_editor_profile_ids,
+                                          member.id,
+                                        );
+                                        handleRulePatch(idx, {
+                                          allowed_editor_profile_ids: nextEditors,
+                                          ...(stage.phase_rules?.is_review_stage
+                                            ? { review_approver_profile_ids: nextEditors }
+                                            : {}),
+                                        });
+                                      }}
+                                      className={cn(
+                                        "h-11 min-h-11 sm:h-8 sm:min-h-0 px-3 rounded-lg border text-2xs font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                        selected
+                                          ? "border-warning bg-warning/15 text-warning-strong"
+                                          : "border-border/60 bg-background text-muted-foreground hover:text-foreground",
+                                      )}
+                                    >
+                                      {member.full_name.split(" ")[0]}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

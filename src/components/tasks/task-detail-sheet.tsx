@@ -42,6 +42,7 @@ import {
   CheckCircle2,
   Mail,
   ClipboardList,
+  Lock,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -105,6 +106,7 @@ import { getBrowserClient } from "@/lib/supabase";
 import {
   TASK_FILE_ACCEPT_ATTR,
   computeTaskSlaState,
+  evaluateCardEditPermission,
   evaluatePhaseTransition,
   extractMentionedProfileIds,
   resolveTagTokenClasses,
@@ -116,15 +118,19 @@ import {
   TaskReferenceLinksPanel,
 } from "./task-media-and-links";
 import { TaskDocumentsPanel } from "./task-documents-panel";
-import { TaskCardCoverPicker } from "./task-card-cover-picker";
+import { KanbanCardIconBadge, TaskCardCoverPicker } from "./task-card-cover-picker";
 import { TaskLabelPicker } from "./task-label-picker";
 import { TaskLocationPicker } from "./task-location-picker";
 import {
   CARD_COLOR_PRESETS,
+  COVER_HEIGHT_CLASSES,
+  COVER_OBJECT_POSITION_CLASSES,
   buildGoogleMapsSearchUrl,
+  getCoverSurfaceStyle,
   groupChecklistItems,
   normalizeTaskCardCover,
   normalizeTaskLocation,
+  resolveCardAnimationClass,
   resolveCardColorPreset,
 } from "@/lib/tasks/card-appearance";
 import { SAC_FUNCTION_ROLES, type SacFunctionRoleKey } from "@/lib/entity-trace-hash";
@@ -446,6 +452,16 @@ export function TaskDetailSheet({
 
   const resolvedCover = normalizeTaskCardCover(activeTask.card_cover || customFields.card_cover);
   const coverPreset = resolvedCover?.colorToken ? resolveCardColorPreset(resolvedCover.colorToken) : null;
+  const coverAnimClass = resolveCardAnimationClass(resolvedCover?.animationPreset);
+  const coverBarStyle = getCoverSurfaceStyle(resolvedCover, "bar");
+  const coverFullStyle = getCoverSurfaceStyle(resolvedCover, "full");
+  const coverStripeStyle = getCoverSurfaceStyle(resolvedCover, "stripe");
+  const hasCustomBar = Boolean(coverBarStyle);
+  const editPermission = evaluateCardEditPermission({
+    card: activeTask,
+    stage: currentStage || null,
+    actorId: currentUserId || null,
+  });
   const resolvedLocation = normalizeTaskLocation(activeTask.location || customFields.location);
   const effectiveLabelsCatalog = labelsCatalog.length > 0 ? labelsCatalog : (resources?.labels || []);
   const effectiveProjectsCatalog = projectsCatalog.length > 0 ? projectsCatalog : (resources?.projects || []);
@@ -1177,15 +1193,46 @@ export function TaskDetailSheet({
         size="2xl"
         className="p-0 gap-0 flex flex-col h-full overflow-hidden bg-card border-l border-border/70 overscroll-contain max-sm:inset-0 max-sm:h-dvh max-sm:rounded-none"
       >
-        {/* Capa Visual do Card (Imagem aspect-video ou Faixa de Cor Semântica) */}
+        {/* Capa Visual do Card (Imagem com altura/foco configuráveis ou Faixa/Borda Semântica/Gradiente/Animação) */}
         {resolvedCover && resolvedCover.kind === "image" && resolvedCover.imageUrl && (
-          <div className="relative w-full h-36 sm:h-40 bg-muted overflow-hidden border-b border-border/60 shrink-0">
+          <div
+            className={cn(
+              "relative w-full bg-muted overflow-hidden border-b border-border/60 shrink-0",
+              resolvedCover.coverHeight === "tall"
+                ? "h-48 sm:h-56"
+                : resolvedCover.coverHeight === "compact"
+                  ? "h-24 sm:h-28"
+                  : "h-36 sm:h-40",
+            )}
+          >
             <img
               src={resolvedCover.imageUrl}
               alt={activeTask.title}
-              className="w-full h-full object-cover"
+              className={cn(
+                "w-full h-full object-cover",
+                COVER_OBJECT_POSITION_CLASSES[resolvedCover.objectPosition || "center"],
+              )}
             />
-            <div className="absolute bottom-2 left-4">
+            {(hasCustomBar || (resolvedCover.colorToken && resolvedCover.colorToken !== "none" && coverPreset)) && (
+              <div
+                style={coverBarStyle as React.CSSProperties | undefined}
+                className={cn(
+                  "absolute inset-x-0 bottom-0 h-1.5",
+                  hasCustomBar ? "waesy-dyn-bg" : coverPreset?.headerBarClass,
+                  coverAnimClass,
+                )}
+              />
+            )}
+            {(resolvedCover.iconToken || resolvedCover.iconImageUrl) && (
+              <div className="absolute right-4 bottom-3">
+                <KanbanCardIconBadge
+                  iconToken={resolvedCover.iconToken}
+                  iconImageUrl={resolvedCover.iconImageUrl}
+                  label={resolvedCover.iconLabel}
+                />
+              </div>
+            )}
+            <div className="absolute bottom-3 left-4">
               <Popover>
                 <PopoverTrigger asChild>
                   <Button
@@ -1198,7 +1245,7 @@ export function TaskDetailSheet({
                     <span>Capa</span>
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent align="start" className="w-80 p-4">
+                <PopoverContent align="start" className="w-80 p-4 max-h-96 overflow-y-auto">
                   <TaskCardCoverPicker
                     storeId={storeId}
                     value={resolvedCover}
@@ -1211,8 +1258,33 @@ export function TaskDetailSheet({
             </div>
           </div>
         )}
-        {resolvedCover && resolvedCover.kind === "color" && coverPreset && (
-          <div className={cn("h-3 w-full shrink-0", coverPreset.headerBarClass)} />
+        {resolvedCover &&
+          resolvedCover.kind === "color" &&
+          (hasCustomBar || coverPreset) && (
+            <div
+              style={
+                (resolvedCover.mode === "full"
+                  ? coverFullStyle
+                  : resolvedCover.mode === "stripe"
+                    ? coverStripeStyle
+                    : coverBarStyle) as React.CSSProperties | undefined
+              }
+              className={cn(
+                resolvedCover.mode === "full" ? "h-8 w-full shrink-0 border-b border-border/50" : "h-3 w-full shrink-0",
+                hasCustomBar
+                  ? "waesy-dyn-bg"
+                  : resolvedCover.mode === "full"
+                    ? coverPreset?.fullCardClass
+                    : coverPreset?.headerBarClass,
+                coverAnimClass,
+              )}
+            />
+          )}
+        {!editPermission.canEdit && editPermission.reason && (
+          <div className="px-6 py-2 bg-warning/15 border-b border-warning/30 flex items-center gap-2 text-xs font-medium text-warning-strong shrink-0">
+            <Lock className="size-3.5 shrink-0" />
+            <span>{editPermission.reason}</span>
+          </div>
         )}
 
         {/* Header com folga pr-16 e safe-area (zero colisão com botão <X>) */}
@@ -2584,7 +2656,7 @@ export function TaskDetailSheet({
                         <span>Capa e Cor</span>
                       </Button>
                     </PopoverTrigger>
-                    <PopoverContent align="end" className="w-80 p-4">
+                    <PopoverContent align="end" className="w-80 p-4 max-h-96 overflow-y-auto">
                       <TaskCardCoverPicker
                         storeId={storeId}
                         value={resolvedCover}
