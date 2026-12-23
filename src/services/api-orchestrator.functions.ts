@@ -614,10 +614,10 @@ function appendEnvKeysForProvider(
   }
 
   if (provider === "gemini") {
+    // Zero-Trust: nunca ler VITE_GEMINI_API_KEY no servidor (prefixo VITE_ expõe chave no bundle do cliente).
     const alt =
       process.env.GOOGLE_API_KEY ||
-      process.env.GOOGLE_GENERATIVE_AI_API_KEY ||
-      process.env.VITE_GEMINI_API_KEY;
+      process.env.GOOGLE_GENERATIVE_AI_API_KEY;
     if (alt?.trim()) envCandidates.push(alt.trim());
   } else if (provider === "firecrawl") {
     const alt = process.env.VITE_FIRECRAWL_API_KEY;
@@ -1621,7 +1621,8 @@ export async function executeUnifiedAiCall(
               candidateGeminiModels.push(options.modelOverride);
             }
           }
-          for (const m of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
+          // gemini-2.0-flash desligado em 01/06/2026; mantido apenas modelo ativo/roteado.
+          for (const m of ["gemini-2.5-flash"]) {
             if (!candidateGeminiModels.includes(m)) candidateGeminiModels.push(m);
           }
 
@@ -1662,11 +1663,11 @@ export async function executeUnifiedAiCall(
 
           for (const candModel of candidateGeminiModels) {
             activeGeminiModel = candModel;
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${candModel}:generateContent?key=${keyInfo.rawKey}`;
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${candModel}:generateContent`;
 
             let attemptRes = await fetch(url, {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", "x-goog-api-key": keyInfo.rawKey },
               body: JSON.stringify(payload),
               signal: AbortSignal.timeout(isVisionTask ? 40_000 : 30_000),
             }).catch(() => null);
@@ -1676,7 +1677,7 @@ export async function executeUnifiedAiCall(
               delete fallbackPayload.tools;
               attemptRes = await fetch(url, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", "x-goog-api-key": keyInfo.rawKey },
                 body: JSON.stringify(fallbackPayload),
                 signal: AbortSignal.timeout(isVisionTask ? 40_000 : 30_000),
               }).catch(() => null);
