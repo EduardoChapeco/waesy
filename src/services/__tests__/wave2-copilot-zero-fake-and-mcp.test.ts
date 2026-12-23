@@ -68,8 +68,10 @@ describe("Wave 2 Regressions — Zero-Fake Copilot, Skills↔MCP 1:1, Cron Parse
                   name: "Loja Teste SMO",
                   city: "São Miguel do Oeste",
                   state: "SC",
-                  delivery_enabled: true,
-                  delivery_fee_cents: 800,
+                  settings: {
+                    delivery_enabled: true,
+                    delivery_fee_cents: 800,
+                  },
                 },
                 error: null,
               }),
