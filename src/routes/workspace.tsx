@@ -155,6 +155,13 @@ export const Route = createFileRoute("/workspace")({
       session?.role === "collaborator" ||
       isPlatformAdmin;
 
+    if (session?.membershipResolutionStatus === "degraded_error") {
+      return {
+        session,
+        identityError: session.membershipResolutionError || "membership_lookup_failed",
+      };
+    }
+
     // REGRA INVIOLÁVEL: O Workspace exige um negócio cadastrado.
     // Quem não possui loja/empresa não pode ver o workspace nem ferramentas operacionais.
     // É redirecionado imediatamente para o cadastro do seu negócio.
@@ -256,6 +263,16 @@ export const Route = createFileRoute("/workspace")({
         session?.role === "collaborator" ||
         isPlatformAdmin ||
         (context as any)?.needsClientHydration;
+
+      if (session?.membershipResolutionStatus === "degraded_error") {
+        return {
+          session,
+          onboardingData: null,
+          ecosystemConfig: null,
+          workspaceStore: null,
+          identityError: session.membershipResolutionError || "membership_lookup_failed",
+        };
+      }
 
       if (!hasStore && session?.user) {
         throw redirect({ to: "/onboarding/empresa" });
@@ -523,6 +540,39 @@ function WorkspaceLayout() {
       isMounted = false;
     };
   }, [activeSession?.user]);
+
+  if (loaderData?.identityError) {
+    return (
+      <div className="min-h-dvh flex items-center justify-center bg-background p-4 text-center">
+        <div role="alert" className="max-w-md w-full bg-card p-6 sm:p-8 rounded-lg border border-border/80 space-y-4">
+          <div className="size-14 rounded-lg bg-destructive/10 text-destructive flex items-center justify-center mx-auto">
+            <AlertTriangle className="size-7" />
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-xl font-bold text-foreground">Não foi possível verificar seu vínculo</h1>
+            <p className="text-xs text-muted-foreground">
+              Ocorreu uma falha ao consultar suas empresas no servidor. Sua conta não foi alterada e nenhuma nova empresa foi criada.
+            </p>
+            <p className="text-xs font-mono text-muted-foreground">
+              Código: {String(loaderData.identityError)}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
+            <Button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined") window.location.reload();
+              }}
+              className="w-full sm:w-auto h-11 min-h-11 rounded-lg text-xs font-bold gap-2 focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <RefreshCw className="size-4" />
+              <span>Tentar novamente</span>
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const session = activeSession;
   const onboardingData = loaderData?.onboardingData;

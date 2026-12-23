@@ -150,6 +150,10 @@ export function buildCanonicalUserSessionFromIdentity(
     role: canonicalRole,
     store_id: activeStoreId,
     memberships,
+    membershipResolutionStatus: identity?.membershipResolutionStatus || "resolved",
+    ...(identity?.membershipResolutionError
+      ? { membershipResolutionError: identity.membershipResolutionError }
+      : {}),
   };
 }
 
