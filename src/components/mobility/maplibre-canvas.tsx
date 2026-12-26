@@ -4,7 +4,15 @@ import { Loader2, MapPinOff } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { getPublicMapConfig } from "@/services/integrations.functions";
 
-import { getCanonicalMapStyle, setupMapResizeObserver } from "@/lib/map-styles";
+import {
+  applyMapCameraMode,
+  getCanonicalMapStyle,
+  setupMapResizeObserver,
+} from "@/lib/map-styles";
+import {
+  MAP_CAMERA_PRESETS,
+  type SpatialViewMode,
+} from "@/lib/spatial/spatial-core";
 
 export interface MapPoint {
   lat: number;
@@ -48,6 +56,13 @@ export interface MapLibreCanvasProps {
   pinMode?: "origin" | "destination" | null;
   onMapClick?: (lat: number, lng: number) => void;
   provider?: "carto_voyager" | "carto_dark" | "osm_standard" | "google_maps" | "mapbox" | string | null;
+  viewMode?: SpatialViewMode;
+  showViewModeToggle?: boolean;
+  extrusionFeatures?: {
+    type: "FeatureCollection";
+    features: Array<{ type: "Feature"; properties?: Record<string, any>; geometry: any }>;
+  } | null;
+  onViewModeChange?: (mode: SpatialViewMode) => void;
   className?: string;
 }
 
@@ -68,6 +83,10 @@ export function MapLibreCanvas({
   pinMode = null,
   onMapClick,
   provider = null,
+  viewMode: controlledViewMode,
+  showViewModeToggle = false,
+  extrusionFeatures = null,
+  onViewModeChange,
   className = "",
 }: MapLibreCanvasProps) {
  const mapContainer = useRef<HTMLDivElement>(null);
@@ -76,7 +95,18 @@ export function MapLibreCanvas({
  const originMarkerRef = useRef<any>(null);
  const destMarkerRef = useRef<any>(null);
  const itemMarkersRef = useRef<Map<string, any>>(new Map());
+ const onMarkerClickRef = useRef(onMarkerClick);
+ onMarkerClickRef.current = onMarkerClick;
+ const onMapClickRef = useRef(onMapClick);
+ onMapClickRef.current = onMapClick;
  const [isLoaded, setIsLoaded] = useState(false);
+ const [internalViewMode, setInternalViewMode] = useState<SpatialViewMode>("2d");
+ const activeViewMode: SpatialViewMode = controlledViewMode ?? internalViewMode;
+
+ const handleSetViewMode = (mode: SpatialViewMode) => {
+   if (controlledViewMode === undefined) setInternalViewMode(mode);
+   onViewModeChange?.(mode);
+ };
 
  // Fetch active map integration config
  const { data: mapConfig, isLoading: isLoadingConfig } = useQuery({
@@ -146,8 +176,8 @@ export function MapLibreCanvas({
  });
 
  map.on("click", (e: any) => {
- if (onMapClick) {
- onMapClick(e.lngLat.lat, e.lngLat.lng);
+ if (onMapClickRef.current) {
+ onMapClickRef.current(e.lngLat.lat, e.lngLat.lng);
  }
  });
 
@@ -164,12 +194,48 @@ export function MapLibreCanvas({
  return () => {
  isMounted = false;
  cleanupResize?.();
+ itemMarkersRef.current.forEach((marker) => marker.remove());
+ itemMarkersRef.current.clear();
+ if (originMarkerRef.current) {
+ originMarkerRef.current.remove();
+ originMarkerRef.current = null;
+ }
+ if (destMarkerRef.current) {
+ destMarkerRef.current.remove();
+ destMarkerRef.current = null;
+ }
  if (mapRef.current) {
  mapRef.current.remove();
  mapRef.current = null;
  }
  };
  }, [mapConfig, isLoadingConfig, effectiveProvider]);
+
+ // Sync center/zoom prop updates smoothly without fighting user pans
+ useEffect(() => {
+ const map = mapRef.current;
+ if (!map || !isLoaded) return;
+ if (!Number.isFinite(effectiveCenter.lat) || !Number.isFinite(effectiveCenter.lng)) return;
+ const current = typeof map.getCenter === "function" ? map.getCenter() : null;
+ const currentZoom = typeof map.getZoom === "function" ? map.getZoom() : effectiveZoom;
+ const latDelta = current ? Math.abs(current.lat - effectiveCenter.lat) : 1;
+ const lngDelta = current ? Math.abs(current.lng - effectiveCenter.lng) : 1;
+ const zoomDelta = Math.abs(currentZoom - effectiveZoom);
+ if (latDelta < 0.0001 && lngDelta < 0.0001 && zoomDelta < 0.05) return;
+ map.flyTo({
+ center: [effectiveCenter.lng, effectiveCenter.lat],
+ zoom: effectiveZoom,
+ duration: 600,
+ essential: true,
+ });
+ }, [effectiveCenter.lat, effectiveCenter.lng, effectiveZoom, isLoaded]);
+
+ // Apply 2D / 2.5D / 3D WebGL camera pitch & bearing transitions
+ useEffect(() => {
+ const map = mapRef.current;
+ if (!map || !isLoaded) return;
+ applyMapCameraMode(map, activeViewMode);
+ }, [activeViewMode, isLoaded]);
 
  // Update Origin Marker
  useEffect(() => {
@@ -266,7 +332,7 @@ export function MapLibreCanvas({
  }
 
  el.onclick = () => {
- if (onMarkerClick) onMarkerClick(m);
+ if (onMarkerClickRef.current) onMarkerClickRef.current(m);
  };
 
  const marker = new maplibregl.Marker({ element: el }).setLngLat([m.lng, m.lat]).addTo(map);
@@ -276,6 +342,9 @@ export function MapLibreCanvas({
  if (existing) {
  existing.setLngLat([m.lng, m.lat]);
  const el = existing.getElement();
+ el.onclick = () => {
+ if (onMarkerClickRef.current) onMarkerClickRef.current(m);
+ };
  if (isSelected) {
  el.classList.add("scale-125", "border-foreground", "ring-2", "ring-foreground/20", "z-30");
  el.classList.remove("z-10");
@@ -338,33 +407,113 @@ export function MapLibreCanvas({
       : "";
   const strokeColor = primaryColor || "currentColor";
 
-  if (map.getSource(sourceId)) {
-    map.getSource(sourceId).setData(geojson);
-  } else {
-    map.addSource(sourceId, { type: "geojson", data: geojson });
-    map.addLayer({
-      id: solidLayerId,
-      type: "line",
-      source: sourceId,
-      filter: ["==", ["get", "dashed"], false],
-      layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": strokeColor, "line-width": 3, "line-opacity": 0.85 },
-    });
-    map.addLayer({
-      id: dashedLayerId,
-      type: "line",
-      source: sourceId,
-      filter: ["==", ["get", "dashed"], true],
-      layout: { "line-join": "round", "line-cap": "round" },
-      paint: {
-        "line-color": strokeColor,
-        "line-width": 2.5,
-        "line-opacity": 0.7,
-        "line-dasharray": [2, 3],
-      },
-    });
+  const applyRoutes = () => {
+    try {
+      if (map.getSource(sourceId)) {
+        map.getSource(sourceId).setData(geojson);
+      } else {
+        map.addSource(sourceId, { type: "geojson", data: geojson });
+        map.addLayer({
+          id: solidLayerId,
+          type: "line",
+          source: sourceId,
+          filter: ["==", ["get", "dashed"], false],
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: { "line-color": strokeColor, "line-width": 3, "line-opacity": 0.85 },
+        });
+        map.addLayer({
+          id: dashedLayerId,
+          type: "line",
+          source: sourceId,
+          filter: ["==", ["get", "dashed"], true],
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: {
+            "line-color": strokeColor,
+            "line-width": 2.5,
+            "line-opacity": 0.7,
+            "line-dasharray": [2, 3],
+          },
+        });
+      }
+    } catch {
+      // ignore style reload race
+    }
+  };
+
+  if (typeof map.isStyleLoaded === "function" && !map.isStyleLoaded()) {
+    const onStyleData = () => {
+      if (map.isStyleLoaded()) {
+        map.off("styledata", onStyleData);
+        applyRoutes();
+      }
+    };
+    map.on("styledata", onStyleData);
+    return () => {
+      map.off("styledata", onStyleData);
+    };
   }
+  applyRoutes();
  }, [routes, isLoaded]);
+
+ // Optional WebGL fill-extrusion layer for 2.5D / 3D zones & catchment volumes
+ useEffect(() => {
+  const map = mapRef.current;
+  if (!map || !isLoaded) return;
+
+  const sourceId = "waesy-spatial-extrusions";
+  const layerId = "waesy-spatial-extrusions-layer";
+  const data = extrusionFeatures || { type: "FeatureCollection" as const, features: [] };
+
+  const primaryColor =
+    typeof window !== "undefined"
+      ? getComputedStyle(document.documentElement).getPropertyValue("--primary").trim()
+      : "";
+  const fillColor = primaryColor || "currentColor";
+
+  const applyExtrusions = () => {
+    try {
+      if (map.getSource(sourceId)) {
+        map.getSource(sourceId).setData(data);
+      } else if (data.features.length > 0) {
+        map.addSource(sourceId, { type: "geojson", data });
+        map.addLayer({
+          id: layerId,
+          type: "fill-extrusion",
+          source: sourceId,
+          paint: {
+            "fill-extrusion-color": fillColor,
+            "fill-extrusion-height": ["coalesce", ["get", "extrusionHeightM"], 60],
+            "fill-extrusion-base": ["coalesce", ["get", "baseHeightM"], 0],
+            "fill-extrusion-opacity": 0.35,
+          },
+        });
+      }
+      if (map.getLayer(layerId)) {
+        map.setLayoutProperty(
+          layerId,
+          "visibility",
+          activeViewMode !== "2d" && data.features.length > 0 ? "visible" : "none",
+        );
+      }
+    } catch {
+      // ignore style reload race
+    }
+  };
+
+  if (typeof map.isStyleLoaded === "function" && !map.isStyleLoaded()) {
+    const onStyleData = () => {
+      if (map.isStyleLoaded()) {
+        map.off("styledata", onStyleData);
+        applyExtrusions();
+      }
+    };
+    map.on("styledata", onStyleData);
+    return () => {
+      map.off("styledata", onStyleData);
+    };
+  }
+  applyExtrusions();
+ }, [extrusionFeatures, activeViewMode, isLoaded]);
 
  // Fit bounds to markers when requested (multi-stop circuits)
  useEffect(() => {
@@ -421,6 +570,29 @@ export function MapLibreCanvas({
  ref={mapContainer}
  className={`w-full h-full ${pinMode ? "cursor-crosshair" : ""}`}
  />
+ {showViewModeToggle && isLoaded && (
+   <div
+     role="group"
+     aria-label="Perspectiva do mapa"
+     className="absolute bottom-24 right-3 z-20 flex items-center gap-1 p-1 rounded-xl bg-card border border-border shadow-overlay"
+   >
+     {(["2d", "2.5d", "3d"] as SpatialViewMode[]).map((mode) => (
+       <button
+         key={mode}
+         type="button"
+         aria-pressed={activeViewMode === mode}
+         onClick={() => handleSetViewMode(mode)}
+         className={`h-11 min-h-11 px-3 rounded-lg text-xs font-mono font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+           activeViewMode === mode
+             ? "bg-primary text-primary-foreground"
+             : "bg-transparent text-foreground hover:bg-muted"
+         }`}
+       >
+         {MAP_CAMERA_PRESETS[mode].label}
+       </button>
+     ))}
+   </div>
+ )}
  {(!isLoaded || isLoadingConfig) && (
  <div className="absolute inset-0 flex items-center justify-center bg-muted/80">
  <Loader2 className="size-6 animate-spin motion-reduce:animate-none text-muted-foreground" />

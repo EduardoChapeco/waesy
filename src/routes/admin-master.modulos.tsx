@@ -424,12 +424,14 @@ function AdminMasterModulosPage() {
         return "Waesy Ingest • WhatsApp Web";
       case "infotravel_miner":
         return "Waesy Miner • Extrator Autônomo";
+      case "waesy_copilot_extension":
+        return "Waesy Copilot • Sidepanel MV3";
       default:
         return type;
     }
   };
 
-  const handleDownloadExtension = async (type: "infotravel_extension" | "whatsapp_extension" | "infotravel_miner") => {
+  const handleDownloadExtension = async (type: ExtensionPackageType) => {
     setDownloadingType(type);
     try {
       const res = await fetch(`/api/v1/extensions/download?type=${type}`, {
@@ -447,6 +449,8 @@ function AdminMasterModulosPage() {
           ? "waesy-sync-infotravel-v2.1.zip"
           : type === "whatsapp_extension"
           ? "waesy-ingest-whatsapp-v2.1.zip"
+          : type === "waesy_copilot_extension"
+          ? "waesy-copilot-sidepanel-mv3.zip"
           : "waesy-miner-infotravel-scripts.zip";
       const filenameMatch = disposition.match(/filename="?([^"]+)"?/);
       if (filenameMatch?.[1]) filename = filenameMatch[1];

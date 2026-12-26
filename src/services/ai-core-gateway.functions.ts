@@ -1059,6 +1059,36 @@ export async function executeAiCoreGateway(request: AIGatewayRequest): Promise<A
   const callId = `call_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
   const supabase = getServerClient();
 
+  // 0. Guardas internos de tamanho (C-07: nenhum caller interno ignora tetos)
+  const promptLen = typeof request.prompt === "string" ? request.prompt.length : 0;
+  const sysLen = typeof request.systemPrompt === "string" ? request.systemPrompt.length : 0;
+  const messagesLen = Array.isArray(request.messages)
+    ? request.messages.reduce((acc, m) => acc + (typeof m?.content === "string" ? m.content.length : 0), 0)
+    : 0;
+  if (promptLen > 64000 || sysLen > 32000 || messagesLen > 120000) {
+    return {
+      success: false,
+      result: { text: "" },
+      metadata: {
+        callId,
+        provider: "shield",
+        model: "bounds-v1",
+        fallbackUsed: false,
+        attemptsCount: 0,
+        latencyMs: Date.now() - startTime,
+        cacheHit: false,
+        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+        costUsd: 0,
+        promptVersion: request.promptVersion || "v1.0",
+        fingerprint: "",
+      },
+      error: {
+        code: "PROMPT_SIZE_LIMIT_EXCEEDED",
+        message: "Conteúdo excede o limite máximo permitido pelo Gateway de IA.",
+      },
+    };
+  }
+
   // 1. Guardas de Segurança: Prompt Shield (Anti-Jailbreak e Injeção)
   const securityCheck = inspectPromptSecurity(request.prompt);
   if (!securityCheck.isSafe) {

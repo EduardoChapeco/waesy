@@ -177,16 +177,17 @@ globalThis.__env__ = Object.assign({}, __fallbackEnv__, globalThis.__env__ || {}
   function internRepeatedClassNames(src) {
     let sym = "__wc";
     while (src.includes(sym)) sym += "_";
-    const re = /([{,])className:"([^"\\$\r\n]{18,})"/g;
+    const re =
+      /([{,])(className|children|d|description|placeholder|viewBox|title|subtitle|label|message|strokeLinecap|strokeLinejoin|xmlns):"([^"\\$\r\n]{10,})"/g;
     const freq = new Map();
     let m;
     while ((m = re.exec(src)) !== null) {
-      freq.set(m[2], (freq.get(m[2]) || 0) + 1);
+      freq.set(m[3], (freq.get(m[3]) || 0) + 1);
     }
     const winners = [];
     for (const [val, count] of freq.entries()) {
       const saved = count * (val.length + 2) - ((val.length + 3) + count * (sym.length + 5));
-      if (saved > 40) winners.push({ val, saved });
+      if (saved > 24) winners.push({ val, saved });
     }
     if (winners.length === 0) return src;
     winners.sort((a, b) => b.saved - a.saved);
@@ -195,9 +196,9 @@ globalThis.__env__ = Object.assign({}, __fallbackEnv__, globalThis.__env__ || {}
       indexMap.set(w.val, idx);
       return JSON.stringify(w.val);
     });
-    const replaced = src.replace(re, (full, prefix, val) => {
+    const replaced = src.replace(re, (full, prefix, prop, val) => {
       const idx = indexMap.get(val);
-      return idx === undefined ? full : `${prefix}className:${sym}[${idx}]`;
+      return idx === undefined ? full : `${prefix}${prop}:${sym}[${idx}]`;
     });
     return `const ${sym}=[${table.join(",")}];\n${replaced}`;
   }

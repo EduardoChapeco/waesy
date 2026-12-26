@@ -518,7 +518,7 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
   // ─── 7. E-MAIL CORPORATIVO ────────────────────────────────────────────────
   email_list_corporate_inbox: {
     name: "email_list_corporate_inbox",
-    module: "email",
+    module: "corporate_email",
     description: "Lista e filtra e-mails corporativos da loja por pasta, categoria IA (urgent/support/commercial/financial) e não lidos.",
     tier: "store_staff",
     requiredScope: "store:email:read",
@@ -548,7 +548,7 @@ export const UNIVERSAL_WORKSPACE_MCP_TOOLS: Record<string, McpToolRegistryEntry>
 
   email_get_thread_digest: {
     name: "email_get_thread_digest",
-    module: "email",
+    module: "corporate_email",
     description: "Lê o digest compacto (~60 tokens) e o texto delta sem citações de uma thread de e-mail para economia máxima de tokens.",
     tier: "store_staff",
     requiredScope: "store:email:read",

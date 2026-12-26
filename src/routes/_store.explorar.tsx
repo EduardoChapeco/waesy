@@ -612,6 +612,7 @@ function CommunityHomePage() {
     return list;
   }, [
     activeCategory,
+    filteredMarketplaceProducts,
     filteredPlaces,
     filteredClassifieds,
     filteredFeed,
@@ -762,10 +763,16 @@ function CommunityHomePage() {
                       </Link>
 
                       <div className="px-4 pb-3 pt-0 flex items-center justify-between gap-2 border-t border-border/30 mt-auto h-10">
-                        <div className="flex items-center gap-1 text-xs font-bold text-warning-strong">
-                          <Star size={13} weight="fill" />
-                          <span>{item.rating ? Number(item.rating).toFixed(1) : null}</span>
-                        </div>
+                        {item.rating ? (
+                          <div className="flex items-center gap-1 text-xs font-bold text-warning-strong">
+                            <Star size={13} weight="fill" />
+                            <span>{Number(item.rating).toFixed(1)}</span>
+                          </div>
+                        ) : (
+                          <span className="text-xs font-medium text-muted-foreground">
+                            {item.is_verified ? "Verificado" : "Local"}
+                          </span>
+                        )}
 
                         {(item.contact_whatsapp || item.contact_phone) && (
                           <button

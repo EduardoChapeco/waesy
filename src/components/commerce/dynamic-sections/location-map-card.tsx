@@ -14,6 +14,19 @@ export interface LocationMapCardProps {
  googleMapsUrl?: string;
 }
 
+const IMAGE_URL_EXT_RE = /\.(png|jpe?g|webp|avif|gif|svg)(\?.*)?$/i;
+
+function isRenderableMapImageUrl(url: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("data:image/")) return true;
+  if (trimmed.startsWith("https://") || trimmed.startsWith("http://") || trimmed.startsWith("/")) {
+    return IMAGE_URL_EXT_RE.test(trimmed) || trimmed.includes("staticmap");
+  }
+  return false;
+}
+
 export function LocationMapCardSection({
  title = "",
  subtitle = "",
@@ -70,8 +83,11 @@ export function LocationMapCardSection({
  <Button
  type="button"
  size="lg"
- onClick={() => window.open(googleMapsUrl, "_blank")}
- className="rounded-lg font-bold text-xs bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs cursor-pointer gap-2 h-11"
+ onClick={() => {
+   if (googleMapsUrl) window.open(googleMapsUrl, "_blank", "noopener,noreferrer");
+ }}
+ disabled={!googleMapsUrl}
+ className="rounded-lg font-bold text-xs bg-primary text-primary-foreground hover:bg-primary/90 shadow-xs cursor-pointer gap-2 h-11 min-h-11 focus-visible:ring-2 focus-visible:ring-ring"
  >
  <Navigation className="size-4" />
  <span>Abrir no Google Maps</span>
@@ -80,15 +96,17 @@ export function LocationMapCardSection({
  </div>
 
  <div className="lg:col-span-6 rounded-lg overflow-hidden aspect-4/3 bg-muted border border-border relative flex items-center justify-center">
- {googleMapsUrl && <img src={googleMapsUrl} alt="Mapa" className="size-full object-cover" />}
- <div className="absolute inset-0 bg-neutral-950/30 flex items-center justify-center">
+ {isRenderableMapImageUrl(googleMapsUrl) ? (
+   <img src={googleMapsUrl} alt="Mapa de localização" className="size-full object-cover" />
+ ) : null}
+ <div className="absolute inset-0 bg-muted/60 flex items-center justify-center p-4">
  <div className="p-4 rounded-lg bg-card border border-border flex items-center gap-3">
- <div className="size-10 rounded-lg bg-muted border border-border flex items-center justify-center text-primary">
+ <div className="size-10 rounded-lg bg-muted border border-border flex items-center justify-center text-primary shrink-0">
  <MapPin className="size-5" />
  </div>
- <div>
- <p className="font-bold text-xs text-foreground">{address}</p>
- <p className="text-2xs text-muted-foreground">{cityState}</p>
+ <div className="min-w-0">
+ <p className="font-bold text-xs text-foreground break-words">{address || title}</p>
+ {cityState && <p className="text-2xs text-muted-foreground break-words">{cityState}</p>}
  </div>
  </div>
  </div>

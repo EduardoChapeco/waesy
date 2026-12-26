@@ -2,12 +2,18 @@ import React, { useEffect, useState } from "react";
 import { ExternalLink, Loader2, Mail } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { listCustomerEmailThreads } from "@/services/corporate-email.functions";
+import {
+  EmailTrackingStatusPanel,
+  type EmailTrackingEntityType,
+} from "@/components/email/EmailTrackingStatusPanel";
 
 interface CustomerEmailHistoryPanelProps {
   storeId?: string;
   customerId?: string | null;
   customerEmail?: string | null;
   pnrLocator?: string | null;
+  trackingEntityType?: EmailTrackingEntityType;
+  trackingEntityId?: string | null;
 }
 
 export function CustomerEmailHistoryPanel({
@@ -15,6 +21,8 @@ export function CustomerEmailHistoryPanel({
   customerId,
   customerEmail,
   pnrLocator,
+  trackingEntityType,
+  trackingEntityId,
 }: CustomerEmailHistoryPanelProps) {
   const [loading, setLoading] = useState(false);
   const [threads, setThreads] = useState<any[]>([]);
@@ -51,6 +59,11 @@ export function CustomerEmailHistoryPanel({
   }, [storeId, customerId, customerEmail, pnrLocator]);
 
   if (!customerId && !customerEmail && !pnrLocator) return null;
+
+  const effectiveTrackingEntityId =
+    trackingEntityId ?? (threads[0]?.id ? String(threads[0].id) : null);
+  const effectiveTrackingEntityType: EmailTrackingEntityType =
+    trackingEntityType ?? (trackingEntityId ? "crm_lead" : "corporate_email");
 
   return (
     <div className="rounded-xl border border-border bg-card p-3 space-y-3">
@@ -101,6 +114,15 @@ export function CustomerEmailHistoryPanel({
             </a>
           ))}
         </div>
+      )}
+
+      {storeId && effectiveTrackingEntityId && (
+        <EmailTrackingStatusPanel
+          storeId={storeId}
+          entityType={effectiveTrackingEntityType}
+          entityId={effectiveTrackingEntityId}
+          variant="embedded"
+        />
       )}
     </div>
   );

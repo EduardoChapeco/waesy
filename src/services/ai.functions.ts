@@ -47,23 +47,24 @@ export const generateText = createServerFn({ method: "POST" })
     }
 
     const generatedText = response.result.text;
-    const estimatedTokens = response.metadata.usage.totalTokens || Math.max(50, Math.ceil((input.prompt.length + generatedText.length) / 4));
+    const realInputTokens =
+      response.metadata.usage.inputTokens || Math.max(10, Math.ceil(input.prompt.length / 4));
+    const realOutputTokens =
+      response.metadata.usage.outputTokens || Math.max(10, Math.ceil(generatedText.length / 4));
+    const estimatedTokens =
+      response.metadata.usage.totalTokens || realInputTokens + realOutputTokens;
 
-    // 2. Faturamento canônico via motor central $WZ (com proteção contra WZ de loja)
+    // 2. Faturamento canônico via motor central $WZ (unidades reais em tokens)
     if (identity.id) {
-      try {
-        const { chargeAiUsageWz } = await import("@/services/wz-engine.functions");
-        await chargeAiUsageWz({
-          data: {
-            operation: "short_chat_turn",
-            inputTokens: input.prompt.length,
-            outputTokens: generatedText.length,
-            metadata: { provider: response.metadata.provider, store_id: identity.store_id || null },
-          },
-        });
-      } catch (billingErr) {
-        console.warn("[ai-functions] Billing $WZ log:", billingErr);
-      }
+      const { chargeAiUsageWz } = await import("@/services/wz-engine.functions");
+      await chargeAiUsageWz({
+        data: {
+          operation: "short_chat_turn",
+          inputTokens: realInputTokens,
+          outputTokens: realOutputTokens,
+          metadata: { provider: response.metadata.provider, store_id: identity.store_id || null },
+        },
+      });
     }
 
     return {

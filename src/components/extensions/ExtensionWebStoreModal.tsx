@@ -223,6 +223,50 @@ const EXTENSION_CATALOG: Record<
       "Para instalar no chrome://extensions, baixe o pacote 'Waesy Sync • InfoTravel (Extensão Chrome)'.",
     ],
   },
+  waesy_copilot_extension: {
+    name: "Waesy Copilot — Sidepanel CRM (MV3)",
+    version: "v1.0.0",
+    tagline: "Painel lateral nativo do Chrome para WhatsApp Web, Gmail, Check-in Assistido e Flight Scorer.",
+    category: "Produtividade & CRM",
+    description:
+      "Extensão complementar Manifest v3 com Sidepanel nativo, autenticação SSO por token curto escopado (sem refresh token bruto), leitura assistida de WhatsApp Web e Gmail, links oficiais de check-in e Flight Scorer determinístico. Preserva integralmente as extensões legadas.",
+    badgeText: "Sidepanel Nativo",
+    filename: "waesy-copilot-sidepanel-v1.0.zip",
+    features: [
+      {
+        title: "Sidepanel Nativo MV3",
+        desc: "Opera na barra lateral do Chrome sem popups frágeis e sem uso de eval().",
+        icon: Layers,
+      },
+      {
+        title: "SSO por Token Escopado",
+        desc: "Handshake seguro same-origin com token curto revogável no banco (extension_session_tokens).",
+        icon: ShieldCheck,
+      },
+      {
+        title: "WhatsApp Web & Gmail",
+        desc: "Leitura sob demanda do contexto ativo para correspondência rápida de leads e timeline.",
+        icon: Zap,
+      },
+      {
+        title: "Flight Scorer Integrado",
+        desc: "Avaliação determinística de conexões críticas, duração, bagagem e tarifa.",
+        icon: Laptop,
+      },
+    ],
+    permissions: [
+      { host: "web.whatsapp.com", why: "Leitura sob demanda da conversa ativa ao clicar no painel." },
+      { host: "mail.google.com", why: "Leitura sob demanda do e-mail aberto para tags e PNRs." },
+      { host: "usewaesy.pages.dev", why: "Handshake SSO seguro same-origin com token escopado." },
+    ],
+    requirements: ["Google Chrome 114+ ou Edge com suporte a Sidepanel Manifest v3"],
+    steps: [
+      "Extraia o pacote ZIP em uma pasta permanente.",
+      "Acesse chrome://extensions e ative o Modo do desenvolvedor.",
+      "Clique em Carregar sem compactação e selecione a pasta.",
+      "Abra o Waesy autenticado e clique em Verificar Sessão no Sidepanel.",
+    ],
+  },
 };
 
 export function ExtensionWebStoreModal({

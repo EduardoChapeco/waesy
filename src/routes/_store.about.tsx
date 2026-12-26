@@ -3,14 +3,19 @@ import { ShieldCheck, Building2, Globe, Code2, CheckCircle2, MapPin, Mail, Phone
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { WAESY_CANONICAL_ORIGIN } from "@/lib/agentic/agentic-readiness-engine";
+import { getPublicBrandSettings } from "@/services/master.functions";
 
 export const Route = createFileRoute("/_store/about")({
-  head: () => {
+  head: ({ loaderData }) => {
+    const brand = (loaderData as any)?.brand;
     const title = "Sobre a Waesy (About Us) — Marketplace Local, Comércio, Notícias e IA | Waesy";
     const description =
       "Conheça a Waesy (waesy.com.br): infraestrutura digital e sistema operacional de comércio local, diretório de empresas verificadas com CNPJ, jornalismo regional, turismo e agentes autônomos de IA.";
     const canonicalUrl = `${WAESY_CANONICAL_ORIGIN}/about`;
     const ogImage = `${WAESY_CANONICAL_ORIGIN}/icons/icon-512x512.png`;
+    const supportEmail = brand?.support_email || "suporte@usewaesy.com";
+    const supportPhone = brand?.support_whatsapp || undefined;
+    const hasAddress = Boolean(brand?.address || brand?.city || brand?.state);
 
     const jsonLd = {
       "@context": "https://schema.org",
@@ -22,23 +27,26 @@ export const Route = createFileRoute("/_store/about")({
       mainEntity: {
         "@type": "Organization",
         "@id": `${WAESY_CANONICAL_ORIGIN}/#organization`,
-        name: "Waesy",
+        name: brand?.platform_name || "Waesy",
         legalName: "Waesy Tecnologia e Ecossistema Digital Ltda.",
         url: WAESY_CANONICAL_ORIGIN,
         description,
         logo: ogImage,
-        address: {
-          "@type": "PostalAddress",
-          streetAddress: "Av. Getúlio Vargas, Centro",
-          addressLocality: "Chapecó",
-          addressRegion: "SC",
-          postalCode: "89801-000",
-          addressCountry: "BR",
-        },
+        ...(hasAddress
+          ? {
+              address: {
+                "@type": "PostalAddress",
+                ...(brand?.address ? { streetAddress: brand.address } : {}),
+                ...(brand?.city ? { addressLocality: brand.city } : {}),
+                ...(brand?.state ? { addressRegion: brand.state } : {}),
+                addressCountry: "BR",
+              },
+            }
+          : {}),
         contactPoint: {
           "@type": "ContactPoint",
-          telephone: "+55-49-3321-0000",
-          email: "contato@waesy.com.br",
+          ...(supportPhone ? { telephone: supportPhone } : {}),
+          email: supportEmail,
           contactType: "customer service",
           areaServed: "BR",
           availableLanguage: ["Portuguese", "English"],
@@ -60,10 +68,24 @@ export const Route = createFileRoute("/_store/about")({
       scripts: [{ type: "application/ld+json", children: JSON.stringify(jsonLd) }],
     };
   },
+  loader: async () => {
+    try {
+      const brand = await getPublicBrandSettings();
+      return { brand };
+    } catch {
+      return { brand: null };
+    }
+  },
   component: AboutTrustAnchorPage,
 });
 
 export function AboutTrustAnchorPage() {
+  const { brand } = ((Route.useLoaderData?.() as any) || {}) as { brand?: any };
+  const supportEmail = brand?.support_email || "suporte@usewaesy.com";
+  const supportAddress = brand?.address
+    ? [brand.address, brand.city, brand.state, "Brasil"].filter(Boolean).join(", ")
+    : "Atendimento digital nacional — Brasil";
+  const supportHours = brand?.support_hours || "Seg a Sex, 08h às 18h (BRT) • Plantão Digital 24/7";
   return (
     <div className="mx-auto max-w-5xl px-2 sm:px-6 py-6 sm:py-12 space-y-8">
       <header className="space-y-4 border-b border-border pb-6">
@@ -163,21 +185,21 @@ export function AboutTrustAnchorPage() {
             <MapPin className="size-4 text-primary shrink-0 mt-1" />
             <div>
               <span className="font-bold text-foreground block">Sede Operacional</span>
-              <span className="text-muted-foreground">Av. Getúlio Vargas, Centro, Chapecó - SC, CEP 89801-000, Brasil</span>
+              <span className="text-muted-foreground">{supportAddress}</span>
             </div>
           </div>
           <div className="flex items-start gap-2">
             <Mail className="size-4 text-primary shrink-0 mt-1" />
             <div>
               <span className="font-bold text-foreground block">E-mail Institucional & DPO</span>
-              <span className="text-muted-foreground font-mono">contato@waesy.com.br • dpo@usewaesy.com</span>
+              <span className="text-muted-foreground font-mono">{supportEmail} • dpo@usewaesy.com</span>
             </div>
           </div>
           <div className="flex items-start gap-2">
             <Phone className="size-4 text-primary shrink-0 mt-1" />
             <div>
               <span className="font-bold text-foreground block">Atendimento & Suporte</span>
-              <span className="text-muted-foreground">Seg a Sex, 08h às 18h (BRT) • Plantão Digital 24/7</span>
+              <span className="text-muted-foreground">{supportHours}</span>
             </div>
           </div>
         </div>

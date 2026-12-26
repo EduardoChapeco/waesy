@@ -1,0 +1,9 @@
+# 40 — Session Handoff (Spatial Map Engine & Residual Closure)
+
+- **Branch / Base:** `main` @ `c4f3c9a7` (local uncommitted work; zero remote pushes/migrations/deploys).
+- **Bugs Fixed (Spatial + Residuals):** `SP-P0-01`, `SP-P0-02`, `SP-P1-01`, `SP-P1-02`, `SP-P1-03`, `SP-P2-01`, `SP-P2-02`, plus `vitality-and-copilot-internal-mcp-e2e.test.ts` (`9/9`), `StudioMapWidget` `styledata` fallback, `RadarMapWidget` tokens/DL-31/status labels, `FloorPlanEditorSheet` multi-floor/out-of-bounds/TS assignability, `admin-master.modulos.tsx` `waesy_copilot_extension` TS2322 + label/filename, and `route-budget-guard.mjs` `entryMain` tracking.
+- **Global Typecheck:** `npm.cmd run typecheck` Exit Code `0` (0 TypeScript errors repo-wide).
+- **Static & Security Gates:** `lint:design` (`0/2911`, `34/34` WCAG AA), `audit:buttons` (`0/0/0` em `12347`), `check:schema` (`782`), `check:migration-inventory`, `check:app-drift`, `check:tokens` (`173/173`), `check:naming` (`0`), `check:duplication` (`0`), `audit:studio-templates` (`0` FAIL), `audit-mcp-parity` (`96/96`), `audit-missing-legacy-exports` (`0`), `audit-navigation-completeness` (`369/369`), `check-unmapped-routes` (`0/217`), `check-zero-trust-invariants` (`0`), `check:bff` (`0`), `check:bff:columns` (`0`), `check:deadcode` (`0`), `check:cycles` (`0`), `check:types-ssot` (`0`), `audit:secrets` (`0`).
+- **Pending Explicit User Approval:** Applying the 7 local migrations (`20271226010000`..`20271226070000`), running SimsCanvas `--write` seed, pushing/deploying to production.
+- **Tracked Technical Debt (Non-Blocking):** `DEBT-02` (`index-*.js` entry bundle ~`3.07 MB` raw / `796 kB` gzip, now actively guarded by `route-budget-guard.mjs` ratchet at `850 kB` gzip; Vite logs `manualChunks` ignored notice with `codeSplitting`).
+- **Live Runtime Not Executed:** Interactive WebGL browser E2E against live Supabase/production URLs was not executed in this environment.

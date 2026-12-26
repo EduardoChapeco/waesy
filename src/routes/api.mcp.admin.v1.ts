@@ -178,6 +178,18 @@ export const Route = createFileRoute("/api/mcp/admin/v1")({
           return forbiddenResponse(request);
         }
 
+        const { enforceRateLimit } = await import("@/lib/rate-limiter");
+        try {
+          enforceRateLimit(`mcp_admin:${caller.actorId}`, "webmcp_tool_call_staff", {
+            maxAllowed: 30,
+          });
+        } catch {
+          return new Response(
+            JSON.stringify({ jsonrpc: "2.0", error: { code: -32029, message: "Rate limit exceeded" } }),
+            { status: 429, headers: buildAdminHeaders(request) },
+          );
+        }
+
         // Verifica kill-switch global de Admin MCP (sessão cookie pode sempre reativar)
         if (caller.authVia === "oauth_admin") {
           const supabase = getServerClient();

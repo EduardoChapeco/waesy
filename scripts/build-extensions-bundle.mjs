@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
 import { transformSync } from "esbuild";
 
 const ROOT = resolve(process.cwd());
@@ -74,15 +75,26 @@ const bundles = {
   infotravel_extension: collectEntries(join(ROOT, "tools", "infotravel-extension")),
   whatsapp_extension: collectEntries(join(ROOT, "tools", "whatsapp-extension")),
   infotravel_miner: collectEntries(join(ROOT, "tools", "infotravel-miner")),
+  waesy_copilot_extension: collectEntries(join(ROOT, "tools", "waesy-copilot-extension")),
 };
 
 mkdirSync(join(ROOT, "src", "generated"), { recursive: true });
 
+const compressedBundles = Object.fromEntries(
+  Object.entries(bundles).map(([key, entries]) => [
+    key,
+    gzipSync(Buffer.from(JSON.stringify(entries), "utf8"), { level: 9 }).toString("base64"),
+  ]),
+);
+
 const banner = `// ARQUIVO GERADO AUTOMATICAMENTE POR scripts/build-extensions-bundle.mjs — NÃO EDITAR MANUALMENTE
+import { gunzipSync } from "node:zlib";
+
 export type BundledExtensionPackageType =
   | "infotravel_extension"
   | "whatsapp_extension"
-  | "infotravel_miner";
+  | "infotravel_miner"
+  | "waesy_copilot_extension";
 
 export interface EmbeddedExtensionFileEntry {
   path: string;
@@ -90,10 +102,21 @@ export interface EmbeddedExtensionFileEntry {
   isExecutable: boolean;
 }
 
-export const EMBEDDED_EXTENSION_BUNDLES: Record<
-  BundledExtensionPackageType,
-  EmbeddedExtensionFileEntry[]
-> = ${JSON.stringify(bundles, null, 2)};
+const EMBEDDED_EXTENSION_BUNDLES_GZ: Record<BundledExtensionPackageType, string> = ${JSON.stringify(compressedBundles, null, 2)};
+
+const _decodedCache: Partial<Record<BundledExtensionPackageType, EmbeddedExtensionFileEntry[]>> = {};
+
+export function getEmbeddedExtensionBundle(
+  type: BundledExtensionPackageType,
+): EmbeddedExtensionFileEntry[] {
+  const cached = _decodedCache[type];
+  if (cached) return cached;
+  const gzB64 = EMBEDDED_EXTENSION_BUNDLES_GZ[type];
+  if (!gzB64) return [];
+  const parsed = JSON.parse(gunzipSync(Buffer.from(gzB64, "base64")).toString("utf8")) as EmbeddedExtensionFileEntry[];
+  _decodedCache[type] = parsed;
+  return parsed;
+}
 `;
 
 writeFileSync(OUT_FILE, banner, "utf-8");

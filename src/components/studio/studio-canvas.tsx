@@ -888,6 +888,30 @@ export function StudioCanvas({
                   <button
                     type="button"
                     aria-label="Redimensionar elemento"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const step = e.shiftKey ? 5 : 2;
+                      onUpdateElementSize(el.id, {
+                        width: Math.min(100 - posX, Math.max(4, widthPct + step)),
+                        height: Math.min(100 - posY, Math.max(4, heightPct + step)),
+                      });
+                    }}
+                    onKeyDown={(e) => {
+                      const step = e.shiftKey ? 5 : 1;
+                      let dw = 0;
+                      let dh = 0;
+                      if (e.key === 'ArrowRight') dw = step;
+                      else if (e.key === 'ArrowLeft') dw = -step;
+                      else if (e.key === 'ArrowDown') dh = step;
+                      else if (e.key === 'ArrowUp') dh = -step;
+                      else return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onUpdateElementSize(el.id, {
+                        width: Math.min(100 - posX, Math.max(4, widthPct + dw)),
+                        height: Math.min(100 - posY, Math.max(4, heightPct + dh)),
+                      });
+                    }}
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);

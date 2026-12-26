@@ -3,6 +3,7 @@ import { Building2, X, ChevronRight, ChevronLeft, Check, Percent, Phone, Mail, M
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DocumentField } from '@/components/ui/document-field';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
@@ -272,9 +273,10 @@ export function NewSupplierWizard({ isOpen, onClose, onCreated, storeId, initial
 
  <div className="space-y-1">
  <label className="text-xs font-bold text-foreground">CNPJ / Documento</label>
- <Input
+ <DocumentField
+ mode="dynamic"
  value={document}
- onChange={(e) => setDocument(e.target.value)}
+ onChange={(masked) => setDocument(masked)}
  placeholder="00.000.000/0000-00"
  className="h-10 text-xs rounded-lg font-mono"
  />

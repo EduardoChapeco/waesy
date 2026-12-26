@@ -85,6 +85,17 @@ export const RATE_LIMIT_POLICIES: Record<string, RateLimitPolicy> = {
     lockoutMs: 5 * 60 * 1000, // 5 min de ban temporário em caso de ataque
     message: "Limite do Protocolo WebMCP excedido (30 req/min). Agentes de IA externos devem respeitar a quota pública.",
   },
+  webmcp_tool_call_authenticated: {
+    windowMs: 60 * 1000,
+    maxAllowed: 60, // 60 chamadas/min por usuário autenticado
+    lockoutMs: 5 * 60 * 1000,
+    message: "Limite de chamadas autenticadas WebMCP excedido (60 req/min).",
+  },
+  public_pricing_eval: {
+    windowMs: 60 * 1000,
+    maxAllowed: 60,
+    message: "Limite de simulações de preço excedido (60 req/min).",
+  },
   webmcp_tool_call_staff: {
     windowMs: 60 * 1000,
     maxAllowed: 120, // 120 chamadas/min por loja autenticada

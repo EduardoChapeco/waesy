@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ExtensionWebStoreModal } from "@/components/extensions/ExtensionWebStoreModal";
+import { ExtensionSsoBridge } from "@/components/extensions/ExtensionSsoBridge";
 import {
   getExtensionAccessStatusFn,
   type ExtensionPackageType,
@@ -74,6 +75,15 @@ const EXTENSION_ITEMS: ExtensionHubItem[] = [
     filename: "waesy-ingest-whatsapp-v2.2.zip",
     featureKey: "whatsapp_group_ingest",
   },
+  {
+    type: "waesy_copilot_extension",
+    title: "Waesy Copilot Sidepanel (Extensão Chrome MV3)",
+    subtitle: "Sidepanel nativo do Chrome: WhatsApp Web, Gmail, links oficiais de check-in e Flight Scorer determinístico com SSO por token escopado.",
+    version: "v1.0.0",
+    folderHint: "tools/waesy-copilot-extension",
+    filename: "waesy-copilot-sidepanel-v1.0.zip",
+    featureKey: "infotravel_sync",
+  },
 ];
 
 function WorkspaceExtensionsHubPage() {
@@ -92,16 +102,18 @@ function WorkspaceExtensionsHubPage() {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [infoExt, infoMiner, waExt, tok] = await Promise.all([
+      const [infoExt, infoMiner, waExt, copilotExt, tok] = await Promise.all([
         getExtensionAccessStatusFn({ data: { type: "infotravel_extension" } }),
         getExtensionAccessStatusFn({ data: { type: "infotravel_miner" } }),
         getExtensionAccessStatusFn({ data: { type: "whatsapp_extension" } }),
+        getExtensionAccessStatusFn({ data: { type: "waesy_copilot_extension" } }),
         getIngestStatusFn({ data: { featureKey: "infotravel_sync" } }).catch(() => null),
       ]);
       setStatuses({
         infotravel_extension: infoExt,
         infotravel_miner: infoMiner,
         whatsapp_extension: waExt,
+        waesy_copilot_extension: copilotExt,
       });
       setTokenStatus(tok);
     } catch (err: any) {
@@ -415,6 +427,8 @@ function WorkspaceExtensionsHubPage() {
           </div>
         </div>
       </section>
+
+      <ExtensionSsoBridge storeId={statuses.waesy_copilot_extension?.storeId ?? null} />
 
       {activeModalType && (
         <ExtensionWebStoreModal

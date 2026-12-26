@@ -2,11 +2,15 @@ import { BusFleetSelectorModal } from "@/components/tourism/groups/bus-fleet-sel
 import { createFileRoute, Link, Outlet, useChildMatches } from "@tanstack/react-router";
 import { useState, useCallback } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Bus, Users, Building2, Calendar, Compass, DollarSign, Wallet, Globe, Settings } from "lucide-react";
+import { Bus, Users, Building2, Calendar, Compass, DollarSign, Wallet, Globe, Settings, Plane } from "lucide-react";
 import { GroupTourContentEditor } from "@/components/tourism/groups/group-tour-content-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PlateField } from "@/components/ui/plate-field";
+import { PhoneField } from "@/components/ui/phone-field";
+import { SeatBlocksWholesalePanel } from "@/components/tourism/groups/SeatBlocksWholesalePanel";
+import { saveGroupWholesalePricingModel } from "@/services/group-seat-blocks.functions";
 import { SegmentedControl } from "@/design-system/components";
 import { toast } from "sonner";
 import { getGroupTourById, updateGroupTourAllocations, type GroupTourDTO, type GroupTourStatus, type BusSeatDTO, type HotelRoomAllocationDTO } from "@/services/group-tours.functions";
@@ -260,6 +264,7 @@ export const Route = createFileRoute("/workspace/turismo/grupos/$id")({ head: ()
     ...(tour.can_view_financials !== false
       ? [
           { id: "orcamento", label: "Orçamento", icon: <DollarSign className="size-3.5" /> },
+          { id: "bloqueios", label: "Bloqueios", icon: <Plane className="size-3.5" /> },
           { id: "caixa", label: "Caixa", icon: <Wallet className="size-3.5" /> },
           { id: "fechamento", label: "Fechamento", icon: <Calendar className="size-3.5" /> },
         ]
@@ -379,6 +384,25 @@ export const Route = createFileRoute("/workspace/turismo/grupos/$id")({ head: ()
         </div>
       )}
 
+      {tour.can_view_financials !== false && activeTab === "bloqueios" && (
+        <div className="space-y-4">
+          <SeatBlocksWholesalePanel
+            groupTourId={tour.id}
+            departureDateIso={tour.departure_date}
+            defaultTotalSeats={Math.max(1, totalSeats || 20)}
+            onSaveModel={async (payload) => {
+              await saveGroupWholesalePricingModel({
+                data: {
+                  ...payload,
+                  storeId: tour.store_id || undefined,
+                },
+              });
+              toast.success("Modelo wholesale e régua D-70/D-65 salvos!");
+            }}
+          />
+        </div>
+      )}
+
       {tour.can_view_financials !== false && activeTab === "caixa" && (
         <div className="space-y-4">
           <GroupTourCashLedger tourId={tour.id} storeId={tour.store_id || ""} />
@@ -441,11 +465,11 @@ export const Route = createFileRoute("/workspace/turismo/grupos/$id")({ head: ()
 
                 <div className="space-y-2">
                   <Label className="text-xs font-semibold">Placa do Ônibus</Label>
-                  <Input
+                  <PlateField
                     placeholder="ABC-1D23"
                     value={busPlate}
-                    onChange={(e) => setBusPlate(e.target.value)}
-                    className="h-11 text-xs rounded-xl font-mono uppercase"
+                    onChange={(masked) => setBusPlate(masked)}
+                    className="h-11 text-xs rounded-xl"
                   />
                 </div>
 
@@ -461,10 +485,9 @@ export const Route = createFileRoute("/workspace/turismo/grupos/$id")({ head: ()
 
                 <div className="space-y-2">
                   <Label className="text-xs font-semibold">Telefone do Motorista</Label>
-                  <Input
-                    placeholder="(49) 99999-9999"
+                  <PhoneField
                     value={driverPhone}
-                    onChange={(e) => setDriverPhone(e.target.value)}
+                    onChange={(val) => setDriverPhone(val ?? "")}
                     className="h-11 text-xs rounded-xl"
                   />
                 </div>

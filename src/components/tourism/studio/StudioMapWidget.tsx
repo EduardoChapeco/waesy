@@ -138,27 +138,37 @@ export function StudioMapWidget({
           coordinates: wps.map((wp) => [wp.lng, wp.lat]),
         },
       };
-      try {
-        const existingSource = map.getSource("studio-route-line");
-        if (existingSource) {
-          existingSource.setData(routeGeoJson);
-        } else if (map.isStyleLoaded?.()) {
-          map.addSource("studio-route-line", { type: "geojson", data: routeGeoJson });
-          map.addLayer({
-            id: "studio-route-line-layer",
-            type: "line",
-            source: "studio-route-line",
-            layout: { "line-join": "round", "line-cap": "round" },
-            paint: {
-              "line-color": TOKEN_HEX.blue600,
-              "line-width": 3,
-              "line-dasharray": [2, 1.5],
-              "line-opacity": 0.9,
-            },
-          });
+      const applyRouteLayer = () => {
+        try {
+          const existingSource = map.getSource("studio-route-line");
+          if (existingSource) {
+            existingSource.setData(routeGeoJson);
+          } else {
+            map.addSource("studio-route-line", { type: "geojson", data: routeGeoJson });
+            map.addLayer({
+              id: "studio-route-line-layer",
+              type: "line",
+              source: "studio-route-line",
+              layout: { "line-join": "round", "line-cap": "round" },
+              paint: {
+                "line-color": TOKEN_HEX.blue600,
+                "line-width": 3,
+                "line-dasharray": [2, 1.5],
+                "line-opacity": 0.9,
+              },
+            });
+          }
+        } catch {
+          // camada opcional se o estilo ainda estiver hidratando
         }
-      } catch {
-        // camada opcional se o estilo ainda estiver hidratando
+      };
+
+      if (map.isStyleLoaded?.()) {
+        applyRouteLayer();
+      } else if (typeof map.once === "function") {
+        map.once("styledata", () => {
+          if (map.isStyleLoaded?.()) applyRouteLayer();
+        });
       }
       map.fitBounds(bounds, { padding: 48, maxZoom: 14 });
     } else if (wps.length === 1) {

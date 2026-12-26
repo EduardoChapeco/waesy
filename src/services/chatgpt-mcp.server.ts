@@ -5,6 +5,11 @@ import { getAnonServerClient, getServerClient } from "@/lib/supabase";
 import { enforceRateLimit } from "@/lib/rate-limiter";
 import { resolveStoreWorkspaceCapabilities } from "@/lib/architecture/module-plan-governance";
 import { getMcpToolByName } from "@/registries/mcp-tool-registry";
+import { evaluateMcpToolPolicy } from "@/lib/mcp/mcp-policy-engine";
+import {
+  loadEffectiveStoreMcpPolicy,
+  recordStoreMcpUsage,
+} from "@/services/mcp-oauth-provider.server";
 import {
   CHATGPT_MCP_TOOLS,
   authorizeChatGptTool,
@@ -350,6 +355,52 @@ export async function handleChatGptMcp(request: Request): Promise<Response> {
       })
     )
       return toolError(id, "Seu plano, módulo ou perfil não permite esta ação.");
+
+    // Governança global e por loja (mcp_global_controls / mcp_store_overrides / mcp_usage_daily)
+    const { policy: effectiveStorePolicy, todayCallsUsed } = await loadEffectiveStoreMcpPolicy(
+      storeId.data,
+    );
+    const write = policy.level !== "read";
+    const govDecision = evaluateMcpToolPolicy({
+      toolName: policy.handler,
+      toolModule: entry.module,
+      toolTier: entry.tier,
+      requiredScope: entry.requiredScope,
+      isReadOnly: !write,
+      callerKind: "oauth_tenant",
+      callerAudience: "waesy-mcp-tenant",
+      callerIsPlatformAdmin: false,
+      callerScopes: entry.requiredScope ? [entry.requiredScope] : ["*"],
+      effectiveStorePolicy,
+      todayCallsUsed,
+      expectedAudience: "waesy-mcp-tenant",
+    });
+    if (!govDecision.allowed) {
+      void recordStoreMcpUsage({
+        storeId: storeId.data,
+        isExternal: true,
+        isWrite: write,
+        wasBlocked: true,
+      });
+      const reason = govDecision.reason || "Operação MCP bloqueada pela política da loja.";
+      if (govDecision.httpStatus === 429) {
+        return error(id, -32029, reason, 429);
+      }
+      return toolError(id, reason);
+    }
+    if (effectiveStorePolicy.rpmLimit > 0) {
+      enforceRateLimit(`chatgpt:${storeId.data}:rpm`, "webmcp_tool_call_staff", {
+        maxAllowed: effectiveStorePolicy.rpmLimit,
+        windowMs: 60_000,
+      });
+    }
+    void recordStoreMcpUsage({
+      storeId: storeId.data,
+      isExternal: true,
+      isWrite: write,
+      wasBlocked: false,
+    });
+
     let prepared: Record<string, unknown>;
     try {
       prepared = prepareChatGptArguments(policy, args.data, entry.inputSchema.properties || {});
@@ -358,7 +409,6 @@ export async function handleChatGptMcp(request: Request): Promise<Response> {
     }
     const validated = entry.inputZodSchema.safeParse(prepared);
     if (!validated.success) return toolError(id, "Parâmetros inválidos para esta ferramenta.");
-    const write = policy.level !== "read";
     const key = uuid.safeParse(args.data.idempotencyKey);
     if (write && !key.success) return toolError(id, "Operação exige idempotencyKey UUID.");
     const { data: attempt, error: attemptError } = await db
@@ -409,7 +459,15 @@ export async function handleChatGptMcp(request: Request): Promise<Response> {
       await finish("failed");
       return toolError(id, "Falha na ferramenta. Confira o Waesy antes de repetir uma operação.");
     }
-  } catch {
+  } catch (err) {
+    if (err && typeof err === "object" && (err as any).name === "RateLimitExceededError") {
+      const retryAfterSec = Number((err as any).retryAfterSec || 60);
+      return json(
+        { jsonrpc: "2.0", id, error: { code: -32029, message: (err as Error).message } },
+        429,
+        { "Retry-After": String(retryAfterSec) },
+      );
+    }
     return toolError(id, "Não foi possível concluir a solicitação MCP.");
   }
 }

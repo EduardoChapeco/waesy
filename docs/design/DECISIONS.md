@@ -1,5 +1,27 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-709: Ciclo 3 Master Directive — Build de Produção Limpo (`_worker.js = 24.93 MB`), `check-client-server-leak` (870/870), `AI_TOOLS_RISK_REGISTRY` 100% (126/126), `A-01`/`A-02`/`A-04` & Varredura Vitest Integral (`839/840` suítes)
+- **Data (ISO):** 2026-12-26
+- **ID da Decisão:** DEC-709
+- **Contexto:** Fechamento das dívidas `DEBT-01`..`DEBT-06` identificadas no Ciclo 2: (1) `dist/` antigo falhava `check-client-server-leak` (`DEBT-01`); (2) primeiro build de produção atingiu `25.09 MB` em `dist/_worker.js/index.js` (`+90 KB` acima do teto `25.00 MB` Cloudflare Pages); (3) `AI_TOOLS_RISK_REGISTRY` cobria apenas `28/126` tools MCP (`DEBT-05`); (4) `_store.contact.tsx` e a rota irmã `_store.about.tsx` continham telefone/endereço hardcoded no JSON-LD (`A-02`); (5) `_store.explorar.tsx` omitia `filteredMarketplaceProducts` das deps de `unifiedItems` e renderizava `<Star />` órfão quando `!item.rating` (`A-04`); e (6) necessidade de validação empírica de toda a suíte Vitest do repositório.
+- **Decisão Adotada:**
+  1. **Otimização Zero-Perdas do Worker (`scripts/build-extensions-bundle.mjs`, `src/services/extensions-distributor.server.ts`, `scripts/wrap-worker.js`):** Compactação gzip+base64 sob demanda (`gunzipSync` + cache em memória) dos 4 pacotes de extensão (`-126.7 KB` preservando 100% dos ZIPs, validado em `extensions-distributor.server.test.ts` 7/7) e expansão segura do interning de props JSX repetidas (`className|children|d|description|placeholder|viewBox|title|subtitle|label|message|strokeLinecap|strokeLinejoin|xmlns`), trazendo `dist/_worker.js/index.js` de `25.09 MB` para **`24.93 MB` raw / `6.76 MB` gzip** (aprovado em `preflight-release.mjs` e `route-budget-guard.mjs`).
+  2. **Cobertura 100% de Risco MCP (`src/registries/ai-tools-risk-registry.ts`, `mcp-oauth-plans-admin-security.test.ts`):** Classificadas explicitamente todas as `126/126` tools de `MCP_TOOL_REGISTRY` (`READ`, `WRITE`, `EXTERNAL_WRITE` com HITL em `ads_sync_retention_custom_audience`/`ads_mcp_ingest_conversion_event`/`crm_sync_qualified_lead_conversion`/`connector_google_calendar_ops`, `FINANCIAL` com HITL em `tourism_convert_proposal_to_trip`) com teste de regressão travando cobertura 100%.
+  3. **Saneamento `A-01`/`A-02`/`A-04` (`_store.contact.tsx`, `_store.about.tsx`, `_store.explorar.tsx`):** Confirmado `A-01` encerrado em HEAD (`AppDocumentRenderer` inexistente; 100% em `AppSectionsRenderer`); migrado JSON-LD e endereço/contato de `/contact` e `/about` para `getPublicBrandSettings()`; corrigidos `unifiedItems` deps e selo honesto sem `<Star />` vazio em `/explorar` preservando ambas as rotas (`/explorar` e `/explorer`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25, B.31, B.33), WAESY Master Engineering Directive (Seções 2, 15, 19, 22, 31).
+- **Consequências:** `npm run build` Exit Code 0 (`check-client-server-leak`: `870/870` OK; `preflight-release`: PASS; `route-budget-guard`: PASS); `check-zero-trust-invariants`: `0` violações; `audit-navigation-completeness`: `369/369`; `check-unmapped-routes`: `0/217`; `audit-dependencies`: PASS; `audit-missing-legacy-exports`: `0`; Vitest integral do repositório: `839/840` suítes (`5.716/5.719` testes) aprovadas (única falha pré-existente em `vitality-and-copilot-internal-mcp-e2e.test.ts` devido à constante `nowMs = "2026-11-30"` vs relógio do sistema `2026-12-26`).
+
+## DEC-708: Ciclo 2 Master Directive — Correção P0 `.validator()` (18 sites), Blindagem MCP/ChatGPT/Extension Bearer, `routeTree.gen.ts` & Zero Órfãos (`0/3.778`)
+- **Data (ISO):** 2026-12-26
+- **ID da Decisão:** DEC-708
+- **Contexto:** Revisão multiagêntica adversarial (Agentes 02/03/08/10) sobre a Onda 1–2 e infraestrutura MCP identificou P0s críticos: (1) `@tanstack/react-start@1.168.42` expõe apenas `.validator()`, tornando `.inputValidator()` falha de compilação/runtime em 6 BFFs (18 sites); (2) 4 novas rotas API (`/api/t/e/$token` e `/api/v1/extension/*`) ausentes de `src/routeTree.gen.ts`; (3) bypass de autenticação/política em 8 tools MCP marcadas como `tier: "public"` e `role: "admin"` hardcoded em `store_mcp_api_keys`; (4) falha de `check:bff:columns` em `travel-mcp-gateway.service.ts` (`air_ticket_credits.store_id` → `company_id`); (5) 2 badges (`CarbonFootprintBadge`, `FlightScoreBadge`) órfãos em `check:deadcode`; e (6) falhas P1 de ordenação de `assertStoreAccess`, cadeia de hash jurídica sem elo `previous_hash`, fila de check-in sem filtro de data futura, verificação de membro ativo no Bearer da extensão e governança global/429 no ChatGPT MCP.
+- **Decisão Adotada:**
+  1. **BFFs & Rotas (`contract-judicial-package`, `extension-copilot`, `group-seat-blocks`, `studio-template-dna`, `customer-memory-chronos`, `email-tracking`, `routeTree.gen.ts`):** Migrados 18 sites para `.validator()`, reordenado `assertStoreAccess` antes da leitura de `identity.store_id`, tornado `createZipArchive` dinâmico, implementado encadeamento real `previous_hash` + `chainStatus` honesto em `judicial-package-manifest.ts`, filtrada fila de check-in futura e regenerado `src/routeTree.gen.ts`.
+  2. **Segurança MCP, ChatGPT MCP & Extensão (`mcp-server.functions.ts`, `mcp-oauth-provider.server.ts`, `chatgpt-mcp.server.ts`, `api.mcp.v1.tools.call.ts`, `mcp-workspace-analytics-tools.ts`, `rate-limiter.ts`, `travel-mcp-gateway.service.ts`, `extension-bearer-auth.server.ts`, `20271226070000_mcp_api_keys_zero_trust_rls.sql`):** Fechado bypass em tools sensíveis `public`, resolvido papel real via `workspace_members` em `store_mcp_api_keys`, rate-limit público por `clientIp`, enforce de `policy.rpmLimit`, governança global/override + HTTP 429 no ChatGPT MCP, alinhado `module: "corporate_email"` e `air_ticket_credits.company_id`, e revalidação de `workspace_members` ativo em `verifyExtensionBearerRequest`.
+  3. **Paridade & Zero Órfãos (`mcp-tool-registry.ts`, `FlightRouteMap.tsx`, `TemplateDnaGalleryPanel.tsx`, `TemplateDnaRenderer.tsx`):** Expostas as engines puras `tourism_rank_flights` e `tourism_calculate_flight_carbon` no MCP, conectados `CarbonFootprintBadge` e `FlightScoreBadge` em `FlightRouteMap.tsx`, e adicionados guard de corrida de requisições e sanitização/fallback `onError` na galeria Template DNA.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4–B.11, B.25, B.31, B.33), `docs/audits/WAESY_CYCLE2_MASTER_DIRECTIVE_LEDGER_2026-12-26.md`.
+- **Consequências:** 14/14 gates mecânicos com Exit Code 0 (`check:schema` 782, `check:migration-inventory`, `check:bff` 0, `check:bff:columns` 0, `check:types-ssot` 0, `check:cycles` 0, `check:duplication` 0, `check:deadcode` 0 órfãos em 3.778 arquivos, `check:app-drift`, `check:tokens` 173/173, `check:naming`, `audit:buttons` 0/0/0 em 12.332 controles, `lint:design` 0/2.910, `audit:secrets` 0/7.947, `audit:studio-templates` 0 FAIL) e `14/14` suítes Vitest (`61/61` testes) aprovadas.
+
 ## DEC-707: Fechamento de Refatorações P0/P1 (Pixels Sem Duplicação/EMQ Real, Publicações Agendáveis, Afiliados Sem DL-31, Automações Contraste & RH Compliance Header Único)
 - **Data (ISO):** 2026-12-22
 - **ID da Decisão:** DEC-707
@@ -14026,3 +14048,92 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
 - **Decisão Adotada:** Home AI-First (`TravelerHomeChatView`, split desktop `7/5` + cronômetro configurável + Noor Dock + Chat Dock com voz/GenUI overlay), trava manual de vouchers (`is_released_to_client` + espelho `released_voucher_ids` com sincronia entre `travel_vouchers`/`tourism_vouchers`), Menu List minimalista (`TravelerMoreMenuTab`), `TravelerStagesAndAgendaTab` (`custom_steps` + agenda `.ics` + check-in), `TravelerMemoriesFeedTab` (templates, timeline, locais, exclusão e bridge do Roteiro), e propostas estruturadas com aceite "OK" em tickets (`HelpdeskTriPaneWorkspace` ⇄ `TravelerEmergencyAndSupportTab`).
 - **Segurança & Qualidade:** Correção de Rules of Hooks em `TravelerOverviewTab`, eliminação de vazamento de PII cross-customer (`travel_visas`) e de margem B2B/tokens em `getTravelerTripPortalDossier`, comparação em tempo constante em `isMagicPortalTokenValid`, validação de protocolo de URL em Memórias e validação de decisão em `respondToTicketProposalFn`.
 - **Evidência:** `node scripts/design-lint.mjs` (0 P0 em 2.837 arquivos) e `npm.cmd run build` (Exit Code 0, worker + `_routes.json` gerados).
+
+---
+
+### DEC-687: Nativização Completa Sem Perdas (Onda 1–2: Motores Zero-Token, SQL Zero-Trust, SimsCanvas 102 DNA, Pixel 1x1, Bloqueios Aéreos, Contratos ZIP & Copilot Sidepanel MV3)
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-687
+- **Contexto:** Revisão forense integral de 123 diretórios Antigravity, 15 sessões Codex, 131 artefatos e repositórios locais (`travelagencias`, `SimsCanvas`, `Untitled-1.html`) contra `waesy` (`main` @ `c4f3c9a7`). O usuário determinou preservação absoluta de todas as funções/extensões/templates existentes (zero simplificação ou perda).
+- **Decisão Adotada:**
+  1. **Motores Puros Zero-Token (`src/lib/`):** `flight-scorer.ts` (`rankFlights`), `esg-carbon-calculator.ts` (reutilizando `CURATED_AIRPORT_COORDINATES` de `flight-route-geometry.ts`), `wholesale-group-pricing.ts` (`T1–T9`, `D-70/D-65`) e `judicial-package-manifest.ts` (cadeia SHA-256).
+  2. **Migrations Estritamente Aditivas (`supabase/migrations/2027122601..06*.sql`):** `email_tracking_logs` + RPC `record_email_open_pixel`, `travel_seat_blocks` / `travel_group_pricing_models` / `travel_group_installments`, trigger `trg_prevent_sealed_contract_mutation` + colunas `scroll_depth_pct` em `contract_audit_chain`, `studio_template_families` / `studio_template_variants`, `customer_semantic_memories` + `view_corporate_esg_monthly` (`security_invoker = true`), `extension_session_tokens` / `extension_sync_events` — todas com `ENABLE` + `FORCE ROW LEVEL SECURITY` e acesso apenas via `service_role`. Nenhuma migration aplicada em produção.
+  3. **BFFs & API (`src/services/`, `src/routes/api.t.e.$token.ts`):** Rastreio de abertura 1x1 GIF (LGPD SHA-256 IP hash + detecção MPP/Gmail), CRUD wholesale & carnê `D-70/D-65`, tokens escopados de extensão + fila de check-in + `rankFlights`, Template DNA BFF, exportação `.ZIP` jurídico (`createZipArchive`), memória Chronos com denylist de margem/over e `gds-multi-aggregator.server.ts` (`Promise.allSettled`, dedupe menor preço, ESG CO2).
+  4. **Template DNA (102 Templates / 15 Famílias) & Extensão Sidepanel MV3:** `TemplateDnaRenderer.tsx` + seed idempotente `scripts/seed-simscanvas-dna-to-supabase.mjs` (15 famílias, 102 variantes validadas em `--dry-run`) preservando os 18 componentes `.tsx` existentes em `src/components/social-templates/`; `tools/waesy-copilot-extension/` (Sidepanel MV3, zero popup, zero `eval()`, zero Firebase) + `ExtensionSsoBridge.tsx` registrados aditivamente junto às 3 extensões legadas preservadas.
+  5. **UI Aditiva WCAG 2.2 AA:** `EmailTrackingBadge.tsx`, `SeatBlocksWholesalePanel.tsx`, `TemplateDnaRenderer.tsx` e `ExtensionWebStoreModal.tsx` (0 violações de design-lint nos 4 novos componentes).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.8, B.9, B.25, B.31, B.33) e `docs/specs/SPEC-20261226-FULL-NATIVIZATION-WAVES.md`.
+- **Consequências:** 23/23 testes Vitest aprovados (7 suítes), 4 pacotes empacotados em `extensions-bundle.server.ts`, 15 famílias/102 variantes SimsCanvas prontas para seed no Postgres sem inflar o worker `_worker.js`.
+
+---
+
+### DEC-688: Padronização Apple Inputs, Ligação em Rotas Vivas, Zero Botões Mortos (`12315/12315`) e Eliminação da Watchlist `W01`
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-688
+- **Contexto:** Continuação da nativização completa sem perdas com padronização nos primitivos canônicos (`CurrencyField`, `NumericField`, `PlateField`, `PhoneField`), fechamento do único botão morto P1 restante no repositório (`studio-canvas.tsx:888`) e eliminação da última duplicidade de watchlist (`W01`) em `CanonicalPlaceDetailSheet.tsx`.
+- **Decisão Adotada:**
+  1. `SeatBlocksWholesalePanel.tsx`: migrado para `CurrencyField` (centavos inteiros BRL) e `NumericField` (clamping no blur, sufixo `%`, zero `<input type="number">`).
+  2. `workspace.turismo.grupos.$id.tsx` + `GroupTourOverviewTab.tsx`: adicionada aba `bloqueios` (preservando as 9 abas existentes) conectada a `saveGroupWholesalePricingModel`, e campos de transporte padronizados em `PlateField` (Mercosul/Tradicional) e `PhoneField` (E.164).
+  3. `workspace.extensoes.tsx`: adicionado card `waesy_copilot_extension` (preservando `infotravel_extension`, `infotravel_miner` e `whatsapp_extension`) e montado `<ExtensionSsoBridge />`.
+  4. `studio-canvas.tsx:888`: adicionadas ações reais de teclado (`Arrow*` ±1%/±5%) e clique no handle de redimensionamento (`audit:buttons`: `P0:0 | P1:0 | P2:0` em `12315` controles).
+  5. `CanonicalPlaceDetailSheet.tsx`: removida função local `isVideoUrl` e reutilizado `isVideoUrl` canônico de `src/lib/media-utils.ts` (`W01`: 2 → 1 ocorrência).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.7, B.8, B.9, B.25, B.31).
+- **Consequências:** 9/9 suítes Vitest (`34/34`), `check:duplication` limpo em `3551` arquivos (`F01..F09`, `W01..W04` únicos), `check:app-drift` 100%, `audit:buttons` `0/0/0` em `12315` controles e `lint:design` `0` violações em `2900` arquivos.
+
+---
+
+### DEC-689: Onda Multiagêntica — Integração Studio DNA / Email Pixel / Pacote Jurídico ZIP / Chronos / DocumentField + Remediação Adversarial P0/P1 (`C-07`/`C-09`)
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-689
+- **Contexto:** Execução paralela de 3 subagentes disjuntos (Subagente A: Studio/Email/Contratos; Subagente B: Apple Inputs/Travel Intelligence/Chronos; Subagente C: Auditoria Adversarial Read-Only de RLS, paridade real de colunas SQL, MV3 e `C-07`/`C-09`).
+- **Decisão Adotada:**
+  1. **Subagente A (6 arquivos, 0 lint):** `TemplateDnaGalleryPanel.tsx` + aba aditiva em `SocialCardGeneratorModal.tsx`; `EmailTrackingStatusPanel.tsx` + integração em `CustomerEmailHistoryPanel.tsx`; `ContractJudicialExportButton.tsx` + integração em `workspace.contratos.index.tsx`.
+  2. **Subagente B (9 arquivos, 0 lint):** `FlightScoreBadge.tsx`, `CarbonFootprintBadge.tsx`, `CustomerChronosMemoryPanel.tsx` + aba `chronos` em `workspace.clientes.$id.tsx`; 5 upgrades canônicos (`DocumentField` / `CepField`) em `new-supplier-wizard.tsx`, `quick-store-editor-dialog.tsx`, `workspace-locations-panel.tsx`, `trip-contractors-panel.tsx` e `new-travel-contract-sheet.tsx`.
+  3. **Remediação Adversarial (Subagente C):** Corrigidos todos os P0s de paridade de schema e segurança em `contract-judicial-package.functions.ts` (`contracts`, `contract_versions`, `contract_audit_chain`, `contract_addendums` + guard multi-tenant), `extension-copilot.functions.ts` (`tourism_trips` + `trip_confirmation_items`, escape LIKE, revogação restrita ao dono/gerente), `group-seat-blocks.functions.ts` (validação FK cross-tenant, update parcial, esquema URL `http/https`), `customer-memory-chronos.functions.ts` (validação FK `customers_crm`), `email-tracking.functions.ts` (allowlist de origem + escape HTML), `gds-multi-aggregator.server.ts` (redação de erro upstream), migrations `2027122601..03*.sql` (dedupe 5s pixel, `CHECK sold_seats <= total_seats`, trigger alinhado a `contracts_status_check` + `FORCE RLS` e `REVOKE UPDATE, DELETE` em `contract_audit_chain`), extensão MV3 (`background.js` sender checks, `manifest.json` sem `scripting`, expiração/desconectar em `sidepanel.js`), e hardening `C-07`/`C-09` em `ai-core-gateway.functions.ts` (tetos internos), `ai.functions.ts` (tokens reais + billing não engolido), `wz-engine.functions.ts` (update CAS `.gte("available_balance", costWz)`) e `ai-skills-router.functions.ts` (auth + rate-limit + teto de `inputs`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.7, B.8, B.9, B.25, B.31, B.33).
+- **Consequências:** `9/9` suítes Vitest (`37/37`), `check:schema` (`781` migrations / `959` tabelas), `check:bff` (`804` tabelas, `0` ausentes), `check:types-ssot` (`3773` arquivos, `0` duplicatas), `check:cycles` (`0`), `check:duplication` (`3557` arquivos, `0` duplicidades), `audit:buttons` (`1638` arquivos, `12332` controles, `P0:0 | P1:0 | P2:0`), `lint:design` (`2906` arquivos, `0` violações `P0–P3`) e `audit:secrets` (`7947` arquivos, `0` achados).
+
+---
+
+### DEC-710: Spatial Map Builder, Editor & Engine — Estratégia B (2D para 2.5D/3D sem Novas Dependências Pesadas)
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-710
+- **Contexto:** Diretiva espacial identificou 3 domínios reais (`wgs84_geo`, `cartesian_grid_2d`, `discrete_deck_matrix`), bugs concretos (`SP-P0-01`..`SP-P2-02`) e teto de worker Cloudflare (`24.93 MB / 25 MB`).
+- **Decisão Adotada:**
+  1. `src/lib/spatial/spatial-core.ts` + `spatial-core.test.ts`: matemática ortográfica/isométrica pura, `SpatialViewMode`, `dimensionSource` (`user_configured` vs `visual_default`), detecção de sobreposição, histórico Undo/Redo compartilhado e `buildCatchmentExtrusionFeatures`.
+  2. `src/lib/map-styles.ts`: corrigido `SP-P0-02` (CARTO Voyager light / Dark Matter dark reais, preservando OSM Standard) + `applyMapCameraMode`.
+  3. `src/components/mobility/maplibre-canvas.tsx` + `src/routes/_store.mapa.tsx`: corrigidos `SP-P0-01` (`marker.id`) e `SP-P1-01` (refs sem closure stale, cleanup de markers, `flyTo` com delta, guard `isStyleLoaded`, `fill-extrusion` e toggle `2D / 2.5D / 3D`).
+  4. `src/components/simlab/GeomarketingInteractiveMap.tsx`: adicionado seletor `2D / 2.5D / 3D` e camada WebGL `fill-extrusion` para isócronas (`SP-P1-02`).
+  5. `src/components/reservations/floor-plan-editor-sheet.tsx` + `src/services/reservations.functions.ts`: editor interativo 2D + prévia 2.5D/3D isométrica, `NumericField`, Radix `Select`, Undo/Redo, checagem de sobreposição e extensões 3D opcionais com `.passthrough()` (`SP-P1-03`).
+  6. `src/components/tourism/groups/bus-seat-map-2d.tsx`: vista 3D explodida opcional (default `2d`) preservando matriz, RBAC e hold timer (`SP-P2-01`).
+  7. `src/components/commerce/dynamic-sections/location-map-card.tsx`: guard `isRenderableMapImageUrl` e `noopener,noreferrer` (`SP-P2-02`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.7, B.8, B.9, B.25, B.31, B.33) e `docs/audits/spatial-map-engine/`.
+- **Consequências:** Zero novas dependências, zero migrações quebradas, 0 regressões DL-30 após troca de `overflow-x-auto` por layout responsivo/overflow-hidden.
+
+---
+
+### DEC-711: Fechamento de Gaps Residuais — Typecheck Global `0`, Vitalidade Determinística, StudioMap/RadarMap e `entryMain` Ratchet
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-711
+- **Contexto:** Varredura completa de riscos/gaps/quebras residuais após o lote espacial (`DEC-710`).
+- **Decisão Adotada:**
+  1. `src/services/conversation-vitality-ai.server.ts` + `src/services/__tests__/vitality-and-copilot-internal-mcp-e2e.test.ts`: adicionado parâmetro opcional `nowMs?: number` (3 falhas pré-existentes por fixture de data fixa corrigidas para `9/9` PASS).
+  2. `src/components/tourism/studio/StudioMapWidget.tsx`: fallback `once("styledata")` para `studio-route-line` quando estilo ainda está carregando.
+  3. `src/components/tourism/radar/radar-map-widget.tsx`: substituídas cores hardcoded (`sky-*`/`emerald-*`) por tokens semânticos (`primary`/`success`), removido DL-31 (card em card) e mapeados todos os status (`flight_boarding`, `in_flight`, `hotel_checked_in`, `returning`).
+  4. `src/components/reservations/floor-plan-editor-sheet.tsx`: filtro multi-piso (`activeFloorLevel`) na grade 2D, alerta explícito `fora da grade` para mesas fora de `(1..gridCols, 1..gridRows)`, e removido index signature de `SalonTable` (preservando `[extra: string]: unknown` apenas em `SalonTableSpatialRecord` / `salonTableSchema.passthrough()`), corrigindo erro TS em `table-reservations-manager.tsx:709`.
+  5. `src/routes/admin-master.modulos.tsx`: tipado `handleDownloadExtension` como `ExtensionPackageType` e adicionados rótulo/filename de `waesy_copilot_extension` (erro TS2322 corrigido).
+  6. `scripts/route-budget-guard.mjs`: adicionado monitoramento explícito `entryMain` (`index-*.js`, catraca `3.5 MB` raw / `850 kB` gzip para visibilidade de `DEBT-02`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.7, B.9, B.31).
+- **Consequências:** `npm.cmd run typecheck` global = Exit Code `0`, `lint:design` = `0/2911`, `audit:buttons` = `0/0/0` em `12347` controles, `check:schema`/`check:migration-inventory`/`check:app-drift`/`check:tokens`/`check:naming`/`check:duplication`/`audit:studio-templates`/`audit-mcp-parity`/`audit-missing-legacy-exports`/`audit-navigation-completeness`/`check-unmapped-routes`/`check-zero-trust-invariants` todos aprovados.
+
+---
+
+### DEC-712: Selo de Deploy de Produção — Federação Multi-Supabase + Cloudflare Pages (`44ae250c`)
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-712
+- **Contexto:** Deploy completo autorizado pelo usuário na federação Multi-Supabase e no Cloudflare Pages (`usewaesy`).
+- **Decisão Adotada:**
+  1. Federação Multi-Supabase (`PRIMARY` `wlxapubsesiwtxzbuygt`, `OFFLOAD` `vnmqummmgvgyazglnoav`, `ARCHIVE` `jfuebqmltksyznovhlwa`): 7 migrations (`2027122601..07*.sql`) aplicadas (`783/0` pendentes em cada nó), PostgREST recarregado, hardening federado reaplicado em `OFFLOAD`/`ARCHIVE` e Edge Function `infotravel-connector` publicada nos 3 nós.
+  2. Seed idempotente `SimsCanvas Template DNA` aplicado no `PRIMARY`: `15` famílias e `102` variantes (`packHash: 5ef455ea662b97d6`).
+  3. Cloudflare Pages `usewaesy` (`main`, `--no-bundle`) publicado via OAuth Wrangler: deploy `44ae250c-4f29-438e-8aae-3c6f8c7e335a` (`status: success`, `1095` arquivos enviados + `_headers` + `_worker.js` `24.918 MiB` + `_routes.json`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.7, B.9, B.31) e `deploy-verifier`.
+- **Consequências:** Smoke checks ao vivo em `waesy.com.br` aprovados (`/` `200`, `/mapa` `200`, `/explorar` `200`, `/api/t/e/smoke-invalid-token` `200` `42` bytes).

@@ -175,9 +175,15 @@ function FullscreenMapaPage() {
  center={mapCenter}
  zoom={mapZoom}
  markers={mapMarkers}
- onMarkerClick={(id) => {
- const match = moments.find((m: any) => m.id === id);
- if (match) handleSelectMoment(match);
+ showViewModeToggle
+ onMarkerClick={(marker) => {
+ const match = moments.find((m: any) => m.id === marker.id);
+ if (match) {
+ handleSelectMoment(match);
+ } else {
+ setMapCenter({ lat: marker.lat, lng: marker.lng });
+ setMapZoom(15.5);
+ }
  }}
  className="size-full"
  />

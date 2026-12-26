@@ -23,6 +23,7 @@ export const ExtensionPackageTypeSchema = z.enum([
   "infotravel_extension",
   "whatsapp_extension",
   "infotravel_miner",
+  "waesy_copilot_extension",
 ]);
 
 export interface ExtensionPermissionDTO {

@@ -447,7 +447,11 @@ export async function loadEffectiveStoreMcpPolicy(storeId: string): Promise<{
     .maybeSingle()
     .then((r: any) => r, () => ({ data: null }));
 
-  const planPolicy: Partial<McpPlanPolicyDTO> | null = planPolicyRow
+  const hasValidPlanPolicy =
+    planPolicyRow &&
+    (typeof planPolicyRow.allow_external_oauth === "boolean" ||
+      typeof planPolicyRow.daily_calls_limit === "number");
+  const planPolicy: Partial<McpPlanPolicyDTO> | null = hasValidPlanPolicy
     ? {
         allowExternalOauth: Boolean(planPolicyRow.allow_external_oauth),
         allowWriteTools: Boolean(planPolicyRow.allow_write_tools),
@@ -459,7 +463,12 @@ export async function loadEffectiveStoreMcpPolicy(storeId: string): Promise<{
       }
     : null;
 
-  const storeOverride: McpStoreOverrideDTO | null = overrideRes?.data
+  const hasValidStoreOverride =
+    overrideRes?.data &&
+    (typeof overrideRes.data.is_mcp_blocked === "boolean" ||
+      Array.isArray(overrideRes.data.blocked_tools) ||
+      Array.isArray(overrideRes.data.extra_allowed_modules));
+  const storeOverride: McpStoreOverrideDTO | null = hasValidStoreOverride
     ? {
         storeId,
         isMcpBlocked: Boolean(overrideRes.data.is_mcp_blocked),
@@ -481,11 +490,25 @@ export async function loadEffectiveStoreMcpPolicy(storeId: string): Promise<{
       }
     : null;
 
-  const globalControls: McpGlobalControlsDTO = globalRes?.data
+  const hasValidGlobalControls =
+    globalRes?.data &&
+    (typeof globalRes.data.external_oauth_enabled === "boolean" ||
+      typeof globalRes.data.write_tools_enabled === "boolean" ||
+      typeof globalRes.data.admin_mcp_enabled === "boolean");
+  const globalControls: McpGlobalControlsDTO = hasValidGlobalControls
     ? {
-        externalOauthEnabled: Boolean(globalRes.data.external_oauth_enabled),
-        writeToolsEnabled: Boolean(globalRes.data.write_tools_enabled),
-        adminMcpEnabled: Boolean(globalRes.data.admin_mcp_enabled),
+        externalOauthEnabled:
+          typeof globalRes.data.external_oauth_enabled === "boolean"
+            ? globalRes.data.external_oauth_enabled
+            : DEFAULT_MCP_GLOBAL_CONTROLS.externalOauthEnabled,
+        writeToolsEnabled:
+          typeof globalRes.data.write_tools_enabled === "boolean"
+            ? globalRes.data.write_tools_enabled
+            : DEFAULT_MCP_GLOBAL_CONTROLS.writeToolsEnabled,
+        adminMcpEnabled:
+          typeof globalRes.data.admin_mcp_enabled === "boolean"
+            ? globalRes.data.admin_mcp_enabled
+            : DEFAULT_MCP_GLOBAL_CONTROLS.adminMcpEnabled,
         globallyBlockedTools: Array.isArray(globalRes.data.globally_blocked_tools)
           ? globalRes.data.globally_blocked_tools
           : [],

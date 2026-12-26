@@ -76,6 +76,7 @@ export async function mcpGetTrip(
       .from("tourism_trips")
       .select("id, trip_number, title, destination_city, travel_start_date, travel_end_date, status, flights, hotels, itinerary")
       .eq("id", args.tripId)
+      .eq("store_id", context.companyId)
       .single();
 
     if (error || !trip) return { success: false, error: "Viagem não encontrada" };
@@ -125,6 +126,7 @@ export async function mcpGetTicketCredits(
       .from("air_ticket_credits")
       .select("id, airline, original_pnr, original_ticket_number, remaining_amount_cents, valid_from, expires_at, status")
       .eq("traveler_id", args.travelerId)
+      .eq("company_id", context.companyId)
       .eq("status", "active");
 
     if (error) return { success: false, error: "Erro ao buscar créditos" };
@@ -151,6 +153,7 @@ export async function mcpCreateSupportCase(
       .from("tourism_trips")
       .select("store_id")
       .eq("id", args.tripId)
+      .eq("store_id", context.companyId)
       .single();
 
     if (!trip) return { success: false, error: "Viagem não encontrada para vincular suporte" };
@@ -205,7 +208,8 @@ export async function mcpCancelBooking(
     const { error } = await supabase
       .from("tourism_trips")
       .update({ status: "cancelled", updated_at: new Date().toISOString() })
-      .eq("id", args.tripId);
+      .eq("id", args.tripId)
+      .eq("store_id", context.companyId);
 
     if (error) throw new Error("Erro ao cancelar viagem: " + error.message);
 

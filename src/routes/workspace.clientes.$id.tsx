@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import { User, Save, MapPin, ShieldCheck, FileText, Mail, Phone, AlertTriangle, Gift, HeartPulse, Calendar, CreditCard, History, Tag, TrendingUp, Plane, Users2, Smartphone, ExternalLink, Copy, Award, Luggage, QrCode, CheckCircle2, ChevronRight, Share2, Compass, Armchair, Utensils, Receipt, Megaphone, Lock, Plus, Trash2, Printer, Check, MoreHorizontal, GitMerge } from "lucide-react";
+import { User, Save, MapPin, ShieldCheck, FileText, Mail, Phone, AlertTriangle, Gift, HeartPulse, Calendar, CreditCard, History, Tag, TrendingUp, Plane, Users2, Smartphone, ExternalLink, Copy, Award, Luggage, QrCode, CheckCircle2, ChevronRight, Share2, Compass, Armchair, Utensils, Receipt, Megaphone, Lock, Plus, Trash2, Printer, Check, MoreHorizontal, GitMerge, Brain } from "lucide-react";
 import { CommercialBudgetPadSheet } from "@/components/documents/CommercialBudgetPadSheet";
 import { MergeCustomerDialog } from "@/components/crm/merge-customer-dialog";
 import { PageHeader } from "@/components/commerce/page-header";
@@ -25,6 +25,7 @@ import { EmptyState } from "@/components/state/states";
 import { MediaUploader } from "@/components/ui/media-uploader";
 import { getCustomer360, updateCustomer, updateCustomerCrm, addCustomerClinicalRecord, grantCustomerStoreCredit, saveTravelerPreferences, upsertCustomerAddress, deleteCustomerAddress } from "@/services/crm.functions";
 import { DocumentsPanel } from "@/components/crm/DocumentsPanel";
+import { CustomerChronosMemoryPanel } from "@/components/tourism/chronos/CustomerChronosMemoryPanel";
 import { formatMoney } from "@/lib/money";
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { Customer360PrintableDossier } from "@/components/dossier/customer-360-printable-dossier";
@@ -789,6 +790,10 @@ function CustomerDetailPage() {
           <TabsTrigger value="lgpd" className="text-xs font-semibold gap-2 shrink-0 px-3 py-2 rounded-lg min-h-9 whitespace-nowrap cursor-pointer">
             <ShieldCheck className="size-3.5 text-primary" />
             <span>Termos & LGPD ({(data.consentRecords || []).length})</span>
+          </TabsTrigger>
+          <TabsTrigger value="chronos" className="text-xs font-semibold gap-2 shrink-0 px-3 py-2 rounded-lg min-h-9 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Brain className="size-3.5 text-primary" />
+            <span>Memória IA</span>
           </TabsTrigger>
         </TabsList>
 
@@ -2047,6 +2052,14 @@ function CustomerDetailPage() {
               );
             })}
           </div>
+        </TabsContent>
+
+        {/* ── Aba: Memória IA (Chronos) ── */}
+        <TabsContent value="chronos" className="space-y-4">
+          <CustomerChronosMemoryPanel
+            customerId={data?.profile?.id || id}
+            storeId={data?.profile?.store_id || undefined}
+          />
         </TabsContent>
       </Tabs>
 

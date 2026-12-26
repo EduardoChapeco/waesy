@@ -3184,6 +3184,113 @@ export const MCP_TOOL_REGISTRY: Record<string, McpToolRegistryEntry> = {
     handler: MCP_REGISTRY_DB_HANDLERS.franchise_get_network_health,
   },
 
+  tourism_rank_flights: {
+    name: "tourism_rank_flights",
+    module: "tourism",
+    description:
+      "Ranqueia opções de voos de forma determinística (0-100) sem custo de tokens usando perfis balanced/budget/executive/family/senior.",
+    tier: "public",
+    requiredScope: "tourism:read",
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_public",
+    inputZodSchema: z.object({
+      profile: z.enum(["balanced", "budget", "executive", "family", "senior"]).optional(),
+      avoidHubs: z.array(z.string().length(3)).optional(),
+      requireCheckedBag: z.boolean().optional(),
+      preferDirect: z.boolean().optional(),
+      options: z
+        .array(
+          z.object({
+            id: z.string().min(1),
+            priceCents: z.number().min(0),
+            totalDurationMinutes: z.number().min(1),
+            stopsCount: z.number().int().min(0),
+            connectionAirports: z.array(z.string()).optional(),
+            minLayoverMinutes: z.number().nullable().optional(),
+            departureHour: z.number().int().min(0).max(23).nullable().optional(),
+            arrivalHour: z.number().int().min(0).max(23).nullable().optional(),
+            checkedBagIncluded: z.boolean().optional(),
+            carryOnIncluded: z.boolean().optional(),
+            refundable: z.boolean().optional(),
+            policyCompliant: z.boolean().optional(),
+            airlineCode: z.string().optional(),
+          }),
+        )
+        .max(100),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        profile: { type: "string", enum: ["balanced", "budget", "executive", "family", "senior"] },
+        avoidHubs: { type: "array", items: { type: "string" } },
+        requireCheckedBag: { type: "boolean" },
+        preferDirect: { type: "boolean" },
+        options: { type: "array", items: { type: "object" } },
+      },
+      required: ["options"],
+    },
+    handler: async (_ctx, args) => {
+      const { rankFlights } = await import("@/lib/tourism/flight-scorer");
+      return rankFlights(args.options, {
+        profile: args.profile ?? "balanced",
+        avoidHubs: args.avoidHubs,
+        requireCheckedBag: args.requireCheckedBag,
+        preferDirect: args.preferDirect,
+      });
+    },
+  },
+
+  tourism_calculate_flight_carbon: {
+    name: "tourism_calculate_flight_carbon",
+    module: "tourism",
+    description:
+      "Calcula pegada de carbono (kg CO2e), distância Haversine e estimativa de compensação ESG corporativa para trechos aéreos IATA.",
+    tier: "public",
+    requiredScope: "tourism:read",
+    idempotent: true,
+    rateLimitBucket: "webmcp_tool_call_public",
+    inputZodSchema: z.object({
+      originIata: z.string().length(3),
+      destinationIata: z.string().length(3),
+      cabinClass: z.enum(["economy", "premium_economy", "business", "first"]).optional(),
+      passengersCount: z.number().int().min(1).max(500).optional(),
+      roundTrip: z.boolean().optional(),
+    }),
+    inputSchema: {
+      type: "object",
+      properties: {
+        originIata: { type: "string", description: "Código IATA de origem (ex: GRU)" },
+        destinationIata: { type: "string", description: "Código IATA de destino (ex: LIS)" },
+        cabinClass: { type: "string", enum: ["economy", "premium_economy", "business", "first"] },
+        passengersCount: { type: "number" },
+        roundTrip: { type: "boolean" },
+      },
+      required: ["originIata", "destinationIata"],
+    },
+    handler: async (_ctx, args) => {
+      const { calculateTripCarbonSummary } = await import(
+        "@/lib/tourism/esg-carbon-calculator"
+      );
+      const baseLeg = {
+        originIata: String(args.originIata),
+        destinationIata: String(args.destinationIata),
+        cabin: args.cabinClass ?? "economy",
+        passengers: args.passengersCount ?? 1,
+      };
+      const legs = args.roundTrip
+        ? [
+            baseLeg,
+            {
+              ...baseLeg,
+              originIata: baseLeg.destinationIata,
+              destinationIata: baseLeg.originIata,
+            },
+          ]
+        : [baseLeg];
+      return calculateTripCarbonSummary(legs);
+    },
+  },
+
   ...UNIVERSAL_WORKSPACE_MCP_TOOLS,
   ...MCP_TENANT_EXPANSION_TOOLS,
 };

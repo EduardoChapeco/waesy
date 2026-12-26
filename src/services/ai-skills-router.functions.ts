@@ -396,11 +396,17 @@ export function resolveSkillIntentLogic(
 export const resolveSkillIntent = createServerFn({ method: "POST" })
   .validator(
     z.object({
-      userPrompt: z.string().min(1),
-      contextNiche: z.string().optional(),
+      userPrompt: z.string().min(1).max(4000),
+      contextNiche: z.string().max(64).optional(),
     })
   )
   .handler(async ({ data: input }): Promise<SkillResolutionResult> => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      throw new Error("Autenticação obrigatória para resolver intenção de skill.");
+    }
+    const { enforceRateLimit } = await import("@/lib/rate-limiter");
+    enforceRateLimit(identity.id, "ai_generation");
     const catalog = await listSkillsCatalog({ data: {} });
     return resolveSkillIntentLogic(input.userPrompt, catalog, input.contextNiche);
   });
@@ -422,6 +428,9 @@ export const executeSkill = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     if (!identity?.id) {
       throw new Error("Autenticação obrigatória para executar skills de IA.");
+    }
+    if (input.inputs && JSON.stringify(input.inputs).length > 32000) {
+      throw new Error("Payload de inputs excede o limite máximo permitido (32 KB).");
     }
     const { enforceRateLimit } = await import("@/lib/rate-limiter");
     enforceRateLimit(identity.id, "ai_generation");

@@ -476,6 +476,10 @@ import { Route as ApiMcpV1ChatgptRouteImport } from './routes/api.mcp.v1.chatgpt
 import { Route as ApiOauthMcpMetadataRouteImport } from './routes/api.oauth.mcp.metadata'
 import { Route as ApiOauthMcpRegisterRouteImport } from './routes/api.oauth.mcp.register'
 import { Route as ApiOauthMcpTokenRouteImport } from './routes/api.oauth.mcp.token'
+import { Route as ApiTETokenRouteImport } from './routes/api.t.e.$token'
+import { Route as ApiV1ExtensionCheckinQueueRouteImport } from './routes/api.v1.extension.checkin-queue'
+import { Route as ApiV1ExtensionFlightScoreRouteImport } from './routes/api.v1.extension.flight-score'
+import { Route as ApiV1ExtensionMatchContactRouteImport } from './routes/api.v1.extension.match-contact'
 import { Route as ApiV1ExtensionsDownloadRouteImport } from './routes/api.v1.extensions.download'
 import { Route as ApiV1IngestInfotravelQuotesRouteImport } from './routes/api.v1.ingest.infotravel-quotes'
 import { Route as ApiV1IngestInfotravelReservationsRouteImport } from './routes/api.v1.ingest.infotravel-reservations'
@@ -2979,6 +2983,29 @@ const ApiOauthMcpTokenRoute = ApiOauthMcpTokenRouteImport.update({
   path: '/api/oauth/mcp/token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTETokenRoute = ApiTETokenRouteImport.update({
+  id: '/api/t/e/$token',
+  path: '/api/t/e/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiV1ExtensionCheckinQueueRoute =
+  ApiV1ExtensionCheckinQueueRouteImport.update({
+    id: '/api/v1/extension/checkin-queue',
+    path: '/api/v1/extension/checkin-queue',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiV1ExtensionFlightScoreRoute =
+  ApiV1ExtensionFlightScoreRouteImport.update({
+    id: '/api/v1/extension/flight-score',
+    path: '/api/v1/extension/flight-score',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiV1ExtensionMatchContactRoute =
+  ApiV1ExtensionMatchContactRouteImport.update({
+    id: '/api/v1/extension/match-contact',
+    path: '/api/v1/extension/match-contact',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiV1ExtensionsDownloadRoute = ApiV1ExtensionsDownloadRouteImport.update({
   id: '/api/v1/extensions/download',
   path: '/api/v1/extensions/download',
@@ -3745,6 +3772,10 @@ export interface FileRoutesByFullPath {
   '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
   '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
   '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
+  '/api/t/e/$token': typeof ApiTETokenRoute
+  '/api/v1/extension/checkin-queue': typeof ApiV1ExtensionCheckinQueueRoute
+  '/api/v1/extension/flight-score': typeof ApiV1ExtensionFlightScoreRoute
+  '/api/v1/extension/match-contact': typeof ApiV1ExtensionMatchContactRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -4255,6 +4286,10 @@ export interface FileRoutesByTo {
   '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
   '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
   '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
+  '/api/t/e/$token': typeof ApiTETokenRoute
+  '/api/v1/extension/checkin-queue': typeof ApiV1ExtensionCheckinQueueRoute
+  '/api/v1/extension/flight-score': typeof ApiV1ExtensionFlightScoreRoute
+  '/api/v1/extension/match-contact': typeof ApiV1ExtensionMatchContactRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -4776,6 +4811,10 @@ export interface FileRoutesById {
   '/api/oauth/mcp/metadata': typeof ApiOauthMcpMetadataRoute
   '/api/oauth/mcp/register': typeof ApiOauthMcpRegisterRoute
   '/api/oauth/mcp/token': typeof ApiOauthMcpTokenRoute
+  '/api/t/e/$token': typeof ApiTETokenRoute
+  '/api/v1/extension/checkin-queue': typeof ApiV1ExtensionCheckinQueueRoute
+  '/api/v1/extension/flight-score': typeof ApiV1ExtensionFlightScoreRoute
+  '/api/v1/extension/match-contact': typeof ApiV1ExtensionMatchContactRoute
   '/api/v1/extensions/download': typeof ApiV1ExtensionsDownloadRoute
   '/api/v1/ingest/infotravel-quotes': typeof ApiV1IngestInfotravelQuotesRoute
   '/api/v1/ingest/infotravel-reservations': typeof ApiV1IngestInfotravelReservationsRoute
@@ -5297,6 +5336,10 @@ export interface FileRouteTypes {
     | '/api/oauth/mcp/metadata'
     | '/api/oauth/mcp/register'
     | '/api/oauth/mcp/token'
+    | '/api/t/e/$token'
+    | '/api/v1/extension/checkin-queue'
+    | '/api/v1/extension/flight-score'
+    | '/api/v1/extension/match-contact'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -5807,6 +5850,10 @@ export interface FileRouteTypes {
     | '/api/oauth/mcp/metadata'
     | '/api/oauth/mcp/register'
     | '/api/oauth/mcp/token'
+    | '/api/t/e/$token'
+    | '/api/v1/extension/checkin-queue'
+    | '/api/v1/extension/flight-score'
+    | '/api/v1/extension/match-contact'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -6327,6 +6374,10 @@ export interface FileRouteTypes {
     | '/api/oauth/mcp/metadata'
     | '/api/oauth/mcp/register'
     | '/api/oauth/mcp/token'
+    | '/api/t/e/$token'
+    | '/api/v1/extension/checkin-queue'
+    | '/api/v1/extension/flight-score'
+    | '/api/v1/extension/match-contact'
     | '/api/v1/extensions/download'
     | '/api/v1/ingest/infotravel-quotes'
     | '/api/v1/ingest/infotravel-reservations'
@@ -6462,6 +6513,10 @@ export interface RootRouteChildren {
   ApiOauthMcpMetadataRoute: typeof ApiOauthMcpMetadataRoute
   ApiOauthMcpRegisterRoute: typeof ApiOauthMcpRegisterRoute
   ApiOauthMcpTokenRoute: typeof ApiOauthMcpTokenRoute
+  ApiTETokenRoute: typeof ApiTETokenRoute
+  ApiV1ExtensionCheckinQueueRoute: typeof ApiV1ExtensionCheckinQueueRoute
+  ApiV1ExtensionFlightScoreRoute: typeof ApiV1ExtensionFlightScoreRoute
+  ApiV1ExtensionMatchContactRoute: typeof ApiV1ExtensionMatchContactRoute
   ApiV1ExtensionsDownloadRoute: typeof ApiV1ExtensionsDownloadRoute
   ApiV1IngestInfotravelQuotesRoute: typeof ApiV1IngestInfotravelQuotesRoute
   ApiV1IngestInfotravelReservationsRoute: typeof ApiV1IngestInfotravelReservationsRoute
@@ -9744,6 +9799,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiOauthMcpTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/t/e/$token': {
+      id: '/api/t/e/$token'
+      path: '/api/t/e/$token'
+      fullPath: '/api/t/e/$token'
+      preLoaderRoute: typeof ApiTETokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/extension/checkin-queue': {
+      id: '/api/v1/extension/checkin-queue'
+      path: '/api/v1/extension/checkin-queue'
+      fullPath: '/api/v1/extension/checkin-queue'
+      preLoaderRoute: typeof ApiV1ExtensionCheckinQueueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/extension/flight-score': {
+      id: '/api/v1/extension/flight-score'
+      path: '/api/v1/extension/flight-score'
+      fullPath: '/api/v1/extension/flight-score'
+      preLoaderRoute: typeof ApiV1ExtensionFlightScoreRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/v1/extension/match-contact': {
+      id: '/api/v1/extension/match-contact'
+      path: '/api/v1/extension/match-contact'
+      fullPath: '/api/v1/extension/match-contact'
+      preLoaderRoute: typeof ApiV1ExtensionMatchContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/v1/extensions/download': {
       id: '/api/v1/extensions/download'
       path: '/api/v1/extensions/download'
@@ -11289,6 +11372,10 @@ const rootRouteChildren: RootRouteChildren = {
   ApiOauthMcpMetadataRoute: ApiOauthMcpMetadataRoute,
   ApiOauthMcpRegisterRoute: ApiOauthMcpRegisterRoute,
   ApiOauthMcpTokenRoute: ApiOauthMcpTokenRoute,
+  ApiTETokenRoute: ApiTETokenRoute,
+  ApiV1ExtensionCheckinQueueRoute: ApiV1ExtensionCheckinQueueRoute,
+  ApiV1ExtensionFlightScoreRoute: ApiV1ExtensionFlightScoreRoute,
+  ApiV1ExtensionMatchContactRoute: ApiV1ExtensionMatchContactRoute,
   ApiV1ExtensionsDownloadRoute: ApiV1ExtensionsDownloadRoute,
   ApiV1IngestInfotravelQuotesRoute: ApiV1IngestInfotravelQuotesRoute,
   ApiV1IngestInfotravelReservationsRoute:

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Waesy Copilot</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header class="header">
+      <div class="brand">
+        <span class="dot" id="status-dot"></span>
+        <strong>Waesy Copilot</strong>
+      </div>
+      <span class="badge" id="session-badge">Desconectado</span>
+    </header>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="overview">Visão 360</button>
+      <button class="tab" data-tab="whatsapp">WhatsApp</button>
+      <button class="tab" data-tab="gmail">Gmail</button>
+      <button class="tab" data-tab="checkin">Check-in</button>
+      <button class="tab" data-tab="scorer">Flight Scorer</button>
+    </nav>
+    <main class="content">
+      <section id="panel-overview" class="panel active">
+        <p class="muted">Abra o Waesy autenticado no navegador para sincronizar automaticamente via token escopado.</p>
+        <button class="btn primary" id="btn-refresh">Verificar Sessão</button>
+        <button class="btn" id="btn-disconnect">Desconectar</button>
+        <div id="session-info" class="box"></div>
+      </section>
+      <section id="panel-whatsapp" class="panel">
+        <button class="btn primary" id="btn-read-wa">Ler Conversa Atual</button>
+        <pre id="wa-output" class="output"></pre>
+      </section>
+      <section id="panel-gmail" class="panel">
+        <button class="btn primary" id="btn-read-gmail">Ler E-mail Atual</button>
+        <pre id="gmail-output" class="output"></pre>
+      </section>
+      <section id="panel-checkin" class="panel">
+        <p class="muted">Acesso rápido aos links oficiais de check-in das companhias aéreas.</p>
+        <div id="checkin-links" class="stack"></div>
+      </section>
+      <section id="panel-scorer" class="panel">
+        <button class="btn primary" id="btn-score-demo">Testar Comparação Rápida</button>
+        <pre id="scorer-output" class="output"></pre>
+      </section>
+    </main>
+    <script type="module" src="sidepanel.js"></script>
+  </body>
+</html>

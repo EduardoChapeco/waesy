@@ -1,63 +1,64 @@
 import type { StyleSpecification } from "maplibre-gl";
+import { MAP_CAMERA_PRESETS, type SpatialViewMode } from "@/lib/spatial/spatial-core";
 
 /**
- * Estilos de Mapa Canônicos e Confiáveis (Retina 2x, Zero API Key, 100% Uptime)
- * Utiliza CARTO Voyager e CARTO Dark Matter hospedados globalmente com HTTPS,
- * eliminando falhas de renderização (quadro cinza) causadas por endpoints de terceiros.
+ * Estilos de Mapa Canônicos e Confiáveis (Retina 2x, Zero API Key, HTTPS)
+ * - CARTO Voyager (Light) e CARTO Dark Matter (Dark real — corrige SP-P0-02).
+ * - OSM Standard preservado como fallback livre de marca d'água.
  */
 
 export const CANONICAL_MAP_STYLE_LIGHT: StyleSpecification = {
- version: 8,
- sources: {
- "carto-voyager": {
- type: "raster",
- tiles: [
- "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
- "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",
- "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png",
- "https://c.tile.openstreetmap.org/{z}/{x}/{y}.png",
- ],
- tileSize: 256,
- attribution:
- '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
- },
- },
- layers: [
- {
- id: "carto-voyager-layer",
- type: "raster",
- source: "carto-voyager",
- minzoom: 0,
- maxzoom: 20,
- },
- ],
+  version: 8,
+  sources: {
+    "carto-voyager": {
+      type: "raster",
+      tiles: [
+        "https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
+        "https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
+        "https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
+        "https://d.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
+      ],
+      tileSize: 256,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    },
+  },
+  layers: [
+    {
+      id: "carto-voyager-layer",
+      type: "raster",
+      source: "carto-voyager",
+      minzoom: 0,
+      maxzoom: 20,
+    },
+  ],
 };
 
 export const CANONICAL_MAP_STYLE_DARK: StyleSpecification = {
- version: 8,
- sources: {
- "carto-dark": {
- type: "raster",
- tiles: [
- "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
- "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",
- "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png",
- "https://c.tile.openstreetmap.org/{z}/{x}/{y}.png",
- ],
- tileSize: 256,
- attribution:
- '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
- },
- },
- layers: [
- {
- id: "carto-dark-layer",
- type: "raster",
- source: "carto-dark",
- minzoom: 0,
- maxzoom: 20,
- },
- ],
+  version: 8,
+  sources: {
+    "carto-dark": {
+      type: "raster",
+      tiles: [
+        "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+        "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+        "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+        "https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+      ],
+      tileSize: 256,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    },
+  },
+  layers: [
+    {
+      id: "carto-dark-layer",
+      type: "raster",
+      source: "carto-dark",
+      minzoom: 0,
+      maxzoom: 20,
+    },
+  ],
 };
 
 export const CANONICAL_MAP_STYLE_OSM_STANDARD: StyleSpecification = {
@@ -147,4 +148,26 @@ export function setupMapResizeObserver(map: any, container: HTMLElement): () => 
  resizeObserver.disconnect();
  }
  };
+}
+
+/**
+ * Aplica transição suave de câmera MapLibre WebGL entre 2D, 2.5D e 3D
+ * sem alterar coordenadas persistentes das entidades do domínio.
+ */
+export function applyMapCameraMode(
+  map: any,
+  mode: SpatialViewMode,
+  duration = 450,
+): void {
+  if (!map || typeof map.easeTo !== "function") return;
+  const preset = MAP_CAMERA_PRESETS[mode] || MAP_CAMERA_PRESETS["2d"];
+  const prefersReducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  map.easeTo({
+    pitch: preset.pitchDeg,
+    bearing: preset.bearingDeg,
+    duration: prefersReducedMotion ? 0 : duration,
+    essential: true,
+  });
 }
