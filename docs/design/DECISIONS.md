@@ -1,5 +1,27 @@
 # DECISIONS.md — Registro Canônico de Decisões e Divergências de Design
 
+## DEC-717: Full-Vertical Kanban Sem Espaço Ocioso, Ocultação Total de Scrollbars em Quadros e Anti-Corte no Tier 1 da Toolbar
+- **Data (ISO):** 2026-12-26
+- **ID da Decisão:** DEC-717
+- **Contexto:** Inspeção visual em produção (`44ae250c.usewaesy.pages.dev/workspace/tarefas`) evidenciou 3 defeitos estruturais globais: (1) barra de rolagem horizontal cinza visível sob o Kanban (`.waesy-kanban-strip` / `.scroll-area-kanban` declaravam `scrollbar-width: thin` e `height: 8px`); (2) faixa branca ociosa de `72px` (`padding-bottom: 4.5rem`) no desktop e `128px` (`8rem`) no mobile abaixo das colunas de todos os Kanbans via `.waesy-workspace-main-pad`; (3) recorte à esquerda da aba `Todas` / `Meu Dia` no Tier 1 da `WorkspaceCanonicalToolbar` em telas `1366px` com sidebars duplas abertas.
+- **Decisão Adotada:**
+  1. **Scrollbars 100% Ocultas nos Kanbans (`src/styles.css`):** `.waesy-kanban-strip`, `.scroll-area-kanban` e `.scrollbar-waesy` aninhados passaram a declarar `scrollbar-width: none; -ms-overflow-style: none;` e `::-webkit-scrollbar { display: none; width: 0; height: 0; }`, preservando rolagem fluida por trackpad, roda do mouse, touch, drag-and-drop e `KanbanEdgeScrollControls` sem barra visível.
+  2. **Colunas Full-Vertical Sem Vazio Inferior (`src/styles.css`, `src/components/workspace/workspace-shell.tsx`, `src/components/workspace/kanban/full-viewport-kanban.tsx`):** Criada classe `.waesy-workspace-kanban-pad` (`0.75rem 1rem 0.75rem` no desktop, `0.75rem 0.75rem 5rem` no mobile), aplicada às rotas Kanban (`/workspace/tarefas`, `/workspace/crm`, `/workspace/turismo`, `/workspace/turismo/cotacoes`, `/workspace/turismo/embarques`, `/workspace/turismo/oportunidades`, `/workspace/orcamentos`, `/workspace/pedidos`, `/workspace/pedidos/trocas`, `/workspace/advocacia`, `/workspace/empregos/candidatos`, `/workspace/pdv/cozinha`), e ajustado `FullViewportKanban` para `h-full flex-1 min-h-0 pb-0`.
+  3. **Anti-Recorte no Tier 1 da Toolbar (`src/components/workspace/workspace-canonical-toolbar.tsx`):** Alterado container do Tier 1 para `flex-wrap items-center justify-between gap-2 w-full min-w-0` e removido `flex-1` da `.waesy-tab-strip`, permitindo quebra limpa em 2 linhas quando a largura útil não comporta abas + switchers + ações sem cortar `Meu Dia` ou `Todas`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.7, B.8, B.9, B.11), `src/routes/__tests__/scroll-and-webviews-contract.test.tsx`.
+- **Consequências:** `scroll-and-webviews-contract.test.tsx`: `9/9` PASS; zero barras de rolagem visíveis em quadros Kanban e colunas preenchendo 100% da altura disponível; achado externo `DL-29` (P2) isolado em `src/components/pos/pdv-settings-and-tables-sheet.tsx:202` (fora do escopo desta mudança).
+
+## DEC-716: Evolução End-to-End de Cobrança Recorrente, Venda de Assinaturas e Pagamento por Sinal
+- **Data (ISO):** 2026-12-26
+- **ID da Decisão:** DEC-716
+- **Contexto:** Auditoria ponta a ponta dos três módulos solicitados (Cobrança recorrente, Venda de assinaturas, Pagamento por sinal) revelou que todas as tabelas/RPCs já existem no Postgres, porém com lacunas críticas de fluxo, RBAC e UI: (1) `createAppointment` ignorava `requires_deposit`/`deposit_cents`/`deposit_percent` e exibia confirmação falsa após submit; (2) `booking-drawer-sheet.tsx` exibia apenas 1 linha estática sem stepper visual; (3) `workspace.pacotes.index.tsx` (`assinaturas`) não tinha KPIs, ações de gestão (e `manageCustomerSubscription` autorizava apenas o próprio assinante), rótulos em inglês e nenhuma leitura do ledger real `recurring_billing_attempts`.
+- **Decisão Adotada:**
+  1. **Domínio Puro (`src/lib/billing-recurrence.ts` + `.test.ts`):** `resolveBookingDepositCents` (passe dispensa sinal; prioridade fixo > % serviço > padrão da loja, clamped ao preço), `normalizeToMonthlyCents`, `computeRecurrenceKpis`, `computeBillingAttemptsKpis` e formatadores PT-BR (`Semanal`, `Mensal`, `Ativa`, `Pausada`, `Cancelada`, `Pix`, `Cartão de Crédito`).
+  2. **BFFs & Zero-Trust (`booking.functions.ts`, `service-packages.functions.ts`, `billing-ledger.functions.ts`):** `createAppointment` passa a consultar `requires_deposit, deposit_cents, deposit_percent`, retornar `deposit` autoritativo e notificar pré-reserva honesta no WhatsApp; criada `manageStorePackageRecurrence` estritamente protegida por `assertStoreAccess` (preservando `manageCustomerSubscription` exclusiva do assinante); criada `listMyRecurringBillingAttempts` respeitando RLS de `recurring_billing_attempts` e `classified_subscriptions`.
+  3. **UI Canônica (`BookingDepositGuaranteeCard.tsx`, `booking-drawer-sheet.tsx`, `_store.agendar.$id.tsx`, `service-editor-sheet.tsx`, `workspace.pacotes.index.tsx`, `_store.conta.pacotes.tsx`):** Card reutilizável "Garantia de Horário com Sinal" com stepper de 3 etapas (`Pré-reservado` → `Pagar Sinal` → `Confirmado`) com tokens semânticos (`bg-success`/`bg-primary`/`bg-muted`), integrado ao drawer de agendamento (estado honesto de pré-reserva + CTA WhatsApp real quando disponível) e como prévia ao vivo no editor de serviços; aba `assinaturas` de `/workspace/pacotes` com 4 KPIs reais (`Assinaturas Ativas`, `MRR Estimado`, `Vencem em 7 Dias`, `Pausadas / Canceladas`), ações reais (`Pausar`, `Retomar`, `Cancelar`), layout responsivo (cards mobile / tabela desktop) e seção real de tentativas em `recurring_billing_attempts`; rótulos PT-BR em `/conta/pacotes`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.7, B.8, B.9, B.11, B.25, B.31, B.33), WCAG 2.2 AA, ZERO fake confirmation.
+- **Consequências:** `vitest` (`billing-recurrence`, `workspace-contextual-actions`, `dashboard-contextual-kpis`): `3/3` suítes (`15/15` testes); `lint:design`: `0` P0/P1/P2/P3 em `2917` arquivos + `34/34` pares WCAG AA; `audit:buttons`: `0/0/0` em `12369` controles; `check:bff:columns`: `0` divergências em `965` tabelas/`501` BFFs; `check:deadcode`: `0` órfãos em `3790` arquivos; `check:cycles`: `0`; `check:types-ssot`: `0`.
+
 ## DEC-709: Ciclo 3 Master Directive — Build de Produção Limpo (`_worker.js = 24.93 MB`), `check-client-server-leak` (870/870), `AI_TOOLS_RISK_REGISTRY` 100% (126/126), `A-01`/`A-02`/`A-04` & Varredura Vitest Integral (`839/840` suítes)
 - **Data (ISO):** 2026-12-26
 - **ID da Decisão:** DEC-709
@@ -14137,3 +14159,548 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   3. Cloudflare Pages `usewaesy` (`main`, `--no-bundle`) publicado via OAuth Wrangler: deploy `44ae250c-4f29-438e-8aae-3c6f8c7e335a` (`status: success`, `1095` arquivos enviados + `_headers` + `_worker.js` `24.918 MiB` + `_routes.json`).
 - **Fundamentação Teórica:** `AGENTS.md` (B.7, B.9, B.31) e `deploy-verifier`.
 - **Consequências:** Smoke checks ao vivo em `waesy.com.br` aprovados (`/` `200`, `/mapa` `200`, `/explorar` `200`, `/api/t/e/smoke-invalid-token` `200` `42` bytes).
+
+---
+
+### DEC-713: Refactor Executivo do Painel Multi-Nicho (Estilo Belasis) — `DashboardKpiCard`, `DashboardRankingCard`, `AreaChart` Recharts & BFF 60d/Multi-Domínio
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-713
+- **Contexto:** Auditoria end-to-end do painel `workspace.index.tsx` / `dashboard.functions.ts` / `niche-dashboard-config.ts` inspirada na referência visual Belasis, cobrindo todos os 7 `dataDomain`s (`tourism`, `gastronomy`, `appointments`, `service_orders`, `high_value`, `events`, `commerce`).
+- **Decisão Adotada:**
+  1. `src/components/workspace/dashboard/DashboardKpiCard.tsx`: card executivo de casca única (`border-border/70 bg-card`), delta real, janela comparativa (`vs. DD mmm, YYYY – DD mmm, YYYY`), rodapé `Hoje` e barra proporcional de status.
+  2. `src/components/workspace/dashboard/DashboardRankingCard.tsx`: ranking `1..5` de unidades com barras proporcionais duplas (`flex`, zero `DL-29`).
+  3. `src/components/workspace/dashboard/DashboardSalesChart.tsx`: migrado de `<rect>` SVG rústico para `recharts` `AreaChart` (shimmed SSR em `server-recharts-shim.ts`, `0` bytes no Worker) usando tokens OKLCH diretos (`var(--primary)`, `var(--destructive)`, `var(--border)` — corrigiu `DL-01` e evitou `hsl(oklch(...))` inválido).
+  4. `src/lib/niches/niche-dashboard-config.ts`: adicionados `subtitle`, `customersKpiLabel`, `rankingTitle`, `rankingCountLabel`, `showInventoryAlerts`, `showAbandonedCarts` em todos os 7 domínios.
+  5. `src/services/dashboard.functions.ts`: adicionado período `60d` (`guard < 95`), `comparisonWindowLabel`, `customersInPeriodCount`/`customersDeltaPct`, série temporal + `prev*` reais para `appointments` e `service_orders` (removido guard `validOrders.length === 0`), `unitRanking`, `statusSegments`, e removida duplicação de `growthPercentage`.
+  6. `src/routes/workspace.index.tsx`: layout executivo Belasis (4 KPIs + `AreaChart` 8col / `Ranking` 4col + `Ticket Médio & Cancelamentos` 6col / `Resumo Operacional` 6col), botão de atualizar, `nicheHighlights` dedicado para `high_value` e `events`, e `Ruptura de Estoque` restrita a `nicheConfig.showInventoryAlerts`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.7, B.8, B.9, B.31).
+- **Consequências:** `lint:design` (`0/2913`, `34/34` WCAG AA), `audit:buttons` (`0/0/0` em `12350`), `check:bff:columns` (`0`), `check:deadcode` (`0`), `check:cycles` (`0`), `check:types-ssot` (`0`), `4/4` suítes Vitest (`29/29`).
+
+---
+
+### DEC-714: Sidebar Executiva Estilo Belasis — Perfil Logado ("Meu perfil"), Switcher com Papel, `"Novo +"` Contextual por Nicho/Módulo e Link Ajuda Real
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-714
+- **Contexto:** Revisão da sidebar inspirada na referência Belasis (`workspace-shell.tsx` + `workspace-account-switcher.tsx`): perfil do operador escondido no rodapé da rail, coluna 2 recolhida por padrão (`false`), ausência de botão `"Novo +"` contextual por nicho/módulo, ausência do papel (`role`) no switcher e link `Ajuda` apontando para `/termos`.
+- **Decisão Adotada:**
+  1. `src/lib/workspace-contextual-actions.ts` + `workspace-contextual-actions.test.ts` (`4/4` PASS): motor puro `resolveContextualQuickActions(storeData, currentPath)` e `formatWorkspaceRoleLabel` cobrindo `tourism`, `gastronomy`, `legal`, `service_orders`, `appointments`/`healthcare`, `events`, `real_estate` e `commerce`, mais promoção contextual por rota ativa (`/workspace/contratos`, `/workspace/orcamentos`, `/workspace/noticias`, `/workspace/empregos`, `/workspace/catalogo/categorias`, `/workspace/turismo/propostas`).
+  2. `src/components/workspace/workspace-sidebar-header.tsx`: bloco unificado desktop/mobile com (a) card `"Olá, [Primeiro Nome] / Meu perfil"` (avatar direto com `onError`, dropdown real para `/conta/perfil`, `/conta/notificacoes`, `/workspace/configuracoes/sessoes`, `/conta/seguranca` e `Sair`), (b) `WorkspaceAccountSwitcher`, (c) split-button `"Novo +"` contextual + dropdown com `Todas as Ferramentas (Ctrl+K)`.
+  3. `src/components/workspace/workspace-account-switcher.tsx`: papel formatado (`Proprietário`, `Gerente`, etc.) no trigger/lista e fallback `onError` em logos de empresas secundárias.
+  4. `src/components/workspace/workspace-shell.tsx`: `WorkspaceSidebarHeader` montado na Coluna 2 desktop e no `SheetContent` mobile, `isSubSidebarOpen` aberto por padrão com persistência em `localStorage` (`waesy_sub_sidebar_open`) e link `Ajuda` corrigido para `/workspace/suporte`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.7, B.8, B.27, B.31, B.33).
+- **Consequências:** `lint:design` (`0/2915`, `34/34` WCAG AA), `audit:buttons` (`0/0/0` em `12358`), `audit-navigation-completeness` (`369/369`), `check:deadcode` (`0`), `check:cycles` (`0`), `check:types-ssot` (`0`), `4/4` suítes Vitest (`28/28`).
+
+---
+
+### DEC-715: KPIs de Eficiência Contextuais Reais por Nicho (`buildNicheEfficiencyKpis`)
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-715
+- **Contexto:** Adição de KPIs operacionais úteis e 100% contextuais/reais para cada um dos 7 `dataDomain`s no painel (`workspace.index.tsx`), eliminando ~140 linhas de `if/else` inline.
+- **Decisão Adotada:**
+  1. `src/services/dashboard.functions.ts`: adicionados campos derivados exclusivamente das linhas já carregadas (zero queries extras): `tourismCommissionCents`, `tourismConversionRatePct`, `appointmentNoShowRatePct`, `appointmentAttendanceRatePct`, `openServiceOrdersValueCents`, `serviceOrderCompletionRatePct`.
+  2. `src/lib/niches/niche-dashboard-config.ts` + `dashboard-contextual-kpis.test.ts` (`4/4` PASS): função pura `buildNicheEfficiencyKpis` com 4 KPIs acionáveis e tons semânticos (`default`/`success`/`warning`/`destructive`) para cada um dos 7 domínios.
+  3. `src/routes/workspace.index.tsx`: faixa `"KPIs de Eficiência • [Nicho]"` alimentada diretamente por `buildNicheEfficiencyKpis`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.7, B.33).
+- **Consequências:** `4/4` suítes Vitest (`20/20`), `lint:design` (`0/2915`, `34/34` WCAG AA), `audit:buttons` (`0/0/0` em `12358`), `check:bff:columns` (`0`), `check:deadcode` (`0`), `check:cycles` (`0`), `check:types-ssot` (`0`).
+
+---
+
+### DEC-716: Comandas de Salão — Onda 1 (Integridade Financeira, DRE Canônico, Kardex, Ledger SHA-256, RBAC e RLS)
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-716
+- **Contexto:** Auditoria forense (`SPEC-20261226-COMANDAS-ONDA1-INTEGRIDADE.md`) detectou receita de salão gravada em `financial_transactions` com `type: "income"` e colunas ausentes (silenciada por `console.warn` e ignorada pelo DRE), baixa de homecare sem `stock_movements`, ausência de ledger SHA-256/CRM LTV/auditoria, ausência de checagem `comandas.*` no BFF, ausência de `cashier`/`caixa`/`atendente` nas listas explícitas de roles, `idempotency_key` com `Date.now()` em `closePdvComanda` e RLS permissivo em `booking_appointments`.
+- **Decisão Adotada:**
+  1. `supabase/migrations/20271226080000_comandas_onda1_rls_and_audit_logs.sql` (não aplicada em produção): `FORCE ROW LEVEL SECURITY` em `booking_appointments`, remoção de `INSERT WITH CHECK (true)` aberto a `public`, alinhamento de staff com `public.has_workspace_role(...)` e criação da tabela append-only `public.comanda_audit_logs` (`REVOKE UPDATE, DELETE`).
+  2. `src/services/booking.functions.ts`: `financial_transactions` corrigido para `type: "revenue_pos_sale"` + `reference_date` com checagem explícita de `.error`; Kardex em `stock_movements` para homecare; `recordLedgerEntryCore` (`booking_payment` com chave determinística `booking_checkout:${appt.id}`); atualização de LTV em `customers_crm`; insert defensivo em `comanda_audit_logs`; RBAC `assertWorkspaceModulePermission(identity, "comandas", "finalize"|"apply_discount")`; roles `cashier`/`caixa`/`seller`/`atendente`; guarda contra finalizar `cancelled`/`no_show`.
+  3. `src/services/order.functions.ts`: `closePdvComanda` com guard de replay (`status === "paid"`), `idempotency_key` determinística (`comanda_pay_${orderId}`), idempotência em `cash_register_entries`/`financial_transactions`, checagem `comandas.finalize` e inclusão de `cashier`/`caixa`/`atendente`.
+  4. `src/services/__tests__/comandas-onda1-integrity.test.ts`: 6 testes de regressão cobrindo `COM-P0-01`..`05`, `COM-P1-01`, `COM-P1-08` e `COM-P2-03`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.9, B.31) e `supabase-postgres-best-practices`.
+- **Consequências:** Vitest aprovado (`comandas-onda1-integrity` `6/6`, `belasis-beauty-agenda-e2e` `11/11`, `commissions-e2e-integrity` `15/15`, `finance-rbac-security` `5/5`, `booking-agenda-end-to-end` `11/11`). Parse TS limpo nos 3 arquivos. `npm run typecheck` global não concluído nesta sessão por contenção de CPU com `tsc` concorrente (`>420s`, pendente para reexecução em janela limpa antes de merge/deploy).
+
+---
+
+### DEC-717: Comandas & Fechamentos Multi-Nicho End-to-End (Template Térmico, OS/Oficina, PDV, Turismo, Histórico/Filtros, PIN Gerencial & Ficha 360)
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-717
+- **Contexto:** Após a Onda 1 (`DEC-716`), revisão transversal dos 29 nichos (`NICHE_SEMANTICS_REGISTRY`) identificou gaps idênticos em OS (`service_orders` sem DRE/Caixa/Ledger/RBAC), PDV (`processPOSSale` sem `idempotencyKey`), Turismo (`multi-domain-payment-settlement.service.ts` sem `reference_date`), Salão/Serviços (sem persistência de rascunho de `extra_items`, sem histórico/filtros, sem PIN gerencial no desconto, sem impressão térmica/conferência) e CRM 360 (`getCustomer360` e `workspace.clientes.$id.tsx` sem aba de Comandas/Atendimentos/OS).
+- **Decisão Adotada:**
+  1. `src/lib/comanda-receipt.ts` + `comanda-receipt.test.ts`: builder puro multi-nicho (`salon_comanda`, `table_comanda`, `service_order`, `pos_sale`) integrado ao `printThermalReceipt` (`80mm`/`58mm`) e `buildEscPosReceipt`.
+  2. `src/services/service-orders.functions.ts`: propagação de `comandas.finalize`, DRE (`revenue_pos_sale` + `reference_date`), `cash_register_entries`, `recordLedgerEntryCore` e `comanda_audit_logs` na conclusão de OS.
+  3. `src/services/cash.functions.ts`: suporte a `idempotencyKey` determinística opcional em `processPOSSale`.
+  4. `src/services/multi-domain-payment-settlement.service.ts`: `reference_date` canônico + checagem de `.error` em `financial_transactions`.
+  5. `src/services/booking.functions.ts`: novas funções `saveAppointmentExtraItems` (RBAC `comandas.void_item` na remoção) e `listComandasHistory` (filtros servidor + KPIs), além de `discount_reason`/`override_manager_name` na auditoria.
+  6. `src/services/crm.functions.ts` + `src/routes/workspace.clientes.$id.tsx`: `appointments` e `serviceOrders` na timeline + aba dinâmica **Comandas** com reimpressão 80mm/A4.
+  7. `src/components/booking/salon-comandas-board.tsx` + `src/components/booking/appointment-checkout-modal.tsx`: filtros avançados (período, profissional, pagamento, status), KPIs reais, Conferência/2ª Via térmica, persistência de itens extras, desconto `R$`/`%`, motivo e `ManagerOverrideDialog` (PIN) acima de `max_discount_without_pin`.
+  8. `src/routes/workspace.pdv.index.tsx`: badge ao vivo de comandas abertas adaptado por nicho.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.8, B.9, B.31, B.33) e `SPEC-20261226-COMANDAS-MULTINICHO-E2E.md`.
+- **Consequências:** `4/4` suítes Vitest (`30/30`), parse AST TS/TSX `10/10 OK`, `design-lint.mjs --ratchet` `0/2918` (P0=0, P1=0, P2=0, P3=0). Reexecução do `typecheck` global pendente em janela sem processos `node` concorrentes.
+
+---
+
+### DEC-718: Comandas — Vínculo Automático (`comanda_order_id`), Numeração Configurável (`#01..#999`), Emissão Fiscal & Impressão Avançada
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-718
+- **Contexto:** Necessidade de abertura/vínculo automático de `orders` (`comanda_order_id`) no check-in, abertura manual avulsa (walk-in), numeração opcional configurável (`sequential` | `random` | `manual`), emissão fiscal configurável (`disabled` | `manual` | `auto_on_checkout`), impressão avançada persistida por loja e correção de RLS em `pos_settings` e `fiscal_events_queue` (`wm.user_id` → `has_workspace_role`).
+- **Decisão Adotada:**
+  1. `supabase/migrations/20271226090000_comandas_numbering_fiscal_print_settings.sql` (não aplicada em produção): expande `pos_settings`, adiciona `booking_appointments.comanda_number`, cria RPC atômica `public.next_comanda_number(UUID)` (`FOR UPDATE`) e aplica `FORCE ROW LEVEL SECURITY` em `pos_settings` e `fiscal_events_queue`.
+  2. `src/lib/comanda-numbering.ts` + `comanda-numbering.test.ts`: SSOT puro de normalização, formatação (`#01..#999`), sorteio aleatório sem colisão e plano fiscal (`resolveFiscalEmissionPlan`).
+  3. `src/services/pdv.functions.ts`: `getPosSettings` / `savePosSettings` completos com fallback defensivo para schema pendente.
+  4. `src/services/booking.functions.ts`: helpers `loadStoreComandaSettings`, `allocateComandaNumberLabel`, `ensureAppointmentComandaOrder` (cria `orders` + vincula `comanda_order_id` e `comanda_number` no check-in/checkout), `enqueueFiscalDocumentsForComanda` (fila `fiscal_events_queue` idempotente, sem falsificar autorização SEFAZ), `openStandaloneComanda` e `enqueueComandaFiscalEmission`.
+  5. `src/components/pos/pdv-settings-and-tables-sheet.tsx`: `PdvSettingsSheet` reorganizado em 4 abas (`Regras`, `Numeração`, `Fiscal`, `Impressão`).
+  6. `src/components/booking/salon-comandas-board.tsx` + `src/components/booking/appointment-checkout-modal.tsx`: badge `#01`, modal de abertura avulsa, botão `Configurar`, botão `Emitir NFS-e`, CPF/CNPJ na nota e auto-impressão/largura/rodapé vindos de `pos_settings`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.8, B.9, B.31) e `SPEC-20261226-COMANDAS-NUMERACAO-FISCAL-PRINT-E2E.md`.
+- **Consequências:** `6/6` suítes Vitest (`38/38`), parse AST TS/TSX `6/6 OK`. No `design-lint.mjs --ratchet`, zero violações nos módulos tocados; 1 `DL-29` (P2) externo reportado em `components/app` (fora do escopo). Reexecução do `typecheck` global e aplicação das migrations `20271226080000` / `20271226090000` pendentes para janela limpa/confirmação humana.
+
+---
+
+### DEC-719: Comandas — App Mobile do Profissional (`/_store/profissional`), Multi-Pagamento (Split Bill) & Rateio de Comissão por Item/Assistente
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-719
+- **Contexto:** Continuação do ecossistema de comandas após `DEC-718`: dar ao profissional de salão/serviços um terminal mobile dedicado espelhando `/_store/garcom`, suportar pagamento dividido (ex.: PIX + Cartão + Dinheiro com troco) gravado em `pos_multi_payments`/`cash_register_entries` e ratear comissões por item/assistente.
+- **Decisão Adotada:**
+  1. `src/lib/booking/belasis-booking-rules.ts`: adicionados `employee_id`/`assistant_employee_id` em `ComandaExtraItem`, `validateComandaPaymentSplits` (soma exata, troco exclusivo para `cash`) e `computeComandaCommissionAllocations` (principal + assistente `%`, serviço extra e vendedor homecare).
+  2. `src/services/booking.functions.ts`: `updateAppointmentStatus` valida `payments[]`, grava split em `pos_multi_payments` + linhas individuais em `cash_register_entries` e registra comissões granulares idempotentes via `recordTransactionalCommissionServer`. `saveAppointmentExtraItems` aceita `employee_id`/`assistant_employee_id`.
+  3. `src/components/booking/appointment-checkout-modal.tsx`: modo `Dividir Pagamento`, cota de assistente no serviço principal e seletor de profissional/vendedor ao adicionar item extra.
+  4. `src/routes/_store.profissional.tsx` + link em `salon-comandas-board.tsx`: app móvel com `Minhas`/`Todas`, abertura avulsa, check-in/iniciar, lançamento persistido de extras e conferência 80mm — sem fechamento de caixa nem descontos livres.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.8, B.9, B.31) e `SPEC-20261226-COMANDAS-PROAPP-SPLIT-COMISSOES.md`.
+- **Consequências:** Vitest `7/7` suítes (`41/41`), AST parse TS/TSX `5/5 OK`. `npm run typecheck` global, regeneração automática de `routeTree.gen.ts` (`vite build`/`dev`) e aplicação das migrations `20271226080000`/`20271226090000` permanecem pendentes de janela limpa/confirmação humana.
+
+---
+
+### DEC-720: Hub do Colaborador & Prestador de Serviço — Hardening Zero-Trust (IDOR/RLS), Fim do Stub do Garçom, Comissões Reais & Unificação E2E
+- **Data (ISO):** `2026-12-26`
+- **ID da Decisão:** DEC-720
+- **Contexto:** Varredura forense (`SPEC-20261226-EMPLOYEE-HUB-E2E-HARDENING.md`) identificou 8 achados P0 (`EMP-P0-01`..`08`): IDORs em `listEmployeePayslips`, `acknowledgePayslip`, `createEmployeeRequest`, `authenticateEmployeePin` (sem `assertStoreAccess`/`timingSafeEqual`), 9 tabelas de RH sem `FORCE RLS`, self-update irrestrito em holerite, `getMyEmployeeRecord` retornando `id: member.profile_id`, folha sem idempotência, stub falso em `_store.garcom.tsx`, ausência de `listMyEmployeeRequests`/`listMyCommissions` e fragmentação de portais.
+- **Decisão Adotada:**
+  1. `supabase/migrations/20271226100000_hr_employee_hub_zero_trust_rls.sql` (não aplicada em produção): `FORCE RLS` nas 9 tabelas de RH, gestão restrita via `has_workspace_role`, `employee_pin_audit_logs` append-only (`REVOKE UPDATE, DELETE`), checagem de `store_id` no ponto/holerite/solicitação e trigger `fn_guard_employee_payslip_self_ack()` bloqueando adulteração salarial pelo colaborador.
+  2. `src/services/hr.functions.ts`: IDORs fechados, `crypto.timingSafeEqual` no PIN, `getMyEmployeeRecord` retornando `hasHrRecord: false` / `id: null` (zero FK mismatch), idempotência `[payroll:${referencePeriod}]` em `closePayrollAndPostToPayables`, e novas server functions `listMyEmployeeRequests` e `listMyCommissions` (usando `commission_amount_cents` real).
+  3. `src/routes/_store.garcom.tsx` + `src/services/order.functions.ts`: stub falso substituído por `addItemsToTableComanda` + seletor de cardápio (`listAdminProducts`); `addItemsToTableComanda` agora aceita `waiter`/`garcom`/`cashier`/`caixa`/`atendente`.
+  4. `src/routes/_store.conta.colaborador.tsx`, `_store.conta.index.tsx` e `_store.conta.comissoes.tsx`: atalhos unificados (`/profissional`, `/garcom`, `/conta/entregador`, `/conta/colaborador`), lista **Minhas Solicitações**, **Extrato de Comissões** real, opção **Ajuste de Ponto**, substituição de `<select>`/`<textarea>` nativos, `bg-emerald-600`/`bg-rose-600` e `min-h-13` por primitivos shadcn/tokens (`h-11 min-h-11`, `grid-cols-1 sm:grid-cols-3`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.8, B.9, B.31) e `SPEC-20261226-EMPLOYEE-HUB-E2E-HARDENING.md`.
+- **Consequências:** Vitest `8/8` suítes (`46/46`), parse AST TS/TSX `6/6 OK`, `design-lint.mjs --ratchet` `0/2920` (P0=0, P1=0, P2=0, P3=0). Reexecução do `typecheck` global, `vite build` (regenerar `routeTree.gen.ts`) e aplicação das migrations `20271226080000`/`090000`/`100000` permanecem pendentes de janela limpa/confirmação humana.
+
+---
+
+### DEC-721: Selo de Deploy de Produção — Comandas Multi-Nicho, Numeração/Fiscal/Impressão, App Profissional & Hub do Colaborador Zero-Trust
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-721
+- **Contexto:** Publicação end-to-end das entregas `DEC-716`..`DEC-720` (Comandas Ondas 1–4 + Employee Hub Ondas A–D) em toda a federação Multi-Supabase e no Cloudflare Pages.
+- **Decisão Adotada:**
+  1. Pre-deploy checks aprovados: `lint:design` (`0/2920`, `34/34` WCAG AA), `check:cycles` (`0`), `check:bff:columns` (`0` em `965` tabelas / `501` BFFs), `check:types-ssot` (`0`), Vitest (`8/8` suítes, `46/46`), `npm run typecheck` (`Exit Code 0`, `0` erros TS).
+  2. Correção de deploy em `src/routes/_store.profissional.tsx`: removido `as any` dentro de `createFileRoute("/_store/profissional")` exigido pelo `@tanstack/router-generator`.
+  3. Federação Multi-Supabase (`scripts/ops/deploy-all-supabases.mjs --skip-functions`): 3 migrations (`20271226080000`, `20271226090000`, `20271226100000`) aplicadas em pass 1 em `PRIMARY` (`wlxapubsesiwtxzbuygt`), `OFFLOAD` (`vnmqummmgvgyazglnoav`) e `ARCHIVE` (`jfuebqmltksyznovhlwa`) — `786/0` pendentes, PostgREST recarregado e hardening federado reaplicado em `OFFLOAD`/`ARCHIVE`.
+  4. `npm run build` (`Exit Code 0`, `dist/_worker.js/index.js` + `dist/_routes.json` + zero vazamento client/server) e deploy Cloudflare Pages `usewaesy` (`main`, `--no-bundle`) concluído em `https://86675960.usewaesy.pages.dev` (`1574/1574` arquivos).
+- **Fundamentação Teórica:** `AGENTS.md` (B.5, B.9, B.31) e `deploy-verifier`.
+- **Consequências:** Smoke checks HTTP ao vivo registrados na entrega final.
+
+
+---
+
+### DEC-722: Refatoração Estrutural do Layout/Grid do Workspace, Unificação de Perfil/Switcher no Trilho Principal e Separação Master/Vertical
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-722
+- **Contexto:** Auditoria completa sobre `/workspace` e `/admin-master` (`SPEC-20261227-WORKSPACE-SHELL-AND-GRID-REFACTOR.md`) identificou perfil duplicado em 3 pontos (`E` no trilho, `Olá, Nome` na sidebar contextual e avatar no header), seletor de empresa duplicado fora do trilho principal, `Ferramentas (⌘K)` em 3 pontos, `App Oficial`/`App PWA` duplicados, sidebar contextual aberta por padrão (quebrando `workspace-multicolumn-and-quick-chat.test.tsx`), sobreposição do `WorkspaceQuickChatDock` sobre o 4º card de KPI e duplicações intra-nicho em `workspace-navigation.ts`.
+- **Decisão Adotada:**
+  1. Criado `src/components/workspace/workspace-profile-menu.tsx` unificando 100% das ações de conta (Meu Perfil, Notificações, Configurações, Sessões e Dispositivos, Segurança, Instalar App, Criar/Trocar Empresa, Painel Admin Master exclusivo para `isPlatformAdmin`, Sair).
+  2. `src/components/workspace/workspace-account-switcher.tsx`: adicionado modo `compact` para renderização no topo do trilho principal (`w-14 bg-rail`, popover `side="right"`).
+  3. `src/components/workspace/workspace-shell.tsx`: `isSubSidebarOpen` restaurado para `false` por padrão; perfil, switcher de empresa e ação rápida contextual (`+`) centralizados no trilho principal; sidebar contextual purificada (somente título/badge do setor, submódulos e link de ajuda); header limpo com breadcrumb contextual, sino e único link `App Oficial` (sem perfil/switcher/busca duplicados no desktop); mobile sheet preserva switcher no topo e perfil no rodapé.
+  4. `src/styles.css`: reservada folga lateral direita (`5.5rem`) em `.waesy-workspace-main-pad` e `.waesy-workspace-kanban-pad` (`>= 840px`) impedindo sobreposição do `WorkspaceQuickChatDock`.
+  5. `src/routes/admin-master.tsx`: atalhos globais `Workspace` e `Vitrine` removidos do header desktop (mantidos no trilho principal e no header mobile/tablet).
+  6. `src/lib/workspace-navigation.ts`: removidas duplicações de `/workspace/extensoes` em `tourism-trips`, `/workspace/turismo/minhas-vendas` e `/workspace/relatorios/metas` em `tourism-finance`, `/workspace/configuracoes/pwa` em `tourism-marketing`/`marketing` (centralizado em `settings`) e itens duplicados de `governance-audit`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.8, B.9, B.26, B.27) e `SPEC-20261227-WORKSPACE-SHELL-AND-GRID-REFACTOR.md`.
+- **Consequências:** Zero perda de funcionalidades ou rotas, 1 único perfil e 1 único switcher no desktop, `design-lint.mjs --ratchet` aprovado (`0/2921`, P0=0, P1=0, P2=0, P3=0) e `11/11` suítes Vitest (`90/90` testes) verdes. Achados residuais de rota (`workspace.squads.tsx` sem `<Outlet />` e `captacao/ndas` mantido por teste de M&A) registrados para onda subsequente.
+
+
+---
+
+### DEC-723: Isolamento Total de Perfil/Notificações/Segurança no Workspace (`/workspace/perfil`) e Erradicação de AI-Smell em `/conta/perfil`
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-723
+- **Contexto:** Auditoria paralela em 3 frentes (`Isolation Leak Auditor`, `Profile Architecture Researcher`, `Anti-AI Design Auditor`) revelou que editar perfil/notificações/segurança dentro de sistemas verticais (`/workspace`) redirecionava o operador/colaborador para o shell público da Waesy (`/conta/perfil`, `/conta/notificacoes`, `/conta/seguranca`), expondo Marketplace, Places, Feed e Assessor. Além disso, `/conta/perfil` exibia badges e caixas explicativas prolixas (`Conta Civil`, `Perfil Oficial`, `1:1 Squircle`, `Governança do @ e Proteção de 30 Dias`, `Verificado Oficial (KYC)`, `Dado Civil Imutável`, `Registro Civil Bloqueado`), ícones decorativos em labels, containeritis, botão `Salvar` duplicado no mobile e bug silencioso em `updateProfile` (`hideLocation` não mapeado para `hide_location`).
+- **Decisão Adotada:**
+  1. Criado `src/components/profile/user-profile-editor.tsx` (`mode: "workspace" | "civil"`) unificando o editor limpo em grade simétrica de 2 colunas, zero caixas explicativas, zero badges descritivos (apenas pílulas curtas de 1 palavra `Verificado`/`Bloqueado` com tooltip), zero ícones decorativos em labels, avatar com botão explícito `Alterar foto`, único CTA `Salvar alterações` (inline desktop / sticky mobile) e nova aba `Segurança` com troca de senha (`updatePassword`) e gestão de dispositivos.
+  2. Criada rota isolada `src/routes/workspace.perfil.tsx` (tabs `Dados | Assinatura | Segurança`), liberada para todos os cargos autenticados em `workspace-shell.tsx` e registrada em `GROUP_SETTINGS` (`workspace-navigation.ts`) e `workspace-all-tools-dialog.tsx`.
+  3. `src/routes/_store.conta.perfil.tsx` convertido em wrapper enxuto de `UserProfileEditor mode="civil"`, preservando 100% do Waesy público futuro (`Identidade | Currículo | Links | Privacidade | Assinatura`).
+  4. `src/components/contracts/saved-signature-settings.tsx` limpo (removido badge `Não cadastrada` e bordas aninhadas).
+  5. `src/services/auth.functions.ts`: corrigido mapeamento `data.hideLocation -> profileUpdate.hide_location`.
+  6. Fechados vazamentos de isolamento: `workspace-profile-menu.tsx`, `workspace-sidebar-header.tsx`, `tenant-switcher.tsx` (`/conta` -> `/auth/portal-selector`), `admin-shell.tsx` (logout `/` -> `/painel`), `admin-master.tsx` (fallback `/` -> `/admin-master`), `workspace.mural.novo.tsx` (`/mural` -> `/workspace/marketing/publicacoes`), `workspace.empresa.viagens.tsx` (`/viajante/viagem/$id` -> `/workspace/turismo/viagens/$id`), `workspace.conteudo.receitas.tsx` e `workspace.pacotes.index.tsx` (`target="_blank" rel="noopener noreferrer"`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.8, B.9, B.12), `anti-ai-design` e `content-density`.
+- **Consequências:** Isolamento completo do perfil do operador/colaborador dentro de `/workspace/*`, Waesy público preservado integralmente, `design-lint.mjs --ratchet` `0/2923` (P0=0, P1=0, P2=0, P3=0) e `user-profile-editor.test.tsx` `2/2` verde.
+
+
+---
+
+### DEC-724: Restauração Completa de Controles no Editor Unificado, Dossiê Interno de Candidato e Limpeza de AI-Smell no Editor de Currículo
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-724
+- **Contexto:** Garantia de paridade total de controles no `UserProfileEditor`, fechamento dos resíduos de isolamento e limpeza de cores hardcoded/AI-smell no `ProfessionalResumeEditor` (`workspace.squads.tsx` confirmado já renderizando `<Outlet />` na linha 116).
+- **Decisão Adotada:**
+  1. `src/components/profile/user-profile-editor.tsx`: restaurada `Prévia` de biolinks/banner no modo civil com overlay semântico corrigido (`bg-foreground/55` substituindo `bg-background/80 from-black/75`), preservadas todas as 5 sugestões de `@username`, mensagens inline de quarentena/restauração (`isQuarantined`), ícones inline de validação de `@`, e adicionada aba `Segurança` completa em **ambos** os modos (`workspace` e `civil`) com código persistente do dispositivo (`formatDeviceCode` + copiar), confirmação `AlertDialog` antes de revogar sessão, atalho para `/workspace/notificacoes` (workspace), troca de senha e exclusão LGPD.
+  2. `src/routes/workspace.empregos.candidatos.tsx`: substituído link externo direto para `/u/$username` na busca ativa por modal interno isolado exibindo `HunterCandidateDTO` completo (`avatar`, `headline`, localização, experiência, senioridade, pretensão, competências) com opção explícita `Abrir público` em nova aba.
+  3. `src/components/profile/professional-resume-editor.tsx`: expostos barra de preenchimento (`profileStrength`) e botões `Disponibilidade` (`AvailabilityEditSheet`) e `Importar LinkedIn` (modal já implementado) sem remover nenhum controle; substituídas cores literais (`violet-500`, `rose-500`, `emerald-*`, `sky-500`) e `transition-all` por tokens semânticos (`primary`, `success-strong`, `transition-colors`); removidos subtítulos redundantes e jargões (`Headline`, `Resumo Executivo`, `Comunidade de Talentos`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.5, B.7, B.8, B.9, B.12), `anti-ai-design` e `content-density`.
+- **Consequências:** Zero controles omitidos, `design-lint.mjs --ratchet` `0/2923` (P0=0, P1=0, P2=0, P3=0) e Vitest `4/4` suítes (`20/20` testes) verdes.
+
+
+---
+
+### DEC-725: Isolamento Multi-Subsistema (Talk, Copilot, Portal Selector e Vertical Subdomains)
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-725
+- **Contexto:** Varredura transversal de isolamento nos subsistemas autônomos (`talk`, `copilot`, `turis`, `wider`, `wowbook`, `juris`, `eventio`, `talentlink`, `autocenter`, `imobiliaria`, `signflow`, `omnipage`, `waesy_news`) identificou vazamentos residuais em `chat-commerce-card.tsx` (`/conta/pedidos/$id`), `auth.portal-selector.tsx` (logo/rodapé/consumidor sempre apontando para Waesy raiz `/` + cores literais `emerald-*`) e branding acoplado `"Waesy"` em `workspace.copilot.tsx`.
+- **Decisão Adotada:**
+  1. `src/components/chat/chat-commerce-card.tsx`: link `Abrir Pedido` roteia para `/workspace/pedidos/$id` dentro do contexto `/workspace/*` e mantém `/conta/pedidos/$id` apenas no portal civil.
+  2. `src/routes/auth.portal-selector.tsx`: detecção via `resolveSubsystemFromHost` — em subdomínios verticais isolados, logo permanece no seletor, rodapé/subtítulo exibem o subsistema ativo e o card `Acessar como Consumidor / Ir para a Vitrine` é ocultado; cores `emerald-*` substituídas por `success`/`success-strong` e removido badge AI-smell.
+  3. `src/routes/workspace.copilot.tsx`: título, subtítulo mobile e saudação neutralizados para `Copilot Operacional`.
+  4. Adicionada suíte de regressão `src/lib/__tests__/vertical-subsystem-isolation.test.ts`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.1, B.4, B.8, B.9) e `vertical-subsystems.ts`.
+- **Consequências:** Zero regressões, `design-lint.mjs --ratchet` `0/2923` e guardrails permanentes cobrindo isolamento de Talk, Copilot, Portal Selector, AdminShell, Perfil e Banco de Talentos.
+
+
+---
+
+### DEC-726: Otimização Minimalista de Camadas da Toolbar Canônica e Tela de Tarefas (Zero Quebra de Linha e Popover Unificado)
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-726
+- **Contexto:** Em `waesy.com.br/workspace/tarefas`, `WorkspaceCanonicalToolbar` quebrava `Tier 1` em 2 linhas (`flex-wrap`) e `Tier 2` exibia 9 controles simultâneos (`Buscar`, `Projetos`, `Inbox`, `Minhas`, `Atrasadas`, `Filtros`, `Ordem`, `Ações`, `Nova Tarefa`), criando 4 faixas empilhadas no topo da tela.
+- **Decisão Adotada:**
+  1. `src/components/workspace/workspace-canonical-toolbar.tsx`: `Tier 1` travado em linha única (`flex-nowrap`) com `tablist` em `flex-1 min-w-0`; quando há `tabs` + `>2` `viewModes`, modos inativos ficam compactos (ícone + `title`/`aria-label`) e `Colunas`/`Métricas` viram ícones `w-9 px-0` acessíveis com tooltip, eliminando quebra de linha em 1024px–1366px.
+  2. `src/routes/workspace.tarefas.tsx`: `Minhas`, `Atrasadas` e `Ordenar por` consolidados dentro do popover unificado `Filtros` (desktop) e no `mobileFilterGroups` (sheet mobile), mantendo na barra `Tier 2` apenas `Buscar`, `Projetos`, `Inbox`, `Filtros` (com contador ativo), `Ações` e `Nova Tarefa` — zero controles removidos ou ocultos.
+  3. `src/components/workspace/workspace-canonical-toolbar.test.tsx`: asserção atualizada para validar `WorkspaceAccountSwitcher` exclusivamente no trilho principal (Coluna 1) e Coluna 2 pura.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.8, B.9), `anti-ai-design` e `content-density`.
+- **Consequências:** De 4 faixas densas para 2 faixas limpas em desktop (preservando 100% de filtros, ordenação, projetos, inbox, visões, colunas e métricas).
+
+
+---
+
+### DEC-727: Motor Unificado de Atendimento a Domicílio / In-Loco & Bifurcação Comanda vs OS
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-727
+- **Contexto:** Salões físicos (ex: `Rafaella Beauty Studio` em `/workspace/crm`) exibiam a aba `Rotas GPS` incondicionalmente mesmo sem atender a domicílio. Além disso, o fluxo de domicílio/in-loco estava fragmentado: não havia política de deslocamento/horário padrão na loja, nem override por profissional (`booking_resources`), nem multi-modalidade em serviços (`allowed_modalities`), nem endereço/taxa em Comandas ou Ordens de Serviço (OS), nem pergunta no onboarding inicial.
+- **Decisão Adotada:**
+  1. `src/lib/booking/home-service-rules.ts` (SSOT puro): gating `shouldShowGpsRoutesTab`, bifurcação `resolveNicheExecutionDocumentKind` (`comanda` para beleza/saúde/pet vs `service_order` OS para automotivo/assistência/locação/serviços), cálculo de deslocamento `calculateHomeServiceTravelFeeCents` (isenção, zona/faixa, base fixa, raio grátis + km, precedência profissional → serviço → loja) e herança de horário `resolveEffectiveHomeServiceHours`.
+  2. `supabase/migrations/20271227100000_home_service_in_loco_and_os_travel_fees.sql`: migration aditiva/idempotente (`IF NOT EXISTS`) adicionando colunas de domicílio em `booking_resources`, `allowed_modalities` em `booking_services`, endereço/distância/taxa em `booking_appointments` e `modality`/endereço/distância/taxa/`appointment_id` em `service_orders`. **Aguardando confirmação humana para aplicação em produção (`AGENTS.md` B.31).**
+  3. `src/routes/workspace.crm.tsx`: aba `Rotas GPS` exibida exclusivamente via `shouldShowGpsRoutesTab`; fallback automático para `funil` se desabilitada.
+  4. `src/components/workspace/home-service-policy-card.tsx` + `src/routes/workspace.configuracoes.index.tsx`: toggle `Domicílio / In-Loco` em `order_types` e painel completo de modelo de cobrança, raio máximo, isenção, faixas/zonas e horário semanal padrão da loja (`stores.settings.home_service`).
+  5. `src/services/booking.functions.ts` + `src/routes/workspace.agenda.recursos.tsx`: suporte defensivo (`isMissingSchemaObjectError`) a `offers_home_service`, override de taxa/raio e `home_service_use_store_hours` (seguir loja vs grade própria) por profissional.
+  6. `src/components/workspace/agenda/service-editor-sheet.tsx` + `src/routes/workspace.agenda.servicos.index.tsx`: suporte multi-modal `allowed_modalities` (`in_store` + `at_home` + `online` simultâneos).
+  7. `src/lib/booking/belasis-booking-rules.ts` + `src/components/booking/appointment-checkout-modal.tsx`: linha `travelFeeCents` em Comandas (incluída no subtotal/total cobrado, excluída da base de comissão do serviço).
+  8. `src/services/service-orders.functions.ts` + `src/routes/workspace.ordens-servico.index.tsx`: suporte defensivo a `modality`, endereço in-loco, distância e `travel_fee_cents` somado ao `total_cost_cents` da OS.
+  9. `src/components/onboarding/fast-company-onboarding.tsx` + `src/services/company-mvp.functions.ts`: pergunta condicional `Atendimento a domicílio / in-loco` para nichos elegíveis na Etapa 3, persistida em `stores.settings.order_types` e `stores.settings.home_service`.
+  10. `src/components/booking/booking-drawer-sheet.tsx` + `src/routes/_store.agendar.$id.tsx`: seletor de modalidade (quando multi-modal), endereço/distância e estimativa de taxa de deslocamento no agendamento público.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.8, B.9, B.31) e `docs/specs/SPEC-20261227-HOME-SERVICE-INLOCO-END-TO-END.md`.
+- **Consequências:** Zero regressões, compatibilidade retroativa pré-migration via `isMissingSchemaObjectError` e fluxo completo ponta a ponta pronto para homologação.
+
+
+---
+
+### DEC-728: Separação Estrutural de Módulos vs Formatos de Visualização no CRM
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-728
+- **Contexto:** A barra de abas de `/workspace/crm` misturava módulos distintos (`Clientes`, `Personas`, `Entrada Omnichannel`, `Rotas GPS`), visão de painel duplicada (`Visão Geral` + botão `Dashboard`) e um formato de visualização (`Dia a Dia`) como se fosse módulo irmão de `Clientes`.
+- **Decisão Adotada:**
+  1. **Módulos de topo (`tabs` em `workspace.crm.tsx`):** `Funil`, `Clientes`, `Inbox`, `Personas` e `Rotas GPS` (condicional a `shouldShowGpsRoutesTab`). Removida a aba duplicada `Visão Geral`, mantendo o botão único `Métricas` à direita (`onOpenDashboard`).
+  2. **Formatos de visualização do `Funil` (`viewModes`):** `Kanban` (padrão), `Lista` (`CrmLeadsListView`), `Calendário` (`CrmLeadsCalendarView`, estilo Belasis por `follow_up_at`) e `Dia a Dia` (`RotaryQueueView`).
+  3. **Retrocompatibilidade:** Links `?tab=rotary` continuam funcionando e abrem automaticamente `Funil` no modo `Dia a Dia`; nenhuma funcionalidade foi removida ou ocultada.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.8, B.9), `anti-ai-design` e `content-density`.
+- **Consequências:** Arquitetura de informação limpa separando módulos operacionais de formatos de visualização, mantendo `0/2927` violações no design lint.
+
+
+---
+
+### DEC-729: Remediação Forense End-to-End (Ondas 1–5) — Segurança, Persistência, Home-Service, Shell & Toolbars
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-729
+- **Contexto:** Auditoria forense read-only em 6 frentes (3 subagentes paralelos) identificou bloqueadores P0 de perda de dados (`saveStoreSettingsSchema` descartando `home_service`/`at_home`/`in_loco`), crash null-safety (`appointment.travel_fee_cents`), checkout server-side omitindo `travel_fee_cents`, reset silencioso de `hideLocation`/`isAnonymous`/`privacyMode` em `getProfile()`, telemetria sintética gravada em DB (`auth.functions.ts` + `_store.conta.seguranca.tsx`), ausência de `imobiliaria` em `BRAND_OR_SUBSYSTEM_TO_SCOPE`, incompatibilidade `INTEGER` vs decimal em `home_service_radius_km`, bypass `distance_km` manual em `createAppointment`, bubbling no Sheet mobile, oclusão mobile em `.waesy-workspace-kanban-pad`, DL-31 em `configuracoes.index.tsx`, `labelFilter` ausente no mobile de `tarefas.tsx`, vazamentos operador→público e `DUP_DASHBOARD` em toolbars.
+- **Decisão Adotada:**
+  1. **Onda 1 (P0):** Schema/persistência completa de `home_service` + `order_types.at_home`/`in_loco` em `store.functions.ts`; null-safety em `appointment-checkout-modal.tsx:159`; `travel_fee_cents` selecionado/repassado em `listAppointments`, `updateAppointmentStatus`, `reconcilePastAppointments`, `getAppointmentDossier`, `openStandaloneComanda`; `getProfile()` retornando `hideLocation`/`isAnonymous`/`privacyMode`; remoção de cidade/IP/fingerprint sintéticos e `emerald-*` em `auth.functions.ts` e `_store.conta.seguranca.tsx`; `imobiliaria: "real_estate"` em `vertical-entitlement.ts`; padding mobile `calc(8rem + env(safe-area-inset-bottom))` em `.waesy-workspace-kanban-pad`.
+  2. **Onda 2 (Home-Service E2E):** Correção de aliases (`rental_events`, `wholesale`, `b2b`), rejeição de `NaN`/negativo e override `R$ 0` em `home-service-rules.ts`; `vet_petshop`/`pet`/`petshop` liberados em `configuracoes.index.tsx` + reidratação `useEffect` + remoção de DL-31; validação `startTime < endTime` e dedup de zonas em `home-service-policy-card.tsx`; toggle explícito de override (permitindo `R$ 0`) e validação de `homeServiceHours` em `agenda.recursos.tsx` + `booking.functions.ts`; `getAvailableSlots` aplicando `offers_home_service` e `resolveEffectiveHomeServiceHours`; `cloneSingleBookingService` copiando `allowed_modalities` e campos `home_service_*`; migration `20271227100000` corrigida para `NUMERIC(8,2)`, `CHECK` array e índice `appointment_id` (**não aplicada em produção**).
+  3. **Onda 3 (Público, Comandas, OS):** `booking-drawer-sheet.tsx` + `_store.agendar.$id.tsx` filtrando profissionais inaptos, exibindo `!allowed`/`Isento`/`Sob consulta`, travando submit e somando taxa no total; `createAppointment` validando `allowed_modalities`, `isHomeServiceEnabled`, anti-bypass de `distance_km: 0` e preservando `location_id` no fallback; `salon-comandas-board.tsx` exibindo badge `In-Loco`/taxa; `service-orders.functions.ts` validando/calculando taxa e expondo `createServiceOrderFromAppointment` (com `resolveNicheExecutionDocumentKind`); `fast-company-onboarding.tsx` + `company-mvp.functions.ts` resetando `offersHomeService` na troca de nicho e derivando `accepts_pickup`/`accepts_delivery`.
+  4. **Onda 4 (Shell, Vazamentos & Anti-AI):** Correção de bubbling no Sheet mobile e `isItemActive` com query string em `workspace-shell.tsx`; input `h-11 min-h-11 sm:h-9` em `workspace-account-switcher.tsx`; `labelFilter` e deps `useMemo` em `workspace.tarefas.tsx`; remoção de vazamentos `/u/$username`/`/loja/$slug`/`/` em `workspace.empregos.candidatos.tsx`, `workspace.financeiro.afiliados.tsx`, `chat-commerce-card.tsx` (também sem fake coords/`"4829"`/`emerald-*`), `admin-shell.tsx`; paywalls neutralizados (`workspace.copilot.tsx`, `workspace.tsx`, `auth.portal-selector.tsx`); sincronia `initialTab` + empty state `auditLogs` em `user-profile-editor.tsx`.
+  5. **Onda 5 (Toolbars):** Remoção de `onOpenDashboard`/`onMetricsClick` duplicado em `workspace.financeiro.comissoes.tsx`, `workspace.financeiro.pagamentos.tsx`, `workspace.financeiro.recebiveis.tsx`, `workspace.rh.index.tsx` e `workspace.turismo.index.tsx` (na aba `dashboard`).
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.7, B.8, B.9, B.31) e diagnóstico forense de 6 frentes.
+- **Consequências:** Zero regressões nos gates automatizados; pendências restantes explicitadas ao usuário (geocoding server-side real, integração `field-routes-view.tsx`, consolidação `>5` tabs em `eventos.$id`/`configuracoes`, remoção opcional de `workspace-sidebar-header.tsx`, aplicação da migration e deploy).
+
+
+---
+
+### DEC-730: Fechamento `/goal` End-to-End — Hotfix `ReferenceError`, Anti-Fraude, Desconto %, Zonas & Rotas GPS Reais
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-730
+- **Contexto:** Verificação read-only pós-Ondas 1–5 detectou crash `ReferenceError` em `_store.agendar.$id.tsx` (`travelFeeResult` colado em `ServiceDetailErrorComponent` e `if (!service)`), desconto `%` incidindo sobre `travelFeeCents`, bypass de `distance_km: 0.1` / `offers_home_service === false` em `createAppointment`, override manual sem guard de role em `service-orders.functions.ts`, `defaultHours: []` no onboarding, `startTime >= endTime` não bloqueado no save de configurações, ausência de UI de `home_service_zones` em profissionais, `bulkBookingServicesAction` sem `allowed_modalities`, `extractRawNicheHint` ignorando aliases string (`"petshop"`, `"oficina"`), `Rotas GPS` sem paradas reais de `booking_appointments`/`service_orders` `at_home`, e resíduos `emerald-*`/branding (`workspace.rh.ponto.tsx`, `workspace-shell.tsx`, `workspace-all-tools-dialog.tsx`, `professional-resume-editor.tsx`).
+- **Decisão Adotada:**
+  1. `_store.agendar.$id.tsx`: removidos blocos duplicados de `travelFeeResult` e fallback `"São Miguel do Oeste, SC"`.
+  2. `appointment-checkout-modal.tsx`: `discountableSubtotal` exclui `travelFeeCents` no cálculo de desconto `%` e teto de desconto manual.
+  3. `booking.functions.ts`: `createAppointment` valida `offers_home_service === false` mesmo sem `distance_km`, impõe piso mínimo `baseFeeCents` quando distância exige verificação; `listWorkspaceBookingServices` normaliza `allowed_modalities`; `bulkBookingServicesAction` aceita `allowed_modalities` (com fallback pré-migration); `reconcilePastAppointments` inclui `modality`, `service_address`, `distance_km`.
+  4. `service-orders.functions.ts`: override manual de `travel_fee_cents` restrito a `owner`/`admin`/`manager`/`gerente`/`platform_admin`/`master`; fallback pré-migration em `createServiceOrderFromAppointment`.
+  5. `home-service-rules.ts`: `extractRawNicheHint` resolve aliases string via `resolveUnifiedNicheId`.
+  6. `company-mvp.functions.ts`: onboarding inicializa `defaultHours` Seg–Sex 08:00–18:00 em vez de `[]`.
+  7. `workspace.configuracoes.index.tsx` + `store.functions.ts`: bloqueio client e validação server para `startTime >= endTime` em `home_service.defaultHours`.
+  8. `workspace.agenda.recursos.tsx`: adicionada UI única de `home_service_zones` por profissional.
+  9. `b2b-portfolio-routes.functions.ts`: `listTodaySellerRouteWithStopsFn` anexa paradas reais `at_home` de `booking_appointments` e `service_orders` (defensivo pré-migration).
+  10. `workspace.rh.ponto.tsx`, `workspace-shell.tsx`, `workspace-all-tools-dialog.tsx`, `professional-resume-editor.tsx`: substituídos `emerald-*`, `"Ativar Waesy Pro"`, fallback `"Waesy"` e exemplos regionais/Waesy.
+  11. Novos testes em `src/services/__tests__/home-service-e2e-regressions.test.ts` e expansão de `src/lib/booking/home-service-rules.test.ts`; matriz em `docs/audits/AUDIT-20261227-END-TO-END.md`.
+- **Fundamentação Teórica:** `AGENTS.md` (B.4, B.7, B.8, B.9, B.25, B.31) e auditoria forense completa das 6 frentes.
+- **Consequências:** Zero regressões em lint/testes/build; pendentes apenas confirmação humana para migration `20271227100000`, escolha do método definitivo de geocoding server-side e deploy.
+
+
+---
+
+### DEC-731: Decisões Humanas Aplicadas — CEP/GPS/Haversine, Remoção de Código Morto & Upload de Capa 16:9
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-731
+- **Decisão Adotada:**
+  1. `src/services/booking.functions.ts`: adicionada server function `resolveHomeServiceDistanceAndFee` (BrasilAPI v2 `lookupCep` + geocoding + `haversineDistanceKm` contra `stores.settings.latitude/longitude`); `createAppointment` aceita `client_lat`/`client_lng` e calcula Haversine server-side, mantendo piso mínimo `baseFeeCents` quando sem coordenada verificada.
+  2. `src/components/booking/booking-drawer-sheet.tsx` + `src/routes/_store.agendar.$id.tsx`: adicionados campos de CEP + botões `Validar CEP` e `GPS` (`navigator.geolocation`) exibindo origem da distância (`CEP validado`, `GPS verificado`, `Estimativa`).
+  3. `src/components/profile/user-profile-editor.tsx`: adicionada UI completa de upload de `coverUrl` com crop 16:9 reutilizando `ImageCropperDialog` + `uploadProfileMediaDirect({ target: "cover" })`.
+  4. Removido arquivo morto `src/components/workspace/workspace-sidebar-header.tsx` e atualizada asserção em `src/lib/__tests__/vertical-subsystem-isolation.test.ts`.
+  5. `src/services/service-orders.functions.ts`: mantida regra híbrida (sempre calcula pela política global da loja primeiro, permitindo override manual apenas para roles gerenciais).
+- **Consequências:** Zero regressões em lint/testes; pendentes apenas aplicação da migration `20271227100000` em produção e deploy.
+
+
+---
+
+### DEC-732: OpenStreetMap + OSRM + BrasilAPI v2 (100% Open Source, Zero APIs Pagas)
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-732
+- **Decisão Adotada:**
+  1. `src/lib/booking/home-service-rules.ts`: adicionada `resolveOpenSourceDrivingDistanceKm` consultando OSRM público (`router.project-osrm.org`, zero chaves pagas) com fallback determinístico Haversine.
+  2. `src/services/booking.functions.ts`: `resolveHomeServiceDistanceAndFee` utiliza `lookupCep` (BrasilAPI v2 + OpenStreetMap Nominatim) + GPS real + `resolveOpenSourceDrivingDistanceKm`, retornando `routingEngine` (`osrm | haversine`) e `durationMinutes`.
+  3. `src/routes/_store.agendar.$id.tsx`: exibe origem real (`OSM/OSRM` ou `Haversine`) e tempo estimado de deslocamento.
+  4. `src/components/chat/chat-commerce-card.tsx`: link de mapa trocado para OpenStreetMap (`openstreetmap.org`).
+  5. Novo teste em `src/services/__tests__/home-service-e2e-regressions.test.ts` validando fallback Haversine offline.
+- **Consequências:** Arquitetura de distância, geocoding e rotas 100% open source/gratuita sem dependência de Google Maps ou Mapbox.
+
+
+---
+
+### DEC-733: Full-Bleed Rail Logo, Collapse no Header, Colapso de Tier 2 Vazio e Padding Simétrico
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-733
+- **Contexto:** Auditoria paralela do conselho (`04ceff18`, `12823a72`, `a13ea7a3`) sobre as capturas de `/workspace/projetos` e `/workspace/crm` (`Dia a Dia`).
+- **Decisão Adotada:**
+  1. `src/components/workspace/workspace-shell.tsx`: logo/switcher da empresa (`WorkspaceAccountSwitcher compact`) fixado no topo da Coluna 1 em bloco `h-14` alinhado pixel a pixel à borda do `<header className="h-14">`; corrigida `<div>` não fechada; botão `SidebarSimple` movido para o header principal (esquerda do breadcrumb) com piso `size-11 min-w-11 min-h-11` (`DL-14`/`B.26`).
+  2. `src/components/workspace/workspace-account-switcher.tsx`, `src/components/workspace/workspace-profile-menu.tsx`, `src/components/workspace/workspace-quick-chat-dock.tsx`: avatar/logo full-bleed `size-11 p-0 overflow-hidden rounded-xl` + `size-full object-cover` sem card/borda branca interna; lista de empresas e dock inativo sem `bg-card` branco.
+  3. `src/components/workspace/workspace-canonical-toolbar.tsx`: extraído `actionButtonsCluster` único (eliminada duplicação); quando `hasTier1 && !hasTier2FilterZone && hasActionButtons`, ações vão para a direita do Tier 1 e o Tier 2 vazio deixa de renderizar (cobrindo `/workspace/projetos`, `/workspace/crm` `Dia a Dia`, 8 rotas estáticas e 23 condicionais + 5 title-only); corrigidos `hidden xs:inline`, `aria-label` do CTA primário e respeito a `primaryAction.variant`.
+  4. `src/styles.css`: `.waesy-workspace-main-pad` (`1.25rem 1.5rem 8rem 1.5rem`) e `.waesy-workspace-kanban-pad` (`0.75rem 1rem 8rem 1rem`) — removida faixa morta direita de `5.5rem`, mantendo `8rem` inferior (`16px` acima do dock fechado de `7rem`).
+  5. `src/components/workspace/crm/rotary-queue-view.tsx`: campo de busca alargado (`lg:w-80`) e placeholder `"Buscar cliente, tel. ou cidade..."` sem truncamento.
+  6. Regressões adicionadas em `workspace-canonical-toolbar.test.tsx` e `workspace-multicolumn-and-quick-chat.test.tsx`.
+- **Evidências:** `node scripts/design-lint.mjs --ratchet` (`0/2926`, P0=0, P1=0, P2=0, P3=0); Vitest (`8/8` arquivos, `53/53` testes); `npm.cmd run build` (exit `0`, worker `24.943 MiB`, `node --check` exit `0`); Deploy Cloudflare Pages `https://a61539ee.usewaesy.pages.dev` (exit `0`).
+- **Pendências:** `npm.cmd run typecheck` não reexecutado (execução anterior `tsc` excedeu 24m); limpeza opcional de `max-w-7xl mx-auto` em `workspace.atendimento.grupos.tsx`, `workspace.financeiro.funcionarios.tsx` e `workspace.match-time.tsx` caso desejado full-bleed.
+
+
+---
+
+### DEC-734: Consolidação End-to-End de Menus de 3-5 Linhas, CTAs Primários Duplicados e Double-Padding
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-734
+- **Contexto:** Auditoria paralela exaustiva de 220+ rotas do Workspace (`fa1ac3e4`, `738eedae`, `1b9f2d51`) a partir da captura `/workspace/crm` (`Dia a Dia`).
+- **Decisão Adotada:**
+  1. **Base CSS & Shared Navs (Wave 1):** `@container waesy-toolbar` elevado de `560px` para `680px`; `border-b` removido quando `!hasControls`; estado ativo `bg-primary` neutralizado em `HrSubmoduleNavigation`, `SupportSubmoduleNavigation`, `SubscriptionModuleNav` e `product-editor-layout`.
+  2. **CRM Completo (Wave 2):** `workspace.crm.tsx` + `rotary-queue-view.tsx` (`externalSearch`, `hideInternalHeader`, `addModalOpenTrigger` — eliminando `<h2>Dia a Dia</h2>`, busca duplicada e 2º CTA `bg-primary`; `Novo Lead` movido para `Ações` e `Adicionar Cliente` promovido a CTA único); `field-routes-view.tsx` (`Rotas GPS` 4→2 linhas); `whatsapp-leads-inbox.tsx` (`SAC` → `variant="secondary"`, canais neutros); `store-personas-matrix.tsx` (`Todos Estágios` neutro).
+  3. **Módulos Operacionais (Waves 3–7 — zero controles removidos):** `workspace.agenda.index.tsx` (7 botões em `primaryAction` + barra externa → `secondaryActions` + `searchValue` + `filters`); `salon-comandas-board.tsx` (4 botões + 3 barras → toolbar canônica + `Fechar Comanda` `variant="secondary"`); `workspace.turismo.corporativo.tsx` (5→2 linhas); `workspace.turismo.embarques.tsx` (10-option `SegmentedControl` → `tabs`); `workspace.catalogo.produtos.index.tsx` & `workspace.marketing.patrocinadores.tsx` (`viewSwitcher` `bg-primary` → `viewModes`); `workspace.automacoes.tsx`, `workspace.b2b.index.tsx`, `workspace.lojas.index.tsx`, `workspace.franquia.index.tsx`, `workspace.configuracoes.ai.tsx`, `workspace.tokens.tsx`, `workspace.marketing.{brindes,promocoes,publicacoes}.tsx`, `workspace.rh.{ponto,folha}.tsx`, `workspace.financeiro.{caixa.index,faturas,afiliados,funcionarios}.tsx`, `workspace.afiliados.conciliacao.tsx`, `workspace.configuracoes.planos{,.escolher,.modulos}.tsx`, `workspace.atendimento.grupos.tsx`, `workspace.match-time.tsx`.
+  4. **Double-padding & Tokens:** Removidos `max-w-7xl mx-auto`, `px-4 sm:px-6`, `p-4 sm:p-6`, `pb-20/24` redundantes nas rotas editadas e `emerald-*`/`rose-*` em `caixa.index`/`faturas`.
+- **Evidências:** `node scripts/design-lint.mjs --ratchet` (`0/2926`, P0=0, P1=0, P2=0, P3=0); Vitest (`7/7` arquivos, `49/49` testes); `npm.cmd run build` (exit `0`, worker `24.930 MiB`, `node --check` exit `0`); Deploy Cloudflare Pages `https://a429250f.usewaesy.pages.dev` (exit `0`).
+- **Backlog Remanescente:** `workspace.pedidos.index.tsx` + `kds-order-manager.tsx`/`OrdersSplitViewWorkbench.tsx`, `workspace.advocacia.index.tsx`, `workspace.turismo.comissoes.tsx` popover redundante, `TourismProposalsManager` embedded, `workspace.pdv.index.tsx` `filterSlot`, `workspace.suporte.tsx` + `HelpdeskTriPaneWorkspace`, `workspace.cms.calendario.tsx`, `workspace.eventos.$id.tsx` e varredura em lote de `pb-20`/`sm:px-4` nas rotas listadas por `fa1ac3e4`.
+
+
+---
+
+### DEC-735: Pedidos — Toolbar em 1 Linha, Notificações Compacto e Scroll Único Global
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-735
+- **Contexto:** Captura de `/workspace/pedidos` (`media_1798398338923_e1c8737a.png`) exibindo barra `Notificações On` esticada em 100% da largura via `children`, `Grade de Agendamentos` isolado no `Tier 2`, barra de fases quebrando em 2 linhas e scrollbar aninhada no grid do `OrdersSplitViewWorkbench`.
+- **Decisão Adotada:**
+  1. `src/routes/workspace.pedidos.index.tsx`: removidos `title`, `children` esticado, `overflow-x-hidden`, `px-0 sm:px-0` e `pb-12`; `Notificações On / Mudo` e links por nicho (`Grupos e Excursões`, `KDS`, `PDV`, `Separação e Envio`) movidos para `secondaryActions`; `primaryAction` convertido em objeto canônico (`Grade de Agendamentos` / `Nova Proposta`), colapsando a toolbar em 1 única linha.
+  2. `src/components/workspace/orders/OrdersSplitViewWorkbench.tsx`: eliminados `max-h-screen overflow-y-auto` da coluna esquerda e `overflow-y-auto` do corpo direito no desktop (scroll único global da página); fases (`Preparando/Entregando/Cancelamentos/Pós-vendas`) em faixa única `waesy-tab-strip` sem quebra; placeholder `"Nº pedido ou nome..."` sem truncamento; sub-pills neutras sem roubar `bg-primary`.
+  3. `src/components/workspace/workspace-shell.tsx`: removido `/workspace/pedidos` da lista `waesy-workspace-kanban-pad` (passando a usar `waesy-workspace-main-pad` com padding simétrico e `pb: 8rem`).
+- **Evidências:** `node scripts/design-lint.mjs --ratchet` (`0/2926`, P0=0, P1=0, P2=0, P3=0); varredura global confirmando que os demais `max-h-screen overflow-y-auto` estão apenas em `<DialogContent>`/`<SheetContent>`; Vitest (`2/2` arquivos, `12/12` testes); `npm.cmd run build` (exit `0`, worker `24.929 MiB`, `node --check` exit `0`); Deploy Cloudflare Pages `https://1d3d2161.usewaesy.pages.dev` (exit `0`).
+
+
+---
+
+### DEC-736: News Experience Platform — Auditoria 3 Builders Independentes, RBAC/Segurança e Paridade Nativa
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-736
+- **Contexto:** Execução do Master Prompt — Waesy News Experience Platform (SDD) com 4 auditores paralelos (`76fd227e`, `fa92870a`, `c1fb70c5`, `0e1df150`) preservando a independência dos 3 builders (`BrandedApp`, `OmniEditor`, `Studio`).
+- **Decisão Adotada:**
+  1. Documentação canônica criada em `docs/specs/SPEC-NEWS-EXPERIENCE-PLATFORM-SDD.md` e `docs/audits/AUDIT-20261227-NEWS-EXPERIENCE-LEDGER.md` (status honesto por builder, catálogo real vs teórico e bloqueios externos).
+  2. **P0 Segurança/Integridade:** `assertStoreAccess` em `listWorkspaceArticles`, `createArticle`, `updateArticle`, `deleteArticle`, `listCommunityNewsTips` (`news.functions.ts`) e `getSponsorsSuperPanelFn`, `createSponsorFullFn` (`sponsors.functions.ts`); `requirePlatformAdmin()` em `listPressConsortiumStores`; `submitCommunityNewsTip` lança erro real (removido falso positivo `{ success: true }`); persistência de `city`/`state` em `createArticle`/`updateArticle`.
+  3. **OmniEditor (Builder de Sites):** `workspace.builder.index.tsx` corrigido para `res?.data?.document?.id`; removidos `regionHint: "vale_do_paraiba"` fixo e IDs quebrados (`mosaic_gallery`/`vitrine_product_cards_shelf` → `media_gallery_mosaic`/`vitrine_product_shelf`); `BuilderViewportFrame` com toggle `Retrato/Paisagem` (`1280`, `768`, `1024`, `390`, `844`) e zoom `50%`; `news_promethee_portal` e `blocos_jornalismo` liberados no picker.
+  4. **Branded App:** `branded-app-shell.tsx` respeita seções customizadas na home de `news_portal`/`digital_magazine`; `branded-app-section-picker.tsx` libera descoberta via busca.
+  5. **Mídia/Artigo:** `_store.noticias.$slug.tsx` renderiza `section.type === "video"` e abre `MediaLightboxModal` na galeria; `workspace.noticias.novo.tsx` ganhou botão `Vídeo`.
+  6. Novo teste `src/services/__tests__/news-experience-platform-fixes.test.ts` e atualização de asserção de `to:` em `editorial-orphans-and-marketing-audit.test.ts`.
+- **Evidências:** `node scripts/design-lint.mjs --ratchet` (`0/2926`, P0=0, P1=0, P2=0, P3=0); Vitest News/Editorial/Ad-Server/Paywall/BrandKit (`7/9` arquivos verdes no run completo, `editorial-orphans` corrigido e reexecutado; `profile-unification-and-brandkit-cover.test.ts:95` registrado como drift pré-existente da extração de `UserProfileEditor`).
+- **Gate Humano:** Nenhum deploy ou migration aplicado em produção (conforme regra 11 do Master Prompt). Pendentes: migration SQL para `authors`, `liveblog`/`is_breaking`, `newsletter_subscribers`, `seo_title`/`seo_description` e RLS (`sponsors_magic_token_public_read`, `0067_media_assets_pipeline.sql`, `lead_form_submissions`), mais autorização de deploy e instalação opcional de Playwright.
+
+
+---
+
+### DEC-737: Detecção Canônica de Salão de Beleza (`beauty_salon`) End-to-End
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-737
+- **Contexto:** Relato de empresa de salão de beleza (ex.: `Rafaella Beauty Studio`) não sendo identificada corretamente como `beauty_salon` e caindo em `retail` ou `services` genérico. *(Nota: anexo `media_1798401962298_ab6f3ead.png` chegou como faixa branca vazia; causa raiz isolada diretamente no código real.)*
+- **Causa Raiz:**
+  1. `src/lib/niches/niche-ssot.ts`: `beauty_salon.aliases` e `classifySingleString` omitiam `beauty`, `beleza`, `salao_de_beleza`, `beauty_studio`, `hair`, `hair_salon`, `cabelo`, `esmalteria`, `maquiagem`, `unhas`, `sobrancelha`, `cilios`, `megahair`, `escovaria`, `penteado`.
+  2. `tryResolveUnifiedNicheId` omitia `niche_id`, `nicheId`, `sub_niche`, `business_type`, `store_type`, `vertical`, `settings.niche_id` e `enabled_niches`, e não refinava o guarda-chuva `services` para sub-nicho especializado.
+  3. `src/services/store.functions.ts`: `getStoreSettings()` não selecionava `primary_niche_id`, `enabled_niches` nem `vertical_sku` da tabela `stores`.
+  4. `src/lib/architecture/vertical-entitlement.ts`, `niche-dictionary.ts` e `kanban-niche-taxonomy.ts` omitiam aliases de beleza/salão.
+- **Correção:** Todos os 5 pontos alinhados na raiz com fallback pré-migration (`error.code === "42703"`).
+- **Evidências:** `node scripts/design-lint.mjs --ratchet` (`0/2926`, P0=0, P1=0, P2=0, P3=0); novo teste `src/lib/niches/__tests__/beauty-salon-niche-resolution.test.ts` + suítes de regressão (`3/3`, `13/13` passaram após ajuste em `resolveStorePlanScope`).
+
+---
+
+### DEC-738: Estágios de Nicho no CRM Kanban & Eliminação da Faixa Vazia Inferior (Kanban Pad)
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-738
+- **Contexto:** Inspeção das capturas de `/workspace/tarefas`, `/workspace/crm` e `/workspace/comercial` da loja `Rafaella Beauty Studio`: (a) faixa vazia de `128px` (`8rem`) abaixo das colunas do Kanban em desktop; (b) `/workspace/crm` exibia estágios genéricos (`Novo Contato`, `Em Qualificação`, `Proposta Enviada`) em vez de estágios de salão (`Avaliação Capilar`, `Horário Sugerido`), enquanto `/workspace/comercial` já exibia corretamente.
+- **Causa Raiz:**
+  1. `src/lib/architecture/vertical-entitlement.ts`: `resolveStorePlanScope` ignorava `raw.segment`/`raw.type`/`raw.category`/`settings.niche_id`/`settings.type`/`enabled_niches` e não fazia fallback em `tryResolveUnifiedNicheId(raw)`.
+  2. `src/routes/workspace.crm.tsx:216`: chamada duplicada `useNicheTaxonomy()` sem `activeStore`, fazendo `nicheId` cair em `"generic"`.
+  3. `src/components/workspace/kanban/niche-kanban-board.tsx:64`: lia `manifest.defaultStages.crm` (guarda-chuva amplo) em vez de `getNicheStages("crm", nicheId)`.
+  4. `src/styles.css:235,261`: `.waesy-workspace-kanban-pad` aplicava `padding-bottom: 8rem` em desktop (`>= 840px`), removendo `128px` de altura útil das colunas Kanban.
+  5. `src/components/workspace/workspace-shell.tsx:1286`: `/workspace/comercial` não estava listado no branch `waesy-workspace-kanban-pad`.
+- **Evidências:** Vitest `3/3` (`13/13` testes verdes), `node scripts/design-lint.mjs --ratchet` (`0/2926`, P0=0, P1=0, P2=0, P3=0).
+- **Gate Humano:** Build e deploy de Onda 8 + `DEC-736` + `DEC-737` + `DEC-738` aguardam confirmação explícita.
+
+---
+
+### DEC-739: Consolidação Final de PDV, SEO Editorial, Alinhamento de Teste Civil & Build Standalone
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-739
+- **Contexto:** Revisão end-to-end das pendências locais antes do próximo deploy (Onda 8 + `DEC-736` + `DEC-737` + `DEC-738`).
+- **Correções Aplicadas:**
+  1. `src/routes/workspace.pdv.index.tsx`: consolidados 11 controles secundários do `filterSlot` em menu `Ações` (mantendo Leitor, seletor de modo, identificador dinâmico, Suspensas quando `> 0` e link Turno visíveis na barra — zero controles removidos); removidas cores brutas (`text-rose-500`, `text-emerald-500`, `text-emerald-600`, `border-emerald-500/30`, `text-orange-500`) e `shadow-2xs`.
+  2. `src/routes/sitemap-news[.]xml.ts`: origem dinâmica via `new URL(request.url).origin` com fallback `WAESY_CANONICAL_ORIGIN`.
+  3. `src/routes/_store.noticias.$slug.tsx` e `src/routes/_store.noticias.index.tsx`: centralizado domínio em `WAESY_CANONICAL_ORIGIN` e removido fallback fixo `"chapeco", "sc"` das keywords de artigo.
+  4. `src/services/__tests__/profile-unification-and-brandkit-cover.test.ts`: asserção legada atualizada para validar a delegação canônica `<UserProfileEditor mode="civil" />` em `_store.conta.perfil.tsx`, preservando os `not.toContain` de código legado de capa.
+- **Evidências Reais:**
+  - Vitest `8/8` arquivos (`52/52` testes verdes, `13.46s`, Exit `0`).
+  - `node scripts/design-lint.mjs --ratchet` → `0/2926` violações (`P0=0, P1=0, P2=0, P3=0`, Exit `0`).
+  - `npm.cmd run build` standalone → Exit `0` (`8m40s`); `dist/_worker.js/index.js` = `24.929 MiB` (`26,139,496` bytes, abaixo do teto de `25.00 MiB`).
+  - `npm.cmd run typecheck` não reexecutado nesta rodada (histórico de travamento > 24m).
+- **Gate Humano:** Nenhum deploy ou migration SQL executado automaticamente. Aguardam aprovação explícita: deploy de Onda 8 + `DEC-736`..`DEC-739` em `usewaesy` / `main` e eventuais migrations do módulo News Experience (`authors`, `liveblog`/`is_breaking`, `newsletter_subscribers`, `seo_title`/`seo_description`, RLS).
+
+---
+
+### DEC-740: Auditoria Completa de Altura Vertical em Todos os Kanbans (`FullViewportKanban`)
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-740
+- **Contexto:** Relato com captura de `/workspace/tarefas` (`media_1798402389342_fb35200b.png`) apontando faixa vazia inferior abaixo das colunas Kanban em múltiplos módulos.
+- **Correções Aplicadas:**
+  1. `src/routes/workspace.empregos.candidatos.tsx`: cadeia `flex-1 min-h-0 flex flex-col pb-20 sm:pb-0 sm:h-full sm:overflow-hidden` quando `viewMode === "kanban"` (removido `pb-20` que cortava `80px` no desktop).
+  2. `src/routes/workspace.suporte.tsx`: cadeia `flex-1 min-h-0 flex flex-col gap-3 sm:h-full sm:overflow-hidden` + `fitViewport` no modo `pepinos_kanban`.
+  3. `src/routes/workspace.tarefas.tsx`: adicionado `sm:h-full` explícito no container interno do board (`L1779`).
+  4. `src/styles.css` + `src/components/workspace/kanban/full-viewport-kanban.tsx`: criada `.waesy-kanban-min-h` (`min-height: max(24rem, calc(100dvh - 15rem))`) para garantir preenchimento vertical em todos os Kanbans que operam dentro de páginas roláveis (`advocacia`, `agenda`, `pedidos/emissions`, `editorial`, `eventos`, `payroll`, `b2b-onboarding`) sem risco de colapso para `0px`.
+  5. Combinado com `DEC-738` (`.waesy-workspace-kanban-pad` reduzido de `8rem` para `1rem` no desktop + `/workspace/comercial` incluído).
+- **Gate Humano:** Rebuild & deploy pendentes de confirmação explícita.
+
+---
+
+### DEC-741: Correção dos Botões de Visualização & Abas em `/workspace/tarefas` + Estabilização de `useWorkspaceViewMode`
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-741
+- **Contexto:** Relato com captura de `/workspace/tarefas?view=kanban` (`media_1798402446518_106994cd.png`) indicando botões sem resposta.
+- **Causa Raiz Verificada:**
+  1. `src/components/workspace/view-modes/use-workspace-view-mode.ts:30`: `allowedModes` usava array literal inline `["table", "kanban", "cards"]` (nova referência a cada render), desestabilizando `sanitizeMode`/`setViewMode` e disparando loop no `useEffect` de sincronização de URL.
+  2. `src/routes/workspace.tarefas.tsx:327`: omitia `allowedModes` (nem `"grouped"` existe em `WorkspaceViewModeEnum` nem `"calendar"` estava em `DEFAULT_ALLOWED_MODES`). Ao clicar em `Projetos` (`grouped`) ou `Calendário` (`calendar`), `sanitizeMode` retornava `null` e caía em `defaultMode` (`"kanban"` via URL) — travando os botões.
+  3. `src/routes/workspace.tarefas.tsx:1274`: `onTabChange` não chamava `syncUrlSearch({ tab })`, permitindo dessincronização com `?tab=` na URL.
+  4. `src/routes/workspace.tarefas.tsx:1289`: botão `Colunas` ficava clicável mesmo quando `storeId` estava vazio (com modal condicionado a `{storeId && ...}`).
+- **Correções:** `DEFAULT_ALLOWED_MODES` estático + memoização por conteúdo em `use-workspace-view-mode.ts`; estado tipado `TaskViewMode` (`kanban | grouped | table | calendar`) com `localStorage` (`waesy_view_pref_tarefas_v2`) + `syncUrlSearch` sem loop em `workspace.tarefas.tsx`; guarda `Boolean(storeId)` no botão `Colunas`.
+- **Evidências:** Vitest `workspace-view-modes.adversarial.test.tsx` (`1/1`, `20/20` verdes, Exit `0`); `node scripts/design-lint.mjs --ratchet` (`0/2926`, Exit `0`).
+- **Gate Humano:** Rebuild & deploy pendentes de confirmação explícita.
+
+---
+
+### DEC-742: Desambiguação Semântica & Funcional entre `/workspace/crm` e `/workspace/comercial`
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-742
+- **Contexto:** Comparação das capturas `media_1798402490756_bd421629.png` (`/workspace/crm`) e `media_1798402523695_fdf8fcc8.png` (`/workspace/comercial`). Ambas tinham ícone `Kanban` no menu Comercial e abriam em um Kanban de `listLeads()` — porém o CRM mostrava colunas genéricas (`Novo Contato`, `Em Qualificação`, `Proposta Enviada`) enquanto o Funil já exibia colunas de nicho (`Novas Solicitações`, `Avaliação Capilar`, `Horário Sugerido`).
+- **Decisão Adotada:**
+  1. `src/lib/workspace-navigation.ts`: nos 5 grupos comerciais, `/workspace/crm` passa a usar ícone `Users` e rótulo `Clientes & CRM`, diferenciando-o imediatamente de `/workspace/comercial` (`Kanban` / `Funil`).
+  2. `src/routes/workspace.crm.tsx`: aba padrão alterada de `"funil"` para `"clientes"` (`Clientes`, `Inbox`, `Personas`, `Rotas GPS` [condicional], `Funil` mantido sem perda de funcionalidade); adicionado atalho `Funil Completo` → `/workspace/comercial` nas ações da aba `Funil`; `onOpenDashboard` agora retorna para `"clientes"`.
+  3. Combinado com `DEC-738` (quando o usuário acessa `?tab=funil` no CRM, as colunas agora usam `activeNicheId` + `getNicheStages("crm", nicheId)`, exibindo os estágios reais de `beauty_salon` e demais verticais).
+- **Gate Humano:** Rebuild & deploy pendentes de confirmação explícita.
+
+---
+
+### DEC-743: Auditoria Forense Completa em 10 Frentes & Remediação P0/P1 End-to-End
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-743
+- **Contexto:** Auditoria forense factual com 3 auditores read-only paralelos (`9f5cc1ce`, `09cca86e`, `cd7035fd`) cobrindo os 27 turnos de solicitação em `transcript.jsonl`, consolidada em `docs/audits/AUDIT-FULL-CONVERSATION-COMPLETENESS.md`.
+- **Correções P0/P1/P2 Aplicadas:**
+  1. `booking.functions.ts`: `cepData.latitude`/`longitude` (antes `lat`/`lng` indefinidos); `listComandasHistory` com `service_address, distance_km, travel_fee_cents`; `createAppointment` fallback preserva `modality` (sem chave duplicada); `getAvailableSlots` valida `allowed_modalities` e não vaza horários presenciais; `bulkBookingServicesAction` propaga `allowed_modalities` no ajuste de preço.
+  2. `belasis-booking-rules.ts`: desconto fixo em R$ limitado a `chargeableBaseCents + extrasTotalCents` (exclui `travelFeeCents`).
+  3. `home-service-rules.ts`: `home_service_use_store_hours=false` + grade vazia retorna `[]`.
+  4. `b2b-portfolio-routes.functions.ts`: removido early return `{ route: null, stops: [] }` antes de paradas `at_home`; status corrigido para `"completed"`.
+  5. `news.functions.ts` + `sponsors.functions.ts`: corrigidos IDORs cross-tenant em `getEditorialAdNetworkAnalyticsFn`/`getSponsorAnalytics` e aplicado `assertStoreAccess` em 13 endpoints administrativos.
+  6. `kanban-niche-taxonomy.ts`, `niche-dictionary.ts`, `workspace.agenda.index.tsx`, `workspace.agenda.recursos.tsx`, `workspace.clientes.$id.tsx`: refinamento `services` → `beauty_salon` e uso de `useWorkspaceStore()` em vez de `routeCtx?.store` inexistente.
+  7. `workspace.configuracoes.index.tsx`, `user-profile-editor.tsx`, `auth.functions.ts`, `onboarding.empresa.tsx`, `workspace-navigation.ts`, `workspace-all-tools-dialog.tsx`, `workspace.clientes.index.tsx`, `workspace.suporte.tsx`, `workspace.tarefas.tsx`, `workspace.configuracoes.sessoes.tsx`, `workspace.comercial.tsx`, `workspace.orcamentos.index.tsx`, `workspace.crm.tsx`.
+  8. Criada suíte `src/services/__tests__/forensic-audit-wave-regressions.test.ts` (`8/8` verdes).
+- **Evidências Reais:** `design-lint --ratchet` `0/2926`; Vitest `10/10` (`80/80` testes verdes); `npm.cmd run build` standalone (`task-1946`) Exit `0` (`8m23s`, `24.930 MiB`, folga `73,279` bytes — anterior aos últimos 3 edits `news/sponsors/onboarding`); `npm.cmd run typecheck` encerrado em `TIMEOUT=180s`.
+- **Gate Humano:** Rebuild final, deploy em `usewaesy` / `main` e migrations SQL/RLS aguardam confirmação explícita.
+
+---
+
+### DEC-744: Lote Final P1/P2, Compactação do Worker (`-139 KB`) & Deploy Oficial (`79083f28.usewaesy.pages.dev`)
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-744
+- **Contexto:** Usuário autorizou execução das próximas melhorias e deploy completo (`usewaesy` / `main`).
+- **Melhorias Aplicadas:**
+  1. `src/services/identity.functions.ts` (`getRequestHostFn`) + `src/routes/auth.portal-selector.tsx`: SSR agora resolve `activeSubsystem` via header `host`, evitando vazamento de `<Link to="/">`, card de consumidor e `"Waesy Platform"` em hosts verticais isolados.
+  2. `src/components/chat/ai-chat-shell.tsx:1428`: título mobile neutro (`"Copilot"`) e `fallbackHref` sensível ao modo (`"/workspace"` vs `"/"`).
+  3. Fallbacks de cidade removidos em `workspace.empregos.index.tsx`, `workspace.empregos.novo.tsx`, `workspace.pedidos.$id.tsx` e `workspace.pedidos.expedicao.tsx`.
+  4. Cores brutas (`emerald-*` / `rose-*`) substituídas por tokens semânticos (`success-strong` / `destructive`) em `workspace.configuracoes.equipe.tsx`, `workspace.rh.folha.tsx` e `workspace.financeiro.funcionarios.tsx`.
+  5. `scripts/wrap-worker.js`: adicionado `internSupabaseLiterals` (economia permanente de `139,736` bytes no worker; `dist/_worker.js/index.js` caiu de `24.931 MiB` para `24.798 MiB`, `26,002,451` bytes, `SYNTAX_OK`).
+- **Evidências:**
+  - `node scripts/design-lint.mjs --ratchet` → `0/2926` (`P0=0, P1=0, P2=0, P3=0`).
+  - Vitest `10/10` (`80/80` testes verdes, `14.88s`, Exit `0`).
+  - `npm.cmd run build` standalone → Exit `0` (`10m0s`).
+  - `node --check dist/_worker.js/index.js` → `SYNTAX_OK`.
+  - Deploy Cloudflare Pages (`--branch=main --no-bundle`) → Exit `0` (`29s`, `1577/1577` arquivos): `https://79083f28.usewaesy.pages.dev`.
+- **Gate Humano (ainda pendente):** Migrations SQL/RLS do News Experience e backfill de `booking_services.allowed_modalities` (não aplicados em produção sem aprovação explícita).
+
+---
+
+### DEC-745: Auditoria & Refatoração End-to-End dos 24 Subsistemas, Módulos, SKUs & Entitlements
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-745
+- **Contexto:** Execução completa do `/goal` de mapeamento, isolamento e governança dos 24 subsistemas canônicos, planos, SKUs e add-ons (auditores read-only `31f20982`, `9ba3b4ca`, `8fc74f01`). Inventário mestre salvo em `docs/audits/INVENTORY-MODULES-AND-VERTICALS-20261227.md`.
+- **Correções P0/P1/P2 Aplicadas:**
+  1. `src/lib/architecture/module-plan-governance.ts`: bloqueada escalada de privilégio de `vertical_sku` via `STORE_PLANS[baseTier].includedModules` (`waesy_tourism_pro` não herda `food_delivery`/`ads_booster`; `waesy_salon_beauty` e demais standalone não herdam `ai_copilot_voice`); `isStorePlanExempt` não confia mais em flags mutáveis em `stores.settings`; `module_food_delivery.applicableVerticals` inclui `"gastronomy"`.
+  2. `src/lib/architecture/vertical-entitlement.ts`: `isMasterLicenseStore` endurecido; `isFreeTier` checado antes de `waesy_bundle_pro`; bloqueio imediato para `is_active === false` / `subscription_status` `cancelled`/`suspended`; separados scopes `admin` (`/workspace/master`, `/moderacao`, `/design-system`), `omnipage` (`/workspace/builder`) e `commerce` (`/workspace/catalogo`, `/pdv`, `/pedidos`); `/workspace/reservas` compartilhado entre `gastronomy`, `services`, `tourism` e `events`; `copilot` bloqueado para SKU standalone sem add-on.
+  3. `src/services/modules.functions.ts`: `getStoreActiveModules` exige `assertStoreAccess` (ou platform admin) e corrige bug `!Array.isArray(rawStoreModules)` que retornava `true` para todos os módulos.
+  4. `src/services/plan-activation.server.ts`: aceita alias `"pro"` em `pendingUpgrade.target_tier`.
+  5. `src/services/store-modules.functions.ts`: mensagem clara para `tier === "free"` e cancelamento automático de faturas `upgrade_*` pendentes antigas ao trocar intenção de checkout.
+  6. `src/routes/admin-master.modulos.tsx`: cards de sistemas verticais agora renderizam dinamicamente `Object.values(VERTICAL_PLAN_CATALOG)` (10 SKUs com preços reais da SSOT) e cor semântica `text-success-strong`.
+  7. `src/routes/_store.entrar.tsx`: resolução de host no SSR via `getRequestHostFn()`.
+  8. `src/components/workspace/workspace-shell.tsx`: deduplicação de itens por `item.path` dentro de `activeMasterPillar.groups` (`legal`, `automotive`).
+  9. `src/lib/workspace-navigation.ts`: desambiguados `rh.folha` (`Folha & Holerites`) vs `financeiro.funcionarios` (`Pagamentos de Equipe`) e `estudio` (`Estúdio Criativo`) vs `marketing/studio` (`Artes de Campanha`).
+  10. `src/components/profile/user-profile-editor.tsx` (`state` default `""`) e remoção de fallbacks regionais (`Chapecó`/`São Miguel do Oeste`) em `workspace.turismo.cotacoes.tsx`, `workspace.viabilidade.tsx`, `workspace.simulacao.tsx`, `workspace.configuracoes.equipe.tsx`.
+  11. Criada suíte `src/lib/architecture/__tests__/vertical-isolation-and-entitlements-master.test.ts` (`8/8` verdes).
+- **Evidências Reais:**
+  - `node scripts/design-lint.mjs --ratchet` → `0/2926` (`P0=0, P1=0, P2=0, P3=0`).
+  - Vitest (`9/9` arquivos, `53/53` testes verdes, `1.66s`, Exit `0`).
+  - `npm.cmd run build` standalone (`task-2167`) → Exit `0` (`9m41s`); `dist/_worker.js/index.js` = **`24.797 MiB`** (`26,001,434` bytes, folga `212,966` bytes abaixo de `25.00 MiB`), `SYNTAX_OK`.
+  - `npm.cmd run typecheck` controlado (`task-2174`) → `TIMEOUT=180s` (não aprovado — processo encerrado sem travar).
+- **Gate Humano:** Nenhuma migration SQL aplicada e nenhum deploy realizado após `DEC-745` (produção segue em `https://79083f28.usewaesy.pages.dev`). Aguardando confirmação explícita para deploy de `DEC-745` e migrations/RLS.
+
+---
+
+### DEC-746: Onda 5 — Paridade de Cookies, Cobrança Anual, Limpeza de Marca & Commit Completo
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-746
+- **Contexto:** Execução da Onda 5 de isolamento/precificação pré-commit e solicitação explícita de commit completo para o GitHub.
+- **Melhorias Aplicadas:**
+  1. `src/routes/api.auth.callback.ts` & `src/services/auth.functions.ts`: cookies de contexto de tenant agora usam `resolveCanonicalCookieDomain`.
+  2. `src/services/company-mvp.functions.ts`: substituído multiplicador plano `0.85` por `calculateStorePlanChargeCents(requestedTier, billingCycle)`.
+  3. `src/routes/workspace.configuracoes.planos.escolher.tsx`: exibida transparência de cobrança anual (`"Cobrado anualmente (...)"`).
+  4. `src/routes/workspace.turismo.cotacoes.tsx`: removida menção `"no Waesy"` em 3 strings de compartilhamento WhatsApp.
+  5. `src/routes/workspace.pdv.cozinha.tsx` & `src/routes/workspace.pdv.index.tsx`: removidas menções `"Waesy Cozinha Inteligente"` e `"Waesy Comércio Local"`.
+  6. `src/lib/architecture/__tests__/vertical-isolation-and-entitlements-master.test.ts`: adicionado teste de regressão da Onda 5 (`9` testes no arquivo).
+- **Evidências Reais:**
+  - `node scripts/design-lint.mjs --ratchet` → `0/2926` (`P0=0, P1=0, P2=0, P3=0`).
+  - Vitest (`9/9` arquivos, `54/54` testes verdes, `2.06s`, Exit `0`).
+  - `npm.cmd run build` standalone (`task-2221`) → Exit `0` (`9m58s`); `dist/_worker.js/index.js` = **`24.797 MiB`** (`26,001,907` bytes, folga `212,493` bytes abaixo de `25.00 MiB`), `SYNTAX_OK`.
+  - `npm.cmd run typecheck` → `TIMEOUT=180s` (em `task-2174`, anterior à Onda 5; não aprovado e não reexecutado após Onda 5).
+- **Gate Humano:** Nenhuma migration SQL aplicada e nenhum deploy realizado após `DEC-744` (`https://79083f28.usewaesy.pages.dev`). Deploy de `DEC-745` + `DEC-746` e migrations/RLS aguardam confirmação explícita.

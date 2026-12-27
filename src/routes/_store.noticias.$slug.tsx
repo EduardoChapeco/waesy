@@ -3,10 +3,12 @@ import { useEffect, useState, useRef } from "react";
 import { Clock, Calendar, Share2, Quote, Newspaper, ChevronRight, Ticket, MapPin, Users, ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { decodeHtmlEntities } from "@/lib/utils";
+import { WAESY_CANONICAL_ORIGIN } from "@/lib/seo/universal-seo-head";
 import { getArticleDetail, type NewsArticleDTO, type SponsorDTO } from "@/services/news.functions";
 import { NewsSponsorBanner } from "@/components/news/news-sponsor-banner";
 import { NewsCommentsSection } from "@/components/news/news-comments-section";
 import { NewsPaywallCard } from "@/components/news/news-paywall-card";
+import { MediaLightboxModal } from "@/components/community/media-lightbox-modal";
 import { NativeMobileHeader } from "@/components/navigation/native-mobile-header";
 import { recordAdTelemetry } from "@/services/telemetry.functions";
 import { toast } from "sonner";
@@ -16,8 +18,8 @@ export const Route = createFileRoute("/_store/noticias/$slug")({
     const art = loaderData?.article;
     const title = art ? `${decodeHtmlEntities(art.title)} | Waesy Notícias` : "Notícia | Waesy Local Marketplace";
     const description = decodeHtmlEntities(art?.subtitle) || decodeHtmlEntities(art?.ai_summary) || "Notícia apurada e verificada no ecossistema Waesy Local Marketplace.";
-    const canonicalUrl = art?.slug ? `https://waesy.com.br/noticias/${art.slug}` : "https://waesy.com.br/noticias";
-    const coverUrl = art?.cover_media_url || "https://waesy.com.br/pwa-512x512.png";
+    const canonicalUrl = art?.slug ? `${WAESY_CANONICAL_ORIGIN}/noticias/${art.slug}` : `${WAESY_CANONICAL_ORIGIN}/noticias`;
+    const coverUrl = art?.cover_media_url || `${WAESY_CANONICAL_ORIGIN}/pwa-512x512.png`;
     const publishedAt = art?.published_at || new Date().toISOString();
 
     const jsonLd = art ? {
@@ -31,14 +33,14 @@ export const Route = createFileRoute("/_store/noticias/$slug")({
       author: [{
         "@type": "Organization",
         name: art.author_name || "Redação Waesy",
-        url: "https://waesy.com.br"
+        url: WAESY_CANONICAL_ORIGIN
       }],
       publisher: {
         "@type": "Organization",
         name: "Waesy Local Marketplace",
         logo: {
           "@type": "ImageObject",
-          url: "https://waesy.com.br/pwa-512x512.png"
+          url: `${WAESY_CANONICAL_ORIGIN}/pwa-512x512.png`
         }
       },
       mainEntityOfPage: {
@@ -51,7 +53,7 @@ export const Route = createFileRoute("/_store/noticias/$slug")({
       meta: [
         { title },
         { name: "description", content: description },
-        { name: "keywords", content: (art?.tags || ["noticias", "chapeco", "sc"]).join(", ") },
+        { name: "keywords", content: (art?.tags || ["noticias", "local"]).join(", ") },
         { property: "og:type", content: "article" },
         { property: "og:title", content: title },
         { property: "og:description", content: description },
@@ -152,6 +154,11 @@ function NoticiaDetailPage() {
     subscription_plans = [],
   } = ((Route.useLoaderData?.() as any) || {});
   const [scrollProgress, setScrollProgress] = useState(0);
+  const [lightboxState, setLightboxState] = useState<{
+    urls: string[];
+    index: number;
+    caption?: string;
+  } | null>(null);
   const scrollTrackedRefs = useRef<Set<number>>(new Set());
 
   // Rastreamento de progresso de scroll da página (25%, 50%, 75%, 100%)
@@ -399,7 +406,13 @@ function NoticiaDetailPage() {
               const paragraphText = isParagraph ? decodeHtmlEntities(String(section.content)).trim() : "";
 
               // Oculta blocos que não possuam conteúdo editorial visível real
-              const hasVisibleContent = hasHeading || isHeadingType || (isParagraph && paragraphText.length > 0) || section.type === "quote" || section.type === "gallery";
+              const hasVisibleContent =
+                hasHeading ||
+                isHeadingType ||
+                (isParagraph && paragraphText.length > 0) ||
+                section.type === "quote" ||
+                section.type === "gallery" ||
+                section.type === "video";
               if (!hasVisibleContent) return null;
 
               return (
@@ -441,27 +454,63 @@ function NoticiaDetailPage() {
                       {Array.isArray(section.content) ? (
                         <div className={`grid gap-3 ${section.content.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1"}`}>
                           {section.content.map((imgUrl: string, i: number) => (
-                            <div
+                            <button
                               key={i}
-                              className="aspect-16/9 rounded-lg overflow-hidden bg-muted border border-border/40"
+                              type="button"
+                              onClick={() =>
+                                setLightboxState({
+                                  urls: section.content as string[],
+                                  index: i,
+                                  caption: section.caption,
+                                })
+                              }
+                              aria-label={section.caption || `Ampliar foto ${i + 1}`}
+                              className="aspect-16/9 rounded-lg overflow-hidden bg-muted border border-border/40 block w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <img
                                 src={imgUrl}
                                 alt={section.caption || "Foto da matéria"}
                                 className="size-full object-cover hover:scale-102 transition-transform"
                               />
-                            </div>
+                            </button>
                           ))}
                         </div>
                       ) : section.content ? (
-                        <div className="aspect-16/9 rounded-lg overflow-hidden bg-muted border border-border/40">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxState({
+                              urls: [String(section.content)],
+                              index: 0,
+                              caption: section.caption,
+                            })
+                          }
+                          aria-label={section.caption || "Ampliar foto da matéria"}
+                          className="aspect-16/9 rounded-lg overflow-hidden bg-muted border border-border/40 block w-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
                           <img
                             src={String(section.content)}
                             alt={section.caption || "Foto da matéria"}
                             className="size-full object-cover"
                           />
-                        </div>
+                        </button>
                       ) : null}
+                      {section.caption && (
+                        <figcaption className="text-xs text-muted-foreground italic text-center font-sans">
+                          {decodeHtmlEntities(section.caption)}
+                        </figcaption>
+                      )}
+                    </figure>
+                  )}
+
+                  {section.type === "video" && section.content && (
+                    <figure className="my-6 space-y-2">
+                      <video
+                        controls
+                        preload="metadata"
+                        src={Array.isArray(section.content) ? section.content[0] : String(section.content)}
+                        className="w-full aspect-16/9 rounded-lg bg-foreground/5 border border-border/40"
+                      />
                       {section.caption && (
                         <figcaption className="text-xs text-muted-foreground italic text-center font-sans">
                           {decodeHtmlEntities(section.caption)}
@@ -622,6 +671,19 @@ function NoticiaDetailPage() {
           </div>
         )}
       </article>
+      {lightboxState && (
+        <MediaLightboxModal
+          isOpen={true}
+          onClose={() => setLightboxState(null)}
+          mediaUrls={lightboxState.urls}
+          initialMediaIndex={lightboxState.index}
+          postContext={{
+            authorName: article.author_name || "Redação",
+            caption: lightboxState.caption || article.title,
+            createdAt: article.published_at || article.created_at,
+          }}
+        />
+      )}
     </div>
   );
 }

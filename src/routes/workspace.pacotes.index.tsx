@@ -43,12 +43,22 @@ import {
   listWorkspacePackages,
   listWorkspaceProductsForCombo,
   listPackageRecurrences,
+  manageStorePackageRecurrence,
   saveServicePackage,
   deleteServicePackage,
   listWorkspaceCustomerPasses,
   listWorkspacePassLedger,
   adjustCustomerPassCredits,
 } from "@/services/service-packages.functions";
+import { listMyRecurringBillingAttempts } from "@/services/billing-ledger.functions";
+import {
+  computeBillingAttemptsKpis,
+  computeRecurrenceKpis,
+  formatBillingAttemptStatusLabel,
+  formatBillingIntervalLabel,
+  formatPaymentMethodShort,
+  formatRecurrenceStatusLabel,
+} from "@/lib/billing-recurrence";
 import { listBookingServices } from "@/services/booking.functions";
 import { formatMoney } from "@/lib/money";
 import { EmptyState, ErrorState } from "@/components/state/states";
@@ -102,6 +112,30 @@ function WorkspacePackagesPage() {
     queryKey: ["workspace-package-recurrences"],
     queryFn: () => listPackageRecurrences({ data: {} }),
     enabled: activeTab === "assinaturas",
+  });
+
+  const { data: billingAttempts = [], isLoading: isLoadingAttempts } = useQuery({
+    queryKey: ["workspace-recurring-billing-attempts"],
+    queryFn: () => listMyRecurringBillingAttempts({ data: { role: "seller", limit: 50 } }),
+    enabled: activeTab === "assinaturas",
+  });
+
+  const manageRecurrenceMutation = useMutation({
+    mutationFn: (vars: { recurrence_id: string; action: "pause" | "resume" | "cancel" }) =>
+      manageStorePackageRecurrence({ data: vars }),
+    onSuccess: (_, vars) => {
+      const label =
+        vars.action === "pause"
+          ? "Assinatura pausada."
+          : vars.action === "resume"
+            ? "Assinatura retomada."
+            : "Assinatura cancelada.";
+      toast.success(label);
+      queryClient.invalidateQueries({ queryKey: ["workspace-package-recurrences"] });
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Erro ao atualizar assinatura.");
+    },
   });
 
   const { data: servicesRes } = useQuery({
@@ -318,6 +352,8 @@ function WorkspacePackagesPage() {
                         <Link
                           to="/pacotes/$slug"
                           params={{ slug: pkg.slug || pkg.id }}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="text-primary hover:underline text-2xs font-bold inline-flex items-center gap-1 shrink-0"
                         >
                           Página <ExternalLink className="size-3" />
@@ -547,69 +583,420 @@ function WorkspacePackagesPage() {
         </div>
       )}
 
-      {/* ── ABA 3: Assinaturas Mensais / Recorrentes ── */}
-      {activeTab === "assinaturas" && (
-        <div className="space-y-4">
-          {isLoadingRecurrences ? (
-            <div className="p-8 text-center text-xs text-muted-foreground">Carregando assinaturas...</div>
-          ) : recurrences.length === 0 ? (
-            <EmptyState
-              title="Nenhuma assinatura ativa"
-              description="Assinaturas mensais e recorrentes contratadas pelos clientes aparecerão aqui."
-            />
-          ) : (
-            <div className="rounded-xl border border-border/60 bg-card">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-border/60 bg-muted/40 text-muted-foreground font-bold uppercase text-2xs">
-                    <th className="p-3">Cliente</th>
-                    <th className="p-3">Pacote / Plano</th>
-                    <th className="p-3">Ciclo</th>
-                    <th className="p-3">Pagamento</th>
-                    <th className="p-3">Próxima Cobrança</th>
-                    <th className="p-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/40">
-                  {recurrences.map((rec: any) => (
-                    <tr key={rec.id} className="hover:bg-muted/20">
-                      <td className="p-3 font-semibold text-foreground">
-                        {rec.profiles?.full_name || "Cliente"}
-                        {rec.profiles?.phone && (
-                          <span className="block text-2xs text-muted-foreground font-mono">{rec.profiles.phone}</span>
-                        )}
-                      </td>
-                      <td className="p-3 font-medium text-foreground">
-                        {rec.service_packages?.title || "Assinatura"}
-                        {rec.service_packages?.price_cents != null && (
-                          <span className="block text-2xs font-mono text-muted-foreground">
-                            {formatMoney(rec.service_packages.price_cents)}
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-3 font-mono uppercase">{rec.billing_interval}</td>
-                      <td className="p-3 font-mono uppercase">{rec.payment_method || "pix"}</td>
-                      <td className="p-3 font-mono">
-                        {rec.next_billing_date
-                          ? format(new Date(rec.next_billing_date), "dd/MM/yyyy", { locale: ptBR })
-                          : "-"}
-                      </td>
-                      <td className="p-3">
-                        <Badge
-                          variant={rec.status === "active" ? "default" : "secondary"}
-                          className="text-2xs font-mono uppercase"
-                        >
-                          {rec.status}
-                        </Badge>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      {/* ── ABA 3: Assinaturas Mensais & Cobranças Recorrentes ── */}
+      {activeTab === "assinaturas" && (() => {
+        const recKpis = computeRecurrenceKpis(recurrences);
+        const attKpis = computeBillingAttemptsKpis(billingAttempts);
+        return (
+          <div className="space-y-6">
+            {/* 4 KPIs reais de assinaturas */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-border/70 bg-card p-4 space-y-1">
+                <span className="text-xs font-semibold text-muted-foreground block">Assinaturas Ativas</span>
+                <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
+                  {recKpis.activeCount}
+                </div>
+                <span className="text-2xs text-muted-foreground block">
+                  {recKpis.totalCount} registrada(s) no total
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-border/70 bg-card p-4 space-y-1">
+                <span className="text-xs font-semibold text-muted-foreground block">MRR Estimado</span>
+                <div className="text-2xl font-bold font-mono tabular-nums text-success">
+                  {formatMoney(recKpis.mrrCents)}
+                </div>
+                <span className="text-2xs text-muted-foreground block">
+                  Receita recorrente mensalizada
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-border/70 bg-card p-4 space-y-1">
+                <span className="text-xs font-semibold text-muted-foreground block">Vencem em 7 Dias</span>
+                <div className="text-2xl font-bold font-mono tabular-nums text-primary">
+                  {recKpis.dueSoon7dCount}
+                </div>
+                <span className="text-2xs text-muted-foreground block">
+                  Próximas renovações ativas
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-border/70 bg-card p-4 space-y-1">
+                <span className="text-xs font-semibold text-muted-foreground block">Pausadas / Canceladas</span>
+                <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
+                  {recKpis.pausedCount + recKpis.cancelledCount}
+                </div>
+                <span className="text-2xs text-muted-foreground block">
+                  {recKpis.pausedCount} pausada(s) · {recKpis.cancelledCount} cancelada(s)
+                </span>
+              </div>
             </div>
-          )}
-        </div>
-      )}
+
+            {/* Tabela de Assinaturas de Pacotes */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-bold text-foreground">Assinaturas de Planos e Pacotes</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Controle ciclo, forma de pagamento e status das assinaturas ativas dos clientes.
+                  </p>
+                </div>
+              </div>
+
+              {isLoadingRecurrences ? (
+                <div className="p-8 text-center text-xs text-muted-foreground">Carregando assinaturas...</div>
+              ) : recurrences.length === 0 ? (
+                <EmptyState
+                  title="Nenhuma assinatura ativa"
+                  description="Assinaturas mensais e recorrentes contratadas pelos clientes aparecerão aqui."
+                />
+              ) : (
+                <>
+                  {/* Mobile cards (<768px) */}
+                  <div className="md:hidden space-y-3">
+                    {recurrences.map((rec: any) => {
+                      const statusKey = (rec.status || "").toLowerCase();
+                      return (
+                        <div key={rec.id} className="rounded-xl border border-border/70 bg-card p-4 space-y-3">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-bold text-sm text-foreground break-words">
+                                {rec.profiles?.full_name || "Cliente"}
+                              </div>
+                              <div className="text-xs text-muted-foreground break-words">
+                                {rec.service_packages?.title || "Assinatura"}
+                              </div>
+                            </div>
+                            <Badge
+                              variant={statusKey === "active" ? "default" : "secondary"}
+                              className="text-2xs font-semibold shrink-0"
+                            >
+                              {formatRecurrenceStatusLabel(rec.status)}
+                            </Badge>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                            {rec.service_packages?.price_cents != null && (
+                              <span className="font-mono tabular-nums font-bold text-foreground">
+                                {formatMoney(rec.service_packages.price_cents)}
+                              </span>
+                            )}
+                            <span>{formatBillingIntervalLabel(rec.billing_interval)}</span>
+                            <span>{formatPaymentMethodShort(rec.payment_method)}</span>
+                            <span className="font-mono tabular-nums">
+                              Próx.:{" "}
+                              {rec.next_billing_date
+                                ? format(new Date(rec.next_billing_date), "dd/MM/yyyy", { locale: ptBR })
+                                : "-"}
+                            </span>
+                          </div>
+                          {statusKey !== "cancelled" && statusKey !== "canceled" && (
+                            <div className="flex items-center gap-2 pt-2 border-t border-border/40">
+                              {statusKey === "active" ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={manageRecurrenceMutation.isPending}
+                                  onClick={() =>
+                                    manageRecurrenceMutation.mutate({
+                                      recurrence_id: rec.id,
+                                      action: "pause",
+                                    })
+                                  }
+                                  className="h-11 min-h-11 flex-1 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  Pausar
+                                </Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={manageRecurrenceMutation.isPending}
+                                  onClick={() =>
+                                    manageRecurrenceMutation.mutate({
+                                      recurrence_id: rec.id,
+                                      action: "resume",
+                                    })
+                                  }
+                                  className="h-11 min-h-11 flex-1 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  Retomar
+                                </Button>
+                              )}
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={manageRecurrenceMutation.isPending}
+                                onClick={() =>
+                                  manageRecurrenceMutation.mutate({
+                                    recurrence_id: rec.id,
+                                    action: "cancel",
+                                  })
+                                }
+                                className="h-11 min-h-11 px-4 text-xs font-semibold text-destructive hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              >
+                                Cancelar
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop table (>=768px) */}
+                  <div className="hidden md:block rounded-xl border border-border/70 bg-card overflow-hidden">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-border/60 bg-muted/40 text-muted-foreground font-bold uppercase text-2xs">
+                          <th className="p-3">Cliente</th>
+                          <th className="p-3">Pacote / Plano</th>
+                          <th className="p-3">Ciclo</th>
+                          <th className="p-3">Pagamento</th>
+                          <th className="p-3">Próxima Cobrança</th>
+                          <th className="p-3">Status</th>
+                          <th className="p-3 text-right">Ações</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/40">
+                        {recurrences.map((rec: any) => {
+                          const statusKey = (rec.status || "").toLowerCase();
+                          return (
+                            <tr key={rec.id} className="hover:bg-muted/20">
+                              <td className="p-3 font-semibold text-foreground">
+                                {rec.profiles?.full_name || "Cliente"}
+                                {rec.profiles?.phone && (
+                                  <span className="block text-2xs text-muted-foreground font-mono">
+                                    {rec.profiles.phone}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-3 font-medium text-foreground">
+                                {rec.service_packages?.title || "Assinatura"}
+                                {rec.service_packages?.price_cents != null && (
+                                  <span className="block text-2xs font-mono tabular-nums text-muted-foreground">
+                                    {formatMoney(rec.service_packages.price_cents)}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-3 text-foreground font-medium">
+                                {formatBillingIntervalLabel(rec.billing_interval)}
+                              </td>
+                              <td className="p-3 text-muted-foreground">
+                                {formatPaymentMethodShort(rec.payment_method)}
+                              </td>
+                              <td className="p-3 font-mono tabular-nums">
+                                {rec.next_billing_date
+                                  ? format(new Date(rec.next_billing_date), "dd/MM/yyyy", { locale: ptBR })
+                                  : "-"}
+                              </td>
+                              <td className="p-3">
+                                <Badge
+                                  variant={statusKey === "active" ? "default" : "secondary"}
+                                  className="text-2xs font-semibold"
+                                >
+                                  {formatRecurrenceStatusLabel(rec.status)}
+                                </Badge>
+                              </td>
+                              <td className="p-3 text-right">
+                                {statusKey !== "cancelled" && statusKey !== "canceled" ? (
+                                  <div className="inline-flex items-center justify-end gap-2">
+                                    {statusKey === "active" ? (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={manageRecurrenceMutation.isPending}
+                                        onClick={() =>
+                                          manageRecurrenceMutation.mutate({
+                                            recurrence_id: rec.id,
+                                            action: "pause",
+                                          })
+                                        }
+                                        className="h-11 min-h-11 px-3 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      >
+                                        Pausar
+                                      </Button>
+                                    ) : (
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={manageRecurrenceMutation.isPending}
+                                        onClick={() =>
+                                          manageRecurrenceMutation.mutate({
+                                            recurrence_id: rec.id,
+                                            action: "resume",
+                                          })
+                                        }
+                                        className="h-11 min-h-11 px-3 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      >
+                                        Retomar
+                                      </Button>
+                                    )}
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={manageRecurrenceMutation.isPending}
+                                      onClick={() =>
+                                        manageRecurrenceMutation.mutate({
+                                          recurrence_id: rec.id,
+                                          action: "cancel",
+                                        })
+                                      }
+                                      className="h-11 min-h-11 px-3 text-xs font-semibold text-destructive hover:text-destructive cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    >
+                                      Cancelar
+                                    </Button>
+                                  </div>
+                                ) : (
+                                  <span className="text-2xs text-muted-foreground">Encerrada</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Ledger real de Cobranças Recorrentes (recurring_billing_attempts) */}
+            <div className="space-y-3 pt-2 border-t border-border/60">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-foreground">Cobranças Recorrentes</h2>
+                  <p className="text-xs text-muted-foreground">
+                    Histórico auditável de tentativas automáticas de cobrança de assinaturas vinculadas à sua conta.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
+                  <Badge variant="outline">Pendentes: {attKpis.pendingCount}</Badge>
+                  <Badge variant="outline" className="text-success">
+                    Pagas: {attKpis.paidCount} ({formatMoney(attKpis.paidTotalCents)})
+                  </Badge>
+                  <Badge variant="outline" className="text-destructive">
+                    Falhas: {attKpis.failedCount}
+                  </Badge>
+                </div>
+              </div>
+
+              {isLoadingAttempts ? (
+                <div className="p-6 text-center text-xs text-muted-foreground">
+                  Carregando tentativas de cobrança...
+                </div>
+              ) : billingAttempts.length === 0 ? (
+                <EmptyState
+                  title="Nenhuma cobrança recorrente registrada"
+                  description="Quando o ciclo de cobrança automática gerar tentativas de pagamento, elas aparecerão aqui com status e chave de idempotência."
+                />
+              ) : (
+                <>
+                  {/* Mobile cards (<768px) */}
+                  <div className="md:hidden space-y-3">
+                    {billingAttempts.map((att) => (
+                      <div key={att.id} className="rounded-xl border border-border/70 bg-card p-4 space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono tabular-nums font-bold text-sm text-foreground block">
+                              {formatMoney(att.amount_cents)}
+                            </span>
+                            <span className="text-2xs font-mono tabular-nums text-muted-foreground block">
+                              Competência:{" "}
+                              {att.billing_period
+                                ? format(new Date(att.billing_period), "dd/MM/yyyy", { locale: ptBR })
+                                : "-"}
+                            </span>
+                          </div>
+                          <Badge
+                            variant={
+                              att.status === "paid"
+                                ? "default"
+                                : att.status === "failed"
+                                  ? "destructive"
+                                  : "secondary"
+                            }
+                            className="text-2xs font-semibold shrink-0"
+                          >
+                            {formatBillingAttemptStatusLabel(att.status)}
+                          </Badge>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-muted-foreground">
+                          <span>{formatBillingIntervalLabel(att.subscription?.billing_cycle)}</span>
+                          <span className="font-mono uppercase">{att.provider || "Fila"}</span>
+                        </div>
+                        {(att.error_message || att.provider_ref) && (
+                          <p className="text-2xs text-muted-foreground break-words">
+                            {att.error_message || att.provider_ref}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop table (>=768px) */}
+                  <div className="hidden md:block rounded-xl border border-border/70 bg-card overflow-hidden">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-border/60 bg-muted/40 text-muted-foreground font-bold uppercase text-2xs">
+                          <th className="p-3">Competência</th>
+                          <th className="p-3">Ciclo</th>
+                          <th className="p-3">Provedor</th>
+                          <th className="p-3 text-right">Valor</th>
+                          <th className="p-3">Status</th>
+                          <th className="p-3">Detalhe</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/40">
+                        {billingAttempts.map((att) => (
+                          <tr key={att.id} className="hover:bg-muted/20">
+                            <td className="p-3 font-mono tabular-nums text-foreground">
+                              {att.billing_period
+                                ? format(new Date(att.billing_period), "dd/MM/yyyy", { locale: ptBR })
+                                : "-"}
+                            </td>
+                            <td className="p-3 text-foreground">
+                              {formatBillingIntervalLabel(att.subscription?.billing_cycle)}
+                            </td>
+                            <td className="p-3 text-muted-foreground uppercase text-2xs font-mono">
+                              {att.provider || "Fila"}
+                            </td>
+                            <td className="p-3 text-right font-mono tabular-nums font-bold text-foreground">
+                              {formatMoney(att.amount_cents)}
+                            </td>
+                            <td className="p-3">
+                              <Badge
+                                variant={
+                                  att.status === "paid"
+                                    ? "default"
+                                    : att.status === "failed"
+                                      ? "destructive"
+                                      : "secondary"
+                                }
+                                className="text-2xs font-semibold"
+                              >
+                                {formatBillingAttemptStatusLabel(att.status)}
+                              </Badge>
+                            </td>
+                            <td className="p-3 text-2xs text-muted-foreground break-words max-w-xs">
+                              {att.error_message || att.provider_ref || "Aguardando processamento"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ── Sheet Lateral de Criação / Edição de Pacote / Combo / Assinatura ── */}
       <Sheet open={isOpen} onOpenChange={setIsOpen}>

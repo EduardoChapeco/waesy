@@ -37,6 +37,11 @@ import { PageSkeleton } from "@/components/state/loading";
 import { NativeMobileHeader } from "@/components/navigation/native-mobile-header";
 import { useEffectiveViewport } from "@/design-system/vitrine";
 import { formatMoney } from "@/lib/money";
+import {
+  formatBillingIntervalLabel,
+  formatPaymentMethodShort,
+  formatRecurrenceStatusLabel,
+} from "@/lib/billing-recurrence";
 
 export const Route = createFileRoute("/_store/conta/pacotes")({
   head: () => ({ meta: [{ title: "Meus Pacotes e Aulas | Waesy" }] }),
@@ -276,8 +281,8 @@ function CustomerPassesPage() {
                     <h3 className="text-sm font-bold text-foreground">
                       {rec.service_packages?.title || "Assinatura"}
                     </h3>
-                    <span className="text-2xs text-muted-foreground font-mono block">
-                      {rec.stores?.name} • Ciclo: {rec.billing_interval} • {rec.payment_method?.toUpperCase()}
+                    <span className="text-2xs text-muted-foreground block">
+                      {rec.stores?.name} • Ciclo: {formatBillingIntervalLabel(rec.billing_interval)} • {formatPaymentMethodShort(rec.payment_method)}
                     </span>
                     <span className="text-2xs text-muted-foreground font-mono block mt-1">
                       Próxima cobrança:{" "}
@@ -286,8 +291,8 @@ function CustomerPassesPage() {
                         : "-"}
                     </span>
                   </div>
-                  <Badge variant={rec.status === "active" ? "default" : "secondary"} className="text-2xs font-mono uppercase">
-                    {rec.status}
+                  <Badge variant={rec.status === "active" ? "default" : "secondary"} className="text-2xs font-semibold">
+                    {formatRecurrenceStatusLabel(rec.status)}
                   </Badge>
                 </div>
 

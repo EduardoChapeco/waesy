@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Newspaper, Plus, Trash2, Image, Quote, Heading, AlignLeft, ArrowLeft, CheckCircle2, Loader2, Eye, Sliders, Globe, Link as LinkIcon, X, Lock, BookOpen } from "lucide-react";
+import { Newspaper, Plus, Trash2, Image, Video, Quote, Heading, AlignLeft, ArrowLeft, CheckCircle2, Loader2, Eye, Sliders, Globe, Link as LinkIcon, X, Lock, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { NativeBackButton } from "@/components/ui/native-back-button";
 import { Input } from "@/components/ui/input";
@@ -91,7 +91,7 @@ function WorkspaceNovaMateriaPage() {
  }
  };
 
- const addSection = (type: "paragraph" | "heading" | "quote" | "gallery") => {
+ const addSection = (type: "paragraph" | "heading" | "quote" | "gallery" | "video") => {
  setSections([...sections, { type, content: "" }]);
  };
 
@@ -570,6 +570,16 @@ function WorkspaceNovaMateriaPage() {
  <Image className="size-3" />
  Foto
  </Button>
+ <Button
+ type="button"
+ variant="outline"
+ size="sm"
+ onClick={() => addSection("video")}
+ className="h-8 text-xs font-bold gap-1 rounded-lg min-h-11 sm:min-h-0"
+ >
+ <Video className="size-3" />
+ Vídeo
+ </Button>
  </div>
  </div>
 
@@ -585,6 +595,7 @@ function WorkspaceNovaMateriaPage() {
  {section.type === "heading" && "Subtítulo de Seção"}
  {section.type === "quote" && "Citação / Aspas"}
  {section.type === "gallery" && "Foto / Imagem"}
+ {section.type === "video" && "Vídeo"}
  </span>
  {sections.length > 1 && (
  <button
@@ -619,6 +630,22 @@ function WorkspaceNovaMateriaPage() {
  value={section.caption || ""}
  onChange={(e) => updateSectionContent(idx, typeof section.content === "string" ? section.content : section.content.join("\n"), e.target.value)}
  className="rounded-lg text-xs h-8"
+ />
+ </div>
+ ) : section.type === "video" ? (
+ <div className="space-y-2">
+ <Input
+ type="url"
+ placeholder="URL do vídeo (.mp4, .webm ou stream direto)..."
+ value={typeof section.content === "string" ? section.content : ""}
+ onChange={(e) => updateSectionContent(idx, e.target.value, section.caption)}
+ className="rounded-lg text-xs h-11 sm:h-9"
+ />
+ <Input
+ placeholder="Legenda do vídeo / Crédito..."
+ value={section.caption || ""}
+ onChange={(e) => updateSectionContent(idx, section.content, e.target.value)}
+ className="rounded-lg text-xs h-11 sm:h-9"
  />
  </div>
  ) : section.type === "gallery" ? (

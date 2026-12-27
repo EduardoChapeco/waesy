@@ -231,11 +231,10 @@ export const Route = createFileRoute("/workspace/financeiro/afiliados")({
   ) || [];
 
   return (
-    <div className="flex flex-col h-full gap-6 w-full px-0 sm:px-4 md:px-0 pb-20 font-sans animate-in fade-in duration-200">
+    <div className="flex flex-col h-full gap-5 w-full font-sans animate-in fade-in duration-200">
       <AffiliateModuleNav activeTabOverride={activeTab} />
 
       <WorkspaceCanonicalToolbar
-        title="Comissões de Parceiros"
         tabs={[
           { id: "painel", label: "Painel & Repasses", icon: BarChart3, count: (performance as any[])?.length || 0 },
           { id: "parcerias", label: "Parcerias Bilaterais", icon: Users, count: Array.isArray(partnerships) ? partnerships.length : 0 },
@@ -493,14 +492,6 @@ export const Route = createFileRoute("/workspace/financeiro/afiliados")({
  )}
  Gerar Fatura (Payout)
  </DropdownMenuItem>
- {p.handle && (
- <DropdownMenuItem /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo" expiry:"2027-12-31" */
- onClick={() => window.open(`/u/${p.handle}?modo=comercial`, "_blank", "noopener,noreferrer")}
- >
- <ExternalLink className="size-4 mr-2" />
- Ver Vitrine Pública
- </DropdownMenuItem>
- )}
  {!p.isExternal && (
  <DropdownMenuItem /* design-lint-ignore DL-15 reason:"Primitivo Radix com foco por teclado nativo" expiry:"2027-12-31" */
  disabled={partnerControlMutation.isPending}
@@ -613,16 +604,6 @@ export const Route = createFileRoute("/workspace/financeiro/afiliados")({
  </Badge>
  )}
  </div>
- {p.affiliateHandle && (
- <a
- href={`/u/${p.affiliateHandle}?modo=comercial`}
- target="_blank"
- rel="noreferrer"
- className="text-xs text-primary inline-flex items-center gap-1 hover:underline"
- >
- Abrir vitrine própria <ExternalLink className="size-3" />
- </a>
- )}
  </div>
  <div className="flex flex-wrap items-center gap-2">
  <div className="flex items-center gap-1">

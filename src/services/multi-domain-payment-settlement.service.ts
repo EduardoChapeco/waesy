@@ -222,16 +222,17 @@ export async function processMultiDomainPaymentWebhook(
             })
             .eq("id", existingTx.id);
         } else {
-          await db.from("financial_transactions").insert({
+          const { error: finErr } = await db.from("financial_transactions").insert({
             store_id: proposal.store_id,
             type: "revenue_sale",
-            status: "confirmed",
             amount_cents: amountCents,
             category: "tourism_sales",
-            payment_method: provider,
             description: `Pagamento Online Aprovado: Proposta ${proposal.title || proposal.destination_city || ""} (${providerRef})`,
-            metadata: txMetadata,
+            reference_date: new Date().toISOString().slice(0, 10),
           });
+          if (finErr) {
+            console.error("[multi-domain-payment-settlement] financial_transactions insert error:", finErr);
+          }
         }
 
         // Emite evento no barramento financeiro unificado se houver cliente

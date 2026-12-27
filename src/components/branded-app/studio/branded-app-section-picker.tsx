@@ -74,13 +74,14 @@ export function BrandedAppSectionPicker({
   const [category, setCategory] = useState<BrandedAppSectionCategory | "all">("all");
 
   const allSections = useMemo<BrandedAppSectionMeta[]>(
-    () => getAllBrandedAppSections().filter((sec) => isSectionAllowedForNiche(sec.id, storeNiche)),
-    [storeNiche],
+    () => getAllBrandedAppSections(),
+    [],
   );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allSections.filter((sec) => {
+      if (!q && !isSectionAllowedForNiche(sec.id, storeNiche)) return false;
       if (category !== "all" && sec.category !== category) return false;
       if (!q) return true;
       const hay = `${sec.label} ${sec.description} ${sec.id} ${sec.category}`.toLowerCase();

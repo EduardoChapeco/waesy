@@ -2,6 +2,7 @@ import { useIsDesktop } from "@/hooks/use-mobile";
 import { BookingDetailMobile } from "@/components/booking/booking-detail-mobile";
 import { BookingDetailDesktop } from "@/components/booking/booking-detail-desktop";
 import { BookingDrawerSheet } from "@/components/booking/booking-drawer-sheet";
+import type { BookingDepositResolution } from "@/lib/billing-recurrence";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -14,11 +15,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Clock, CalendarDots, ArrowLeft, Storefront, CheckCircle, WarningCircle, Star, ShieldCheck, Phone, User, CaretRight, CircleNotch, Ticket, CreditCard, QrCode, Money, MapPin, WhatsappLogo, Check, ArrowRight, ChatCircleDots, ArrowSquareOut, SlidersHorizontal } from "@phosphor-icons/react";
 import { toast } from "sonner";
-import { getBookingServiceById, getAvailableSlots, createAppointment, listMyPassesForService, listPublicStoreResources } from "@/services/booking.functions";
+import { getBookingServiceById, getAvailableSlots, createAppointment, listMyPassesForService, listPublicStoreResources, resolveHomeServiceDistanceAndFee } from "@/services/booking.functions";
 import { ContentActionsMenu } from "@/components/common/content-actions-menu";
 import { cn } from "@/lib/utils";
 import { buildBookingServiceSeoHead } from "@/lib/seo/universal-seo-head";
 import { getBookingCategoryLabelFromSsot } from "@/lib/niches/niche-ssot";
+import { calculateHomeServiceTravelFeeCents } from "@/lib/booking/home-service-rules";
 
 export const Route = createFileRoute("/_store/agendar/$id")({
   head: ({ loaderData }) => buildBookingServiceSeoHead(loaderData),
@@ -68,7 +70,18 @@ function ServiceDetailPage() {
   const [notes, setNotes] = useState("");
   const [selectedPassId, setSelectedPassId] = useState<string | null>(null);
   const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null);
+  const [selectedModality, setSelectedModality] = useState<"in_store" | "at_home" | "online">(
+    () => (service?.modality === "at_home" || service?.modality === "online" ? service.modality : "in_store"),
+  );
+  const [serviceAddressStreet, setServiceAddressStreet] = useState("");
+  const [serviceAddressNeighborhood, setServiceAddressNeighborhood] = useState("");
+  const [serviceZipCode, setServiceZipCode] = useState("");
+  const [clientCoords, setClientCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [distanceVerificationLabel, setDistanceVerificationLabel] = useState<string | null>(null);
+  const [isResolvingLocation, setIsResolvingLocation] = useState(false);
+  const [distanceKm, setDistanceKm] = useState("");
   const [isSuccess, setIsSuccess] = useState(false);
+  const [confirmedDeposit, setConfirmedDeposit] = useState<BookingDepositResolution | null>(null);
 
   // 0. Recursos / Profissionais da loja (filtrados pelos vínculos do serviço quando configurados)
   const { data: rawStoreResources } = useQuery({
@@ -84,10 +97,18 @@ function ServiceDetailPage() {
       ? rawStoreResources.filter((r: any) => allowedResourceIds.includes(r.id))
       : rawStoreResources;
 
-  // 1. Horários disponíveis para a data selecionada
+  // 1. Horários disponíveis para a data e modalidade selecionadas
   const { data: slotsResult, isLoading: isLoadingSlots } = useQuery({
-    queryKey: ["service-slots", service?.id, selectedDate, selectedResourceId],
-    queryFn: () => getAvailableSlots({ data: { service_id: service?.id || "", date: selectedDate, resource_id: selectedResourceId || undefined } }),
+    queryKey: ["service-slots", service?.id, selectedDate, selectedResourceId, selectedModality],
+    queryFn: () =>
+      getAvailableSlots({
+        data: {
+          service_id: service?.id || "",
+          date: selectedDate,
+          resource_id: selectedResourceId || undefined,
+          modality: selectedModality,
+        },
+      }),
     enabled: Boolean(isBookingOpen && service?.id && selectedDate),
   });
 
@@ -106,6 +127,10 @@ function ServiceDetailPage() {
         ? selectedSlot
         : new Date(selectedDate + "T14:00:00.000Z").toISOString();
 
+      const parsedDistanceKm =
+        selectedModality === "at_home" && distanceKm.trim() !== ""
+          ? Math.max(0, Number(distanceKm.replace(",", ".")))
+          : null;
       return createAppointment({
         data: {
           service_id: service?.id || "",
@@ -115,15 +140,32 @@ function ServiceDetailPage() {
           notes: notes || undefined,
           pass_id: selectedPassId || undefined,
           resource_id: selectedResourceId || undefined,
+          modality: selectedModality,
+          service_address:
+            selectedModality === "at_home" &&
+            (serviceAddressStreet.trim() || serviceAddressNeighborhood.trim() || serviceZipCode.trim())
+              ? {
+                  street: serviceAddressStreet.trim() || undefined,
+                  neighborhood: serviceAddressNeighborhood.trim() || undefined,
+                  zip_code: serviceZipCode.replace(/\D/g, "") || undefined,
+                }
+              : null,
+          distance_km: parsedDistanceKm,
+          client_lat: selectedModality === "at_home" ? (clientCoords?.lat ?? null) : null,
+          client_lng: selectedModality === "at_home" ? (clientCoords?.lng ?? null) : null,
         },
       });
     },
-    onSuccess: () => {
+    onSuccess: (res: any) => {
+      const serverDeposit = (res?.deposit as BookingDepositResolution | undefined) || null;
+      setConfirmedDeposit(serverDeposit);
       setIsSuccess(true);
       toast.success(
         selectedPassId
           ? "Agendamento confirmado usando seu pacote de sessões!"
-          : "Horário reservado com sucesso!"
+          : serverDeposit?.requiresDeposit
+            ? "Horário pré-reservado! Conclua o sinal para confirmar."
+            : "Horário reservado com sucesso!"
       );
       queryClient.invalidateQueries({ queryKey: ["my-service-passes"] });
       if (service?.id) {
@@ -158,6 +200,7 @@ function ServiceDetailPage() {
   const handleStartBooking = () => {
     setIsBookingOpen(true);
     setIsSuccess(false);
+    setConfirmedDeposit(null);
   };
 
   const handleSubmitBooking = (e: React.FormEvent) => {
@@ -176,7 +219,7 @@ function ServiceDetailPage() {
   const categoryLabel = getBookingCategoryLabelFromSsot(service.category);
   const store = service.stores;
   const storeSettings = (store?.settings as any) || {};
-  const storeCity = storeSettings.address?.city || storeSettings.address_city || "São Miguel do Oeste, SC";
+  const storeCity = storeSettings.address?.city || storeSettings.address_city || "Cidade não informada";
   const storeAddress = storeSettings.address?.street
     ? `${storeSettings.address.street}, ${storeSettings.address.number || "s/n"} - ${storeSettings.address.neighborhood || ""}`
     : "Atendimento no estabelecimento parceiro";
@@ -200,6 +243,99 @@ function ServiceDetailPage() {
       : "Unissex (Todos os Públicos)";
 
   const isDesktop = useIsDesktop(1024);
+
+  const handleValidateCep = async () => {
+    const clean = serviceZipCode.replace(/\D/g, "");
+    if (clean.length !== 8 || !service?.id) {
+      toast.error("Informe um CEP válido com 8 dígitos.");
+      return;
+    }
+    setIsResolvingLocation(true);
+    try {
+      const res = await resolveHomeServiceDistanceAndFee({
+        data: {
+          service_id: service.id,
+          resource_id: selectedResourceId || null,
+          zip_code: clean,
+          estimated_distance_km: Number(distanceKm.replace(",", ".")) || null,
+        },
+      });
+      if (res.resolvedAddress?.street) setServiceAddressStreet(res.resolvedAddress.street);
+      if (res.resolvedAddress?.neighborhood) setServiceAddressNeighborhood(res.resolvedAddress.neighborhood);
+      if (res.clientLat != null && res.clientLng != null) {
+        setClientCoords({ lat: res.clientLat, lng: res.clientLng });
+      }
+      setDistanceKm(String(res.distanceKm));
+      const travelTag = res.durationMinutes ? ` · ~${res.durationMinutes} min` : "";
+      const engineTag = res.routingEngine === "osrm" ? "OSM/OSRM" : "Haversine";
+      setDistanceVerificationLabel(
+        res.distanceSource === "geocoded"
+          ? `CEP validado (${engineTag}) · ${res.distanceKm} km${travelTag}`
+          : `Estimativa · ${res.distanceKm} km${travelTag}`,
+      );
+      toast.success("CEP validado com sucesso.");
+    } catch (err: any) {
+      toast.error(err?.message || "Não foi possível validar este CEP.");
+    } finally {
+      setIsResolvingLocation(false);
+    }
+  };
+
+  const handleUseGps = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation || !service?.id) {
+      toast.error("GPS indisponível neste navegador.");
+      return;
+    }
+    setIsResolvingLocation(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          setClientCoords({ lat, lng });
+          const res = await resolveHomeServiceDistanceAndFee({
+            data: {
+              service_id: service.id,
+              resource_id: selectedResourceId || null,
+              client_lat: lat,
+              client_lng: lng,
+            },
+          });
+          setDistanceKm(String(res.distanceKm));
+          const travelTag = res.durationMinutes ? ` · ~${res.durationMinutes} min` : "";
+          const engineTag = res.routingEngine === "osrm" ? "OSM/OSRM" : "Haversine";
+          setDistanceVerificationLabel(`GPS verificado (${engineTag}) · ${res.distanceKm} km${travelTag}`);
+          toast.success("Localização GPS aplicada.");
+        } catch (err: any) {
+          toast.error(err?.message || "Erro ao calcular distância pelo GPS.");
+        } finally {
+          setIsResolvingLocation(false);
+        }
+      },
+      () => {
+        setIsResolvingLocation(false);
+        toast.error("Permissão de GPS negada.");
+      },
+    );
+  };
+
+  const travelFeeResult =
+    selectedModality === "at_home"
+      ? calculateHomeServiceTravelFeeCents({
+          distanceKm: Number(distanceKm.replace(",", ".")) || 0,
+          orderSubtotalCents: Number(service?.price_cents || 0),
+          storePolicy: storeSettings.home_service || {},
+          serviceOverride: {
+            travel_fee_cents: service?.travel_fee_cents ?? null,
+            travel_fee_per_km_cents: service?.travel_fee_per_km_cents ?? null,
+            travel_radius_km: service?.travel_radius_km ?? null,
+          },
+          professionalOverride:
+            selectedResourceId && Array.isArray(storeResources)
+              ? (storeResources.find((r: any) => r.id === selectedResourceId) as any) || null
+              : null,
+        })
+      : { allowed: true, feeCents: 0, appliedSource: "fixed" as const, appliedOwner: "store" as const };
 
   return (
     <>
@@ -253,6 +389,32 @@ function ServiceDetailPage() {
         isSuccess={isSuccess}
         onSubmit={handleSubmitBooking}
         isPending={appointmentMutation.isPending}
+        storePaymentPolicy={storeSettings.service_payment_policy || null}
+        storeDepositPercent={
+          storeSettings.service_deposit_percentage != null
+            ? Number(storeSettings.service_deposit_percentage)
+            : null
+        }
+        storePhone={storePhone || null}
+        confirmedDeposit={confirmedDeposit}
+        selectedModality={selectedModality}
+        setSelectedModality={setSelectedModality}
+        serviceAddressStreet={serviceAddressStreet}
+        setServiceAddressStreet={setServiceAddressStreet}
+        serviceAddressNeighborhood={serviceAddressNeighborhood}
+        setServiceAddressNeighborhood={setServiceAddressNeighborhood}
+        distanceKm={distanceKm}
+        setDistanceKm={setDistanceKm}
+        estimatedTravelFeeCents={travelFeeResult.feeCents}
+        travelFeeAllowed={travelFeeResult.allowed}
+        travelFeeReason={travelFeeResult.reason || null}
+        travelFeeSource={travelFeeResult.appliedSource}
+        serviceZipCode={serviceZipCode}
+        setServiceZipCode={setServiceZipCode}
+        onValidateCep={() => void handleValidateCep()}
+        onUseGps={handleUseGps}
+        isResolvingLocation={isResolvingLocation}
+        distanceVerificationLabel={distanceVerificationLabel}
       />
     </>
   );

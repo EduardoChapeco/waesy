@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import {
   adjustGiftCatalogStock,
   getGiftDashboardOverview,
@@ -189,21 +190,26 @@ function WorkspaceGiftsManagerPage() {
     }
   }
 
+  const [activeTab, setActiveTab] = useState("queue");
   const metrics = data?.metrics;
 
   return (
-    <div className="w-full px-4 sm:px-6 py-6 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1 min-w-0">
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
-            <Gift className="size-6 text-primary shrink-0" />
-            <span>Gestão de Brindes</span>
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Campanhas por faixa de valor, estoque reservado, expedição e impacto no DRE.
-          </p>
-        </div>
-      </div>
+    <div className="w-full space-y-5">
+      <WorkspaceCanonicalToolbar
+        tabs={[
+          { id: "queue", label: "Fila de Expedição" },
+          { id: "catalog", label: "Catálogo & Estoque" },
+          { id: "campaigns", label: "Campanhas", count: data?.campaigns?.length || 0 },
+          { id: "logs", label: "Auditoria", count: data?.logs?.length || 0 },
+        ]}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        secondaryActions={
+          activeTab === "queue"
+            ? [{ label: "Exportar Ficha CSV", icon: Download, onClick: exportQueueCsv }]
+            : undefined
+        }
+      />
 
       {/* KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -234,20 +240,8 @@ function WorkspaceGiftsManagerPage() {
         </div>
       </div>
 
-      <Tabs defaultValue="queue" className="space-y-4">
-        <TabsList className="flex flex-wrap h-auto">
-          <TabsTrigger value="queue" className="min-h-11">Fila de Expedição</TabsTrigger>
-          <TabsTrigger value="catalog" className="min-h-11">Catálogo & Estoque</TabsTrigger>
-          <TabsTrigger value="campaigns" className="min-h-11">Campanhas ({data?.campaigns?.length || 0})</TabsTrigger>
-          <TabsTrigger value="logs" className="min-h-11">Auditoria ({data?.logs?.length || 0})</TabsTrigger>
-        </TabsList>
-
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsContent value="queue" className="space-y-3">
-          <div className="flex justify-end">
-            <Button variant="outline" size="sm" className="h-11 min-h-11" onClick={exportQueueCsv}>
-              <Download className="size-4 mr-2" /> Exportar Ficha CSV
-            </Button>
-          </div>
           {isLoading ? (
             <p className="text-sm text-muted-foreground">Carregando alocações...</p>
           ) : (data?.allocations || []).length === 0 ? (

@@ -175,10 +175,10 @@ globalThis.__env__ = Object.assign({}, __fallbackEnv__, globalThis.__env__ || {}
   }
 
   function internRepeatedClassNames(src) {
-    let sym = "__wc";
+    let sym = "_w";
     while (src.includes(sym)) sym += "_";
     const re =
-      /([{,])(className|children|d|description|placeholder|viewBox|title|subtitle|label|message|strokeLinecap|strokeLinejoin|xmlns):"([^"\\$\r\n]{10,})"/g;
+      /([{,])(className|children|d|description|placeholder|viewBox|title|subtitle|label|message|strokeLinecap|strokeLinejoin|xmlns|"aria-label"|alt|htmlFor|heading|summary|text|hint|tooltip|caption|actionLabel|emptyTitle|emptyDescription|fill|stroke|badge|category|href|to|path|name|value|id|variant|size|type|role|status|section|group|icon|color|mode|tab|action|source|target|format|unit|code|email|phone|url|slug|notes|reason|helper|search|endpoint|method|header|footer|buttonLabel|confirmLabel|cancelLabel):"([^"\\$\r\n]{6,})"/g;
     const freq = new Map();
     let m;
     while ((m = re.exec(src)) !== null) {
@@ -187,7 +187,7 @@ globalThis.__env__ = Object.assign({}, __fallbackEnv__, globalThis.__env__ || {}
     const winners = [];
     for (const [val, count] of freq.entries()) {
       const saved = count * (val.length + 2) - ((val.length + 3) + count * (sym.length + 5));
-      if (saved > 24) winners.push({ val, saved });
+      if (saved > 4) winners.push({ val, saved });
     }
     if (winners.length === 0) return src;
     winners.sort((a, b) => b.saved - a.saved);
@@ -203,6 +203,37 @@ globalThis.__env__ = Object.assign({}, __fallbackEnv__, globalThis.__env__ || {}
     return `const ${sym}=[${table.join(",")}];\n${replaced}`;
   }
 
+  function internSupabaseLiterals(src) {
+    let sym = "_s";
+    while (src.includes(sym)) sym += "_";
+    const re = /(\.(?:from|select)\("([^"\\$\r\n]{8,})"\)|\.(?:eq|neq|gt|gte|lt|lte)\("([^"\\$\r\n]{8,})"(?=,))/g;
+    const freq = new Map();
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      const val = m[2] || m[3];
+      if (val) freq.set(val, (freq.get(val) || 0) + 1);
+    }
+    const winners = [];
+    for (const [val, count] of freq.entries()) {
+      const saved = count * (val.length + 2) - (val.length + 3 + count * (sym.length + 5));
+      if (saved > 4) winners.push({ val, saved });
+    }
+    if (winners.length === 0) return src;
+    winners.sort((a, b) => b.saved - a.saved);
+    const indexMap = new Map();
+    const table = winners.map((w, idx) => {
+      indexMap.set(w.val, idx);
+      return JSON.stringify(w.val);
+    });
+    const replaced = src.replace(re, (full, _whole, valA, valB) => {
+      const val = valA || valB;
+      const idx = indexMap.get(val);
+      if (idx === undefined) return full;
+      return full.replace(`"${val}"`, `${sym}[${idx}]`);
+    });
+    return `const ${sym}=[${table.join(",")}];\n${replaced}`;
+  }
+
   const { transformSync } = await import("esbuild");
   const strippedCode = stripUnusedPhosphorWeights(rawBundledCode);
   const minifiedCode = transformSync(strippedCode, {
@@ -212,7 +243,7 @@ globalThis.__env__ = Object.assign({}, __fallbackEnv__, globalThis.__env__ || {}
     target: "es2022",
     format: "esm",
   }).code;
-  const bundledCode = internRepeatedClassNames(minifiedCode);
+  const bundledCode = internSupabaseLiterals(internRepeatedClassNames(minifiedCode));
   fs.writeFileSync(bundledFile, envHeader + bundledCode);
 
   const workerDir = path.join(process.cwd(), "dist/_worker.js");

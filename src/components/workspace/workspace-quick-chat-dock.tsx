@@ -356,7 +356,7 @@ export function WorkspaceQuickChatDock({
                             "relative size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring overflow-hidden",
                             isActive
                               ? "ring-2 ring-foreground bg-sidebar-active text-foreground"
-                              : "bg-card text-foreground hover:bg-sidebar-active"
+                              : "bg-muted text-foreground hover:bg-sidebar-active"
                           )}
                         >
                           {showImg ? (

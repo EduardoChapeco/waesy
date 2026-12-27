@@ -769,10 +769,24 @@ export const deleteRestaurantTable = createServerFn({ method: "POST" })
     return { status: "success" as const };
   });
 
+import {
+  DEFAULT_POS_COMANDA_SETTINGS,
+  normalizePosComandaSettings,
+} from "@/lib/comanda-numbering";
+import { isMissingSchemaObjectError } from "@/lib/booking/belasis-booking-rules";
+
 export const getPosSettings = createServerFn({ method: "GET" }).handler(async () => {
   const supabase = getServerClient();
   const identity = await getServerIdentity();
-  assertStoreAccess(identity, ["owner", "admin", "manager", "cashier", "seller"]);
+  assertStoreAccess(identity, [
+    "owner",
+    "admin",
+    "manager",
+    "professional",
+    "cashier",
+    "seller",
+    "finance",
+  ]);
 
   const { data, error } = await supabase
     .from("pos_settings")
@@ -780,16 +794,13 @@ export const getPosSettings = createServerFn({ method: "GET" }).handler(async ()
     .eq("store_id", identity.store_id)
     .maybeSingle();
 
-  if (error) throw new Error(`Erro ao carregar regras de PDV: ${error.message}`);
-  return (
-    data || {
-      store_id: identity.store_id,
-      max_discount_without_pin: 5,
-      require_pin_for_discount: true,
-      require_pin_for_refund: true,
-      require_pin_for_void: true,
-    }
-  );
+  if (error && !isMissingSchemaObjectError(error)) {
+    throw new Error(`Erro ao carregar regras de PDV: ${error.message}`);
+  }
+  return {
+    store_id: identity.store_id,
+    ...normalizePosComandaSettings(data || DEFAULT_POS_COMANDA_SETTINGS),
+  };
 });
 
 export const savePosSettings = createServerFn({ method: "POST" })
@@ -799,29 +810,127 @@ export const savePosSettings = createServerFn({ method: "POST" })
       requirePinForDiscount: z.boolean(),
       requirePinForRefund: z.boolean(),
       requirePinForVoid: z.boolean(),
-    })
+      comandaNumberingEnabled: z.boolean().optional(),
+      comandaNumberingMode: z.enum(["sequential", "random", "manual"]).optional(),
+      comandaNumberMin: z.number().int().min(1).max(99999).optional(),
+      comandaNumberMax: z.number().int().min(1).max(99999).optional(),
+      comandaNumberPrefix: z.string().max(6).optional(),
+      comandaNumberPadding: z.number().int().min(1).max(5).optional(),
+      autoOpenComandaOnCheckin: z.boolean().optional(),
+      allowManualWalkinComanda: z.boolean().optional(),
+      requireOpenCashRegister: z.boolean().optional(),
+      fiscalEmissionMode: z.enum(["disabled", "manual", "auto_on_checkout"]).optional(),
+      fiscalDefaultDocType: z
+        .enum(["none", "receipt_non_fiscal", "nfce", "nfse", "nfe"])
+        .optional(),
+      fiscalAutoEmitServicesNfse: z.boolean().optional(),
+      fiscalAutoEmitProductsNfce: z.boolean().optional(),
+      fiscalLc116Default: z.string().max(20).optional(),
+      fiscalCnaeDefault: z.string().max(20).optional(),
+      fiscalPromptCpfOnCheckout: z.boolean().optional(),
+      printPaperWidth: z.enum(["80mm", "58mm", "a4"]).optional(),
+      printAutoOnCheckout: z.boolean().optional(),
+      printAutoConferenceOnOpen: z.boolean().optional(),
+      printProfessionalCopy: z.boolean().optional(),
+      printDefaultCopies: z.number().int().min(1).max(3).optional(),
+      printShowStoreCnpj: z.boolean().optional(),
+      printShowReturnReminder: z.boolean().optional(),
+      printFooterMessage: z.string().max(240).optional(),
+    }),
   )
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     assertManagerAccess(identity);
 
-    const { data: saved, error } = await supabase
+    const normalized = normalizePosComandaSettings({
+      max_discount_without_pin: data.maxDiscountWithoutPin,
+      require_pin_for_discount: data.requirePinForDiscount,
+      require_pin_for_refund: data.requirePinForRefund,
+      require_pin_for_void: data.requirePinForVoid,
+      comanda_numbering_enabled: data.comandaNumberingEnabled,
+      comanda_numbering_mode: data.comandaNumberingMode,
+      comanda_number_min: data.comandaNumberMin,
+      comanda_number_max: data.comandaNumberMax,
+      comanda_number_prefix: data.comandaNumberPrefix,
+      comanda_number_padding: data.comandaNumberPadding,
+      auto_open_comanda_on_checkin: data.autoOpenComandaOnCheckin,
+      allow_manual_walkin_comanda: data.allowManualWalkinComanda,
+      require_open_cash_register: data.requireOpenCashRegister,
+      fiscal_emission_mode: data.fiscalEmissionMode,
+      fiscal_default_doc_type: data.fiscalDefaultDocType,
+      fiscal_auto_emit_services_nfse: data.fiscalAutoEmitServicesNfse,
+      fiscal_auto_emit_products_nfce: data.fiscalAutoEmitProductsNfce,
+      fiscal_lc116_default: data.fiscalLc116Default,
+      fiscal_cnae_default: data.fiscalCnaeDefault,
+      fiscal_prompt_cpf_on_checkout: data.fiscalPromptCpfOnCheckout,
+      print_paper_width: data.printPaperWidth,
+      print_auto_on_checkout: data.printAutoOnCheckout,
+      print_auto_conference_on_open: data.printAutoConferenceOnOpen,
+      print_professional_copy: data.printProfessionalCopy,
+      print_default_copies: data.printDefaultCopies,
+      print_show_store_cnpj: data.printShowStoreCnpj,
+      print_show_return_reminder: data.printShowReturnReminder,
+      print_footer_message: data.printFooterMessage,
+    });
+
+    const basePayload = {
+      store_id: identity.store_id,
+      max_discount_without_pin: normalized.max_discount_without_pin,
+      require_pin_for_discount: normalized.require_pin_for_discount,
+      require_pin_for_refund: normalized.require_pin_for_refund,
+      require_pin_for_void: normalized.require_pin_for_void,
+      updated_at: new Date().toISOString(),
+    };
+
+    const fullPayload = {
+      ...basePayload,
+      comanda_numbering_enabled: normalized.comanda_numbering_enabled,
+      comanda_numbering_mode: normalized.comanda_numbering_mode,
+      comanda_number_min: normalized.comanda_number_min,
+      comanda_number_max: normalized.comanda_number_max,
+      comanda_number_prefix: normalized.comanda_number_prefix,
+      comanda_number_padding: normalized.comanda_number_padding,
+      auto_open_comanda_on_checkin: normalized.auto_open_comanda_on_checkin,
+      allow_manual_walkin_comanda: normalized.allow_manual_walkin_comanda,
+      require_open_cash_register: normalized.require_open_cash_register,
+      fiscal_emission_mode: normalized.fiscal_emission_mode,
+      fiscal_default_doc_type: normalized.fiscal_default_doc_type,
+      fiscal_auto_emit_services_nfse: normalized.fiscal_auto_emit_services_nfse,
+      fiscal_auto_emit_products_nfce: normalized.fiscal_auto_emit_products_nfce,
+      fiscal_lc116_default: normalized.fiscal_lc116_default,
+      fiscal_cnae_default: normalized.fiscal_cnae_default,
+      fiscal_prompt_cpf_on_checkout: normalized.fiscal_prompt_cpf_on_checkout,
+      print_paper_width: normalized.print_paper_width,
+      print_auto_on_checkout: normalized.print_auto_on_checkout,
+      print_auto_conference_on_open: normalized.print_auto_conference_on_open,
+      print_professional_copy: normalized.print_professional_copy,
+      print_default_copies: normalized.print_default_copies,
+      print_show_store_cnpj: normalized.print_show_store_cnpj,
+      print_show_return_reminder: normalized.print_show_return_reminder,
+      print_footer_message: normalized.print_footer_message || null,
+    };
+
+    let res = await supabase
       .from("pos_settings")
-      .upsert(
-        {
-          store_id: identity.store_id,
-          max_discount_without_pin: data.maxDiscountWithoutPin,
-          require_pin_for_discount: data.requirePinForDiscount,
-          require_pin_for_refund: data.requirePinForRefund,
-          require_pin_for_void: data.requirePinForVoid,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "store_id" }
-      )
+      .upsert(fullPayload, { onConflict: "store_id" })
       .select()
       .single();
 
-    if (error) throw new Error(`Erro ao salvar regras de PDV: ${error.message}`);
-    return { status: "success" as const, settings: saved };
+    if (res.error && isMissingSchemaObjectError(res.error)) {
+      res = await supabase
+        .from("pos_settings")
+        .upsert(basePayload, { onConflict: "store_id" })
+        .select()
+        .single();
+    }
+
+    if (res.error) throw new Error(`Erro ao salvar regras de PDV: ${res.error.message}`);
+    return {
+      status: "success" as const,
+      settings: {
+        store_id: identity.store_id,
+        ...normalizePosComandaSettings(res.data || normalized),
+      },
+    };
   });

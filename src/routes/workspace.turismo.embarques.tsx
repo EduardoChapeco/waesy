@@ -503,16 +503,30 @@ function WorkspaceBoardingPage() {
   return (
     <div
       className={cn(
-        "w-full px-0 sm:px-4 flex flex-col flex-1 min-h-0 overflow-x-hidden",
+        "w-full flex flex-col flex-1 min-h-0 overflow-x-hidden",
         isKanbanMode && !isLoading
-          ? "pb-20 sm:pb-0 sm:h-full sm:overflow-hidden"
-          : "pb-20 sm:pb-12",
+          ? "sm:h-full sm:overflow-hidden"
+          : "",
       )}
     >
-      {/* ── Canonical Toolbar ── */}
+      {/* ── Canonical Toolbar (Status em Tier 1, Modos à direita, Ações no menu) ── */}
       {/* design-lint-ignore DL-15 reason:"Toolbar canônica encapsula foco e alvos em suas primitivas" expiry:"2026-12-31" */}
       <WorkspaceCanonicalToolbar
         className="shrink-0"
+        tabs={[
+          { id: 'all', label: 'Todos', count: cards.length },
+          { id: 'urgent', label: 'Próx. 7d', count: urgentCount },
+          { id: 'alerts', label: 'Alertas', count: towerMetrics.withAlerts },
+          ...(towerMetrics.feesOrDocsPending > 0 ? [{ id: 'fees_docs', label: 'Taxas/Docs', count: towerMetrics.feesOrDocsPending }] : []),
+          { id: 'booked', label: 'Confirmados' },
+          { id: 'vouchers_ready', label: 'Vouchers' },
+          { id: 'checkin_48h', label: 'Check-in 48h' },
+          { id: 'traveling', label: 'Em Viagem' },
+          { id: 'post_trip', label: 'Pós-Venda' },
+          ...(towerMetrics.groupTours > 0 ? [{ id: 'groups', label: 'Grupos', count: towerMetrics.groupTours }] : []),
+        ]}
+        activeTab={activeTab}
+        onTabChange={(val) => setActiveTab(val)}
         viewModes={[
           { id: 'list', label: 'Lista', icon: List },
           { id: 'calendar', label: 'Calendário', icon: Calendar },
@@ -530,70 +544,34 @@ function WorkspaceBoardingPage() {
           icon: Plus,
           onClick: () => setNewOpen(true),
         }}
-        secondaryAction={{
-          label: 'Scanner 9:16 (IA)',
-          icon: Star,
-          variant: 'outline',
-          onClick: () => setOcrModalOpen(true),
-        }}
-        filterSlot={
-          <div className="waesy-tab-strip flex items-center gap-2 max-w-full">
-            <SegmentedControl
-              size="sm"
-              value={activeTab}
-              onChange={(val) => setActiveTab(val)}
-              options={[
-                { id: 'all', label: `Todos (${cards.length})` },
-                { id: 'urgent', label: `Próx. 7d (${urgentCount})` },
-                { id: 'alerts', label: `Alertas (${towerMetrics.withAlerts})` },
-                ...(towerMetrics.feesOrDocsPending > 0 ? [{ id: 'fees_docs', label: `Taxas/Docs (${towerMetrics.feesOrDocsPending})` }] : []),
-                { id: 'booked', label: 'Confirmados' },
-                { id: 'vouchers_ready', label: 'Vouchers' },
-                { id: 'checkin_48h', label: 'Check-in 48h' },
-                { id: 'traveling', label: 'Em Viagem' },
-                { id: 'post_trip', label: 'Pós-Venda' },
-                ...(towerMetrics.groupTours > 0 ? [{ id: 'groups', label: `Grupos (${towerMetrics.groupTours})` }] : []),
-              ]}
-            />
-            {towerMetrics.suggestedUpdates.length > 0 && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={applySuggestedBatchMutation.isPending}
-                onClick={() => applySuggestedBatchMutation.mutate(towerMetrics.suggestedUpdates)}
-                className="h-11 px-3 gap-2 text-xs font-semibold rounded-lg shrink-0 cursor-pointer border-primary/40 text-primary"
-                title="Avançar em lote todos os embarques com estágio sugerido"
-              >
-                <ArrowRight className="size-3.5" />
-                <span>Atualizar Estágios ({towerMetrics.suggestedUpdates.length})</span>
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setTemplatesOpen(true)}
-              className="h-11 px-3 gap-2 text-xs font-semibold rounded-lg shrink-0 cursor-pointer"
-              title="Gerenciar templates de checklist personalizáveis"
-            >
-              <ListChecks className="size-3.5" />
-              <span className="hidden md:inline">Templates</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={syncTripsMutation.isPending}
-              onClick={() => syncTripsMutation.mutate()}
-              className="h-11 px-3 gap-2 text-xs font-semibold rounded-lg shrink-0 cursor-pointer"
-              title="Reconciliar viagens ativas com o painel de Embarques"
-            >
-              <RefreshCw className={cn('size-3.5', syncTripsMutation.isPending && 'animate-spin motion-reduce:animate-none')} />
-              <span className="hidden md:inline">Sincronizar Viagens</span>
-            </Button>
-          </div>
-        }
+        secondaryActions={[
+          ...(towerMetrics.suggestedUpdates.length > 0
+            ? [
+                {
+                  label: `Atualizar Estágios (${towerMetrics.suggestedUpdates.length})`,
+                  icon: ArrowRight,
+                  disabled: applySuggestedBatchMutation.isPending,
+                  onClick: () => applySuggestedBatchMutation.mutate(towerMetrics.suggestedUpdates),
+                },
+              ]
+            : []),
+          {
+            label: 'Scanner 9:16 (IA)',
+            icon: Star,
+            onClick: () => setOcrModalOpen(true),
+          },
+          {
+            label: 'Templates',
+            icon: ListChecks,
+            onClick: () => setTemplatesOpen(true),
+          },
+          {
+            label: 'Sincronizar Viagens',
+            icon: RefreshCw,
+            disabled: syncTripsMutation.isPending,
+            onClick: () => syncTripsMutation.mutate(),
+          },
+        ]}
       />
 
       <div

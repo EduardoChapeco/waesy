@@ -468,18 +468,42 @@ export function FieldRoutesView({ onOpenCustomer }: FieldRoutesViewProps = {}) {
 
   return (
     <div className="space-y-4">
-      {/* ── 1. Cabeçalho Limpo e Ação Primária Única ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">
-            {route ? route.name : "Rotas GPS"}
-          </h2>
-          <Badge variant="outline" className="text-xs font-medium tabular-nums">
+      {/* ── 1. Barra Unificada: Dias da Semana + Modo + Ações (zero título duplicado) ── */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border/60 pb-3">
+        <div className="waesy-tab-strip flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 lg:pb-0">
+          {WEEKDAYS.map((wd) => {
+            const isSelected = selectedWeekday === wd.id;
+            const isToday = todayWeekday === wd.id;
+            return (
+              <button
+                key={wd.id}
+                type="button"
+                onClick={() => setSelectedWeekday(wd.id)}
+                className={cn(
+                  "h-11 min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isSelected
+                    ? "bg-muted border border-border text-foreground"
+                    : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted"
+                )}
+              >
+                <span>{wd.short}</span>
+                {isToday ? (
+                  <span
+                    className={cn(
+                      "size-1.5 rounded-full shrink-0",
+                      isSelected ? "bg-foreground" : "bg-success"
+                    )}
+                  />
+                ) : null}
+              </button>
+            );
+          })}
+          <Badge variant="outline" className="text-xs font-medium tabular-nums shrink-0 h-8 px-2">
             {stops.length} {stops.length === 1 ? "parada" : "paradas"}
           </Badge>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           <div className="hidden sm:flex items-center rounded-lg border border-border/60 bg-muted/40 p-1">
             {(
               [
@@ -495,9 +519,9 @@ export function FieldRoutesView({ onOpenCustomer }: FieldRoutesViewProps = {}) {
                   type="button"
                   onClick={() => setViewMode(mode.id)}
                   className={cn(
-                    "h-11 min-h-11 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     viewMode === mode.id
-                      ? "bg-card text-foreground shadow-xs"
+                      ? "bg-card text-foreground border border-border/70"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
@@ -513,7 +537,7 @@ export function FieldRoutesView({ onOpenCustomer }: FieldRoutesViewProps = {}) {
             variant="outline"
             disabled={importPortfolioMutation.isPending}
             onClick={() => importPortfolioMutation.mutate()}
-            className="h-11 min-h-11 px-3 gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {importPortfolioMutation.isPending ? (
               <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
@@ -527,43 +551,12 @@ export function FieldRoutesView({ onOpenCustomer }: FieldRoutesViewProps = {}) {
             type="button"
             variant="default"
             onClick={() => setAddStopOpen(true)}
-            className="h-11 min-h-11 px-4 gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="size-4" />
             <span>Adicionar Parada</span>
           </Button>
         </div>
-      </div>
-
-      {/* ── 2. Seletor de Dias da Semana ── */}
-      <div className="flex items-center gap-2 flex-wrap border-b border-border/60 pb-4">
-        {WEEKDAYS.map((wd) => {
-          const isSelected = selectedWeekday === wd.id;
-          const isToday = todayWeekday === wd.id;
-          return (
-            <button
-              key={wd.id}
-              type="button"
-              onClick={() => setSelectedWeekday(wd.id)}
-              className={cn(
-                "h-11 min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                isSelected
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted/50 text-foreground hover:bg-muted"
-              )}
-            >
-              <span>{wd.short}</span>
-              {isToday ? (
-                <span
-                  className={cn(
-                    "size-1.5 rounded-full shrink-0",
-                    isSelected ? "bg-primary-foreground" : "bg-success"
-                  )}
-                />
-              ) : null}
-            </button>
-          );
-        })}
       </div>
 
       {isLoading ? (

@@ -380,35 +380,50 @@ function WorkspaceAdvocaciaPage() {
    searchValue={searchQuery}
    onSearchChange={setSearchQuery}
    searchPlaceholder="Buscar no acervo por CNJ, tribunal ou assunto..."
-   filterSlot={
-     <div className="flex items-center gap-2 flex-wrap">
-       <Button
-         asChild
-         variant="outline"
-         className="h-11 min-h-11 px-4 rounded-lg font-bold text-xs gap-2"
-       >
-         <Link to="/workspace/contratos/novo">
-           <FileText className="size-4 text-primary" />
-           <span>Procuração e Honorários</span>
-         </Link>
-       </Button>
-       <Button
-         variant="outline"
-         onClick={() => setIsMonitorSheetOpen(true)}
-         className="h-11 min-h-11 px-4 rounded-lg font-bold text-xs gap-2"
-       >
-         <Radio className="size-4 text-primary" />
-         <span>Consulta Histórica</span>
-       </Button>
-       <Badge
-         variant="outline"
-         className="border-success/20 bg-success/10 px-3 py-2 text-xs font-bold text-success gap-2 rounded-lg hidden sm:flex"
-       >
-         <ShieldCheck className="size-4" />
-         <span>OAB Verificada</span>
-       </Badge>
-     </div>
+   filters={
+     activeMainTab === "prazos"
+       ? [
+           {
+             id: "deadline_filter",
+             label: "Filtro de Prazo",
+             value: deadlineFilter,
+             defaultValue: "pending",
+             options: [
+               { label: "Prazos em Aberto", value: "pending" },
+               { label: "Fatais (< 48h)", value: "urgent" },
+               { label: "Audiências", value: "audiencia" },
+               { label: "Protocolados / Cumpridos", value: "completed" },
+               { label: "Todos", value: "all" },
+             ],
+             onChange: (val) => setDeadlineFilter(val as any),
+           },
+         ]
+       : undefined
    }
+   viewModes={
+     activeMainTab === "prazos"
+       ? [
+           { id: "kanban", label: "Kanban", icon: Kanban },
+           { id: "table", label: "Tabela", icon: List },
+         ]
+       : undefined
+   }
+   activeViewMode={activeMainTab === "prazos" ? deadlineViewMode : undefined}
+   onViewModeChange={
+     activeMainTab === "prazos" ? (mode) => setDeadlineViewMode(mode as "kanban" | "table") : undefined
+   }
+   secondaryActions={[
+     {
+       label: "Procuração e Honorários",
+       icon: FileText,
+       onClick: () => router.navigate({ to: "/workspace/contratos/novo" }),
+     },
+     {
+       label: "Consulta Histórica",
+       icon: Radio,
+       onClick: () => setIsMonitorSheetOpen(true),
+     },
+   ]}
    primaryAction={{
      label: "Novo Prazo Fatal",
      icon: Plus,
@@ -446,8 +461,9 @@ function WorkspaceAdvocaciaPage() {
  </div>
  <Button
  type="submit"
+ variant="secondary"
  disabled={isSearchingCNJ}
- className="h-12 px-6 rounded-lg bg-primary text-primary-foreground font-bold text-xs sm:text-sm shrink-0"
+ className="h-12 px-6 rounded-lg font-bold text-xs sm:text-sm shrink-0"
  >
  {isSearchingCNJ ? "Consultando..." : "Realizar Consulta"}
  </Button>
@@ -546,85 +562,7 @@ function WorkspaceAdvocaciaPage() {
  </TabsContent>
 
  {/* ════════ ABA 0: PRAZOS PROCESSUAIS & AGENDA JURÍDICA ════════ */}
- <TabsContent value="prazos" className="space-y-6">
- {/* Barra de Filtros de Prazos */}
- <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
- <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel no-scrollbar pb-1 snap-x snap-mandatory w-full sm:w-auto">
- <Button
- variant={deadlineFilter === "pending" ? "default" : "outline"}
- size="sm"
- onClick={() => setDeadlineFilter("pending")}
- className="h-9 px-3 rounded-lg text-xs font-bold shrink-0 snap-start whitespace-nowrap min-h-11 sm:min-h-0"
- >
- Prazos em Aberto
- </Button>
- <Button
- variant={deadlineFilter === "urgent" ? "default" : "outline"}
- size="sm"
- onClick={() => setDeadlineFilter("urgent")}
- className="h-9 px-3 rounded-lg text-xs font-bold text-destructive gap-2 shrink-0 snap-start whitespace-nowrap min-h-11 sm:min-h-0"
- >
- <AlertTriangle className="size-3.5" />
- <span>Fatais (&lt; 48h)</span>
- </Button>
- <Button
- variant={deadlineFilter === "audiencia" ? "default" : "outline"}
- size="sm"
- onClick={() => setDeadlineFilter("audiencia")}
- className="h-9 px-3 rounded-lg text-xs font-bold shrink-0 snap-start whitespace-nowrap min-h-11 sm:min-h-0"
- >
- Audiências
- </Button>
- <Button
- variant={deadlineFilter === "completed" ? "default" : "outline"}
- size="sm"
- onClick={() => setDeadlineFilter("completed")}
- className="h-9 px-3 rounded-lg text-xs font-bold shrink-0 snap-start whitespace-nowrap min-h-11 sm:min-h-0"
- >
- Protocolados / Cumpridos
- </Button>
- <Button
- variant={deadlineFilter === "all" ? "default" : "outline"}
- size="sm"
- onClick={() => setDeadlineFilter("all")}
- className="h-9 px-3 rounded-lg text-xs font-bold shrink-0 snap-start whitespace-nowrap min-h-11 sm:min-h-0"
- >
- Todos
- </Button>
- </div>
-
- <div className="flex items-center gap-2">
- <div className="flex items-center bg-muted p-1 rounded-xl">
- <button
- type="button"
- onClick={() => setDeadlineViewMode("kanban")}
- className={cn(
- "px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-11 sm:min-h-0",
- deadlineViewMode === "kanban" ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground"
- )}
- >
- Kanban
- </button>
- <button
- type="button"
- onClick={() => setDeadlineViewMode("table")}
- className={cn(
- "px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-h-11 sm:min-h-0",
- deadlineViewMode === "table" ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground"
- )}
- >
- Tabela
- </button>
- </div>
- <Button
- onClick={() => setIsDeadlineSheetOpen(true)}
- className="h-9 px-4 rounded-lg bg-primary text-primary-foreground font-bold text-xs gap-2 w-full sm:w-auto shrink-0 min-h-11 sm:min-h-0"
- >
- <Plus className="size-4" />
- <span>Novo Prazo</span>
- </Button>
- </div>
- </div>
+ <TabsContent value="prazos" className="space-y-4">
 
  {/* Quadro Kanban ou Lista / Tabela de Prazos */}
  {deadlineViewMode === "kanban" ? (

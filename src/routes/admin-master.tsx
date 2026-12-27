@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, redirect, Link, isRedirect, useRouterState } from "@tanstack/react-router";
 import { Star } from "lucide-react";
-import { getProfile, getUserSession } from "@/services/auth.functions";
+import { getProfile, getUserSession, signOut } from "@/services/auth.functions";
 import { isPlatformAdminSession } from "@/lib/identity-core";
 import { SidebarSimple, SquaresFour } from "@phosphor-icons/react";
 import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
@@ -33,6 +33,7 @@ import {
   FlaskConical,
   Layout,
   Fingerprint,
+  LogOut,
   Radio,
   Gift,
   Receipt,
@@ -108,7 +109,7 @@ export const Route = createFileRoute("/admin-master")({
             Tentar Novamente
           </Button>
           <Button asChild variant="outline" className="flex-1 rounded-lg">
-            <Link to="/">Início</Link>
+            <Link to="/admin-master">Início</Link>
           </Button>
         </div>
       </div>
@@ -392,6 +393,27 @@ function AdminMasterLayout() {
                   Vitrine
                 </TooltipContent>
               </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Sair"
+                    onClick={async () => {
+                      await signOut().catch(() => null);
+                      if (typeof window !== "undefined") {
+                        window.location.href = "/painel";
+                      }
+                    }}
+                    className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                  >
+                    <LogOut className="size-5" aria-hidden="true" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>
+                  Sair
+                </TooltipContent>
+              </Tooltip>
             </div>
           </div>
         </TooltipProvider>
@@ -517,7 +539,7 @@ function AdminMasterLayout() {
             </div>
           </div>
 
-          <div className="waesy-tab-strip items-center gap-2 min-w-0 max-w-full">
+          <div className="waesy-compact-medium-only items-center gap-2 min-w-0 max-w-full">
             <Button
               asChild
               size="sm"

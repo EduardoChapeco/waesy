@@ -6,6 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
+import { formatWorkspaceRoleLabel } from "@/lib/workspace-contextual-actions";
 
 interface WorkspaceAccountSwitcherProps {
   memberships: any[];
@@ -15,6 +16,7 @@ interface WorkspaceAccountSwitcherProps {
   userEmail?: string;
   userAvatarUrl?: string | null;
   isSwitching: boolean;
+  compact?: boolean;
   onSwitchStore?: (storeId: string) => void;
 }
 
@@ -26,12 +28,14 @@ export function WorkspaceAccountSwitcher({
   userEmail,
   userAvatarUrl,
   isSwitching,
+  compact = false,
   onSwitchStore,
 }: WorkspaceAccountSwitcherProps) {
   const [open, setOpen] = useState(false);
   const [storeSearch, setStoreSearch] = useState("");
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [storeLogoFailed, setStoreLogoFailed] = useState(false);
+  const [failedMemberLogos, setFailedMemberLogos] = useState<Record<string, boolean>>({});
 
   const userInitial = (userDisplayName || "U").charAt(0).toUpperCase();
   const activeMembership = memberships.find((m) => m.store_id === activeStoreId);
@@ -55,42 +59,67 @@ export function WorkspaceAccountSwitcher({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          disabled={isSwitching}
-          className="flex w-full items-center justify-between h-11 min-h-11 px-2 rounded-xl bg-transparent hover:bg-rail-hover transition-colors text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          title={`Espaço de Trabalho: ${activeStore?.name || "Meu Negócio"}`}
-        >
-          <div className="flex flex-1 items-center gap-2 min-w-0">
+        {compact ? (
+          <button
+            type="button"
+            disabled={isSwitching}
+            data-testid="workspace-rail-store-switcher"
+            aria-label={`Trocar empresa ativa: ${activeStore?.name || "Meu Negócio"}`}
+            title={`${activeStore?.name || "Meu Negócio"} • ${activeStore ? getNicheSemantics(activeStore).name : "Empresa"}`}
+            className="size-11 min-w-11 min-h-11 p-0 overflow-hidden rounded-xl flex items-center justify-center bg-transparent hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {storeLogoUrl && !storeLogoFailed ? (
               <img
                 src={storeLogoUrl}
                 alt={activeStore?.name || "Logotipo da empresa"}
                 onError={() => setStoreLogoFailed(true)}
-                className="size-8 rounded-lg object-cover shrink-0 bg-muted"
+                className="size-full object-cover shrink-0"
               />
             ) : (
-              <div className="size-8 rounded-lg bg-foreground text-background flex items-center justify-center font-bold text-xs shrink-0">
-                <Store className="size-4" />
+              <div className="size-full rounded-xl bg-foreground text-background flex items-center justify-center font-bold text-xs shrink-0">
+                <Store className="size-5" />
               </div>
             )}
-            <div className="flex-1 min-w-0">
-              <h2 className="text-xs font-bold text-foreground truncate leading-tight">
-                {activeStore?.name || "Meu Negócio"}
-              </h2>
-              <p className="text-2xs text-muted-foreground truncate leading-tight mt-1">
-                {activeStore?.city ? `${activeStore.city} • ` : ""}
-                {activeStore ? getNicheSemantics(activeStore).name : "Empresa"}
-              </p>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={isSwitching}
+            className="flex w-full items-center justify-between h-11 min-h-11 px-2 rounded-xl bg-transparent hover:bg-rail-hover transition-colors text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            title={`Espaço de Trabalho: ${activeStore?.name || "Meu Negócio"}`}
+          >
+            <div className="flex flex-1 items-center gap-2 min-w-0">
+              {storeLogoUrl && !storeLogoFailed ? (
+                <img
+                  src={storeLogoUrl}
+                  alt={activeStore?.name || "Logotipo da empresa"}
+                  onError={() => setStoreLogoFailed(true)}
+                  className="size-8 rounded-lg object-cover shrink-0 bg-muted"
+                />
+              ) : (
+                <div className="size-8 rounded-lg bg-foreground text-background flex items-center justify-center font-bold text-xs shrink-0">
+                  <Store className="size-4" />
+                </div>
+              )}
+              <div className="flex-1 min-w-0">
+                <h2 className="text-xs font-bold text-foreground truncate leading-tight">
+                  {activeStore?.name || "Meu Negócio"}
+                </h2>
+                <p className="text-2xs text-muted-foreground truncate leading-tight mt-1">
+                  {activeStore ? getNicheSemantics(activeStore).name : "Empresa"}
+                  {activeMembership?.role ? ` • ${formatWorkspaceRoleLabel(activeMembership.role)}` : ""}
+                </p>
+              </div>
             </div>
-          </div>
-          <ChevronsUpDown className="size-3.5 text-muted-foreground shrink-0 ml-1 group-hover:text-foreground transition-colors" />
-        </button>
+            <ChevronsUpDown className="size-3.5 text-muted-foreground shrink-0 ml-1 group-hover:text-foreground transition-colors" />
+          </button>
+        )}
       </PopoverTrigger>
 
       <PopoverContent
+        side={compact ? "right" : "bottom"}
         align="start"
-        sideOffset={6}
+        sideOffset={8}
         className="w-80 sm:w-88 p-2 rounded-2xl border border-border bg-popover overflow-hidden space-y-2"
       >
         {/* ── 1. Topo: Empresa Ativa em Destaque ── */}
@@ -150,7 +179,7 @@ export function WorkspaceAccountSwitcher({
               value={storeSearch}
               onChange={(e) => setStoreSearch(e.target.value)}
               placeholder="Buscar empresa..."
-              className="w-full h-9 px-3 rounded-lg bg-muted/50 border border-border/60 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="w-full h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg bg-muted/50 border border-border/60 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           )}
 
@@ -175,9 +204,16 @@ export function WorkspaceAccountSwitcher({
                     )}
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <div className="size-7 rounded-lg bg-card border border-border/50 flex items-center justify-center font-bold text-2xs shrink-0 overflow-hidden">
-                        {m.logo_url ? (
-                          <img src={m.logo_url} alt={m.name || ""} className="size-full object-cover" />
+                      <div className="size-7 rounded-lg bg-muted/60 flex items-center justify-center font-bold text-2xs shrink-0 overflow-hidden">
+                        {m.logo_url && !failedMemberLogos[m.store_id] ? (
+                          <img
+                            src={m.logo_url}
+                            alt={m.name || ""}
+                            onError={() =>
+                              setFailedMemberLogos((prev) => ({ ...prev, [m.store_id]: true }))
+                            }
+                            className="size-full object-cover"
+                          />
                         ) : (
                           <span>{(m.name || "LJ").slice(0, 2).toUpperCase()}</span>
                         )}
@@ -187,7 +223,7 @@ export function WorkspaceAccountSwitcher({
                           {m.name || "Empresa"}
                         </p>
                         <p className="text-2xs text-muted-foreground truncate">
-                          {m.role || "Operador"}
+                          {formatWorkspaceRoleLabel(m.role)}
                         </p>
                       </div>
                     </div>

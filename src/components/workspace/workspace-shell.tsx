@@ -26,9 +26,11 @@ import { resolveWorkspaceNavigation, getSidebarConfig, getMasterSidebarPillars, 
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { getNicheTranslation } from "@/lib/niches/niche-dictionary";
 import { WorkspaceAccountSwitcher } from "./workspace-account-switcher";
+import { WorkspaceProfileMenu } from "./workspace-profile-menu";
 import { NotificationBell } from "./notification-bell";
 import { WorkspaceAllToolsDialog } from "./workspace-all-tools-dialog";
 import { WorkspaceAccessDenied } from "./workspace-access-denied";
+import { resolveContextualQuickActions } from "@/lib/workspace-contextual-actions";
 import {
   getBrandVerticalById,
   resolveBrandContextFromHost,
@@ -372,11 +374,14 @@ export function WorkspaceShell({
       return true;
     }
 
-    // 6. Rotas universais e de onboarding geral do Workspace
+    // 6. Rotas universais pessoais e de onboarding geral do Workspace
     if (
       currentPath === "/workspace" ||
       currentPath === "/workspace/" ||
-      currentPath.startsWith("/workspace/onboarding")
+      currentPath.startsWith("/workspace/onboarding") ||
+      currentPath === "/workspace/perfil" ||
+      currentPath.startsWith("/workspace/perfil/") ||
+      currentPath === "/workspace/notificacoes"
     ) {
       return true;
     }
@@ -403,8 +408,6 @@ export function WorkspaceShell({
     avatarUrl?: string | null;
     fullName?: string | null;
   }>({});
-  const [headerAvatarFailed, setHeaderAvatarFailed] = useState(false);
-  const [railAvatarFailed, setRailAvatarFailed] = useState(false);
 
   const rawAvatarUrl =
     session?.avatar_url ||
@@ -415,11 +418,6 @@ export function WorkspaceShell({
     session?.user?.user_metadata?.picture ||
     syncedProfile.avatarUrl ||
     null;
-
-  useEffect(() => {
-    setHeaderAvatarFailed(false);
-    setRailAvatarFailed(false);
-  }, [rawAvatarUrl]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -451,8 +449,6 @@ export function WorkspaceShell({
     session?.user?.email?.split("@")[0] ||
     session?.email?.split("@")[0] ||
     "Usuário";
-
-  const userInitial = userDisplayName.charAt(0).toUpperCase();
 
   const mergedStoreContext = useMemo(
     () => ({
@@ -492,7 +488,27 @@ export function WorkspaceShell({
   }, [currentPath, masterPillars]);
 
   const [selectedPillarId, setSelectedPillarId] = useState<string>(matchedRoutePillarId);
-  const [isSubSidebarOpen, setIsSubSidebarOpen] = useState<boolean>(false);
+  const [isSubSidebarOpen, setIsSubSidebarOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      const saved = window.localStorage.getItem("waesy_sub_sidebar_open");
+      if (saved === "1") return true;
+      if (saved === "0") return false;
+    } catch {}
+    return false;
+  });
+
+  const handleToggleSubSidebar = () => {
+    setIsSubSidebarOpen((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem("waesy_sub_sidebar_open", next ? "1" : "0");
+        } catch {}
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     setSelectedPillarId(matchedRoutePillarId);
@@ -513,6 +529,33 @@ export function WorkspaceShell({
     masterPillars.find((p) => p.id === selectedPillarId) ||
     masterPillars.find((p) => p.id === matchedRoutePillarId) ||
     masterPillars[0];
+
+  const activeRouteLabel = useMemo(() => {
+    let bestLabel = activeMasterPillar?.label || "Visão Geral";
+    let bestLen = 0;
+    for (const pillar of masterPillars) {
+      for (const item of pillar.items) {
+        if (item.path === "/workspace") {
+          if (currentPath === "/workspace" || currentPath === "/workspace/") {
+            return item.label;
+          }
+          continue;
+        }
+        if (currentPath === item.path || currentPath.startsWith(item.path + "/")) {
+          if (item.path.length > bestLen) {
+            bestLen = item.path.length;
+            bestLabel = item.label;
+          }
+        }
+      }
+    }
+    return bestLabel;
+  }, [currentPath, masterPillars, activeMasterPillar]);
+
+  const quickActions = useMemo(
+    () => resolveContextualQuickActions(rawStoreEntity || activeStore, currentPath),
+    [rawStoreEntity, activeStore, currentPath],
+  );
 
   const toggleGroup = (groupId: string) => {
     setExpandedGroups((prev) => ({
@@ -726,33 +769,20 @@ export function WorkspaceShell({
       <aside className="hidden waesy-expanded-flex flex-row shrink-0 sticky top-0 h-dvh select-none z-30 overflow-hidden">
         {/* 1A. COLUNA 1 — TRILHO FINO DE SETORES (SOMENTE ÍCONES OUTLINE / FILL ATIVO - 56px) */}
         <TooltipProvider delayDuration={120}>
-          <div className="w-14 bg-rail border-r border-sidebar-border flex flex-col items-center justify-between py-3 shrink-0 h-dvh">
-            {/* Topo do Trilho Fino: Alternar Coluna 2 */}
-            <div className="h-11 flex items-center justify-center shrink-0 mb-1">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => setIsSubSidebarOpen((prev) => !prev)}
-                    aria-label={isSubSidebarOpen ? "Recolher submenu" : "Expandir submenu"}
-                    className={cn(
-                      "size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      isSubSidebarOpen
-                        ? "bg-rail-active text-foreground"
-                        : "text-muted-foreground hover:text-foreground hover:bg-rail-hover"
-                    )}
-                  >
-                    <SidebarSimple
-                      weight={isSubSidebarOpen ? "fill" : "regular"}
-                      size={20}
-                      className="size-5 shrink-0"
-                    />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={8}>
-                  {isSubSidebarOpen ? "Recolher menu" : "Expandir menu"}
-                </TooltipContent>
-              </Tooltip>
+          <div className="w-14 bg-rail border-r border-sidebar-border flex flex-col items-center justify-between pt-0 pb-3 shrink-0 h-dvh">
+            {/* Topo do Trilho Fino: Seletor de Workspace (Global Único — alinhado ao header h-14) */}
+            <div className="h-14 flex items-center justify-center shrink-0 w-full px-1 border-b border-rail-border mb-1">
+              <WorkspaceAccountSwitcher
+                memberships={memberships}
+                activeStoreId={activeStoreId}
+                activeStore={activeStore}
+                userDisplayName={userDisplayName}
+                userEmail={session?.email}
+                userAvatarUrl={rawAvatarUrl}
+                isSwitching={isSwitching}
+                compact={true}
+                onSwitchStore={handleSwitchStore}
+              />
             </div>
 
             {/* Lista Central de Setores (Somente Ícones — Sólido quando ativo, Outline quando inativo) */}
@@ -769,11 +799,16 @@ export function WorkspaceShell({
                         type="button"
                         onClick={() => {
                           if (isSelected) {
-                            setIsSubSidebarOpen((prev) => !prev);
+                            handleToggleSubSidebar();
                             return;
                           }
                           setSelectedPillarId(pillar.id);
                           setIsSubSidebarOpen(true);
+                          if (typeof window !== "undefined") {
+                            try {
+                              window.localStorage.setItem("waesy_sub_sidebar_open", "1");
+                            } catch {}
+                          }
                           if (pillar.items.length === 1 && !isRouteInPillar && pillar.defaultPath) {
                             const defaultItem = pillar.items.find((i) => i.path === pillar.defaultPath);
                             if (defaultItem?.externalNewTab && typeof window !== "undefined") {
@@ -808,8 +843,58 @@ export function WorkspaceShell({
               })}
             </div>
 
-            {/* Rodapé do Trilho Fino: Sites, Ferramentas, Indicador e Conta Squircle */}
+            {/* Rodapé do Trilho Fino: Ação Rápida (+), Sites, Ferramentas, IA e Perfil Unificado */}
             <div className="w-full pt-2 border-t border-sidebar-border flex flex-col items-center gap-1 px-1 shrink-0">
+              <DropdownMenu>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        data-testid="workspace-rail-quick-create"
+                        aria-label={`Criar novo em ${quickActions.domainLabel}`}
+                        className="size-11 min-w-11 min-h-11 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 flex items-center justify-center transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Plus className="size-5 shrink-0" />
+                      </button>
+                    </DropdownMenuTrigger>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" sideOffset={8}>
+                    Ações rápidas ({quickActions.domainLabel})
+                  </TooltipContent>
+                </Tooltip>
+                <DropdownMenuContent side="right" align="end" sideOffset={8} className="w-64 rounded-2xl p-1 border border-border/60 bg-popover">
+                  <DropdownMenuLabel className="px-2 py-2 flex items-center justify-between gap-2 text-2xs font-mono uppercase text-muted-foreground">
+                    <span>Ações rápidas</span>
+                    <span>{quickActions.domainLabel}</span>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {quickActions.items.map((action) => {
+                    const ActionIcon = action.icon;
+                    return (
+                      <DropdownMenuItem key={action.id} asChild>
+                        <Link
+                          to={action.path as any}
+                          className="flex items-start gap-2 py-2 min-h-11 sm:min-h-9 rounded-xl cursor-pointer"
+                        >
+                          <ActionIcon className="size-4 text-primary shrink-0 mt-1" />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-foreground leading-tight truncate">
+                              {action.label}
+                            </p>
+                            {action.description && (
+                              <p className="text-2xs text-muted-foreground leading-tight truncate">
+                                {action.description}
+                              </p>
+                            )}
+                          </div>
+                        </Link>
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Link
@@ -865,84 +950,74 @@ export function WorkspaceShell({
                 </TooltipContent>
               </Tooltip>
 
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Link
-                    to="/workspace/configuracoes/sessoes"
-                    aria-label={`Sessões e Acessos: ${userDisplayName}`}
-                    className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center hover:bg-rail-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    {rawAvatarUrl && !railAvatarFailed ? (
-                      <img
-                        src={rawAvatarUrl}
-                        alt={userDisplayName}
-                        onError={() => setRailAvatarFailed(true)}
-                        className="size-8 rounded-xl object-cover bg-muted"
-                      />
-                    ) : (
-                      <span className="size-8 rounded-xl bg-foreground text-background text-xs font-bold flex items-center justify-center">
-                        {userInitial}
-                      </span>
-                    )}
-                  </Link>
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={8}>
-                  {userDisplayName} (Operador)
-                </TooltipContent>
-              </Tooltip>
+              <WorkspaceProfileMenu
+                variant="rail"
+                userDisplayName={userDisplayName}
+                userEmail={session?.email || session?.user?.email}
+                userAvatarUrl={rawAvatarUrl}
+                userRole={effectiveUserRole}
+                activeStoreName={activeStore?.name}
+                membershipsCount={memberships.length}
+                isPlatformAdmin={isPlatformAdmin}
+                isWorkspaceStandalone={isWorkspaceStandalone}
+                hasInstallPrompt={Boolean(deferredWorkspacePrompt)}
+                onInstallApp={handleInstallWorkspaceApp}
+                onLogout={handleLogout}
+              />
             </div>
           </div>
         </TooltipProvider>
 
-        {/* 1B. COLUNA 2 — SIDEBAR SECUNDÁRIA CONTEXTUAL (EXPANDE SOB DEMANDA - 224px) */}
+        {/* 1B. COLUNA 2 — SIDEBAR SECUNDÁRIA CONTEXTUAL PURA (SEM PERFIL, SEM SWITCHER, SEM CTA DUPLICADO) */}
         {isSubSidebarOpen && (
           <div className="w-56 bg-sidebar border-r border-sidebar-border flex flex-col justify-between h-dvh shrink-0 overflow-hidden">
-            {/* Topo da Sidebar Secundária (h-14): Largura integral para WorkspaceAccountSwitcher (sem esmagar nome/cidade) */}
-            <div className="h-14 px-2 flex items-center shrink-0 min-w-0">
-              <div className="flex-1 min-w-0">
-                <WorkspaceAccountSwitcher
-                  memberships={memberships}
-                  activeStoreId={activeStoreId}
-                  activeStore={activeStore}
-                  userDisplayName={userDisplayName}
-                  userEmail={session?.email}
-                  userAvatarUrl={rawAvatarUrl}
-                  isSwitching={isSwitching}
-                  onSwitchStore={handleSwitchStore}
-                />
-              </div>
+            {/* Cabeçalho Limpo do Setor Contextual */}
+            <div className="h-14 px-4 border-b border-sidebar-border flex items-center justify-between gap-2 shrink-0">
+              <span className="text-sm font-bold text-foreground truncate">
+                {activeMasterPillar?.label || "Módulos"}
+              </span>
+              {activeMasterPillar?.badge && (
+                <span className="px-2 py-1 text-3xs font-mono font-semibold rounded-md bg-sidebar-active text-foreground shrink-0 tabular-nums">
+                  {activeMasterPillar.badge}
+                </span>
+              )}
             </div>
 
             {/* Submódulos do Setor Ativo */}
             <ScrollArea className="flex-1 px-2 py-2 overflow-x-hidden">
               <div className="space-y-3">
-                {activeMasterPillar && (
-                  <div className="space-y-3">
-                    <div className="px-3 pt-1 flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-foreground truncate block">
-                        {activeMasterPillar.label}
-                      </span>
-                      {activeMasterPillar.badge && (
-                        <span className="px-2 py-1 text-3xs font-mono font-semibold rounded-md bg-sidebar-active text-foreground shrink-0 tabular-nums">
-                          {activeMasterPillar.badge}
-                        </span>
-                      )}
-                    </div>
-                    {activeMasterPillar.groups.map((group) => (
-                      <div key={group.id} className="space-y-1">
-                        {activeMasterPillar.groups.length > 1 && (
-                          <div className="px-3 pt-2 pb-1">
-                            <span className="text-xs font-medium text-muted-foreground">
-                              {group.label}
-                            </span>
-                          </div>
-                        )}
-                        <div className="space-y-1">
-                          {group.items.map((item) => {
+                {activeMasterPillar && (() => {
+                  const seenPathsInPillar = new Set<string>();
+                  return (
+                    <div className="space-y-3">
+                      {activeMasterPillar.groups.map((group) => {
+                        const uniqueGroupItems = group.items.filter((item) => {
+                          if (seenPathsInPillar.has(item.path)) return false;
+                          seenPathsInPillar.add(item.path);
+                          return true;
+                        });
+                        if (uniqueGroupItems.length === 0) return null;
+                        return (
+                          <div key={group.id} className="space-y-1">
+                            {activeMasterPillar.groups.length > 1 && (
+                              <div className="px-3 pt-2 pb-1">
+                                <span className="text-xs font-medium text-muted-foreground">
+                                  {group.label}
+                                </span>
+                              </div>
+                            )}
+                            <div className="space-y-1">
+                              {uniqueGroupItems.map((item) => {
                             const ItemIcon = item.icon;
+                            const currentFullPath =
+                              typeof window !== "undefined"
+                                ? `${currentPath}${window.location.search || ""}`
+                                : currentPath;
                             const isItemActive =
                               item.path === "/workspace"
                                 ? currentPath === "/workspace" || currentPath === "/workspace/"
+                                : item.path.includes("?")
+                                  ? currentFullPath === item.path
                                 : currentPath === item.path ||
                                   currentPath.startsWith(item.path + "/");
 
@@ -1007,47 +1082,23 @@ export function WorkspaceShell({
                           })}
                         </div>
                       </div>
-                    ))}
-                  </div>
-                )}
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
             </ScrollArea>
 
-            {/* Rodapé da Sidebar Secundária */}
-            <div className="p-2 space-y-1 border-t border-sidebar-border shrink-0">
-              <button
-                type="button"
-                onClick={() => setIsAllToolsOpen(true)}
-                className="w-full flex items-center justify-between px-3 min-h-11 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            {/* Rodapé Minimalista da Sidebar Contextual */}
+            <div className="p-2 border-t border-sidebar-border shrink-0">
+              <Link
+                to="/workspace/suporte"
+                className="w-full flex items-center gap-2 text-xs font-medium text-muted-foreground hover:text-foreground px-3 min-h-11 rounded-xl hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <div className="flex items-center gap-3 truncate">
-                  <SquaresFour weight="regular" size={18} className="size-4.5 shrink-0" />
-                  <span className="truncate">Ferramentas</span>
-                </div>
-                <kbd className="text-3xs font-mono px-2 py-1 rounded bg-sidebar-active text-muted-foreground">
-                  ⌘K
-                </kbd>
-              </button>
-
-              <div className="flex items-center justify-between pt-1 text-xs">
-                <Link
-                  to="/termos"
-                  className="flex items-center gap-2 text-muted-foreground hover:text-foreground px-3 min-h-11 rounded-xl hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <HelpCircle className="size-3.5" />
-                  <span>Ajuda</span>
-                </Link>
-
-                <Link
-                  to="/workspace/configuracoes/pwa"
-                  search={{ tab: undefined }}
-                  className="flex items-center gap-1 text-muted-foreground hover:text-foreground px-3 min-h-11 rounded-xl hover:bg-rail-hover font-medium cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  title="Configurar App PWA Isolado da Empresa"
-                >
-                  <span>App PWA</span>
-                  <ArrowUpRight className="size-3" />
-                </Link>
-              </div>
+                <HelpCircle className="size-4 shrink-0" />
+                <span>Ajuda e Suporte</span>
+              </Link>
             </div>
           </div>
         )}
@@ -1090,10 +1141,7 @@ export function WorkspaceShell({
                       />
                     </div>
                     <ScrollArea className="flex-1 pr-2">
-                      <div
-                        className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        onClick={() => setIsMobileMenuOpen(false)}
-                      >
+                      <div className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                         <NavLinks isMobile={true} />
                       </div>
                     </ScrollArea>
@@ -1112,51 +1160,59 @@ export function WorkspaceShell({
                         </span>
                         <span className="text-xs text-muted-foreground font-mono">Ctrl+K</span>
                       </button>
-                      <Link
-                        to="/workspace/configuracoes/sessoes"
-                        onClick={() => setIsMobileMenuOpen(false)}
-                        className="w-full min-h-11 px-3 py-2 rounded-xl bg-sidebar-active hover:bg-rail-hover text-foreground flex items-center gap-3 text-left transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <div className="size-8 rounded-full bg-foreground text-background flex items-center justify-center font-bold text-xs overflow-hidden shrink-0">
-                          {rawAvatarUrl && !railAvatarFailed ? (
-                            <img
-                              src={rawAvatarUrl}
-                              alt={userDisplayName}
-                              className="size-full object-cover"
-                              onError={() => setRailAvatarFailed(true)}
-                            />
-                          ) : (
-                            <span>{userInitial}</span>
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-foreground truncate">{userDisplayName}</p>
-                          <p className="text-xs text-muted-foreground truncate">Sessões e Acessos</p>
-                        </div>
-                      </Link>
+                      <WorkspaceProfileMenu
+                        variant="full"
+                        userDisplayName={userDisplayName}
+                        userEmail={session?.email || session?.user?.email}
+                        userAvatarUrl={rawAvatarUrl}
+                        userRole={effectiveUserRole}
+                        activeStoreName={activeStore?.name}
+                        membershipsCount={memberships.length}
+                        isPlatformAdmin={isPlatformAdmin}
+                        isWorkspaceStandalone={isWorkspaceStandalone}
+                        hasInstallPrompt={Boolean(deferredWorkspacePrompt)}
+                        onInstallApp={handleInstallWorkspaceApp}
+                        onLogout={handleLogout}
+                        onNavigate={() => setIsMobileMenuOpen(false)}
+                      />
                     </div>
                   </div>
                 </SheetContent>
               </Sheet>
             </div>
 
-            {/* Quando a Coluna 2 está recolhida no Desktop, exibe o Account Switcher limpo no Header */}
-            {!isSubSidebarOpen && (
-              <div className="hidden waesy-expanded-flex items-center gap-2 min-w-0">
-                <div className="w-56">
-                  <WorkspaceAccountSwitcher
-                    memberships={memberships}
-                    activeStoreId={activeStoreId}
-                    activeStore={activeStore}
-                    userDisplayName={userDisplayName}
-                    userEmail={session?.email}
-                    userAvatarUrl={rawAvatarUrl}
-                    isSwitching={isSwitching}
-                    onSwitchStore={handleSwitchStore}
-                  />
-                </div>
-              </div>
-            )}
+            {/* Botão Colapsar Submenu + Breadcrumb contextual no Desktop (sem duplicar logo da rail) */}
+            <div className="hidden waesy-expanded-flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={handleToggleSubSidebar}
+                aria-label={isSubSidebarOpen ? "Recolher submenu" : "Expandir submenu"}
+                title={isSubSidebarOpen ? "Recolher menu" : "Expandir menu"}
+                className={cn(
+                  "size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isSubSidebarOpen
+                    ? "bg-muted text-foreground"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
+                )}
+              >
+                <SidebarSimple
+                  weight={isSubSidebarOpen ? "fill" : "regular"}
+                  size={18}
+                  className="size-4 shrink-0"
+                />
+              </button>
+              <span className="text-xs font-semibold text-muted-foreground truncate">
+                {activeMasterPillar?.label || "Workspace"}
+              </span>
+              {activeRouteLabel && activeRouteLabel !== activeMasterPillar?.label && (
+                <>
+                  <ChevronRight className="size-3.5 text-muted-foreground/60 shrink-0" />
+                  <span className="text-xs font-bold text-foreground truncate">
+                    {activeRouteLabel}
+                  </span>
+                </>
+              )}
+            </div>
 
             {/* Identificação rápida da loja (< 840px) */}
             <div className="waesy-compact-medium-only flex items-center gap-2 min-w-0">
@@ -1166,15 +1222,15 @@ export function WorkspaceShell({
             </div>
           </div>
 
-          {/* Ações do Header do Workspace */}
+          {/* Ações do Header do Workspace (Limpo: sem duplicar Perfil nem Ferramentas no Desktop) */}
           <div className="waesy-tab-strip items-center gap-2 min-w-0 max-w-full">
-            {/* Busca Rápida de Ferramentas e Sino de Notificações (antes estrangulavam o WorkspaceAccountSwitcher) */}
+            {/* Busca Rápida de Ferramentas apenas no mobile/tablet (desktop possui Ferramentas ⌘K na rail principal) */}
             <button
               type="button"
               onClick={() => setIsAllToolsOpen(true)}
               aria-label="Buscar ferramentas (Ctrl+K)"
               title="Buscar ferramentas (Ctrl+K)"
-              className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="waesy-compact-medium-only size-11 min-w-11 min-h-11 rounded-xl items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               <Search className="size-4 shrink-0" />
             </button>
@@ -1182,7 +1238,7 @@ export function WorkspaceShell({
               <NotificationBell storeId={activeStoreId} userId={session?.id} />
             </div>
 
-            {/* Atalho Global Limpo para o App Oficial da Empresa (sem duplicar ações da página) */}
+            {/* Atalho Global Limpo para o App Oficial da Empresa */}
             {(() => {
               const storeData = activeStore?.store || activeStore;
               const storeSlug = storeData?.slug || storeData?.store_slug;
@@ -1216,119 +1272,6 @@ export function WorkspaceShell({
                 </div>
               );
             })()}
-
-            {/* Menu do Operador (Canto Superior Direito com Foto Sincronizada - Regra B.27) */}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="flex items-center gap-2 p-1 pl-3 h-11 min-h-11 rounded-xl bg-card hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  <span className="text-xs font-bold text-foreground max-w-44 truncate hidden waesy-expanded-flex">
-                    {userDisplayName}
-                  </span>
-                  {rawAvatarUrl && !headerAvatarFailed ? (
-                    <img
-                      src={rawAvatarUrl}
-                      alt={userDisplayName}
-                      onError={() => setHeaderAvatarFailed(true)}
-                      className="size-8 rounded-full object-cover shrink-0 bg-muted"
-                    />
-                  ) : (
-                    <span className="size-8 rounded-full bg-foreground text-background text-xs font-bold flex items-center justify-center shrink-0">
-                      {userInitial}
-                    </span>
-                  )}
-                </button>
-              </DropdownMenuTrigger>
-
-              <DropdownMenuContent align="end" className="w-64 rounded-2xl p-2 border border-border/60 bg-card">
-                <DropdownMenuLabel className="font-normal px-2 py-2 flex items-center gap-3">
-                  {rawAvatarUrl && !headerAvatarFailed ? (
-                    <img
-                      src={rawAvatarUrl}
-                      alt={userDisplayName}
-                      onError={() => setHeaderAvatarFailed(true)}
-                      className="size-10 rounded-full object-cover shrink-0 bg-muted"
-                    />
-                  ) : (
-                    <span className="size-10 rounded-full bg-foreground text-background text-sm font-bold flex items-center justify-center shrink-0">
-                      {userInitial}
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-foreground truncate">{userDisplayName}</p>
-                    <p className="text-2xs font-mono text-muted-foreground truncate">
-                      {session?.email || session?.user?.email}
-                    </p>
-                    <span className="inline-block mt-1 px-2 py-1 rounded-md text-2xs font-bold bg-muted text-foreground truncate max-w-full">
-                      {activeStore?.name || "Empresa"}
-                    </span>
-                  </div>
-                </DropdownMenuLabel>
-
-                <DropdownMenuSeparator className="bg-border/50" />
-
-                <DropdownMenuItem asChild className="rounded-xl cursor-pointer text-xs min-h-11">
-                  <Link to="/workspace/configuracoes">
-                    <Settings className="size-3.5 mr-2 text-muted-foreground" />
-                    <span>Configurações</span>
-                  </Link>
-                </DropdownMenuItem>
-
-                <DropdownMenuItem asChild className="rounded-xl cursor-pointer text-xs min-h-11">
-                  <Link to="/workspace/configuracoes/sessoes">
-                    <ShieldCheck className="size-3.5 mr-2 text-muted-foreground" />
-                    <span>Sessões e Dispositivos</span>
-                  </Link>
-                </DropdownMenuItem>
-
-                {!isWorkspaceStandalone && (
-                  <DropdownMenuItem
-                    onClick={handleInstallWorkspaceApp}
-                    className="rounded-xl cursor-pointer text-xs min-h-11 font-medium text-primary"
-                  >
-                    <Download className="size-3.5 mr-2 text-primary" />
-                    <span>{deferredWorkspacePrompt ? "Instalar App do Painel" : "Como Instalar App"}</span>
-                  </DropdownMenuItem>
-                )}
-
-                <DropdownMenuItem asChild className="rounded-xl cursor-pointer text-xs min-h-11">
-                  <Link to="/onboarding/empresa">
-                    <Plus className="size-3.5 mr-2 text-muted-foreground" />
-                    <span>Criar Nova Empresa</span>
-                  </Link>
-                </DropdownMenuItem>
-
-                {memberships.length >= 1 && (
-                  <DropdownMenuItem asChild className="rounded-xl cursor-pointer text-xs min-h-11">
-                    <Link to="/auth/portal-selector">
-                      <Building2 className="size-3.5 mr-2 text-muted-foreground" />
-                      <span>Trocar Empresa ({memberships.length})</span>
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-
-                {isPlatformAdmin && (
-                  <DropdownMenuItem asChild className="rounded-xl cursor-pointer text-xs font-semibold text-primary min-h-11">
-                    <Link to="/admin-master">
-                      <ShieldCheck className="size-3.5 mr-2 text-primary" />
-                      <span>Painel Admin Master</span>
-                    </Link>
-                  </DropdownMenuItem>
-                )}
-
-                <DropdownMenuSeparator className="bg-border/50" />
-
-                <DropdownMenuItem
-                  onClick={handleLogout}
-                  className="rounded-xl cursor-pointer text-xs text-destructive focus:text-destructive focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 min-h-11"
-                >
-                  <LogOut className="size-3.5 mr-2" />
-                  <span>Sair</span>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
           </div>
         </header>
 
@@ -1351,7 +1294,22 @@ export function WorkspaceShell({
                   currentPath !== "/workspace/contratos" &&
                   currentPath !== "/workspace/contratos/")
                 ? "max-w-none p-0 h-full overflow-hidden"
-                : "max-w-none waesy-workspace-main-pad"
+                : currentPath.startsWith("/workspace/tarefas") ||
+                    currentPath.startsWith("/workspace/crm") ||
+                    currentPath === "/workspace/comercial" ||
+                    currentPath.startsWith("/workspace/comercial/") ||
+                    currentPath === "/workspace/turismo" ||
+                    currentPath === "/workspace/turismo/" ||
+                    currentPath.startsWith("/workspace/turismo/cotacoes") ||
+                    currentPath.startsWith("/workspace/turismo/embarques") ||
+                    currentPath.startsWith("/workspace/turismo/oportunidades") ||
+                    currentPath.startsWith("/workspace/orcamentos") ||
+                    currentPath.startsWith("/workspace/pedidos/trocas") ||
+                    currentPath.startsWith("/workspace/advocacia") ||
+                    currentPath.startsWith("/workspace/empregos/candidatos") ||
+                    currentPath.startsWith("/workspace/pdv/cozinha")
+                  ? "max-w-none waesy-workspace-kanban-pad"
+                  : "max-w-none waesy-workspace-main-pad"
             )}
           >
             {!activeStore && (
@@ -1387,7 +1345,7 @@ export function WorkspaceShell({
                   </div>
                   <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
                     <Button asChild variant="default" className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold">
-                      <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+                      <Link to="/workspace/configuracoes/planos">Ativar Plano Pro</Link>
                     </Button>
                     <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold">
                       <Link to="/workspace">Ir para meu Painel</Link>

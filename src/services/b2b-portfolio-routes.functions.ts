@@ -653,7 +653,7 @@ export const listTodaySellerRouteWithStopsFn = createServerFn({ method: "GET" })
     const todayWeekday = new Date().getDay() === 0 ? 7 : new Date().getDay();
     const requestedWeekday = data?.targetWeekday ?? todayWeekday;
 
-    // 1. Busca rota ativa do dia para o vendedor
+    // 1. Busca rota ativa do dia para o vendedor (não retorna cedo: paradas at_home existem mesmo sem rota B2B)
     const { data: route } = await supabase
       .from("sales_routes")
       .select("id, name, weekday, active")
@@ -663,38 +663,36 @@ export const listTodaySellerRouteWithStopsFn = createServerFn({ method: "GET" })
       .eq("active", true)
       .maybeSingle();
 
-    if (!route) {
-      return { route: null, stops: [], currentWeekday: todayWeekday };
-    }
-
     // 2. Busca paradas da rota com dados do cliente (CRM, Profile ou Externo)
-    let stops: any[] | null = null;
-    const primaryStops = await supabase
-      .from("sales_route_stops")
-      .select(`
-        id, stop_order, planned_time, status, customer_id, crm_customer_id,
-        external_name, external_phone, address, lat, lng,
-        attention_channel, skip_reason, resolution_notes, resolved_at,
-        profiles!sales_route_stops_customer_id_fkey(full_name, phone),
-        customers_crm(id, full_name, phone, address, city)
-      `)
-      .eq("route_id", route.id)
-      .order("stop_order", { ascending: true });
-
-    if (primaryStops.error && primaryStops.error.message?.includes("crm_customer_id")) {
-      const fallbackStops = await supabase
+    let stops: any[] | null = [];
+    if (route) {
+      const primaryStops = await supabase
         .from("sales_route_stops")
         .select(`
-          id, stop_order, planned_time, status, customer_id,
-          profiles!sales_route_stops_customer_id_fkey(full_name, phone)
+          id, stop_order, planned_time, status, customer_id, crm_customer_id,
+          external_name, external_phone, address, lat, lng,
+          attention_channel, skip_reason, resolution_notes, resolved_at,
+          profiles!sales_route_stops_customer_id_fkey(full_name, phone),
+          customers_crm(id, full_name, phone, address, city)
         `)
         .eq("route_id", route.id)
         .order("stop_order", { ascending: true });
-      throwIfQueryFailed(fallbackStops.error, "Falha ao carregar paradas da rota do dia.");
-      stops = fallbackStops.data;
-    } else {
-      throwIfQueryFailed(primaryStops.error, "Falha ao carregar paradas da rota do dia.");
-      stops = primaryStops.data;
+
+      if (primaryStops.error && primaryStops.error.message?.includes("crm_customer_id")) {
+        const fallbackStops = await supabase
+          .from("sales_route_stops")
+          .select(`
+            id, stop_order, planned_time, status, customer_id,
+            profiles!sales_route_stops_customer_id_fkey(full_name, phone)
+          `)
+          .eq("route_id", route.id)
+          .order("stop_order", { ascending: true });
+        throwIfQueryFailed(fallbackStops.error, "Falha ao carregar paradas da rota do dia.");
+        stops = fallbackStops.data;
+      } else {
+        throwIfQueryFailed(primaryStops.error, "Falha ao carregar paradas da rota do dia.");
+        stops = primaryStops.data;
+      }
     }
 
     const formattedStops: RouteStopDTO[] = (stops || []).map((s: any) => {
@@ -724,7 +722,93 @@ export const listTodaySellerRouteWithStopsFn = createServerFn({ method: "GET" })
       };
     });
 
-    return { route, stops: formattedStops, currentWeekday: todayWeekday };
+    // Anexa paradas reais de atendimentos e OS com modality = 'at_home' (defensivo pré-migration)
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const inLocoStops: RouteStopDTO[] = [];
+    try {
+      const apptRes = await supabase
+        .from("booking_appointments")
+        .select("id, guest_name, guest_phone, scheduled_at, status, service_address, service_title")
+        .eq("store_id", storeId)
+        .eq("modality", "at_home")
+        .gte("scheduled_at", `${todayIso}T00:00:00.000Z`)
+        .lte("scheduled_at", `${todayIso}T23:59:59.999Z`)
+        .neq("status", "cancelled")
+        .order("scheduled_at", { ascending: true });
+
+      if (!apptRes.error && Array.isArray(apptRes.data)) {
+        for (const appt of apptRes.data as any[]) {
+          const addr = appt.service_address;
+          const addrText =
+            addr && typeof addr === "object"
+              ? [addr.street, addr.number, addr.neighborhood, addr.city].filter(Boolean).join(", ")
+              : null;
+          inLocoStops.push({
+            stopId: `appt-${appt.id}`,
+            stopOrder: formattedStops.length + inLocoStops.length + 1,
+            plannedTime: appt.scheduled_at ? String(appt.scheduled_at).slice(11, 16) : null,
+            status: appt.status === "completed" ? "completed" : "pending",
+            customerId: null,
+            crmCustomerId: null,
+            isExternal: true,
+            customerName: `${appt.guest_name || "Cliente"} · ${appt.service_title || "Atendimento"}`,
+            customerPhone: appt.guest_phone || null,
+            customerAddress: addrText || "Endereço in-loco não informado",
+            lat: addr?.lat != null ? Number(addr.lat) : null,
+            lng: addr?.lng != null ? Number(addr.lng) : null,
+            attentionChannel: "presencial",
+            skipReason: null,
+            resolutionNotes: null,
+            resolvedAt: null,
+          });
+        }
+      }
+    } catch {
+      // Colunas pré-migration ausentes: ignora silenciosamente
+    }
+
+    try {
+      const osRes = await supabase
+        .from("service_orders")
+        .select("id, client_name, client_phone, equipment_name, status, service_address")
+        .eq("store_id", storeId)
+        .eq("modality", "at_home")
+        .not("status", "in", "(cancelled,delivered,completed)")
+        .order("created_at", { ascending: false })
+        .limit(20);
+
+      if (!osRes.error && Array.isArray(osRes.data)) {
+        for (const os of osRes.data as any[]) {
+          const addr = os.service_address;
+          const addrText =
+            addr && typeof addr === "object"
+              ? [addr.street, addr.number, addr.neighborhood, addr.city].filter(Boolean).join(", ")
+              : null;
+          inLocoStops.push({
+            stopId: `os-${os.id}`,
+            stopOrder: formattedStops.length + inLocoStops.length + 1,
+            plannedTime: null,
+            status: "pending",
+            customerId: null,
+            crmCustomerId: null,
+            isExternal: true,
+            customerName: `${os.client_name || "Cliente"} · OS ${os.equipment_name || "In-Loco"}`,
+            customerPhone: os.client_phone || null,
+            customerAddress: addrText || "Endereço in-loco não informado",
+            lat: addr?.lat != null ? Number(addr.lat) : null,
+            lng: addr?.lng != null ? Number(addr.lng) : null,
+            attentionChannel: "presencial",
+            skipReason: null,
+            resolutionNotes: null,
+            resolvedAt: null,
+          });
+        }
+      }
+    } catch {
+      // Colunas pré-migration ausentes: ignora silenciosamente
+    }
+
+    return { route: route || null, stops: [...formattedStops, ...inLocoStops], currentWeekday: todayWeekday };
   });
 
 const WEEKDAY_NAMES: Record<number, string> = {

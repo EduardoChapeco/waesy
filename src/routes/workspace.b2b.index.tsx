@@ -129,10 +129,9 @@ function WorkspaceB2BShowcasePage() {
   }, [feed, searchQuery, selectedCategory]);
 
   return (
-    <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
+    <div className="w-full space-y-5 animate-in fade-in duration-200">
       {/* ── 1. Toolbar Canônica do Hub B2B ── */}
       <WorkspaceCanonicalToolbar
-        title="Central de Compras B2B & Atacado (CNPJ)"
         tabs={[
           { id: "catalog", label: "Compras & Atacado", icon: Package },
           { id: "field_routes", label: "Rotas GPS de Campo", icon: Navigation },
@@ -178,61 +177,26 @@ function WorkspaceB2BShowcasePage() {
         <FieldRoutesView />
       ) : (
         <>
-          {/* ── 2. Banner de Destaque B2B (Informativo e Transparente) ── */}
-          <div className="rounded-xl border border-border/80 bg-card p-4 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-            <div className="space-y-2 max-w-2xl">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-2xs font-bold bg-primary/10 text-primary border border-primary/20">
-              <BadgePercent className="size-3" />
-              Preços de Atacado
-            </span>
-            <span className="text-xs text-muted-foreground">• Módulo Restrito a Empresas</span>
+          {/* ── 2. Banner de Destaque B2B (categorias unificadas no popover Filtros) ── */}
+          <div className="rounded-xl border border-border/80 bg-card p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+            <div className="space-y-1 max-w-2xl">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-2xs font-bold bg-primary/10 text-primary border border-primary/20">
+                  <BadgePercent className="size-3" />
+                  Preços de Atacado
+                </span>
+                <span className="text-xs text-muted-foreground">• Módulo Restrito a Empresas</span>
+              </div>
+              <h2 className="text-base sm:text-lg font-black text-foreground tracking-tight">
+                Negocie direto com distribuidores e empresas locais
+              </h2>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Acesse tabelas B2B de atacado, faturamento por boleto a prazo e descontos progressivos por quantidade mínima.
+              </p>
+            </div>
           </div>
-          <h2 className="text-base sm:text-lg font-black text-foreground tracking-tight">
-            Negocie direto com distribuidores e empresas locais
-          </h2>
-          <p className="text-xs text-muted-foreground leading-relaxed">
-            Neste módulo exclusivo do Workspace, sua empresa acessa tabelas B2B de atacado, faturamento por boleto a prazo e descontos progressivos por quantidade mínima.
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Link
-            to="/workspace/catalogo/tabelas"
-            className="h-11 min-h-11 px-4 rounded-lg border border-border/80 bg-background text-foreground text-xs font-bold hover:bg-muted/60 transition-colors flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <Layers className="size-3.5 text-muted-foreground" />
-            <span>Minhas Tabelas de Preço</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* ── 3. Categorias B2B ── */}
-      <div className="space-y-3">
-        {/* Chips de Categorias B2B */}
-        {/* design-lint-ignore DL-30 reason:"Carrossel horizontal de filtros de categorias B2B para rolagem tátil no mobile" expiry:"2027-10-30" */}
-        <div className="flex items-center gap-2 overflow-x-auto scroll-area-carousel pb-1 scrollbar-none">
-          {B2B_CATEGORIES.map((cat) => {
-            const isSelected = selectedCategory === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`h-11 min-h-11 px-4 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                  isSelected
-                    ? "bg-primary text-primary-foreground border-primary shadow-2xs"
-                    : "bg-card text-muted-foreground border-border/70 hover:text-foreground hover:bg-muted/50"
-                }`}
-              >
-                {cat.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ── 4. Grade de Produtos e Suprimentos com Preço B2B / CNPJ ── */}
+      {/* ── 3. Grade de Produtos e Suprimentos com Preço B2B / CNPJ ── */}
       {b2bProducts.length === 0 ? (
         <div className="py-16 bg-card rounded-xl border border-border/60 text-center p-6">
           <EmptyState

@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { SheetPage } from "@/components/ui/sheet-page";
 import { Badge } from "@/components/ui/badge";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { listStorePromotions, createPromotion, togglePromotionStatus, type PromotionDTO } from "@/services/promotions.functions";
 import { listCoupons, upsertCoupon, deleteCoupon } from "@/services/growth.functions";
@@ -202,63 +203,26 @@ function WorkspacePromotionsPage() {
   };
 
   return (
-    <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* ── PageHeader Canônico ── */}
-      <PageHeader /* design-lint-ignore DL-15 reason:"onClick pertence a controle interno do slot; o elemento em si nao e interativo" expiry:"2027-12-31" */
-        eyebrow="Marketing"
-        title="Promoções"
-        actions={
-          <Button
-            onClick={() => {
-              if (activeTab === "promotions") {
-                setIsPromoOpen(true);
-              } else {
-                setIsCouponOpen(true);
-              }
-            }}
-            size="sm"
-            className="rounded-lg font-bold bg-primary text-primary-foreground text-xs gap-2 h-11 min-h-11 sm:h-9 px-4 cursor-pointer"
-          >
-            <Plus className="size-3.5" />
-            <span>{activeTab === "promotions" ? "Nova Promoção" : "Novo Cupom"}</span>
-          </Button>
-        }
+    <div className="w-full space-y-5 animate-in fade-in duration-200">
+      <WorkspaceCanonicalToolbar
+        tabs={[
+          { id: "promotions", label: "Ofertas e Promoções", icon: Flame, count: promos.length },
+          { id: "coupons", label: "Cupons de Desconto", icon: Ticket, count: couponsList.length },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(tab) => setActiveTab(tab as "promotions" | "coupons")}
+        primaryAction={{
+          label: activeTab === "promotions" ? "Nova Promoção" : "Novo Cupom",
+          icon: Plus,
+          onClick: () => {
+            if (activeTab === "promotions") {
+              setIsPromoOpen(true);
+            } else {
+              setIsCouponOpen(true);
+            }
+          },
+        }}
       />
-
-      {/* ── Seletor de Abas no Paradigma Clean ── */}
-      <div className="flex items-center gap-2 border-b border-border/60 pb-1">
-        <button
-          type="button"
-          onClick={() => setActiveTab("promotions")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-            activeTab === "promotions"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-          } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-        >
-          <Flame className="size-3.5" />
-          <span>Ofertas e Promoções</span>
-          <Badge variant="secondary" className="text-xs ml-1 px-2 py-0 h-4">
-            {promos.length}
-          </Badge>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab("coupons")}
-          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-            activeTab === "coupons"
-              ? "bg-primary text-primary-foreground"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-          } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
-        >
-          <Ticket className="size-3.5" />
-          <span>Cupons de Desconto</span>
-          <Badge variant="secondary" className="text-xs ml-1 px-2 py-0 h-4">
-            {couponsList.length}
-          </Badge>
-        </button>
-      </div>
 
       {/* ── ABA 1: PROMOÇÕES & OFERTAS ──────────────────────────────────────── */}
       {activeTab === "promotions" && (

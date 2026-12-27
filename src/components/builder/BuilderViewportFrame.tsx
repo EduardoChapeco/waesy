@@ -1,8 +1,9 @@
 import * as React from "react";
-import { Monitor, Smartphone, Tablet, Maximize2, Layers } from "lucide-react";
+import { Monitor, Smartphone, Tablet, Maximize2, Layers, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type BuilderViewportMode = "desktop" | "tablet" | "mobile" | "native_app";
+export type BuilderOrientation = "portrait" | "landscape";
 export type BuilderZoomMode = "fit" | 0.5 | 0.75 | 1;
 
 export const VIEWPORT_LOGICAL_WIDTHS: Record<BuilderViewportMode, number> = {
@@ -10,6 +11,13 @@ export const VIEWPORT_LOGICAL_WIDTHS: Record<BuilderViewportMode, number> = {
   tablet: 768,
   mobile: 390,
   native_app: 390,
+};
+
+export const VIEWPORT_LANDSCAPE_WIDTHS: Record<BuilderViewportMode, number> = {
+  desktop: 1280,
+  tablet: 1024,
+  mobile: 844,
+  native_app: 844,
 };
 
 export const VIEWPORT_LABELS: Record<BuilderViewportMode, string> = {
@@ -55,6 +63,7 @@ export const BuilderViewportFrame: React.FC<BuilderViewportFrameProps> = ({
 }) => {
   const hostRef = React.useRef<HTMLDivElement>(null);
   const [internalZoom, setInternalZoom] = React.useState<BuilderZoomMode>("fit");
+  const [orientation, setOrientation] = React.useState<BuilderOrientation>("portrait");
   const zoomMode = controlledZoomMode ?? internalZoom;
   const setZoomMode = onChangeZoomMode ?? setInternalZoom;
 
@@ -80,7 +89,12 @@ export const BuilderViewportFrame: React.FC<BuilderViewportFrameProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  const logicalWidth = VIEWPORT_LOGICAL_WIDTHS[viewport];
+  const canRotate = viewport === "tablet" || viewport === "mobile" || viewport === "native_app";
+  const effectiveOrientation: BuilderOrientation = canRotate ? orientation : "portrait";
+  const logicalWidth =
+    effectiveOrientation === "landscape"
+      ? VIEWPORT_LANDSCAPE_WIDTHS[viewport]
+      : VIEWPORT_LOGICAL_WIDTHS[viewport];
   const horizontalPad = viewport === "desktop" ? 24 : 32;
   const verticalPad = 24;
   const usableWidth = Math.max(280, hostSize.width - horizontalPad);
@@ -137,6 +151,36 @@ export const BuilderViewportFrame: React.FC<BuilderViewportFrameProps> = ({
                     <span className="hidden md:inline">{item.label}</span>
                   </button>
                 ))}
+                {canRotate && (
+                  <button
+                    type="button"
+                    data-testid="builder-orientation-toggle"
+                    onClick={() =>
+                      setOrientation((prev) => (prev === "portrait" ? "landscape" : "portrait"))
+                    }
+                    aria-label={
+                      effectiveOrientation === "portrait"
+                        ? "Girar para paisagem"
+                        : "Girar para retrato"
+                    }
+                    title={
+                      effectiveOrientation === "portrait"
+                        ? "Retrato → Paisagem"
+                        : "Paisagem → Retrato"
+                    }
+                    className={cn(
+                      "h-11 min-h-11 px-3 rounded-lg text-2xs font-bold flex items-center gap-1 cursor-pointer transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      effectiveOrientation === "landscape"
+                        ? "bg-muted text-foreground border border-border"
+                        : "text-muted-foreground hover:text-foreground hover:bg-muted/60",
+                    )}
+                  >
+                    <RotateCcw className="size-3.5" />
+                    <span className="hidden lg:inline">
+                      {effectiveOrientation === "portrait" ? "Retrato" : "Paisagem"}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -148,6 +192,7 @@ export const BuilderViewportFrame: React.FC<BuilderViewportFrameProps> = ({
             {(
               [
                 { id: "fit", label: "Ajustar" },
+                { id: 0.5, label: "50%" },
                 { id: 0.75, label: "75%" },
                 { id: 1, label: "100%" },
               ] as const

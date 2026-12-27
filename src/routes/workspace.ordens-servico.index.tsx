@@ -109,6 +109,11 @@ function WorkspaceServiceOrdersPage() {
   const [vehicleYear, setVehicleYear] = useState("");
   const [odometerKm, setOdometerKm] = useState("");
   const [chassisVin, setChassisVin] = useState("");
+  const [modality, setModality] = useState<"in_store" | "at_home" | "online">("in_store");
+  const [serviceAddressStreet, setServiceAddressStreet] = useState("");
+  const [serviceAddressNeighborhood, setServiceAddressNeighborhood] = useState("");
+  const [serviceDistanceKm, setServiceDistanceKm] = useState("");
+  const [travelFeeReais, setTravelFeeReais] = useState("0");
 
   const nicheSpec = useMemo(() => getUnifiedNicheSpec(activeStore), [activeStore]);
   const isAutomotive = nicheSpec.id === "automotive" || nicheSpec.capabilities.hasVehicleFields;
@@ -161,6 +166,11 @@ function WorkspaceServiceOrdersPage() {
     setVehicleYear("");
     setOdometerKm("");
     setChassisVin("");
+    setModality("in_store");
+    setServiceAddressStreet("");
+    setServiceAddressNeighborhood("");
+    setServiceDistanceKm("");
+    setTravelFeeReais("0");
   };
 
   const openNewModal = () => {
@@ -182,6 +192,11 @@ function WorkspaceServiceOrdersPage() {
     setVehicleYear(order.vehicle_year ? String(order.vehicle_year) : "");
     setOdometerKm(order.odometer_km ? String(order.odometer_km) : "");
     setChassisVin(order.chassis_vin || "");
+    setModality(order.modality === "at_home" || order.modality === "online" ? order.modality : "in_store");
+    setServiceAddressStreet(order.service_address?.street || "");
+    setServiceAddressNeighborhood(order.service_address?.neighborhood || "");
+    setServiceDistanceKm(order.distance_km != null ? String(order.distance_km) : "");
+    setTravelFeeReais(String(Number(order.travel_fee_cents || 0) / 100));
     setIsCreateOpen(true);
   };
 
@@ -198,6 +213,20 @@ function WorkspaceServiceOrdersPage() {
     }
 
     const parsedLabor = Math.max(0, parseReaisToCents(laborCostReais, true) ?? 0);
+    const parsedTravelFee =
+      modality === "at_home" ? Math.max(0, parseReaisToCents(travelFeeReais, true) ?? 0) : 0;
+    const parsedDistanceKm =
+      modality === "at_home" && serviceDistanceKm.trim() !== ""
+        ? Math.max(0, Number(serviceDistanceKm.replace(",", ".")))
+        : null;
+    const serviceAddressPayload =
+      modality === "at_home" &&
+      (serviceAddressStreet.trim() || serviceAddressNeighborhood.trim())
+        ? {
+            street: serviceAddressStreet.trim() || undefined,
+            neighborhood: serviceAddressNeighborhood.trim() || undefined,
+          }
+        : null;
     setSubmitting(true);
     try {
       if (editingOrder) {
@@ -213,6 +242,10 @@ function WorkspaceServiceOrdersPage() {
             vehicle_year: vehicleYear ? Number(vehicleYear) : null,
             odometer_km: odometerKm ? Number(odometerKm) : null,
             chassis_vin: chassisVin.trim().toUpperCase() || null,
+            modality,
+            service_address: serviceAddressPayload,
+            distance_km: parsedDistanceKm,
+            travel_fee_cents: parsedTravelFee,
           },
         });
         toast.success("Ordem de serviço atualizada.");
@@ -236,6 +269,10 @@ function WorkspaceServiceOrdersPage() {
             vehicle_year: vehicleYear ? Number(vehicleYear) : undefined,
             odometer_km: odometerKm ? Number(odometerKm) : undefined,
             chassis_vin: chassisVin.trim().toUpperCase() || undefined,
+            modality,
+            service_address: serviceAddressPayload,
+            distance_km: parsedDistanceKm,
+            travel_fee_cents: parsedTravelFee,
           },
         });
         toast.success("Ordem de serviço criada.");
@@ -432,6 +469,11 @@ function WorkspaceServiceOrdersPage() {
                     <Badge variant={meta.variant} className="text-3xs font-mono">
                       {meta.label}
                     </Badge>
+                    {os.modality === "at_home" && (
+                      <Badge variant="outline" className="text-3xs font-mono">
+                        In-Loco
+                      </Badge>
+                    )}
                     {os.vehicle_plate && (
                       <Badge variant="outline" className="text-3xs font-mono">
                         {os.vehicle_plate}
@@ -694,16 +736,92 @@ function WorkspaceServiceOrdersPage() {
             )}
 
             <div className="space-y-2">
-              <Label htmlFor="os-labor" className="text-xs font-semibold">
-                Valor de Mão de Obra / Serviço (R$)
+              <Label htmlFor="os-modality" className="text-xs font-semibold">
+                Local de Atendimento
               </Label>
-              <Input
-                id="os-labor"
-                value={laborCostReais}
-                onChange={(e) => setLaborCostReais(e.target.value)}
-                placeholder="0,00"
-                className="h-11 min-h-11 text-sm font-mono"
-              />
+              <Select value={modality} onValueChange={(v) => setModality(v as "in_store" | "at_home" | "online")}>
+                <SelectTrigger id="os-modality" className="h-11 min-h-11 text-sm focus-visible:ring-2">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="in_store">Na Loja / Bancada</SelectItem>
+                  <SelectItem value="at_home">Domicílio / In-Loco</SelectItem>
+                  <SelectItem value="online">Remoto / Online</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {modality === "at_home" && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="os-address-street" className="text-xs font-semibold">
+                    Endereço do Atendimento
+                  </Label>
+                  <Input
+                    id="os-address-street"
+                    value={serviceAddressStreet}
+                    onChange={(e) => setServiceAddressStreet(e.target.value)}
+                    placeholder="Rua, número e complemento"
+                    className="h-11 min-h-11 text-sm"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="os-address-neighborhood" className="text-xs font-semibold">
+                    Bairro
+                  </Label>
+                  <Input
+                    id="os-address-neighborhood"
+                    value={serviceAddressNeighborhood}
+                    onChange={(e) => setServiceAddressNeighborhood(e.target.value)}
+                    placeholder="Centro"
+                    className="h-11 min-h-11 text-sm"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="os-distance" className="text-xs font-semibold">
+                    Distância (km)
+                  </Label>
+                  <Input
+                    id="os-distance"
+                    type="number"
+                    min={0}
+                    step="0.5"
+                    value={serviceDistanceKm}
+                    onChange={(e) => setServiceDistanceKm(e.target.value)}
+                    placeholder="0"
+                    className="h-11 min-h-11 text-sm font-mono"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="os-labor" className="text-xs font-semibold">
+                  Mão de Obra / Serviço (R$)
+                </Label>
+                <Input
+                  id="os-labor"
+                  value={laborCostReais}
+                  onChange={(e) => setLaborCostReais(e.target.value)}
+                  placeholder="0,00"
+                  className="h-11 min-h-11 text-sm font-mono"
+                />
+              </div>
+              {modality === "at_home" && (
+                <div className="space-y-2">
+                  <Label htmlFor="os-travel-fee" className="text-xs font-semibold">
+                    Taxa de Deslocamento (R$)
+                  </Label>
+                  <Input
+                    id="os-travel-fee"
+                    value={travelFeeReais}
+                    onChange={(e) => setTravelFeeReais(e.target.value)}
+                    placeholder="0,00"
+                    className="h-11 min-h-11 text-sm font-mono"
+                  />
+                </div>
+              )}
             </div>
 
             <DialogFooter className="gap-2">

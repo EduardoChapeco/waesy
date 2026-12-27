@@ -86,9 +86,9 @@ function WorkspaceEscolherPlanoPage() {
     openInvoices.find((inv: any) => inv.id === pendingUpgrade?.invoice_id) || openInvoices[0] || null;
 
   return (
-    <div className="space-y-6 w-full px-0 sm:px-4 md:px-0 pb-20">
+    <div className="space-y-5 w-full">
+      <SubscriptionModuleNav openInvoicesCount={openInvoices.length} />
       <WorkspaceCanonicalToolbar
-        title="Escolher Plano"
         tabs={[
           {
             id: "all",
@@ -109,7 +109,7 @@ function WorkspaceEscolherPlanoPage() {
               type="button"
               variant={billingCycle === "monthly" ? "secondary" : "outline"}
               onClick={() => setBillingCycle("monthly")}
-              className="h-11 min-h-11 px-4 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
             >
               Mensal
             </Button>
@@ -117,14 +117,13 @@ function WorkspaceEscolherPlanoPage() {
               type="button"
               variant={billingCycle === "annual" ? "secondary" : "outline"}
               onClick={() => setBillingCycle("annual")}
-              className="h-11 min-h-11 px-4 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring"
             >
               Anual (até 50% OFF)
             </Button>
           </div>
         }
       />
-      <SubscriptionModuleNav openInvoicesCount={openInvoices.length} />
 
       <SubscriptionPendingBanner
         pendingUpgrade={pendingUpgrade}
@@ -319,9 +318,16 @@ function WorkspaceEscolherPlanoPage() {
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground">{vp.tagline}</p>
-                    <div className="text-2xl font-bold font-mono text-foreground pt-1">
-                      {formatMoney(displayPriceCents)}
-                      <span className="text-xs font-normal text-muted-foreground">/mês</span>
+                    <div className="pt-1">
+                      <div className="text-2xl font-bold font-mono text-foreground">
+                        {formatMoney(displayPriceCents)}
+                        <span className="text-xs font-normal text-muted-foreground">/mês</span>
+                      </div>
+                      {billingCycle === "annual" && (
+                        <p className="text-2xs text-muted-foreground">
+                          Cobrado anualmente ({formatMoney(vp.annualPriceCents)})
+                        </p>
+                      )}
                     </div>
                     <ul className="space-y-2 text-xs text-muted-foreground pt-1">
                       <li className="flex items-center gap-2">

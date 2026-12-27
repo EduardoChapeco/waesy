@@ -487,7 +487,14 @@ function WorkspaceSupportPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4 min-h-96 w-full px-0 sm:px-4 md:px-0">
+    <div
+      className={cn(
+        "flex flex-col gap-4 w-full px-0 sm:px-4 md:px-0",
+        operationMode === "pepinos_kanban"
+          ? "flex-1 min-h-0 sm:h-full sm:overflow-hidden pt-3 pb-3"
+          : "flex-1 min-h-0 overflow-y-auto scrollbar-waesy pt-3 pb-8",
+      )}
+    >
       <SupportSubmoduleNavigation
         activeModule="tickets"
         openTicketsCount={metricsSummary.openCount + metricsSummary.inProgressCount}
@@ -663,7 +670,7 @@ function WorkspaceSupportPage() {
 
       {/* ── 2B. Modo Kanban de Resolução SAC ── */}
       {operationMode === "pepinos_kanban" && (
-        <div className="space-y-4">
+        <div className="flex-1 min-h-0 flex flex-col gap-3 sm:h-full sm:overflow-hidden">
           <WorkspaceCanonicalToolbar
             tabs={[
               { id: "all", label: "Todos", icon: Headphones, count: tickets.length },
@@ -825,6 +832,7 @@ function WorkspaceSupportPage() {
 
             return (
               <FullViewportKanban
+                fitViewport
                 columns={kanbanColumns}
                 onDropItem={(ticketId, targetStatus) => {
                   const found = tickets.find((item) => item.id === ticketId);

@@ -444,9 +444,8 @@ function CalendarioEditorialPage() {
   const todayKey = formatDateKeyLocal(new Date());
 
   return (
-    <div className="space-y-5 w-full px-0 sm:px-4 pb-32 pb-safe">
+    <div className="space-y-5 w-full">
       <WorkspaceCanonicalToolbar
-        title="Calendário Editorial"
         tabs={[
           { id: "month", label: "Mensal", icon: LayoutGrid },
           { id: "week", label: "Semanal", icon: CalendarRange },
@@ -502,46 +501,43 @@ function CalendarioEditorialPage() {
             onChange: setStatusFilter,
           },
         ]}
+        secondaryActions={[
+          {
+            label: "Estúdio",
+            icon: Palette,
+            onClick: () =>
+              void router.navigate({
+                to: "/workspace/estudio",
+                search: { projectId: undefined, productId: undefined, mode: "graphic" },
+              }),
+          },
+          {
+            label: "Perfil da Marca",
+            icon: Zap,
+            onClick: () => void router.navigate({ to: "/workspace/marketing/brand-kit" }),
+          },
+          {
+            label: "Social",
+            icon: Megaphone,
+            onClick: () => void router.navigate({ to: "/workspace/marketing/publicacoes" }),
+          },
+          {
+            label: "WhatsApp",
+            icon: MessageSquare,
+            onClick: () => void router.navigate({ to: "/workspace/whatsapp/automacoes" }),
+          },
+          {
+            label: "Pipe",
+            icon: ClipboardList,
+            onClick: () => void router.navigate({ to: "/workspace/tarefas" }),
+          },
+        ]}
         primaryAction={{
           label: "Nova Publicação",
           icon: Plus,
           onClick: () => openCreateModal(),
         }}
       />
-
-      {/* Atalhos Editoriais */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
-          <Link to="/workspace/estudio" search={{ projectId: undefined, productId: undefined, mode: "graphic" }}>
-            <Palette className="size-3.5" />
-            <span>Estúdio</span>
-          </Link>
-        </Button>
-        <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
-          <Link to="/workspace/marketing/brand-kit">
-            <Zap className="size-3.5" />
-            <span>Perfil da Marca</span>
-          </Link>
-        </Button>
-        <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
-          <Link to="/workspace/marketing/publicacoes">
-            <Megaphone className="size-3.5" />
-            <span>Social</span>
-          </Link>
-        </Button>
-        <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
-          <Link to="/workspace/whatsapp/automacoes">
-            <MessageSquare className="size-3.5" />
-            <span>WhatsApp</span>
-          </Link>
-        </Button>
-        <Button asChild variant="outline" size="sm" className="h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold gap-2">
-          <Link to="/workspace/tarefas">
-            <ClipboardList className="size-3.5" />
-            <span>Pipe</span>
-          </Link>
-        </Button>
-      </div>
 
       {/* Oportunidades Sazonais do Mês & Próximas Datas */}
       {upcomingSeasonalOpportunities.length > 0 && (

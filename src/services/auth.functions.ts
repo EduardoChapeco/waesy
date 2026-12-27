@@ -445,6 +445,16 @@ export const signInWithPassword = createServerFn({ method: "POST" })
         targetStoreRole = wmRes?.data?.role || null;
       }
 
+      let cookieDomain: string | undefined;
+      try {
+        const core: any = await import("@tanstack/start-server-core");
+        const { resolveCanonicalCookieDomain } = await import("@/lib/vertical-subsystems");
+        cookieDomain = resolveCanonicalCookieDomain(core?.getRequestHeader?.("host") || "") || undefined;
+      } catch {
+        cookieDomain = undefined;
+      }
+      const domainOpt = cookieDomain ? { domain: cookieDomain } : {};
+
       if (targetStoreId) {
         setCookie("waesy_active_context", "store", {
           path: "/",
@@ -452,6 +462,7 @@ export const signInWithPassword = createServerFn({ method: "POST" })
           httpOnly: false,
           secure: isProd,
           sameSite: "lax",
+          ...domainOpt,
         });
         setCookie("waesy_active_tenant", targetStoreId, {
           path: "/",
@@ -459,6 +470,7 @@ export const signInWithPassword = createServerFn({ method: "POST" })
           httpOnly: false,
           secure: isProd,
           sameSite: "lax",
+          ...domainOpt,
         });
         setCookie("waesy_store_id", targetStoreId, {
           path: "/",
@@ -466,6 +478,7 @@ export const signInWithPassword = createServerFn({ method: "POST" })
           httpOnly: false,
           secure: isProd,
           sameSite: "lax",
+          ...domainOpt,
         });
       } else {
         setCookie("waesy_active_context", "civil", {
@@ -474,6 +487,7 @@ export const signInWithPassword = createServerFn({ method: "POST" })
           httpOnly: false,
           secure: isProd,
           sameSite: "lax",
+          ...domainOpt,
         });
         setCookie("waesy_active_tenant", "", {
           path: "/",
@@ -481,6 +495,7 @@ export const signInWithPassword = createServerFn({ method: "POST" })
           httpOnly: false,
           secure: isProd,
           sameSite: "lax",
+          ...domainOpt,
         });
         setCookie("waesy_store_id", "", {
           path: "/",
@@ -488,6 +503,7 @@ export const signInWithPassword = createServerFn({ method: "POST" })
           httpOnly: false,
           secure: isProd,
           sameSite: "lax",
+          ...domainOpt,
         });
       }
 
@@ -1089,6 +1105,12 @@ export const getProfile = createServerFn({ method: "GET" }).handler(async () => 
  isVerified: Boolean(profile?.is_verified),
  gender: profile?.gender ?? null,
  newsletterOptIn: profile?.newsletter_opt_in ?? false,
+ isAnonymous: Boolean(profile?.is_anonymous),
+ is_anonymous: Boolean(profile?.is_anonymous),
+ privacyMode: profile?.privacy_mode ?? "public",
+ privacy_mode: profile?.privacy_mode ?? "public",
+ hideLocation: Boolean(profile?.hide_location),
+ hide_location: Boolean(profile?.hide_location),
  featuredBannerUrl: profile?.featured_banner_url ?? null,
  featuredBannerLink: profile?.featured_banner_link ?? null,
  biolinks: Array.isArray(profile?.biolinks) ? profile.biolinks : [],
@@ -1336,6 +1358,7 @@ export async function _updateProfile(data: UpdateProfileInput) {
  if (finalBirthDate !== undefined) profileUpdate.birth_date = finalBirthDate;
  if (data.gender !== undefined) profileUpdate.gender = data.gender;
  if (data.newsletterOptIn !== undefined) profileUpdate.newsletter_opt_in = data.newsletterOptIn;
+ if (data.hideLocation !== undefined) profileUpdate.hide_location = data.hideLocation;
  if (data.biolinks !== undefined) profileUpdate.biolinks = data.biolinks;
  if (data.featuredBannerUrl !== undefined) profileUpdate.featured_banner_url = data.featuredBannerUrl || null;
  if (data.resumeData !== undefined) {
@@ -1418,7 +1441,7 @@ export const requestAccountDeletion = createServerFn({ method: "POST" }).handler
  profile_id: user.id,
  requested_at: new Date().toISOString(),
  completed_at: new Date().toISOString(),
- reason: "Solicitado pelo próprio usuário via /conta/perfil",
+ reason: "Solicitado pelo próprio usuário via editor de perfil",
  created_by: user.id,
  });
 
@@ -1471,11 +1494,16 @@ export const syncUserDeviceTelemetry = createServerFn({ method: "POST" })
 
     const fp = data?.deviceFingerprint || `fp_${Buffer.from((tele.userAgent || "") + tele.ip).toString("base64").slice(0, 32)}`;
 
-    const effectiveCity = tele.geo.city && !/desconhecida/i.test(tele.geo.city) && tele.geo.city !== "Global"
-      ? (tele.geo.city.includes(",") ? tele.geo.city : `${tele.geo.city}, ${tele.geo.state || "SC"}`)
-      : "São Miguel do Oeste, SC";
+    const effectiveCity =
+      tele.geo.city && !/desconhecida/i.test(tele.geo.city) && tele.geo.city !== "Global"
+        ? tele.geo.city.includes(",")
+          ? tele.geo.city
+          : tele.geo.state
+            ? `${tele.geo.city}, ${tele.geo.state}`
+            : tele.geo.city
+        : null;
 
-    const realIp = tele.ip && tele.ip !== "127.0.0.1" ? tele.ip : "177.136.241.12";
+    const realIp = tele.ip && tele.ip !== "127.0.0.1" && tele.ip !== "::1" ? tele.ip : null;
 
     const { data: existingDevice } = await db
       .from("device_registry")
@@ -1509,25 +1537,12 @@ export const syncUserDeviceTelemetry = createServerFn({ method: "POST" })
         .from("device_registry")
         .update({
           device_name: tele.deviceName,
-          ip_address: realIp,
-          city: effectiveCity,
+          ...(realIp !== null ? { ip_address: realIp } : {}),
+          ...(effectiveCity !== null ? { city: effectiveCity } : {}),
           last_seen_at: new Date().toISOString(),
         })
         .eq("id", existingDevice.id);
     }
-
-    // Auto-heal de registros legados com "Desconhecida"
-    await db
-      .from("device_registry")
-      .update({ city: "São Miguel do Oeste, SC" })
-      .eq("profile_id", identity.id)
-      .ilike("city", "%Desconhecida%");
-
-    await db
-      .from("session_audit_logs")
-      .update({ city: "São Miguel do Oeste, SC" })
-      .eq("profile_id", identity.id)
-      .ilike("city", "%Desconhecida%");
 
     return {
       deviceId,

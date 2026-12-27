@@ -479,6 +479,7 @@ export const listWorkspaceArticles = createServerFn({ method: "GET" }).handler(
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) return [];
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor", "staff"]);
 
     const { data } = await supabase
       .from("news_articles")
@@ -508,6 +509,8 @@ export const createArticle = createServerFn({ method: "POST" })
       cover_media_type: z.enum(["image", "video", "gif"]).default("image"),
       category: z.string().default("geral"),
       tags: z.array(z.string()).default([]),
+      city: z.string().trim().min(2).max(120).optional(),
+      state: z.string().trim().min(2).max(4).optional(),
       reading_time_minutes: z.number().int().default(3),
       status: z.enum(["draft", "published", "archived"]).default("published"),
       editorial_stage: z
@@ -521,6 +524,7 @@ export const createArticle = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Nenhum espaço de trabalho ativo.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
 
     // Gatekeeping: Apenas veículos credenciados no Consórcio de Imprensa podem publicar
     const { data: storeInfo } = await supabase
@@ -555,6 +559,8 @@ export const createArticle = createServerFn({ method: "POST" })
         cover_media_type: input.cover_media_type,
         category: input.category,
         tags: input.tags,
+        ...(input.city ? { city: input.city } : {}),
+        ...(input.state ? { state: input.state.toUpperCase() } : {}),
         reading_time_minutes: input.reading_time_minutes,
         status: input.status,
         published_at: input.status === "published" ? new Date().toISOString() : null,
@@ -574,6 +580,7 @@ export const getWorkspaceArticleById = createServerFn({ method: "GET" })
   .handler(async ({ data: { id } }): Promise<NewsArticleDTO | null> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor", "staff"]);
     if (!identity.store_id) return null;
 
     const { data, error } = await supabase
@@ -608,6 +615,8 @@ export const updateArticle = createServerFn({ method: "POST" })
       cover_media_type: z.enum(["image", "video", "gif"]).optional(),
       category: z.string().optional(),
       tags: z.array(z.string()).optional(),
+      city: z.string().trim().min(2).max(120).nullable().optional(),
+      state: z.string().trim().min(2).max(4).nullable().optional(),
       reading_time_minutes: z.number().int().optional(),
       status: z.enum(["draft", "published", "archived"]).optional(),
       editorial_stage: z.enum(["em_apuracao", "apurado", "publicado", "oculto"]).optional(),
@@ -619,6 +628,7 @@ export const updateArticle = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Acesso negado.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
 
     const updatePayload: Record<string, any> = { ...patch, updated_at: new Date().toISOString() };
     if (patch.status === "published") {
@@ -643,6 +653,7 @@ export const deleteArticle = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Acesso negado.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
 
     const { error } = await supabase
       .from("news_articles")
@@ -733,6 +744,7 @@ export const updateSponsor = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Acesso negado.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
 
     const { data, error } = await supabase
       .from("sponsors")
@@ -752,6 +764,7 @@ export const deleteSponsor = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Acesso negado.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
 
     const { error } = await supabase
       .from("sponsors")
@@ -929,8 +942,13 @@ export const getSponsorAnalytics = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    const storeId = data?.storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
+    const isAdmin = isPlatformAdminIdentity(identity);
+    const storeId = isAdmin ? data?.storeId || identity.store_id : identity.store_id;
     if (!storeId) return [];
+    if (!isAdmin && data?.storeId && data.storeId !== identity.store_id) {
+      throw new Error("Acesso negado às métricas de outra empresa.");
+    }
 
     const { data: sponsors } = await supabase
       .from("sponsors")
@@ -986,7 +1004,7 @@ export const submitCommunityNewsTip = createServerFn({ method: "POST" })
 
     if (error) {
       console.warn("[news_tips] Erro ao salvar pauta:", error.message);
-      return { success: true, message: "Sugestão recebida pela redação!" };
+      throw new Error("Não foi possível registrar sua sugestão de pauta. Tente novamente.");
     }
     return { success: true, tip };
   });
@@ -995,6 +1013,7 @@ export const listCommunityNewsTips = createServerFn({ method: "GET" }).handler(a
   const supabase = getServerClient();
   const identity = await getServerIdentity();
   if (!identity.store_id) return [];
+  assertStoreAccess(identity, ["owner", "admin", "manager", "editor", "staff"]);
 
   const { data } = await supabase
     .from("news_articles")
@@ -1578,8 +1597,8 @@ export const listStoreSponsoredCampaigns = createServerFn({ method: "GET" }).han
  */
 export const listPressConsortiumStores = createServerFn({ method: "GET" }).handler(async () => {
   const supabase = getServerClient();
-  const identity = await getServerIdentity();
-  if (identity.role !== "admin") throw new Error("Acesso restrito à administração.");
+  const { requirePlatformAdmin } = await import("@/lib/server-access");
+  await requirePlatformAdmin();
 
   const { data, error } = await supabase
     .from("stores")
@@ -2145,8 +2164,13 @@ export const getEditorialAdNetworkAnalyticsFn = createServerFn({ method: "GET" }
   .handler(async ({ data: input }): Promise<EditorialAdAnalyticsSummaryDTO | null> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    const storeId = input?.storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
+    const isAdmin = isPlatformAdminIdentity(identity);
+    const storeId = isAdmin ? input?.storeId || identity.store_id : identity.store_id;
     if (!storeId) return null;
+    if (!isAdmin && input?.storeId && input.storeId !== identity.store_id) {
+      throw new Error("Acesso negado às métricas de outra empresa.");
+    }
 
     const days = input?.days || 30;
     const sinceDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();

@@ -8,6 +8,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { CalendarDots, CheckCircle, CircleNotch, Ticket, Phone, User, ChatCircleDots } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
+import { resolveBookingDepositCents, type BookingDepositResolution } from "@/lib/billing-recurrence";
+import { BookingDepositGuaranteeCard } from "./BookingDepositGuaranteeCard";
 
 export interface BookingDrawerSheetProps {
   isOpen: boolean;
@@ -16,7 +18,14 @@ export interface BookingDrawerSheetProps {
   selectedDate: string;
   setSelectedDate: (d: string) => void;
   nextDays: Array<{ iso: string; weekday: string; dayNum: number }>;
-  resources?: Array<{ id: string; name: string; resource_type: string; avatar_url?: string | null; specialty?: string | null }>;
+  resources?: Array<{
+    id: string;
+    name: string;
+    resource_type: string;
+    avatar_url?: string | null;
+    specialty?: string | null;
+    offers_home_service?: boolean | null;
+  }>;
   selectedResourceId?: string | null;
   setSelectedResourceId?: (id: string | null) => void;
   slots: string[];
@@ -36,6 +45,28 @@ export interface BookingDrawerSheetProps {
   onSubmit: (e: React.FormEvent) => void;
   isPending: boolean;
   onViewAppointments?: () => void;
+  storePaymentPolicy?: string | null;
+  storeDepositPercent?: number | null;
+  storePhone?: string | null;
+  confirmedDeposit?: BookingDepositResolution | null;
+  selectedModality?: "in_store" | "at_home" | "online";
+  setSelectedModality?: (m: "in_store" | "at_home" | "online") => void;
+  serviceAddressStreet?: string;
+  setServiceAddressStreet?: (v: string) => void;
+  serviceAddressNeighborhood?: string;
+  setServiceAddressNeighborhood?: (v: string) => void;
+  distanceKm?: string;
+  setDistanceKm?: (v: string) => void;
+  estimatedTravelFeeCents?: number;
+  travelFeeAllowed?: boolean;
+  travelFeeReason?: string | null;
+  travelFeeSource?: "free_waiver" | "zone" | "fixed" | "distance" | "quote";
+  serviceZipCode?: string;
+  setServiceZipCode?: (v: string) => void;
+  onValidateCep?: () => void;
+  onUseGps?: () => void;
+  isResolvingLocation?: boolean;
+  distanceVerificationLabel?: string | null;
 }
 
 export function BookingDrawerSheet({
@@ -65,7 +96,52 @@ export function BookingDrawerSheet({
   onSubmit,
   isPending,
   onViewAppointments,
+  storePaymentPolicy = null,
+  storeDepositPercent = null,
+  storePhone = null,
+  confirmedDeposit = null,
+  selectedModality = "in_store",
+  setSelectedModality,
+  serviceAddressStreet = "",
+  setServiceAddressStreet,
+  serviceAddressNeighborhood = "",
+  setServiceAddressNeighborhood,
+  distanceKm = "",
+  setDistanceKm,
+  estimatedTravelFeeCents = 0,
+  travelFeeAllowed = true,
+  travelFeeReason = null,
+  travelFeeSource,
+  serviceZipCode = "",
+  setServiceZipCode,
+  onValidateCep,
+  onUseGps,
+  isResolvingLocation = false,
+  distanceVerificationLabel = null,
 }: BookingDrawerSheetProps) {
+  const effectiveDeposit =
+    confirmedDeposit ||
+    resolveBookingDepositCents({
+      priceCents: Number(service?.price_cents || 0),
+      requiresDeposit: Boolean(service?.requires_deposit),
+      depositCents: service?.deposit_cents != null ? Number(service.deposit_cents) : null,
+      depositPercent: service?.deposit_percent != null ? Number(service.deposit_percent) : null,
+      storePaymentPolicy,
+      storeDepositPercent,
+      waivedByPass: Boolean(selectedPassId),
+    });
+
+  const scheduleTimeLabel = selectedSlot
+    ? new Date(selectedSlot).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+    : "horário comercial";
+  const scheduleSummary = `${selectedDate}, ${scheduleTimeLabel}`;
+  const cleanStorePhone = (storePhone || "").replace(/\D/g, "");
+  const whatsappUrl = cleanStorePhone
+    ? `https://wa.me/${cleanStorePhone.startsWith("55") ? cleanStorePhone : `55${cleanStorePhone}`}?text=${encodeURIComponent(
+        `Olá! Pré-reservei "${service?.title || "serviço"}" para ${scheduleSummary} e gostaria de realizar o pagamento do sinal de ${formatMoney(effectiveDeposit.depositCents)} para confirmar o horário.`,
+      )}`
+    : null;
+
   return (
     <Sheet open={isOpen} onOpenChange={onOpenChange}>
       <SheetContent
@@ -86,46 +162,90 @@ export function BookingDrawerSheet({
 
         <div className="p-5 overflow-y-auto space-y-5 flex-1 no-scrollbar">
           {isSuccess ? (
-            <div className="py-12 text-center space-y-4">
-              <div className="size-16 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto shadow-xs">
-                <CheckCircle size={36} weight="bold" />
-              </div>
-              <h3 className="text-lg font-bold text-foreground">Agendamento Confirmado!</h3>
-              <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
-                Seu horário para <strong>{service.title}</strong> foi agendado com sucesso para o dia{" "}
-                <strong>{selectedDate}</strong> às{" "}
-                <strong>
-                  {selectedSlot
-                    ? new Date(selectedSlot).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-                    : "horário comercial"}
-                </strong>.
-              </p>
-              <div className="pt-4 flex flex-col gap-2">
-                {onViewAppointments ? (
+            effectiveDeposit.requiresDeposit && !selectedPassId ? (
+              <div className="py-6 space-y-5">
+                <BookingDepositGuaranteeCard
+                  serviceTitle={service.title}
+                  clientName={guestName || null}
+                  scheduleLabel={scheduleSummary}
+                  depositCents={effectiveDeposit.depositCents}
+                  balanceCents={effectiveDeposit.balanceCents}
+                  stage="awaiting_deposit"
+                  ctaLabel={whatsappUrl ? "Pagar Sinal e Confirmar" : undefined}
+                  onCtaClick={
+                    whatsappUrl
+                      ? () => {
+                          window.open(whatsappUrl, "_blank", "noopener,noreferrer");
+                        }
+                      : undefined
+                  }
+                />
+                <div className="flex flex-col gap-2">
+                  {onViewAppointments ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        onOpenChange(false);
+                        onViewAppointments();
+                      }}
+                      className="rounded-lg font-bold text-xs h-11 min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Ver Meus Agendamentos
+                    </Button>
+                  ) : (
+                    <Button asChild variant="outline" className="rounded-lg font-bold text-xs h-11 min-h-11">
+                      <Link to="/conta/agendamentos">Ver Meus Agendamentos</Link>
+                    </Button>
+                  )}
                   <Button
-                    type="button"
-                    onClick={() => {
-                      onOpenChange(false);
-                      onViewAppointments();
-                    }}
-                    className="rounded-lg font-bold text-xs h-11 min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    variant="ghost"
+                    onClick={() => onOpenChange(false)}
+                    className="rounded-lg font-bold text-xs h-11 min-h-11"
                   >
-                    Ver Meus Agendamentos
+                    Fechar
                   </Button>
-                ) : (
-                  <Button asChild className="rounded-lg font-bold text-xs h-11 min-h-11">
-                    <Link to="/conta/agendamentos">Ver Meus Agendamentos</Link>
-                  </Button>
-                )}
-                <Button
-                  variant="outline"
-                  onClick={() => onOpenChange(false)}
-                  className="rounded-lg font-bold text-xs h-11 min-h-11"
-                >
-                  Fechar
-                </Button>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="py-12 text-center space-y-4">
+                <div className="size-16 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto shadow-xs">
+                  <CheckCircle size={36} weight="bold" />
+                </div>
+                <h3 className="text-lg font-bold text-foreground">
+                  {selectedPassId ? "Agendamento Confirmado!" : "Horário Solicitado!"}
+                </h3>
+                <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
+                  Seu horário para <strong>{service.title}</strong> foi registrado para o dia{" "}
+                  <strong>{selectedDate}</strong> às <strong>{scheduleTimeLabel}</strong>.
+                </p>
+                <div className="pt-4 flex flex-col gap-2">
+                  {onViewAppointments ? (
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        onOpenChange(false);
+                        onViewAppointments();
+                      }}
+                      className="rounded-lg font-bold text-xs h-11 min-h-11 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Ver Meus Agendamentos
+                    </Button>
+                  ) : (
+                    <Button asChild className="rounded-lg font-bold text-xs h-11 min-h-11">
+                      <Link to="/conta/agendamentos">Ver Meus Agendamentos</Link>
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    onClick={() => onOpenChange(false)}
+                    className="rounded-lg font-bold text-xs h-11 min-h-11"
+                  >
+                    Fechar
+                  </Button>
+                </div>
+              </div>
+            )
           ) : (
             <form id="booking-form" onSubmit={onSubmit} className="space-y-5">
               {/* 1. Escolha do Dia */}
@@ -160,8 +280,13 @@ export function BookingDrawerSheet({
               
               {/* Seção de Seleção de Profissional (ou Espaço quando não há profissionais cadastrados) */}
               {resources && resources.length > 0 && setSelectedResourceId && (() => {
-                const professionals = resources.filter((r) => !r.resource_type || r.resource_type === "person");
-                const selectableList = professionals.length > 0 ? professionals : resources;
+                const professionals = resources.filter((r) => {
+                  const isPerson = !r.resource_type || r.resource_type === "person";
+                  if (!isPerson) return false;
+                  if (selectedModality === "at_home" && r.offers_home_service === false) return false;
+                  return true;
+                });
+                const selectableList = professionals.length > 0 ? professionals : resources.filter((r) => selectedModality !== "at_home" || r.offers_home_service !== false);
                 const hasProfessionals = professionals.length > 0;
                 return (
                 <div className="space-y-2">
@@ -365,18 +490,165 @@ export function BookingDrawerSheet({
                 </div>
               </div>
 
-              {(service.cancellation_policy || service.guidelines || service.requires_deposit) && (
+              {(() => {
+                const rawAllowed = Array.isArray(service?.allowed_modalities) && service.allowed_modalities.length > 0
+                  ? (service.allowed_modalities as Array<"in_store" | "at_home" | "online">)
+                  : [((service?.modality || "in_store") as "in_store" | "at_home" | "online")];
+                const showModalityPicker = rawAllowed.length > 1 && setSelectedModality;
+                const isAtHomeSelected = selectedModality === "at_home";
+                if (!showModalityPicker && !isAtHomeSelected) return null;
+                return (
+                  <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                    {showModalityPicker && (
+                      <div className="space-y-2">
+                        <Label className="text-xs font-semibold text-foreground">
+                          Local de Atendimento
+                        </Label>
+                        <div className="flex flex-wrap gap-2">
+                          {rawAllowed.map((mod) => {
+                            const label =
+                              mod === "at_home" ? "A Domicílio" : mod === "online" ? "Online" : "Na Loja";
+                            const active = selectedModality === mod;
+                            return (
+                              <button
+                                key={mod}
+                                type="button"
+                                onClick={() => setSelectedModality(mod)}
+                                className={cn(
+                                  "min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                  active
+                                    ? "border-primary bg-primary/10 text-primary"
+                                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                                )}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {isAtHomeSelected && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                          <div className="space-y-1 sm:col-span-2">
+                            <Label className="text-xs font-semibold text-foreground">
+                              CEP (validação automática)
+                            </Label>
+                            <Input
+                              placeholder="00000-000"
+                              value={serviceZipCode}
+                              onChange={(e) => setServiceZipCode?.(e.target.value)}
+                              className="h-11 min-h-11 text-base sm:text-xs font-mono rounded-lg"
+                            />
+                          </div>
+                          <div className="flex gap-2">
+                            {onValidateCep && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                disabled={isResolvingLocation}
+                                onClick={onValidateCep}
+                                className="h-11 min-h-11 px-3 text-xs font-semibold flex-1"
+                              >
+                                Validar CEP
+                              </Button>
+                            )}
+                            {onUseGps && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                disabled={isResolvingLocation}
+                                onClick={onUseGps}
+                                className="h-11 min-h-11 px-3 text-xs font-semibold flex-1"
+                              >
+                                GPS
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                        {distanceVerificationLabel && (
+                          <p className="text-xs text-muted-foreground font-mono">
+                            {distanceVerificationLabel}
+                          </p>
+                        )}
+                        <div className="space-y-1">
+                          <Label className="text-xs font-semibold text-foreground">
+                            Endereço do Atendimento *
+                          </Label>
+                          <Input
+                            required
+                            placeholder="Rua, número e complemento"
+                            value={serviceAddressStreet}
+                            onChange={(e) => setServiceAddressStreet?.(e.target.value)}
+                            className="h-11 min-h-11 text-base sm:text-xs rounded-lg"
+                          />
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <Label className="text-xs text-muted-foreground">Bairro</Label>
+                            <Input
+                              placeholder="Centro"
+                              value={serviceAddressNeighborhood}
+                              onChange={(e) => setServiceAddressNeighborhood?.(e.target.value)}
+                              className="h-11 min-h-11 text-base sm:text-xs rounded-lg"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-xs text-muted-foreground">Distância estimada (km)</Label>
+                            <Input
+                              type="number"
+                              min={0}
+                              step="0.5"
+                              placeholder="0"
+                              value={distanceKm}
+                              onChange={(e) => setDistanceKm?.(e.target.value)}
+                              className="h-11 min-h-11 text-base sm:text-xs font-mono rounded-lg"
+                            />
+                          </div>
+                        </div>
+                        {!travelFeeAllowed && travelFeeReason ? (
+                          <div className="text-xs font-medium text-destructive pt-2 border-t border-border/60">
+                            {travelFeeReason}
+                          </div>
+                        ) : travelFeeSource === "free_waiver" ? (
+                          <div className="flex items-center justify-between text-xs pt-2 border-t border-border/60">
+                            <span className="text-muted-foreground">Taxa de deslocamento</span>
+                            <span className="font-semibold text-success-strong">Isento</span>
+                          </div>
+                        ) : travelFeeSource === "quote" ? (
+                          <div className="flex items-center justify-between text-xs pt-2 border-t border-border/60">
+                            <span className="text-muted-foreground">Taxa de deslocamento</span>
+                            <span className="font-semibold text-warning-strong">Sob consulta</span>
+                          </div>
+                        ) : estimatedTravelFeeCents > 0 ? (
+                          <div className="flex items-center justify-between text-xs pt-2 border-t border-border/60">
+                            <span className="text-muted-foreground">Taxa de deslocamento estimada</span>
+                            <span className="font-mono font-semibold text-foreground">
+                              +{formatMoney(estimatedTravelFeeCents)}
+                            </span>
+                          </div>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {effectiveDeposit.requiresDeposit && !selectedPassId && (
+                <BookingDepositGuaranteeCard
+                  serviceTitle={service.title}
+                  clientName={guestName || null}
+                  scheduleLabel={scheduleSummary}
+                  depositCents={effectiveDeposit.depositCents}
+                  balanceCents={effectiveDeposit.balanceCents}
+                  stage="pre_reserved"
+                />
+              )}
+
+              {(service.cancellation_policy || service.guidelines) && (
                 <div className="rounded-xl bg-muted/40 p-4 space-y-2 text-xs">
-                  {service.requires_deposit && (
-                    <p className="font-semibold text-foreground">
-                      Sinal / Garantia:{" "}
-                      {service.deposit_cents
-                        ? formatMoney(service.deposit_cents)
-                        : service.deposit_percent
-                          ? `${service.deposit_percent}% do valor`
-                          : "Exigido na confirmação"}
-                    </p>
-                  )}
                   {service.cancellation_policy && (
                     <p className="text-muted-foreground leading-relaxed">
                       <strong className="text-foreground">Política de cancelamento:</strong> {service.cancellation_policy}
@@ -396,19 +668,32 @@ export function BookingDrawerSheet({
         {!isSuccess && (
           <div className="p-4 border-t border-border/60 bg-background flex items-center justify-between gap-3 shrink-0">
             <div>
-              <span className="text-2xs text-muted-foreground font-semibold block">Total</span>
+              <span className="text-2xs text-muted-foreground font-semibold block">
+                {effectiveDeposit.requiresDeposit && !selectedPassId ? "Sinal para confirmar" : "Total"}
+              </span>
               <span className="text-base font-black font-mono text-foreground">
-                {selectedPassId ? "1 Crédito (Pacote)" : formatMoney(service.price_cents)}
+                {selectedPassId
+                  ? "1 Crédito (Pacote)"
+                  : effectiveDeposit.requiresDeposit
+                    ? formatMoney(effectiveDeposit.depositCents)
+                    : formatMoney(
+                        Number(service.price_cents || 0) +
+                          (selectedModality === "at_home" && travelFeeAllowed
+                            ? Math.max(0, estimatedTravelFeeCents)
+                            : 0),
+                      )}
               </span>
             </div>
             <Button
               type="submit"
               form="booking-form"
-              disabled={isPending}
-              className="h-11 px-6 rounded-lg font-bold text-xs bg-primary text-primary-foreground cursor-pointer shadow-overlay"
+              disabled={isPending || (selectedModality === "at_home" && !travelFeeAllowed)}
+              className="h-11 px-6 rounded-lg font-bold text-xs bg-primary text-primary-foreground cursor-pointer shadow-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {isPending ? (
                 <CircleNotch size={16} className="animate-spin motion-reduce:animate-none" />
+              ) : effectiveDeposit.requiresDeposit && !selectedPassId ? (
+                "Pré-reservar com Sinal"
               ) : (
                 "Confirmar Agendamento"
               )}

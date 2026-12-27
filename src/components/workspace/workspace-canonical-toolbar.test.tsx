@@ -141,12 +141,17 @@ describe("WorkspaceCanonicalToolbar & Bidirectional Proportional Layout Suite", 
       "utf8",
     );
 
-    // WorkspaceShell sub-sidebar top não divide largura do WorkspaceAccountSwitcher com Bell/Search
+    // WorkspaceShell mantém WorkspaceAccountSwitcher exclusivamente no trilho principal (Coluna 1) e Coluna 2 pura sem perfil/switcher/sino
+    const railMatch = workspaceShellSrc.match(
+      /COLUNA 1 — TRILHO FINO DE SETORES[\s\S]{0,2200}Lista Central de Setores/,
+    );
+    expect(railMatch).toBeTruthy();
+    expect(railMatch?.[0] || "").toContain("WorkspaceAccountSwitcher");
     const subSidebarMatch = workspaceShellSrc.match(
-      /COLUNA 2 — SIDEBAR SECUNDÁRIA CONTEXTUAL[\s\S]{0,1800}Submódulos do Setor Ativo/,
+      /COLUNA 2 — SIDEBAR SECUNDÁRIA CONTEXTUAL[\s\S]{0,1200}Submódulos do Setor Ativo/,
     );
     expect(subSidebarMatch).toBeTruthy();
-    expect(subSidebarMatch?.[0] || "").toContain("WorkspaceAccountSwitcher");
+    expect(subSidebarMatch?.[0] || "").not.toContain("WorkspaceAccountSwitcher");
     expect(subSidebarMatch?.[0] || "").not.toContain("<NotificationBell");
 
     // AiChatShell e trilhos laterais canônicos usam largura w-14 matte (bg-rail), StatefulNavIcon e Tooltip
@@ -301,5 +306,48 @@ describe("WorkspaceCanonicalToolbar & Bidirectional Proportional Layout Suite", 
     expect(html).toContain("waesy-toolbar-tier2");
     expect(html).toContain("Métricas");
     expect(html).toContain("Nova Cotação");
+  });
+
+  it("elimina linha vazia do Tier 2 em telas com abas sem busca/filtros e preserva todas as ações na direita do Tier 1", () => {
+    const htmlWithoutFilters = renderToStaticMarkup(
+      <WorkspaceCanonicalToolbar
+        tabs={[
+          { id: "dashboard", label: "Visão Geral" },
+          { id: "all", label: "Todos" },
+        ]}
+        activeTab="dashboard"
+        onTabChange={() => {}}
+        secondaryActions={[
+          { label: "Métricas", onClick: () => {} },
+          { label: "Tarefas / Kanban", onClick: () => {} },
+        ]}
+        primaryAction={{ label: "Novo Projeto", icon: Plus, onClick: () => {} }}
+      />,
+    );
+
+    expect(htmlWithoutFilters).toContain('role="tablist"');
+    expect(htmlWithoutFilters).not.toContain("waesy-toolbar-tier2");
+    expect(htmlWithoutFilters).toContain("Ações");
+    expect(htmlWithoutFilters).toContain("Novo Projeto");
+    expect(htmlWithoutFilters).toContain('aria-label="Novo Projeto"');
+    expect(htmlWithoutFilters).not.toContain("hidden xs:inline");
+
+    const htmlWithSearch = renderToStaticMarkup(
+      <WorkspaceCanonicalToolbar
+        tabs={[
+          { id: "dashboard", label: "Visão Geral" },
+          { id: "all", label: "Todos" },
+        ]}
+        activeTab="all"
+        onTabChange={() => {}}
+        searchValue=""
+        onSearchChange={() => {}}
+        primaryAction={{ label: "Novo Projeto", variant: "outline", icon: Plus, onClick: () => {} }}
+      />,
+    );
+
+    expect(htmlWithSearch).toContain("waesy-toolbar-tier2");
+    expect(htmlWithSearch).toContain("border-border/70");
+    expect(htmlWithSearch).not.toContain("bg-primary text-primary-foreground");
   });
 });

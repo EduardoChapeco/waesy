@@ -214,7 +214,7 @@ export default function WorkspaceMatchTimeStudioPage() {
   };
 
   return (
-    <div className="flex-1 space-y-6 p-4 sm:p-6 max-w-7xl mx-auto">
+    <div className="w-full flex-1 space-y-5">
       {/* Header do Studio */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-4">
         <div>

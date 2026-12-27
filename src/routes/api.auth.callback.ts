@@ -72,9 +72,12 @@ export const Route = createFileRoute("/api/auth/callback")({
               const isProd = process.env.NODE_ENV === "production";
               const secureAttr = isProd ? "; Secure" : "";
               const maxAge = 60 * 60 * 24 * 365;
-              headers.append("Set-Cookie", `waesy_active_context=store; Path=/; Max-Age=${maxAge}; SameSite=Lax${secureAttr}`);
-              headers.append("Set-Cookie", `waesy_active_tenant=${encodeURIComponent(memberStoreId)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${secureAttr}`);
-              headers.append("Set-Cookie", `waesy_store_id=${encodeURIComponent(memberStoreId)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${secureAttr}`);
+              const { resolveCanonicalCookieDomain } = await import("@/lib/vertical-subsystems");
+              const cookieDomain = resolveCanonicalCookieDomain(request.headers.get("host") || "");
+              const domainAttr = cookieDomain ? `; Domain=${cookieDomain}` : "";
+              headers.append("Set-Cookie", `waesy_active_context=store; Path=/; Max-Age=${maxAge}; SameSite=Lax${domainAttr}${secureAttr}`);
+              headers.append("Set-Cookie", `waesy_active_tenant=${encodeURIComponent(memberStoreId)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${domainAttr}${secureAttr}`);
+              headers.append("Set-Cookie", `waesy_store_id=${encodeURIComponent(memberStoreId)}; Path=/; Max-Age=${maxAge}; SameSite=Lax${domainAttr}${secureAttr}`);
             }
             try {
               const resHeaders = capturedResHeaders || getResponseHeaders();

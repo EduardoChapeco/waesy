@@ -1126,32 +1126,54 @@ export function BrandedAppShell({
           </div>
         )}
 
-        {/* Roteamento por Tipo de Aba */}
-        {activeTab?.kind === "home" && appConfig.template_id === "digital_magazine" ? (
-          <DigitalMagazineReader
-            storeId={store.id}
-            storeName={store.name}
-            issues={bundle.magazineIssues || []}
-            plans={bundle.subscriptionPlans || []}
-          />
-        ) : activeTab?.kind === "home" &&
-          appConfig.template_id === "news_portal" &&
-          (bundle.newsArticles || []).length > 0 ? (
-          <WaesyNewsPortal
-            initialArticles={bundle.newsArticles || []}
-            initialSponsors={bundle.sponsors || []}
-            initialBanners={bundle.banners || []}
-            initialActiveCity={effectiveCity || ""}
-            storeId={store.id}
-            brandTitle={appConfig.app_name || store.name}
-            brandLogoUrl={squareLogo}
-            embeddedInBrandedApp
-            onOpenMagazineTab={() => {
-              const magTab = activeTabs.find((t) => t.kind === "magazine");
-              if (magTab) setActiveTabId(magTab.id);
-            }}
-          />
-        ) : activeTab?.kind === "home" && (
+        {/* Roteamento por Tipo de Aba (respeita seções customizadas quando configuradas na Home) */}
+        {(() => {
+          const hasConfiguredHomeSections =
+            activeTab?.kind === "home" &&
+            sections.some(
+              (s) =>
+                s.is_active !== false &&
+                (!s.tab_id || s.tab_id === activeTab.id || s.tab_id === "home"),
+            );
+          if (
+            activeTab?.kind === "home" &&
+            appConfig.template_id === "digital_magazine" &&
+            !hasConfiguredHomeSections
+          ) {
+            return (
+              <DigitalMagazineReader
+                storeId={store.id}
+                storeName={store.name}
+                issues={bundle.magazineIssues || []}
+                plans={bundle.subscriptionPlans || []}
+              />
+            );
+          }
+          if (
+            activeTab?.kind === "home" &&
+            appConfig.template_id === "news_portal" &&
+            !hasConfiguredHomeSections &&
+            (bundle.newsArticles || []).length > 0
+          ) {
+            return (
+              <WaesyNewsPortal
+                initialArticles={bundle.newsArticles || []}
+                initialSponsors={bundle.sponsors || []}
+                initialBanners={bundle.banners || []}
+                initialActiveCity={effectiveCity || ""}
+                storeId={store.id}
+                brandTitle={appConfig.app_name || store.name}
+                brandLogoUrl={squareLogo}
+                embeddedInBrandedApp
+                onOpenMagazineTab={() => {
+                  const magTab = activeTabs.find((t) => t.kind === "magazine");
+                  if (magTab) setActiveTabId(magTab.id);
+                }}
+              />
+            );
+          }
+          return null;
+        })() || (activeTab?.kind === "home" && (
           <AppSectionsRenderer
             bundle={effectiveBundle}
             sections={sections}
@@ -1191,7 +1213,7 @@ export function BrandedAppShell({
               if (portalTab) setActiveTabId(portalTab.id);
             }}
           />
-        )}
+        ))}
 
         {activeTab?.kind === "catalog" && (
           <div className="space-y-6">

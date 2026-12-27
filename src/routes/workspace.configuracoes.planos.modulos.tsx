@@ -77,8 +77,7 @@ function WorkspaceModulosPage() {
   const availableAddons = modules.filter((m) => !m.isActive);
 
   return (
-    <div className="space-y-6 w-full px-0 sm:px-4 md:px-0 pb-20">
-      <PageHeader title="Módulos e Add-ons" />
+    <div className="space-y-5 w-full">
       <SubscriptionModuleNav openInvoicesCount={openInvoices.length} />
 
       <SubscriptionPendingBanner

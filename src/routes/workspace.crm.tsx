@@ -2,7 +2,7 @@ import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-r
 import { openOrCreateWhatsAppThreadForLead, listWhatsAppThreadsForLeadPicker } from "@/services/chat-quick-actions.functions";
 import { useEffect, useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Users, Search, Plus, Phone, Mail, ArrowUpRight, TrendingUp, MessageCircle, ExternalLink, ChevronRight, Filter, DollarSign, Kanban, CheckCircle2, Clock, Building2, Tag, MoreHorizontal, X, Globe, Share2, Brain, Calendar, Navigation, EyeOff, BarChart3, Headphones, ShieldCheck, UserCheck, Inbox, Palette } from "lucide-react";
+import { Users, Search, Plus, Phone, Mail, ArrowUpRight, TrendingUp, MessageCircle, ExternalLink, ChevronRight, Filter, DollarSign, Kanban, CheckCircle2, Clock, Building2, Tag, MoreHorizontal, X, Globe, Share2, Brain, Calendar, Navigation, EyeOff, BarChart3, Headphones, ShieldCheck, UserCheck, Inbox, Palette, List } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,8 @@ import { StorePersonasMatrix } from "@/components/workspace/crm/store-personas-m
 import { WhatsAppLeadsInbox } from "@/components/workspace/crm/whatsapp-leads-inbox";
 import { RotaryQueueView } from "@/components/workspace/crm/rotary-queue-view";
 import { FieldRoutesView } from "@/components/workspace/crm/field-routes-view";
+import { CrmLeadsListView } from "@/components/workspace/crm/crm-leads-list-view";
+import { CrmLeadsCalendarView } from "@/components/workspace/crm/crm-leads-calendar-view";
 import { listCustomers, listLeads, updateLeadStatus, promoteLeadToCustomer, persistLeadMove, updateLeadDetails, ignoreLeadInCommercialFunnel, restoreLead, archiveLead, listArchivedLeads, deduplicateAndLinkLead, getLeadStats } from "@/services/crm.functions";
 import { listStorePersonasOverview } from "@/services/ai-persona.functions";
 import { IgnoredCommercialContactsDrawer } from "@/components/workspace/kanban/ignored-commercial-contacts-drawer";
@@ -30,6 +32,8 @@ import { LeadRemindersManager } from "@/components/tourism/crm/lead-reminders-ma
 import { UnifiedEntityTimeline } from "@/components/workspace/timeline/unified-entity-timeline";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { useNicheTaxonomy } from "@/hooks/use-niche-taxonomy";
+import { useWorkspaceStore } from "@/components/workspace/workspace-store-context";
+import { shouldShowGpsRoutesTab } from "@/lib/booking/home-service-rules";
 import { NicheId } from "@/lib/niches/niche-manifest";
 import { formatMoney } from "@/lib/money";
 import { trackAndOpenWhatsApp } from "@/lib/whatsapp";
@@ -85,6 +89,17 @@ export default function WorkspaceCrmPage() {
   const navigate = useNavigate();
   const routeSearch = (Route.useSearch as any)?.() || {};
   const queryClient = useQueryClient();
+  const activeStore = useWorkspaceStore();
+  const { nicheId: activeNicheId } = useNicheTaxonomy(activeStore);
+  const showGpsRoutes = useMemo(
+    () =>
+      shouldShowGpsRoutesTab({
+        store: activeStore,
+        storeSettings: activeStore?.settings,
+        nicheId: activeNicheId,
+      }),
+    [activeStore, activeNicheId],
+  );
   const [threadPickerOpen, setThreadPickerOpen] = useState(false);
   const [threadQuery, setThreadQuery] = useState("");
   const [threadResults, setThreadResults] = useState<any[]>([]);
@@ -98,23 +113,41 @@ export default function WorkspaceCrmPage() {
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [channelFilter, setChannelFilter] = useState<string>("all");
   const [tagFilter, setTagFilter] = useState<string>("all");
-  const [activeTab, setActiveTab] = useState<"dashboard" | "clientes" | "funil" | "personas" | "whatsapp" | "rotary" | "rotas">(() => {
+  const [activeTab, setActiveTab] = useState<"dashboard" | "clientes" | "funil" | "personas" | "whatsapp" | "rotas">(() => {
     const t = String(routeSearch?.tab || "").trim();
-    if (["dashboard", "clientes", "funil", "personas", "whatsapp", "rotary", "rotas"].includes(t)) {
+    if (t === "rotary") return "funil";
+    if (["dashboard", "clientes", "funil", "personas", "whatsapp", "rotas"].includes(t)) {
       return t as any;
     }
-    return "funil";
+    return "clientes";
   });
+  const [funilViewMode, setFunilViewMode] = useState<"kanban" | "lista" | "calendario" | "rotary">(() => {
+    return String(routeSearch?.tab || "").trim() === "rotary" ? "rotary" : "kanban";
+  });
+  const [rotaryAddTrigger, setRotaryAddTrigger] = useState(0);
 
   useEffect(() => {
     const nextTab = String(routeSearch?.tab || "").trim();
-    if (["dashboard", "clientes", "funil", "personas", "whatsapp", "rotary", "rotas"].includes(nextTab)) {
-      setActiveTab(nextTab as any);
+    if (nextTab === "rotary") {
+      setActiveTab("funil");
+      setFunilViewMode("rotary");
+    } else if (["dashboard", "clientes", "funil", "personas", "whatsapp", "rotas"].includes(nextTab)) {
+      if (nextTab === "rotas" && !showGpsRoutes) {
+        setActiveTab("clientes");
+      } else {
+        setActiveTab(nextTab as any);
+      }
     }
     if (routeSearch?.search !== undefined) {
       setSearch(String(routeSearch.search || ""));
     }
-  }, [routeSearch?.tab, routeSearch?.search]);
+  }, [routeSearch?.tab, routeSearch?.search, showGpsRoutes]);
+
+  useEffect(() => {
+    if (activeTab === "rotas" && !showGpsRoutes) {
+      setActiveTab("clientes");
+    }
+  }, [activeTab, showGpsRoutes]);
   const [isIgnoredDrawerOpen, setIsIgnoredDrawerOpen] = useState(false);
   const [isInboxSheetOpen, setIsInboxSheetOpen] = useState(false);
 
@@ -180,7 +213,6 @@ export default function WorkspaceCrmPage() {
     }
   };
 
-  const { nicheId } = useNicheTaxonomy();
   const [selectedEntity, setSelectedEntity] = useState<{ id: string; name: string; type: "lead" | "customer" } | null>(null);
 
   const { data: customers = initialCustomers } = useQuery({
@@ -358,28 +390,54 @@ export default function WorkspaceCrmPage() {
     <div
       className={cn(
         "w-full flex-1 flex flex-col min-h-0 px-0 animate-in fade-in duration-200",
-        activeTab === "funil"
-          ? "sm:h-full min-h-0 sm:overflow-hidden gap-2 pb-20 sm:pb-0"
-          : "w-full space-y-4 sm:space-y-6 pb-20 px-0 sm:px-4 md:px-0"
+        activeTab === "funil" && funilViewMode === "kanban"
+          ? "sm:h-full min-h-0 sm:overflow-hidden gap-2"
+          : "w-full space-y-4"
       )}
     >
       <WorkspaceCanonicalToolbar
         tabs={[
-          { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
           { id: "clientes", label: "Clientes", icon: Users, count: metrics.total },
-          { id: "funil", label: "Funil de Vendas", icon: Kanban, count: leadStats?.total },
+          { id: "whatsapp", label: "Inbox", icon: MessageCircle },
           { id: "personas", label: "Personas", icon: Brain },
-          { id: "whatsapp", label: "Entrada Omnichannel", icon: MessageCircle },
-          { id: "rotary", label: "Dia a Dia", icon: Calendar },
-          { id: "rotas", label: "Rotas GPS", icon: Navigation },
+          ...(showGpsRoutes
+            ? [{ id: "rotas", label: "Rotas GPS", icon: Navigation }]
+            : []),
+          { id: "funil", label: "Funil", icon: Kanban, count: leadStats?.total },
         ]}
         activeTab={activeTab}
         onTabChange={(tabId) => setActiveTab(tabId as any)}
-        onOpenDashboard={activeTab !== "dashboard" ? () => setActiveTab("dashboard") : undefined}
-        dashboardLabel="Dashboard"
-        searchValue={activeTab === "clientes" || activeTab === "funil" ? search : undefined}
-        onSearchChange={activeTab === "clientes" || activeTab === "funil" ? setSearch : undefined}
-        searchPlaceholder="Buscar por nome, telefone, email..."
+        viewModes={
+          activeTab === "funil"
+            ? [
+                { id: "kanban", label: "Kanban", icon: Kanban },
+                { id: "lista", label: "Lista", icon: List },
+                { id: "calendario", label: "Calendário", icon: Calendar },
+                { id: "rotary", label: "Dia a Dia", icon: Clock },
+              ]
+            : undefined
+        }
+        activeViewMode={activeTab === "funil" ? funilViewMode : undefined}
+        onViewModeChange={
+          activeTab === "funil" ? (mode) => setFunilViewMode(mode as any) : undefined
+        }
+        onOpenDashboard={() => setActiveTab(activeTab === "dashboard" ? "clientes" : "dashboard")}
+        dashboardLabel={activeTab === "dashboard" ? "Clientes" : "Métricas"}
+        searchValue={
+          activeTab === "clientes" || activeTab === "funil"
+            ? search
+            : undefined
+        }
+        onSearchChange={
+          activeTab === "clientes" || activeTab === "funil"
+            ? setSearch
+            : undefined
+        }
+        searchPlaceholder={
+          activeTab === "funil" && funilViewMode === "rotary"
+            ? "Buscar cliente, tel. ou cidade..."
+            : "Buscar por nome, telefone, email..."
+        }
         filters={
           activeTab === "clientes"
             ? [
@@ -416,6 +474,20 @@ export default function WorkspaceCrmPage() {
         secondaryActions={
           activeTab === "funil"
             ? [
+                ...(funilViewMode === "rotary"
+                  ? [
+                      {
+                        label: "Novo Lead",
+                        icon: Plus,
+                        onClick: () => void navigate({ to: "/workspace/comercial" }),
+                      },
+                    ]
+                  : []),
+                {
+                  label: "Funil Completo",
+                  icon: ArrowUpRight,
+                  onClick: () => void navigate({ to: "/workspace/comercial" }),
+                },
                 {
                   label: "Inbox",
                   icon: Inbox,
@@ -450,11 +522,17 @@ export default function WorkspaceCrmPage() {
                 onClick: () => void navigate({ to: "/workspace/clientes", search: { novo: true } as any }),
               }
             : activeTab === "funil"
-            ? {
-                label: "Novo Lead",
-                icon: Plus,
-                onClick: () => void navigate({ to: "/workspace/comercial" }),
-              }
+            ? funilViewMode === "rotary"
+              ? {
+                  label: "Adicionar Cliente",
+                  icon: Plus,
+                  onClick: () => setRotaryAddTrigger((n) => n + 1),
+                }
+              : {
+                  label: "Novo Lead",
+                  icon: Plus,
+                  onClick: () => void navigate({ to: "/workspace/comercial" }),
+                }
             : undefined
         }
       />
@@ -466,31 +544,59 @@ export default function WorkspaceCrmPage() {
           leadStats={leadStats}
           newCustomers30d={metrics.newCustomers30d}
           personaOverview={dashboardPersonaOverview}
-          onNavigateTab={(tab) => setActiveTab(tab)}
+          onNavigateTab={(tab) => {
+            if (tab === "rotary") {
+              setActiveTab("funil");
+              setFunilViewMode("rotary");
+            } else {
+              setActiveTab(tab as any);
+            }
+          }}
         />
       ) : activeTab === "funil" ? (
-        <div className="flex-1 flex flex-col min-h-0 sm:overflow-hidden pt-2 gap-2">
-          <NicheKanbanBoard
-            nicheId={(nicheId as NicheId) || "generic"}
-            entity="lead"
-            items={kanbanItems}
-            onTransitionStatus={handleTransitionLead}
-            onIgnoreItem={(item) => void handleIgnoreLeadInCrm(item.id)}
-            onCardClick={(item) =>
+        funilViewMode === "rotary" ? (
+          <RotaryQueueView
+            externalSearch={search}
+            hideInternalHeader={true}
+            addModalOpenTrigger={rotaryAddTrigger}
+            onOpenCustomer={(cust) =>
+              setSelectedEntity({ id: cust.id, name: cust.name, type: "customer" })
+            }
+          />
+        ) : funilViewMode === "lista" ? (
+          <CrmLeadsListView
+            leads={kanbanItems}
+            search={search}
+            onSelectLead={(item) =>
               setSelectedEntity({ id: item.id, name: item.title, type: "lead" })
             }
           />
-        </div>
+        ) : funilViewMode === "calendario" ? (
+          <CrmLeadsCalendarView
+            leads={kanbanItems}
+            search={search}
+            onSelectLead={(item) =>
+              setSelectedEntity({ id: item.id, name: item.title, type: "lead" })
+            }
+          />
+        ) : (
+          <div className="flex-1 flex flex-col min-h-0 sm:overflow-hidden pt-2 gap-2">
+            <NicheKanbanBoard
+              nicheId={(activeNicheId as NicheId) || "generic"}
+              entity="lead"
+              items={kanbanItems}
+              onTransitionStatus={handleTransitionLead}
+              onIgnoreItem={(item) => void handleIgnoreLeadInCrm(item.id)}
+              onCardClick={(item) =>
+                setSelectedEntity({ id: item.id, name: item.title, type: "lead" })
+              }
+            />
+          </div>
+        )
       ) : activeTab === "personas" ? (
         <StorePersonasMatrix />
       ) : activeTab === "whatsapp" ? (
         <WhatsAppLeadsInbox />
-      ) : activeTab === "rotary" ? (
-        <RotaryQueueView
-          onOpenCustomer={(cust) =>
-            setSelectedEntity({ id: cust.id, name: cust.name, type: "customer" })
-          }
-        />
       ) : activeTab === "rotas" ? (
         <FieldRoutesView
           onOpenCustomer={(cust) =>
@@ -801,8 +907,9 @@ export default function WorkspaceCrmPage() {
                   asChild
                 >
                   <Link
-                    to="/workspace/turismo/propostas/novo"
+                    to="/workspace/turismo/propostas"
                     search={{
+                      new: true,
                       leadId: selectedLead.id,
                       clientName: selectedLead.full_name || selectedLead.title || "",
                       phone: selectedLead.phone || "",

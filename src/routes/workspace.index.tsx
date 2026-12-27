@@ -17,6 +17,12 @@ import {
   Activity,
   Building2,
   RefreshCw,
+  DollarSign,
+  Users,
+  Calendar,
+  Receipt,
+  CreditCard,
+  BarChart3,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -37,11 +43,16 @@ import { toggleStoreOpenStatus } from "@/services/store.functions";
 import { StoreShareQrModal } from "@/components/workspace/store-share-qr-modal";
 import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
-import { resolveNicheDashboardConfig } from "@/lib/niches/niche-dashboard-config";
+import {
+  buildNicheEfficiencyKpis,
+  resolveNicheDashboardConfig,
+} from "@/lib/niches/niche-dashboard-config";
 import { isStorePlanExempt } from "@/lib/architecture/module-plan-governance";
 import { formatMoney } from "@/lib/money";
 import { SeasonalMarketingCalendarWidget } from "@/components/admin/marketing/seasonal-marketing-calendar-widget";
 import { DashboardSalesChart } from "@/components/workspace/dashboard/DashboardSalesChart";
+import { DashboardKpiCard } from "@/components/workspace/dashboard/DashboardKpiCard";
+import { DashboardRankingCard } from "@/components/workspace/dashboard/DashboardRankingCard";
 import { SegmentedControl } from "@/design-system/components";
 
 export const Route = createFileRoute("/workspace/")({
@@ -216,6 +227,7 @@ export default function WorkspaceDashboardPage() {
   const perf = dashboardMetrics?.periodPerformance;
   const salesSeries = dashboardMetrics?.salesSeries || [];
   const unitsSummary = dashboardMetrics?.storeLocationsSummary;
+  const unitRanking = dashboardMetrics?.unitRanking || [];
   const nicheMetrics = dashboardMetrics?.nicheMetrics || {};
   const criticalStockCount = dashboardMetrics?.criticalStockCount || 0;
   const recentActivities = dashboardMetrics?.recentActivities || [];
@@ -224,6 +236,76 @@ export default function WorkspaceDashboardPage() {
   const pendingSetupSteps = (dashboardMetrics?.setupChecklist || []).filter((s) => !s.completed);
   const subStatus = activeStore?.subscription_status || activeStore?.settings?.subscription_status;
   const isExemptFromBillingBanner = isStorePlanExempt(activeStore?.store || activeStore);
+
+  const comparisonCaption = perf?.comparisonWindowLabel
+    ? `vs. ${perf.comparisonWindowLabel}`
+    : perf?.comparisonLabel
+      ? `vs. ${perf.comparisonLabel}`
+      : undefined;
+
+  const fourthKpi = useMemo(() => {
+    const domain = nicheConfig.dataDomain;
+    if (domain === "tourism") {
+      return {
+        label: "Propostas Abertas",
+        value: String(nicheMetrics.tourismOpenProposalsCount ?? 0),
+        to: "/workspace/turismo/propostas",
+        footnoteLabel: "Cotações",
+        footnoteValue: String(nicheMetrics.tourismQuotesCount ?? 0),
+      };
+    }
+    if (domain === "gastronomy") {
+      return {
+        label: "Mesas Ocupadas",
+        value: String(nicheMetrics.openTablesCount ?? 0),
+        to: "/workspace/pdv/comandas",
+        footnoteLabel: "Em preparo",
+        footnoteValue: String(ordersBreakdown?.needsSeparation ?? 0),
+      };
+    }
+    if (domain === "service_orders") {
+      return {
+        label: "OS em Aberto",
+        value: String(nicheMetrics.openServiceOrdersCount ?? 0),
+        to: "/workspace/ordens-servico",
+        footnoteLabel: "Aguardando aprovação",
+        footnoteValue: String(nicheMetrics.waitingApprovalOsCount ?? 0),
+      };
+    }
+    if (domain === "events") {
+      return {
+        label: "Ingressos Vendidos",
+        value: String(nicheMetrics.eventTicketsSoldCount ?? 0),
+        to: "/workspace/eventos",
+        footnoteLabel: "Check-ins",
+        footnoteValue: String(nicheMetrics.eventCheckinsCount ?? 0),
+      };
+    }
+    if (domain === "high_value") {
+      return {
+        label: "Propostas Ativas",
+        value: String(nicheMetrics.activeProposalsCount ?? 0),
+        to: "/workspace/orcamentos",
+        footnoteLabel: "Carteira",
+        footnoteValue: formatMoney(nicheMetrics.vgvActiveCents ?? 0),
+      };
+    }
+    return {
+      label: domain === "appointments" ? "Agenda de Hoje" : "Em Andamento",
+      value: String(
+        domain === "appointments"
+          ? nicheMetrics.todayAppointmentsCount ?? 0
+          : (ordersBreakdown?.needsSeparation ?? 0) + (ordersBreakdown?.shippedOrReady ?? 0),
+      ),
+      to: nicheConfig.ordersDestination,
+      footnoteLabel: domain === "appointments" ? "Faltas hoje" : "Aguardando pgto.",
+      footnoteValue: String(
+        domain === "appointments"
+          ? nicheMetrics.noShowsTodayCount ?? 0
+          : ordersBreakdown?.awaitingPayment ?? 0,
+      ),
+    };
+  }, [nicheConfig, nicheMetrics, ordersBreakdown]);
 
   const updatedTimeLabel = useMemo(() => {
     if (!perf?.updatedAt) return "";
@@ -276,146 +358,44 @@ export default function WorkspaceDashboardPage() {
     return null;
   })();
 
-  const nicheHighlights = useMemo(() => {
-    const items: Array<{ label: string; value: string; sub: string; to: string }> = [];
-    if (nicheConfig.dataDomain === "tourism") {
-      items.push(
-        {
-          label: "Cotações no Período",
-          value: String(nicheMetrics.tourismQuotesCount ?? 0),
-          sub: "Pipeline comercial",
-          to: "/workspace/turismo/cotacoes",
-        },
-        {
-          label: "Propostas Abertas",
-          value: String(nicheMetrics.tourismOpenProposalsCount ?? 0),
-          sub: "Aguardando aprovação",
-          to: "/workspace/turismo/propostas",
-        },
-        {
-          label: "Próximos Grupos",
-          value: String(nicheMetrics.tourismUpcomingGroupsCount ?? 0),
-          sub: "Saídas programadas",
-          to: "/workspace/turismo/grupos",
-        },
-        {
-          label: "Viajantes (30d)",
-          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
-          sub: "Novos no CRM",
-          to: "/workspace/clientes",
-        },
-      );
-    } else if (nicheConfig.dataDomain === "appointments") {
-      items.push(
-        {
-          label: "Agendados Hoje",
-          value: String(nicheMetrics.todayAppointmentsCount ?? 0),
-          sub: "Grade do dia",
-          to: "/workspace/agenda",
-        },
-        {
-          label: "Faltas",
-          value: String(nicheMetrics.noShowsTodayCount ?? 0),
-          sub: "Hoje",
-          to: "/workspace/agenda",
-        },
-        {
-          label: "Novos Clientes (30d)",
-          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
-          sub: "Base CRM",
-          to: "/workspace/clientes",
-        },
-        {
-          label: "Novos Leads (30d)",
-          value: `+${dashboardMetrics?.newLeads30d ?? 0}`,
-          sub: "Captação ativa",
-          to: "/workspace/crm",
-        },
-      );
-    } else if (nicheConfig.dataDomain === "service_orders") {
-      items.push(
-        {
-          label: "OS em Aberto",
-          value: String(nicheMetrics.openServiceOrdersCount ?? 0),
-          sub: "Em bancada / execução",
-          to: "/workspace/ordens-servico",
-        },
-        {
-          label: "Aguardando Aprovação",
-          value: String(nicheMetrics.waitingApprovalOsCount ?? 0),
-          sub: "Orçamentos pendentes",
-          to: "/workspace/ordens-servico",
-        },
-        {
-          label: "Peças Críticas",
-          value: criticalStockCount > 0 ? `${criticalStockCount} itens` : "Regular",
-          sub: "Estoque baixo",
-          to: "/workspace/estoque/alertas",
-        },
-        {
-          label: "Clientes (30d)",
-          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
-          sub: "Novos registros",
-          to: "/workspace/clientes",
-        },
-      );
-    } else if (nicheConfig.dataDomain === "gastronomy") {
-      items.push(
-        {
-          label: "Mesas Ocupadas",
-          value: String(nicheMetrics.openTablesCount ?? 0),
-          sub: "Salão agora",
-          to: "/workspace/pdv/comandas",
-        },
-        {
-          label: "Em Preparo / Fila",
-          value: String(ordersBreakdown?.needsSeparation ?? 0),
-          sub: "Cozinha KDS",
-          to: "/workspace/pedidos",
-        },
-        {
-          label: "Insumos Críticos",
-          value: criticalStockCount > 0 ? `${criticalStockCount} alertas` : "Regular",
-          sub: "Despensa e cardápio",
-          to: "/workspace/estoque",
-        },
-        {
-          label: "Clientes (30d)",
-          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
-          sub: "Novos no período",
-          to: "/workspace/clientes",
-        },
-      );
-    } else {
-      items.push(
-        {
-          label: "Pendentes Separação",
-          value: String(ordersBreakdown?.needsSeparation ?? 0),
-          sub: "Prontos para expedição",
-          to: nicheConfig.ordersDestination,
-        },
-        {
-          label: "Carrinhos Abandonados",
-          value: String(dashboardMetrics?.abandonedCartsCount ?? 0),
-          sub: "Últimos 7 dias",
-          to: "/workspace/crm",
-        },
-        {
-          label: semantics.stockLabel || "Estoque Crítico",
-          value: criticalStockCount > 0 ? `${criticalStockCount} alertas` : "Regular",
-          sub: nicheConfig.catalogSubtitle(criticalStockCount),
-          to: "/workspace/estoque/alertas",
-        },
-        {
-          label: semantics.customerLabel || "Clientes",
-          value: `+${dashboardMetrics?.newCustomers30d ?? 0}`,
-          sub: "Novos em 30 dias",
-          to: "/workspace/clientes",
-        },
-      );
-    }
-    return items;
-  }, [nicheConfig, nicheMetrics, dashboardMetrics, criticalStockCount, ordersBreakdown, semantics]);
+  const nicheHighlights = useMemo(
+    () =>
+      buildNicheEfficiencyKpis(nicheConfig, {
+        grossRevenueCents: perf?.grossRevenueCents ?? 0,
+        netRevenueCents: perf?.netRevenueCents ?? 0,
+        completedCount: perf?.completedCount ?? 0,
+        cancelledCount: perf?.cancelledCount ?? 0,
+        cancellationRatePct: perf?.cancellationRatePct ?? 0,
+        averagePrepMinutes: perf?.averagePrepMinutes ?? null,
+        delayedCount: perf?.delayedCount ?? 0,
+        newCustomers30d: dashboardMetrics?.newCustomers30d ?? 0,
+        newLeads30d: dashboardMetrics?.newLeads30d ?? 0,
+        abandonedCartsCount: dashboardMetrics?.abandonedCartsCount ?? 0,
+        criticalStockCount,
+        ordersNeedsSeparation: ordersBreakdown?.needsSeparation ?? 0,
+        activeProductsCount: dashboardMetrics?.catalogSummary?.activeProductsCount ?? 0,
+        vgvActiveCents: nicheMetrics.vgvActiveCents ?? 0,
+        activeProposalsCount: nicheMetrics.activeProposalsCount ?? 0,
+        tourismQuotesCount: nicheMetrics.tourismQuotesCount ?? 0,
+        tourismOpenProposalsCount: nicheMetrics.tourismOpenProposalsCount ?? 0,
+        tourismUpcomingGroupsCount: nicheMetrics.tourismUpcomingGroupsCount ?? 0,
+        tourismSalesCount: nicheMetrics.tourismSalesCount ?? 0,
+        tourismCommissionCents: nicheMetrics.tourismCommissionCents ?? 0,
+        tourismConversionRatePct: nicheMetrics.tourismConversionRatePct ?? null,
+        todayAppointmentsCount: nicheMetrics.todayAppointmentsCount ?? 0,
+        noShowsTodayCount: nicheMetrics.noShowsTodayCount ?? 0,
+        appointmentNoShowRatePct: nicheMetrics.appointmentNoShowRatePct ?? null,
+        appointmentAttendanceRatePct: nicheMetrics.appointmentAttendanceRatePct ?? null,
+        openTablesCount: nicheMetrics.openTablesCount ?? 0,
+        openServiceOrdersCount: nicheMetrics.openServiceOrdersCount ?? 0,
+        waitingApprovalOsCount: nicheMetrics.waitingApprovalOsCount ?? 0,
+        openServiceOrdersValueCents: nicheMetrics.openServiceOrdersValueCents ?? 0,
+        serviceOrderCompletionRatePct: nicheMetrics.serviceOrderCompletionRatePct ?? null,
+        eventTicketsSoldCount: nicheMetrics.eventTicketsSoldCount ?? 0,
+        eventCheckinsCount: nicheMetrics.eventCheckinsCount ?? 0,
+      }),
+    [nicheConfig, perf, nicheMetrics, dashboardMetrics, criticalStockCount, ordersBreakdown],
+  );
 
   return (
     <div className="w-full min-w-0 space-y-4 sm:space-y-6">
@@ -436,8 +416,9 @@ export default function WorkspaceDashboardPage() {
             )}
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-            Visão Geral
+            Painel
           </h1>
+          <p className="text-xs text-muted-foreground">{nicheConfig.subtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 min-w-0">
@@ -577,26 +558,16 @@ export default function WorkspaceDashboardPage() {
         </div>
       )}
 
-      {/* ── 3. Faixa "Performance do Período" (5 KPIs Reais + Comparativo Real) ── */}
-      <div className="p-5 rounded-2xl bg-card space-y-4">
+      {/* ── 3. Barra de Período & 4 KPIs Executivos (Estilo Painel Belasis) ── */}
+      <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <h2 className="text-sm font-bold text-foreground">Performance do Período</h2>
-            {isFetching && (
-              <Loader2 className="size-3.5 text-muted-foreground animate-spin motion-reduce:animate-none" />
-            )}
-            {updatedTimeLabel && (
-              <span className="text-2xs font-mono tabular-nums text-muted-foreground hidden sm:inline">
-                Atualizado às {updatedTimeLabel}
-              </span>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
             <SegmentedControl
               options={[
                 { id: "today", label: "Hoje" },
                 { id: "7d", label: "7 Dias" },
                 { id: "30d", label: "30 Dias" },
+                { id: "60d", label: "60 Dias" },
                 { id: "month", label: "Mês Atual" },
                 { id: "custom", label: "Período" },
               ]}
@@ -624,118 +595,113 @@ export default function WorkspaceDashboardPage() {
               </div>
             )}
           </div>
+
+          <div className="flex items-center gap-3 min-w-0">
+            {perf?.comparisonWindowLabel && (
+              <span className="text-xs text-muted-foreground font-mono tabular-nums truncate">
+                Comparando com: {perf.comparisonWindowLabel}
+              </span>
+            )}
+            {updatedTimeLabel && (
+              <span className="text-2xs font-mono tabular-nums text-muted-foreground hidden md:inline shrink-0">
+                {updatedTimeLabel}
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => refetch()}
+              disabled={isFetching}
+              aria-label="Atualizar indicadores"
+              className="size-11 min-h-11 min-w-11 p-0 rounded-xl shrink-0 focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <RefreshCw
+                className={`size-4 ${isFetching ? "animate-spin motion-reduce:animate-none" : ""}`}
+              />
+            </Button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-          {/* KPI 1: Faturamento Bruto */}
-          <div className="p-4 rounded-xl bg-muted/40 space-y-2 min-w-0">
-            <span className="text-xs font-medium text-muted-foreground block">
-              {nicheConfig.kpiLabels.grossRevenue}
-            </span>
-            <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
-              {formatMoney(perf?.grossRevenueCents ?? 0)}
-            </div>
-            <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums text-muted-foreground">
-              <span>
-                {perf?.comparisonLabel || "Anterior"}: {formatMoney(perf?.prevGrossRevenueCents ?? 0)}
-              </span>
-              {perf?.grossRevenueDeltaPct != null && (
-                <span
-                  className={`inline-flex items-center gap-1 font-semibold ${
-                    perf.grossRevenueDeltaPct >= 0 ? "text-success-strong" : "text-destructive"
-                  }`}
-                >
-                  {perf.grossRevenueDeltaPct >= 0 ? (
-                    <TrendingUp className="size-3" />
-                  ) : (
-                    <TrendingDown className="size-3" />
-                  )}
-                  {perf.grossRevenueDeltaPct >= 0
-                    ? `+${perf.grossRevenueDeltaPct}%`
-                    : `${perf.grossRevenueDeltaPct}%`}
-                </span>
-              )}
-            </div>
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <DashboardKpiCard
+            label={nicheConfig.kpiLabels.grossRevenue}
+            value={formatMoney(perf?.grossRevenueCents ?? 0)}
+            icon={DollarSign}
+            deltaPct={perf?.grossRevenueDeltaPct}
+            comparisonText={comparisonCaption}
+            footnoteLabel="Hoje"
+            footnoteValue={formatMoney(dashboardMetrics?.salesTodayCents ?? 0)}
+            to="/workspace/financeiro/caixa"
+          />
 
-          {/* KPI 2: Receita Líquida */}
-          <div className="p-4 rounded-xl bg-muted/40 space-y-2 min-w-0">
-            <span className="text-xs font-medium text-muted-foreground block">
-              {nicheConfig.kpiLabels.netRevenue}
-            </span>
-            <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
-              {formatMoney(perf?.netRevenueCents ?? 0)}
-            </div>
-            <div className="text-xs font-mono tabular-nums text-muted-foreground">
-              {perf?.comparisonLabel || "Anterior"}: {formatMoney(perf?.prevNetRevenueCents ?? 0)}
-            </div>
-          </div>
+          <DashboardKpiCard
+            label={nicheConfig.customersKpiLabel}
+            value={String(perf?.customersInPeriodCount ?? dashboardMetrics?.newCustomers30d ?? 0)}
+            icon={Users}
+            deltaPct={perf?.customersDeltaPct}
+            comparisonText={comparisonCaption}
+            segments={
+              perf?.customersInPeriodCount
+                ? [
+                    {
+                      key: "customers",
+                      label: "No período",
+                      count: perf.customersInPeriodCount,
+                      tone: "primary",
+                    },
+                  ]
+                : undefined
+            }
+            to="/workspace/clientes"
+          />
 
-          {/* KPI 3: Volume Concluído */}
-          <div className="p-4 rounded-xl bg-muted/40 space-y-2 min-w-0">
-            <span className="text-xs font-medium text-muted-foreground block">
-              {nicheConfig.kpiLabels.volume}
-            </span>
-            <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
-              {perf?.completedCount ?? 0}
-            </div>
-            <div className="flex items-center justify-between gap-2 text-xs font-mono tabular-nums text-muted-foreground">
-              <span>
-                {perf?.comparisonLabel || "Anterior"}: {perf?.prevCompletedCount ?? 0}
-              </span>
-              {perf?.completedDeltaPct != null && (
-                <span
-                  className={`font-semibold ${
-                    perf.completedDeltaPct >= 0 ? "text-success-strong" : "text-destructive"
-                  }`}
-                >
-                  {perf.completedDeltaPct >= 0
-                    ? `+${perf.completedDeltaPct}%`
-                    : `${perf.completedDeltaPct}%`}
-                </span>
-              )}
-            </div>
-          </div>
+          <DashboardKpiCard
+            label={nicheConfig.kpiLabels.volume}
+            value={String(perf?.completedCount ?? 0)}
+            icon={Calendar}
+            deltaPct={perf?.completedDeltaPct}
+            comparisonText={comparisonCaption}
+            segments={perf?.statusSegments}
+            to={nicheConfig.ordersDestination}
+          />
 
-          {/* KPI 4: Ticket Médio */}
-          <div className="p-4 rounded-xl bg-muted/40 space-y-2 min-w-0">
-            <span className="text-xs font-medium text-muted-foreground block">
-              {nicheConfig.kpiLabels.averageTicket}
-            </span>
-            <div className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
-              {formatMoney(perf?.averageTicketCents ?? 0)}
-            </div>
-            <div className="text-xs font-mono tabular-nums text-muted-foreground">
-              {perf?.comparisonLabel || "Anterior"}: {formatMoney(perf?.prevAverageTicketCents ?? 0)}
-            </div>
-          </div>
-
-          {/* KPI 5: Cancelamentos & Perda */}
-          <div className="p-4 rounded-xl bg-muted/40 space-y-2 min-w-0">
-            <span className="text-xs font-medium text-muted-foreground block">
-              {nicheConfig.kpiLabels.cancellation}
-            </span>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-2xl font-bold font-mono tabular-nums tracking-tight text-foreground">
-                {perf?.cancelledCount ?? 0}
-              </span>
-              <span className="text-xs font-mono tabular-nums font-semibold text-destructive">
-                {formatMoney(perf?.cancelledLossCents ?? 0)}
-              </span>
-            </div>
-            <div className="text-xs font-mono tabular-nums text-muted-foreground">
-              {nicheConfig.kpiLabels.cancellationLossSub} ({perf?.cancellationRatePct ?? 0}%)
-            </div>
-          </div>
+          <DashboardKpiCard
+            label={fourthKpi.label}
+            value={fourthKpi.value}
+            icon={Receipt}
+            comparisonText={comparisonCaption}
+            footnoteLabel={fourthKpi.footnoteLabel}
+            footnoteValue={fourthKpi.footnoteValue}
+            segments={
+              ordersBreakdown
+                ? [
+                    {
+                      key: "done",
+                      label: "Concluídos",
+                      count: ordersBreakdown.completed,
+                      tone: "primary",
+                    },
+                    {
+                      key: "open",
+                      label: "Pendentes",
+                      count: ordersBreakdown.awaitingPayment + ordersBreakdown.needsSeparation,
+                      tone: "warning",
+                    },
+                  ]
+                : undefined
+            }
+            to={fourthKpi.to}
+          />
         </div>
       </div>
 
-      {/* ── 4. Bloco Analítico: Evolução do Período (8 cols) + Resumo Operacional (4 cols) ── */}
+      {/* ── 4. Bloco Analítico: Evolução Diária AreaChart (8 cols) + Ranking (4 cols) ── */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <div className="lg:col-span-8 min-w-0">
           <DashboardSalesChart
             series={salesSeries}
             title={nicheConfig.kpiLabels.chartTitle}
+            subtitle={nicheConfig.subtitle}
             revenueLabel={nicheConfig.kpiLabels.grossRevenue}
             netLabel={nicheConfig.kpiLabels.netRevenue}
             volumeLabel={nicheConfig.kpiLabels.volume}
@@ -743,11 +709,85 @@ export default function WorkspaceDashboardPage() {
           />
         </div>
 
-        <div className="lg:col-span-4 p-5 rounded-2xl bg-card flex flex-col justify-between gap-4 min-w-0">
+        <div className="lg:col-span-4 min-w-0">
+          <DashboardRankingCard
+            title={nicheConfig.rankingTitle}
+            revenueLabel={nicheConfig.kpiLabels.grossRevenue}
+            countLabel={nicheConfig.rankingCountLabel}
+            items={unitRanking}
+            actionLabel="Lojas"
+            actionTo="/workspace/lojas"
+          />
+        </div>
+      </div>
+
+      {/* ── 4.5 Segunda Linha Executiva: Ticket Médio & Cancelamentos + Resumo Operacional ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div className="lg:col-span-6 p-5 rounded-2xl bg-card border border-border/70 flex flex-col justify-between gap-4 min-w-0">
+          <div className="flex items-center gap-2 pb-3 border-b border-border/40">
+            <CreditCard className="size-4 text-muted-foreground shrink-0" />
+            <h2 className="text-sm font-bold text-foreground">
+              {nicheConfig.kpiLabels.averageTicket} & {nicheConfig.kpiLabels.cancellation}
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1 min-w-0">
+              <span className="text-xs text-muted-foreground block">
+                {nicheConfig.kpiLabels.averageTicket} — Período atual
+              </span>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="text-2xl font-bold font-mono tabular-nums text-foreground">
+                  {formatMoney(perf?.averageTicketCents ?? 0)}
+                </span>
+                {perf?.averageTicketDeltaPct != null && (
+                  <span
+                    className={`text-xs font-mono font-semibold tabular-nums ${
+                      perf.averageTicketDeltaPct >= 0 ? "text-success-strong" : "text-destructive"
+                    }`}
+                  >
+                    {perf.averageTicketDeltaPct >= 0
+                      ? `+${perf.averageTicketDeltaPct}%`
+                      : `${perf.averageTicketDeltaPct}%`}
+                  </span>
+                )}
+              </div>
+              <span className="text-2xs font-mono tabular-nums text-muted-foreground block">
+                {comparisonCaption || "Período anterior"}: {formatMoney(perf?.prevAverageTicketCents ?? 0)}
+              </span>
+            </div>
+
+            <div className="space-y-1 min-w-0">
+              <span className="text-xs text-muted-foreground block">
+                {nicheConfig.kpiLabels.cancellation}
+              </span>
+              <div className="flex flex-wrap items-baseline gap-2">
+                <span className="text-2xl font-bold font-mono tabular-nums text-foreground">
+                  {perf?.cancelledCount ?? 0}
+                </span>
+                <span className="text-xs font-mono font-semibold tabular-nums text-destructive">
+                  {formatMoney(perf?.cancelledLossCents ?? 0)}
+                </span>
+              </div>
+              <span className="text-2xs font-mono tabular-nums text-muted-foreground block">
+                {nicheConfig.kpiLabels.cancellationLossSub} ({perf?.cancellationRatePct ?? 0}%)
+              </span>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-border/40 flex items-center justify-between text-xs">
+            <span className="text-muted-foreground">{nicheConfig.kpiLabels.netRevenue}</span>
+            <span className="font-mono font-bold tabular-nums text-foreground">
+              {formatMoney(perf?.netRevenueCents ?? 0)}
+            </span>
+          </div>
+        </div>
+
+        <div className="lg:col-span-6 p-5 rounded-2xl bg-card border border-border/70 flex flex-col justify-between gap-4 min-w-0">
           <div className="space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-border/40">
               <div className="flex items-center gap-2">
-                <Activity className="size-4 text-muted-foreground" />
+                <BarChart3 className="size-4 text-muted-foreground" />
                 <h2 className="text-sm font-bold text-foreground">{nicheConfig.kpiLabels.summaryTitle}</h2>
               </div>
               <Link
@@ -822,7 +862,7 @@ export default function WorkspaceDashboardPage() {
                   <span className="text-muted-foreground">{nicheConfig.kpiLabels.catalogActiveLabel}</span>
                   <span className="font-mono tabular-nums font-semibold text-foreground">
                     {dashboardMetrics.catalogSummary.activeProductsCount}/{dashboardMetrics.catalogSummary.totalProductsCount}
-                    {dashboardMetrics.catalogSummary.outOfStockCount > 0
+                    {nicheConfig.showInventoryAlerts && dashboardMetrics.catalogSummary.outOfStockCount > 0
                       ? ` (${dashboardMetrics.catalogSummary.outOfStockCount} zerados)`
                       : ""}
                   </span>
@@ -894,27 +934,51 @@ export default function WorkspaceDashboardPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {nicheHighlights.map((item) => (
-          <Link
-            key={item.label}
-            to={item.to as any}
-            className="p-4 rounded-2xl bg-card hover:bg-muted/40 transition-colors motion-reduce:transition-none space-y-1 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span className="text-xs font-medium text-muted-foreground block">{item.label}</span>
-            <div className="text-xl font-bold font-mono tabular-nums text-foreground">
-              {item.value}
-            </div>
-            <span className="text-2xs text-muted-foreground block">{item.sub}</span>
-          </Link>
-        ))}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-muted-foreground">
+            KPIs de Eficiência • {semantics.name}
+          </h2>
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {nicheHighlights.map((item) => (
+            <Link
+              key={item.id}
+              to={item.to as any}
+              className="p-4 rounded-2xl bg-card border border-border/70 hover:border-primary/40 transition-colors motion-reduce:transition-none space-y-1 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="text-xs font-medium text-muted-foreground block">{item.label}</span>
+              <div
+                className={`text-xl font-bold font-mono tabular-nums ${
+                  item.tone === "success"
+                    ? "text-success-strong"
+                    : item.tone === "warning"
+                      ? "text-warning-strong"
+                      : item.tone === "destructive"
+                        ? "text-destructive"
+                        : "text-foreground"
+                }`}
+              >
+                {item.value}
+              </div>
+              <span className="text-2xs text-muted-foreground block">{item.sub}</span>
+            </Link>
+          ))}
+        </div>
       </div>
 
-      {/* ── 5.5 Resumo Multi-Loja & Alertas Acionáveis de Ruptura ── */}
-      {((unitsSummary?.totalUnitsCount || 0) > 1 || (dashboardMetrics?.lowStockItems?.length || 0) > 0) && (
+      {/* ── 5.5 Resumo Multi-Loja & Alertas Acionáveis de Ruptura (Estritamente por Nicho) ── */}
+      {((unitsSummary?.totalUnitsCount || 0) > 1 ||
+        (nicheConfig.showInventoryAlerts && (dashboardMetrics?.lowStockItems?.length || 0) > 0)) && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {(unitsSummary?.totalUnitsCount || 0) > 1 && (
-            <div className="lg:col-span-6 p-5 rounded-2xl bg-card space-y-3">
+            <div
+              className={`${
+                nicheConfig.showInventoryAlerts && (dashboardMetrics?.lowStockItems?.length || 0) > 0
+                  ? "lg:col-span-6"
+                  : "lg:col-span-12"
+              } p-5 rounded-2xl bg-card space-y-3`}
+            >
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/40">
                 <div className="flex items-center gap-2">
                   <Building2 className="size-4 text-primary" />
@@ -950,7 +1014,7 @@ export default function WorkspaceDashboardPage() {
             </div>
           )}
 
-          {(dashboardMetrics?.lowStockItems?.length || 0) > 0 && (
+          {nicheConfig.showInventoryAlerts && (dashboardMetrics?.lowStockItems?.length || 0) > 0 && (
             <div
               className={`${
                 (unitsSummary?.totalUnitsCount || 0) > 1 ? "lg:col-span-6" : "lg:col-span-12"

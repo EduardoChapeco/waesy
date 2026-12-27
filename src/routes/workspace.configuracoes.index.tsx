@@ -38,6 +38,8 @@ import { getNicheSemantics } from "@/lib/niches/niche-semantics";
 import { WorkspaceLocationsPanel } from "@/components/workspace/workspace-locations-panel";
 import { resolveUnifiedNicheId } from "@/lib/niches/niche-ssot";
 import { MultiBrandEcosystemGovernanceCard } from "@/components/workspace/multi-brand-ecosystem-governance-card";
+import { HomeServicePolicyCard, normalizeHomeServicePolicy } from "@/components/workspace/home-service-policy-card";
+import { isHomeServiceEligibleNiche, type HomeServicePolicyConfig } from "@/lib/booking/home-service-rules";
 import { getStoreBrandKit } from "@/services/brand-kit.functions";
 import { getCompanyAiContextSummary } from "@/services/company-ai-context.functions";
 import { BrandKitManagerPanel } from "@/components/settings/brand-kit-manager-panel";
@@ -797,6 +799,24 @@ function WorkspaceConfiguracoesContent({
  const [orderTypes, setOrderTypes] = useState(
  store?.settings?.order_types || { delivery: true, takeout: true, dine_in: true }
  );
+ const [homeServicePolicy, setHomeServicePolicy] = useState<HomeServicePolicyConfig>(() =>
+   normalizeHomeServicePolicy(
+     store?.settings?.home_service,
+     Boolean(store?.settings?.order_types?.at_home ?? store?.settings?.order_types?.in_loco ?? false),
+   ),
+ );
+ useEffect(() => {
+   if (!store?.settings) return;
+   if (store.settings.order_types) {
+     setOrderTypes(store.settings.order_types);
+   }
+   setHomeServicePolicy(
+     normalizeHomeServicePolicy(
+       store.settings.home_service,
+       Boolean(store.settings.order_types?.at_home ?? store.settings.order_types?.in_loco ?? false),
+     ),
+   );
+ }, [store?.id, store?.settings?.order_types, store?.settings?.home_service]);
 
  // Perguntas Customizadas de Checkout
  // Super Checkout Multi-Nicho Configs
@@ -933,6 +953,15 @@ function WorkspaceConfiguracoesContent({
       toast.error("O nome comercial é obrigatório.");
       return;
     }
+    if (
+      Boolean(orderTypes.at_home ?? orderTypes.in_loco ?? false) &&
+      homeServicePolicy.defaultHours.some(
+        (h) => h.enabled && String(h.startTime).slice(0, 5) >= String(h.endTime).slice(0, 5),
+      )
+    ) {
+      toast.error("Corrija os horários de domicílio: o início deve ser anterior ao término.");
+      return;
+    }
 
     setIsSaving(true);
     try {
@@ -987,6 +1016,10 @@ function WorkspaceConfiguracoesContent({
           emergencyPauseUntil: emergencyPauseUntil,
           delivery_matrix: deliveryConfig,
           order_types: orderTypes,
+          home_service: {
+            ...homeServicePolicy,
+            enabled: Boolean(orderTypes.at_home ?? orderTypes.in_loco ?? homeServicePolicy.enabled),
+          },
           pix_key: pixKey.trim() || undefined,
           payment_instructions: paymentInstructions.trim() || undefined,
           payment_processing_mode: paymentProcessingMode,
@@ -1378,7 +1411,6 @@ function WorkspaceConfiguracoesContent({
          <Switch
            checked={orderTypes.delivery}
            onCheckedChange={(c) => setOrderTypes({ ...orderTypes, delivery: c })}
-           className="scale-75"
          />
        </div>
 
@@ -1390,7 +1422,6 @@ function WorkspaceConfiguracoesContent({
          <Switch
            checked={orderTypes.takeout}
            onCheckedChange={(c) => setOrderTypes({ ...orderTypes, takeout: c })}
-           className="scale-75"
          />
        </div>
 
@@ -1402,10 +1433,33 @@ function WorkspaceConfiguracoesContent({
          <Switch
            checked={orderTypes.dine_in}
            onCheckedChange={(c) => setOrderTypes({ ...orderTypes, dine_in: c })}
-           className="scale-75"
          />
        </div>
+
+       {isHomeServiceEligibleNiche({ ...(store || {}), primary_niche_id: segment }) && (
+         <div className="flex items-center justify-between p-3 rounded-lg bg-card border border-border/70 sm:col-span-3">
+           <div className="space-y-1">
+             <span className="text-xs font-bold text-foreground">Domicílio / In-Loco</span>
+             <p className="text-xs text-muted-foreground">Atendimento no endereço do cliente</p>
+           </div>
+           <Switch
+             checked={Boolean(orderTypes.at_home ?? orderTypes.in_loco ?? false)}
+             onCheckedChange={(c) => {
+               setOrderTypes({ ...orderTypes, at_home: c, in_loco: c });
+               setHomeServicePolicy((prev) => ({ ...prev, enabled: c }));
+             }}
+           />
+         </div>
+       )}
      </div>
+
+     {isHomeServiceEligibleNiche({ ...(store || {}), primary_niche_id: segment }) &&
+       Boolean(orderTypes.at_home ?? orderTypes.in_loco ?? false) && (
+         <HomeServicePolicyCard
+           value={{ ...homeServicePolicy, enabled: true }}
+           onChange={setHomeServicePolicy}
+         />
+       )}
    </div>
  ) : (
    <div className="p-5 rounded-lg bg-muted/20 border border-border/80 space-y-3">
@@ -1416,11 +1470,11 @@ function WorkspaceConfiguracoesContent({
        </p>
      </div>
 
-     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
        <div className="flex items-center justify-between p-3 rounded-lg bg-card border border-border/70">
          <div className="space-y-1">
            <span className="text-xs font-bold text-foreground">Atendimento Presencial</span>
-           <p className="text-xs text-muted-foreground">No escritório ou estabelecimento físico</p>
+           <p className="text-xs text-muted-foreground">No estabelecimento</p>
          </div>
          <Switch
            checked={orderTypes.in_person ?? orderTypes.dine_in ?? true}
@@ -1429,10 +1483,27 @@ function WorkspaceConfiguracoesContent({
          />
        </div>
 
+       {isHomeServiceEligibleNiche({ ...(store || {}), primary_niche_id: segment }) && (
+         <div className="flex items-center justify-between p-3 rounded-lg bg-card border border-border/70">
+           <div className="space-y-1">
+             <span className="text-xs font-bold text-foreground">Domicílio / In-Loco</span>
+             <p className="text-xs text-muted-foreground">No endereço do cliente</p>
+           </div>
+           <Switch
+             checked={Boolean(orderTypes.at_home ?? orderTypes.in_loco ?? false)}
+             onCheckedChange={(c) => {
+               setOrderTypes({ ...orderTypes, at_home: c, in_loco: c });
+               setHomeServicePolicy((prev) => ({ ...prev, enabled: c }));
+             }}
+             className="scale-75"
+           />
+         </div>
+       )}
+
        <div className="flex items-center justify-between p-3 rounded-lg bg-card border border-border/70">
          <div className="space-y-1">
-           <span className="text-xs font-bold text-foreground">Atendimento Remoto / Online</span>
-           <p className="text-xs text-muted-foreground">Via canais digitais e videoconferência</p>
+           <span className="text-xs font-bold text-foreground">Remoto / Online</span>
+           <p className="text-xs text-muted-foreground">Via videoconferência</p>
          </div>
          <Switch
            checked={orderTypes.remote_online ?? true}
@@ -1441,6 +1512,14 @@ function WorkspaceConfiguracoesContent({
          />
        </div>
      </div>
+
+     {isHomeServiceEligibleNiche({ ...(store || {}), primary_niche_id: segment }) &&
+       Boolean(orderTypes.at_home ?? orderTypes.in_loco ?? false) && (
+       <HomeServicePolicyCard
+         value={{ ...homeServicePolicy, enabled: true }}
+         onChange={setHomeServicePolicy}
+       />
+     )}
    </div>
  )}
  </Card>
@@ -2531,10 +2610,10 @@ function WorkspaceConfiguracoesContent({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="divide-y divide-border/50">
             {/* Bloco 1: Fiscal / CPF na Nota */}
-            <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="py-4 first:pt-0 space-y-3">
+              <div className="flex items-center justify-between gap-4">
                 <div>
                   <h3 className="text-xs font-bold text-foreground">CPF na Nota Fiscal</h3>
                   <p className="text-xs text-muted-foreground">Pergunta se o cliente deseja incluir documento fiscal</p>
@@ -2546,13 +2625,12 @@ function WorkspaceConfiguracoesContent({
               </div>
 
               {cpfCheckoutEnabled && (
-                <div className="pt-2 border-t border-border/30 space-y-2 text-xs">
+                <div className="pt-2 pl-2 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="text-muted-foreground">Obrigatório preencher</span>
                     <Switch
                       checked={cpfCheckoutRequired}
                       onCheckedChange={setCpfCheckoutRequired}
-                      className="scale-90"
                     />
                   </div>
                   <div className="flex items-center justify-between">
@@ -2560,7 +2638,6 @@ function WorkspaceConfiguracoesContent({
                     <Switch
                       checked={cpfCheckoutDefaultChecked}
                       onCheckedChange={setCpfCheckoutDefaultChecked}
-                      className="scale-90"
                     />
                   </div>
                 </div>
@@ -2569,8 +2646,8 @@ function WorkspaceConfiguracoesContent({
 
             {/* Bloco 2: Logística & Quem Recebe */}
             {isPhysicalDeliveryNiche && (
-              <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
-                <div className="flex items-center justify-between">
+              <div className="py-4 space-y-3">
+                <div className="flex items-center justify-between gap-4">
                   <div>
                     <h3 className="text-xs font-bold text-foreground">Recebedor</h3>
                     <p className="text-xs text-muted-foreground">Permite indicar outra pessoa (nome e telefone de contato)</p>
@@ -2585,8 +2662,8 @@ function WorkspaceConfiguracoesContent({
 
             {/* Bloco 3: Hortifrúti & Mercado: Falta de Itens */}
             {isPhysicalDeliveryNiche && (
-              <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
-                <div className="flex items-center justify-between">
+              <div className="py-4 space-y-3">
+                <div className="flex items-center justify-between gap-4">
                   <div>
                     <h3 className="text-xs font-bold text-foreground">Falta de Itens</h3>
                     <p className="text-xs text-muted-foreground">Opções para quando um produto estiver esgotado no momento da separação</p>
@@ -2598,7 +2675,7 @@ function WorkspaceConfiguracoesContent({
                 </div>
 
                 {substitutionPolicyEnabled && (
-                  <div className="pt-2 border-t border-border/30 space-y-2 text-xs">
+                  <div className="pt-2 pl-2 space-y-2 text-xs max-w-md">
                     <Label className="text-xs text-muted-foreground">Opção pré-selecionada sugerida:</Label>
                     <select
                       value={substitutionDefaultOption}
@@ -2618,8 +2695,8 @@ function WorkspaceConfiguracoesContent({
             {["gastronomy", "gastronomia", "restaurante", "restaurant", "food"].includes(
               segment?.toLowerCase() || "",
             ) && (
-              <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3">
-                <div className="flex items-center justify-between">
+              <div className="py-4 space-y-3">
+                <div className="flex items-center justify-between gap-4">
                   <div>
                     <h3 className="text-xs font-bold text-foreground">Talheres e Descartáveis</h3>
                     <p className="text-xs text-muted-foreground">Pergunta ecológica: enviar talheres e guardanapos descartáveis?</p>
@@ -2633,8 +2710,8 @@ function WorkspaceConfiguracoesContent({
             )}
 
             {/* Bloco 5: Observações por Item */}
-            <div className="p-4 rounded-lg bg-muted/20 border border-border/40 space-y-3 md:col-span-2">
-              <div className="flex items-center justify-between">
+            <div className="py-4 last:pb-0 space-y-3">
+              <div className="flex items-center justify-between gap-4">
                 <div>
                   <h3 className="text-xs font-bold text-foreground">Observações por Item</h3>
                   <p className="text-xs text-muted-foreground">Permite ao cliente adicionar observações em itens individuais ("+ Observação do item")</p>

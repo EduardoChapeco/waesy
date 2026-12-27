@@ -77,6 +77,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { formatBrazilianCityName, findCityByLabel } from "@/lib/constants/cities";
 import { generateSlug } from "@/lib/slug-utils";
 import { getUnifiedNicheSpec } from "@/lib/niches/niche-ssot";
+import { isHomeServiceEligibleNiche } from "@/lib/booking/home-service-rules";
 import { useMasterLocation, getStoredLocation } from "@/components/location/location-master-pill";
 import {
   startMagicOnboardingJob,
@@ -358,6 +359,13 @@ export function FastCompanyOnboarding({
   const [competitors, setCompetitors] = useState<string[]>([]);
   const [additionalLocations, setAdditionalLocations] = useState<OnboardingAdditionalLocation[]>([]);
   const [operationalModel, setOperationalModel] = useState<OnboardingOperationalModel>("single");
+  const [offersHomeService, setOffersHomeService] = useState<boolean>(false);
+  useEffect(() => {
+    const activeCat = QUICK_CATEGORIES.find((c) => c.id === category);
+    if (activeCat && !isHomeServiceEligibleNiche(activeCat.niche) && offersHomeService) {
+      setOffersHomeService(false);
+    }
+  }, [category, offersHomeService]);
   const [defaultPartnerPct, setDefaultPartnerPct] = useState<number>(70);
   const [rooms, setRooms] = useState<OnboardingRoomItem[]>([]);
   const [teamMembers, setTeamMembers] = useState<OnboardingTeamMemberItem[]>([]);
@@ -1161,6 +1169,7 @@ export function FastCompanyOnboarding({
             enableInstallPrompt: true,
           },
           operationalModel,
+          offersHomeService: isHomeServiceEligibleNiche(selectedCatObj.niche) ? offersHomeService : false,
           condoRules:
             operationalModel === "condo_salon_partner"
               ? {
@@ -2461,6 +2470,24 @@ export function FastCompanyOnboarding({
               teamMembers={teamMembers}
               onTeamMembersChange={setTeamMembers}
             />
+
+            {isHomeServiceEligibleNiche(selectedCat.niche) && (
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
+                <div className="space-y-1 min-w-0">
+                  <p className="text-sm font-semibold text-foreground">
+                    Atendimento a domicílio / in-loco
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Habilita deslocamento, tabela por km e Rotas GPS no CRM.
+                  </p>
+                </div>
+                <Switch
+                  checked={offersHomeService}
+                  onCheckedChange={setOffersHomeService}
+                  aria-label="Atendimento a domicílio ou in-loco"
+                />
+              </div>
+            )}
 
             {!showAllStages && (
               <div className="flex items-center justify-between gap-2 pt-4 border-t border-border/40">

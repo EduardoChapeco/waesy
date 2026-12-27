@@ -265,7 +265,7 @@ export function isBuilderSubcategoryAllowedForNiche(
   return priority === "tourism";
  }
  if (subcategoryId === "blocos_jornalismo" || subcategoryId === "jornalismo") {
-  return /(news|jornal|notic|imprensa|editorial|blog|revista)/.test(normalized);
+  return true;
  }
  return true;
 }
@@ -544,6 +544,7 @@ const SINGLE_BLOCKS: Record<"viagem" | "negocios" | "basico" | "jornalismo", Sin
   { type: "floatingButtons", icon: MousePointer2, label: "Botões Flutuantes", template: { buttons: [{ id: "1", type: "whatsapp", label: "WhatsApp", value: "5511999999999", position: "bottom-right", backgroundColor: "var(--success)", textColor: "var(--success-foreground)" }] } },
  ],
  jornalismo: [
+  { type: "news_promethee_portal", icon: LayoutTemplate, label: "Portal de Notícias Completo", template: { brandName: "Portal de Notícias", showBreakingCarousel: true, showLocationFilter: true } },
   { type: "news_promethee_header", icon: LayoutTemplate, label: "Topo Editorial & GPS", template: { mastheadTitle: "Waesy News", showCityFilter: true, showSearch: true, showUrgentBell: true } },
   { type: "news_promethee_nav", icon: Layers, label: "Menu de Editorias & +", template: { allowCitizenPosts: true, showSavedTab: true } },
   { type: "news_promethee_breaking", icon: Flame, label: "Carrossel Plantão", template: { sectionTitle: "Plantão Regional", badgeLabel: "BREAKING NEWS", maxItems: 6 } },

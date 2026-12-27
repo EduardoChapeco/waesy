@@ -1,4 +1,5 @@
 import { resolveActiveCity } from "@/lib/city-helper";
+import { WAESY_CANONICAL_ORIGIN } from "@/lib/seo/universal-seo-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { listPublicArticles, listPublicNewsSponsors, type NewsArticleDTO, type SponsorDTO } from "@/services/news.functions";
 import { listActiveBanners, type BannerDTO } from "@/services/banner.functions";
@@ -20,15 +21,15 @@ export const Route = createFileRoute("/_store/noticias/")({
           "Jornalismo regional verificado, cobertura de cidades e notícias da comunidade no Waesy Local Marketplace.",
       },
       { property: "og:type", content: "website" },
-      { property: "og:url", content: "https://waesy.com.br/noticias" },
-      { property: "og:image", content: "https://waesy.com.br/pwa-512x512.png" },
+      { property: "og:url", content: `${WAESY_CANONICAL_ORIGIN}/noticias` },
+      { property: "og:image", content: `${WAESY_CANONICAL_ORIGIN}/pwa-512x512.png` },
       { name: "geo.region", content: "BR-SC" },
       { name: "geo.placename", content: "São Miguel do Oeste, Chapecó e Região" },
       { name: "robots", content: "index, follow, max-image-preview:large, max-snippet:-1" },
     ],
     links: [
-      { rel: "canonical", href: "https://waesy.com.br/noticias" },
-      { rel: "alternate", type: "application/xml", href: "https://waesy.com.br/sitemap-news.xml" },
+      { rel: "canonical", href: `${WAESY_CANONICAL_ORIGIN}/noticias` },
+      { rel: "alternate", type: "application/xml", href: `${WAESY_CANONICAL_ORIGIN}/sitemap-news.xml` },
     ],
   }),
   loader: async ({ location }) => {

@@ -83,6 +83,7 @@ import { Route as StorePetRouteImport } from './routes/_store.pet'
 import { Route as StorePortalCompletoRouteImport } from './routes/_store.portal-completo'
 import { Route as StorePrivacidadeRouteImport } from './routes/_store.privacidade'
 import { Route as StorePrivacyRouteImport } from './routes/_store.privacy'
+import { Route as StoreProfissionalRouteImport } from './routes/_store.profissional'
 import { Route as StoreRecuperarSenhaRouteImport } from './routes/_store.recuperar-senha'
 import { Route as StoreRedefinirSenhaRouteImport } from './routes/_store.redefinir-senha'
 import { Route as StoreServicosRouteImport } from './routes/_store.servicos'
@@ -155,6 +156,7 @@ import { Route as WorkspaceMatchTimeRouteImport } from './routes/workspace.match
 import { Route as WorkspaceMetricasRouteImport } from './routes/workspace.metricas'
 import { Route as WorkspaceMiningRouteImport } from './routes/workspace.mining'
 import { Route as WorkspaceNotificacoesRouteImport } from './routes/workspace.notificacoes'
+import { Route as WorkspacePerfilRouteImport } from './routes/workspace.perfil'
 import { Route as WorkspaceQualidadeRouteImport } from './routes/workspace.qualidade'
 import { Route as WorkspaceRelatoriosRouteImport } from './routes/workspace.relatorios'
 import { Route as WorkspaceReservasRouteImport } from './routes/workspace.reservas'
@@ -903,6 +905,11 @@ const StorePrivacyRoute = StorePrivacyRouteImport.update({
   path: '/privacy',
   getParentRoute: () => StoreRoute,
 } as any)
+const StoreProfissionalRoute = StoreProfissionalRouteImport.update({
+  id: '/profissional',
+  path: '/profissional',
+  getParentRoute: () => StoreRoute,
+} as any)
 const StoreRecuperarSenhaRoute = StoreRecuperarSenhaRouteImport.update({
   id: '/recuperar-senha',
   path: '/recuperar-senha',
@@ -1264,6 +1271,11 @@ const WorkspaceMiningRoute = WorkspaceMiningRouteImport.update({
 const WorkspaceNotificacoesRoute = WorkspaceNotificacoesRouteImport.update({
   id: '/notificacoes',
   path: '/notificacoes',
+  getParentRoute: () => WorkspaceRoute,
+} as any)
+const WorkspacePerfilRoute = WorkspacePerfilRouteImport.update({
+  id: '/perfil',
+  path: '/perfil',
   getParentRoute: () => WorkspaceRoute,
 } as any)
 const WorkspaceQualidadeRoute = WorkspaceQualidadeRouteImport.update({
@@ -3382,6 +3394,7 @@ export interface FileRoutesByFullPath {
   '/portal-completo': typeof StorePortalCompletoRoute
   '/privacidade': typeof StorePrivacidadeRoute
   '/privacy': typeof StorePrivacyRoute
+  '/profissional': typeof StoreProfissionalRoute
   '/recuperar-senha': typeof StoreRecuperarSenhaRoute
   '/redefinir-senha': typeof StoreRedefinirSenhaRoute
   '/servicos': typeof StoreServicosRoute
@@ -3452,6 +3465,7 @@ export interface FileRoutesByFullPath {
   '/workspace/metricas': typeof WorkspaceMetricasRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
   '/workspace/notificacoes': typeof WorkspaceNotificacoesRoute
+  '/workspace/perfil': typeof WorkspacePerfilRoute
   '/workspace/qualidade': typeof WorkspaceQualidadeRoute
   '/workspace/relatorios': typeof WorkspaceRelatoriosRouteWithChildren
   '/workspace/reservas': typeof WorkspaceReservasRoute
@@ -3898,6 +3912,7 @@ export interface FileRoutesByTo {
   '/portal-completo': typeof StorePortalCompletoRoute
   '/privacidade': typeof StorePrivacidadeRoute
   '/privacy': typeof StorePrivacyRoute
+  '/profissional': typeof StoreProfissionalRoute
   '/recuperar-senha': typeof StoreRecuperarSenhaRoute
   '/redefinir-senha': typeof StoreRedefinirSenhaRoute
   '/servicos': typeof StoreServicosRoute
@@ -3967,6 +3982,7 @@ export interface FileRoutesByTo {
   '/workspace/metricas': typeof WorkspaceMetricasRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
   '/workspace/notificacoes': typeof WorkspaceNotificacoesRoute
+  '/workspace/perfil': typeof WorkspacePerfilRoute
   '/workspace/qualidade': typeof WorkspaceQualidadeRoute
   '/workspace/relatorios': typeof WorkspaceRelatoriosRouteWithChildren
   '/workspace/reservas': typeof WorkspaceReservasRoute
@@ -4420,6 +4436,7 @@ export interface FileRoutesById {
   '/_store/portal-completo': typeof StorePortalCompletoRoute
   '/_store/privacidade': typeof StorePrivacidadeRoute
   '/_store/privacy': typeof StorePrivacyRoute
+  '/_store/profissional': typeof StoreProfissionalRoute
   '/_store/recuperar-senha': typeof StoreRecuperarSenhaRoute
   '/_store/redefinir-senha': typeof StoreRedefinirSenhaRoute
   '/_store/servicos': typeof StoreServicosRoute
@@ -4490,6 +4507,7 @@ export interface FileRoutesById {
   '/workspace/metricas': typeof WorkspaceMetricasRoute
   '/workspace/mining': typeof WorkspaceMiningRoute
   '/workspace/notificacoes': typeof WorkspaceNotificacoesRoute
+  '/workspace/perfil': typeof WorkspacePerfilRoute
   '/workspace/qualidade': typeof WorkspaceQualidadeRoute
   '/workspace/relatorios': typeof WorkspaceRelatoriosRouteWithChildren
   '/workspace/reservas': typeof WorkspaceReservasRoute
@@ -4946,6 +4964,7 @@ export interface FileRouteTypes {
     | '/portal-completo'
     | '/privacidade'
     | '/privacy'
+    | '/profissional'
     | '/recuperar-senha'
     | '/redefinir-senha'
     | '/servicos'
@@ -5016,6 +5035,7 @@ export interface FileRouteTypes {
     | '/workspace/metricas'
     | '/workspace/mining'
     | '/workspace/notificacoes'
+    | '/workspace/perfil'
     | '/workspace/qualidade'
     | '/workspace/relatorios'
     | '/workspace/reservas'
@@ -5462,6 +5482,7 @@ export interface FileRouteTypes {
     | '/portal-completo'
     | '/privacidade'
     | '/privacy'
+    | '/profissional'
     | '/recuperar-senha'
     | '/redefinir-senha'
     | '/servicos'
@@ -5531,6 +5552,7 @@ export interface FileRouteTypes {
     | '/workspace/metricas'
     | '/workspace/mining'
     | '/workspace/notificacoes'
+    | '/workspace/perfil'
     | '/workspace/qualidade'
     | '/workspace/relatorios'
     | '/workspace/reservas'
@@ -5983,6 +6005,7 @@ export interface FileRouteTypes {
     | '/_store/portal-completo'
     | '/_store/privacidade'
     | '/_store/privacy'
+    | '/_store/profissional'
     | '/_store/recuperar-senha'
     | '/_store/redefinir-senha'
     | '/_store/servicos'
@@ -6053,6 +6076,7 @@ export interface FileRouteTypes {
     | '/workspace/metricas'
     | '/workspace/mining'
     | '/workspace/notificacoes'
+    | '/workspace/perfil'
     | '/workspace/qualidade'
     | '/workspace/relatorios'
     | '/workspace/reservas'
@@ -7048,6 +7072,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StorePrivacyRouteImport
       parentRoute: typeof StoreRoute
     }
+    '/_store/profissional': {
+      id: '/_store/profissional'
+      path: '/profissional'
+      fullPath: '/profissional'
+      preLoaderRoute: typeof StoreProfissionalRouteImport
+      parentRoute: typeof StoreRoute
+    }
     '/_store/recuperar-senha': {
       id: '/_store/recuperar-senha'
       path: '/recuperar-senha'
@@ -7550,6 +7581,13 @@ declare module '@tanstack/react-router' {
       path: '/notificacoes'
       fullPath: '/workspace/notificacoes'
       preLoaderRoute: typeof WorkspaceNotificacoesRouteImport
+      parentRoute: typeof WorkspaceRoute
+    }
+    '/workspace/perfil': {
+      id: '/workspace/perfil'
+      path: '/perfil'
+      fullPath: '/workspace/perfil'
+      preLoaderRoute: typeof WorkspacePerfilRouteImport
       parentRoute: typeof WorkspaceRoute
     }
     '/workspace/qualidade': {
@@ -10453,6 +10491,7 @@ interface StoreRouteChildren {
   StorePortalCompletoRoute: typeof StorePortalCompletoRoute
   StorePrivacidadeRoute: typeof StorePrivacidadeRoute
   StorePrivacyRoute: typeof StorePrivacyRoute
+  StoreProfissionalRoute: typeof StoreProfissionalRoute
   StoreRecuperarSenhaRoute: typeof StoreRecuperarSenhaRoute
   StoreRedefinirSenhaRoute: typeof StoreRedefinirSenhaRoute
   StoreServicosRoute: typeof StoreServicosRoute
@@ -10570,6 +10609,7 @@ const StoreRouteChildren: StoreRouteChildren = {
   StorePortalCompletoRoute: StorePortalCompletoRoute,
   StorePrivacidadeRoute: StorePrivacidadeRoute,
   StorePrivacyRoute: StorePrivacyRoute,
+  StoreProfissionalRoute: StoreProfissionalRoute,
   StoreRecuperarSenhaRoute: StoreRecuperarSenhaRoute,
   StoreRedefinirSenhaRoute: StoreRedefinirSenhaRoute,
   StoreServicosRoute: StoreServicosRoute,
@@ -10865,6 +10905,7 @@ interface WorkspaceRouteChildren {
   WorkspaceMetricasRoute: typeof WorkspaceMetricasRoute
   WorkspaceMiningRoute: typeof WorkspaceMiningRoute
   WorkspaceNotificacoesRoute: typeof WorkspaceNotificacoesRoute
+  WorkspacePerfilRoute: typeof WorkspacePerfilRoute
   WorkspaceQualidadeRoute: typeof WorkspaceQualidadeRoute
   WorkspaceRelatoriosRoute: typeof WorkspaceRelatoriosRouteWithChildren
   WorkspaceReservasRoute: typeof WorkspaceReservasRoute
@@ -11071,6 +11112,7 @@ const WorkspaceRouteChildren: WorkspaceRouteChildren = {
   WorkspaceMetricasRoute: WorkspaceMetricasRoute,
   WorkspaceMiningRoute: WorkspaceMiningRoute,
   WorkspaceNotificacoesRoute: WorkspaceNotificacoesRoute,
+  WorkspacePerfilRoute: WorkspacePerfilRoute,
   WorkspaceQualidadeRoute: WorkspaceQualidadeRoute,
   WorkspaceRelatoriosRoute: WorkspaceRelatoriosRouteWithChildren,
   WorkspaceReservasRoute: WorkspaceReservasRoute,

@@ -86,53 +86,49 @@ function WorkspaceRHPontoPage() {
   };
 
   return (
-    <div className="w-full space-y-6 pb-16">
+    <div className="w-full space-y-5">
       {/* ── Navegação de Submódulos de RH ── */}
       <HrSubmoduleNavigation
         activeModule="ponto"
         totalEmployees={employees.length}
       />
 
-      {/* ── Cabeçalho Unificado ── */}
-      <PageHeader
-        title="Ponto Eletrônico"
-        description="Registros de jornada, geolocalização e espelho mensal conforme Portaria MTE 671/2021."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-semibold text-xs gap-2 cursor-pointer border-border/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <Link to="/workspace/rh/folha">
-                <Wallet className="size-3.5 text-primary" />
-                <span>Folha de Pagamento</span>
-              </Link>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsMedicalModalOpen(true)}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-semibold text-xs gap-2 cursor-pointer border-border/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <Stethoscope className="size-3.5 text-primary" />
-              <span>+ Atestado Médico</span>
-            </Button>
-
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setIsTimecardSheetOpen(true)}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-xl font-bold text-xs gap-2 cursor-pointer bg-primary text-primary-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <Printer className="size-3.5" />
-              <span>Emitir Espelho Mensal (PDF)</span>
-            </Button>
-          </div>
-        }
+      {/* ── 1. Barra Canônica Única (ações do PageHeader unificadas) ── */}
+      <WorkspaceCanonicalToolbar
+        tabs={[
+          { id: "all", label: "Todas Batidas", icon: Clock, count: entries.length },
+          { id: "clock_in", label: "Entrada", icon: UserCheck, count: entries.filter((e: any) => e.entry_type === "clock_in").length },
+          { id: "lunch_out", label: "Almoço", icon: Clock, count: entries.filter((e: any) => e.entry_type === "lunch_out").length },
+          { id: "clock_out", label: "Saída", icon: ShieldCheck, count: entries.filter((e: any) => e.entry_type === "clock_out").length },
+        ]}
+        activeTab={filterType}
+        onTabChange={(id) => setFilterType(id)}
+        searchQuery={searchEmployee}
+        onSearchChange={setSearchEmployee}
+        searchPlaceholder="Buscar por colaborador ou matrícula..."
+        onMetricsClick={() => setIsDashboardOpen(true)}
+        secondaryActions={[
+          {
+            label: "Folha de Pagamento",
+            icon: Wallet,
+            onClick: () => navigate({ to: "/workspace/rh/folha" }),
+          },
+          {
+            label: "Atestado Médico",
+            icon: Stethoscope,
+            onClick: () => setIsMedicalModalOpen(true),
+          },
+          {
+            label: "Auditoria de Compliance",
+            icon: ShieldCheck,
+            onClick: () => navigate({ to: "/workspace/rh/compliance" }),
+          },
+        ]}
+        primaryAction={{
+          label: "Emitir Espelho (PDF)",
+          icon: Printer,
+          onClick: () => setIsTimecardSheetOpen(true),
+        }}
       />
 
       {/* ── KPIs de Assiduidade ── */}
@@ -166,11 +162,11 @@ function WorkspaceRHPontoPage() {
         <div className="p-5 rounded-2xl border border-border/70 bg-card flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-bold uppercase tracking-wider">Verificadas</span>
-            <span className="size-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+            <span className="size-8 rounded-xl bg-success/10 text-success-strong flex items-center justify-center shrink-0">
               <CheckCircle2 className="size-4" />
             </span>
           </div>
-          <div className="text-2xl sm:text-3xl font-bold text-emerald-600 tracking-tight tabular-nums">
+          <div className="text-2xl sm:text-3xl font-bold text-success-strong tracking-tight tabular-nums">
             {stats.verified}
           </div>
           <p className="text-xs text-muted-foreground">Auditadas e conformes</p>
@@ -189,23 +185,6 @@ function WorkspaceRHPontoPage() {
           <p className="text-xs text-muted-foreground">Solicitações de alteração</p>
         </div>
       </div>
-
-      {/* ── 1. Barra Canônica de Operação Silenciosa ── */}
-      <WorkspaceCanonicalToolbar
-        tabs={[
-          { id: "all", label: "Todas Batidas", icon: Clock, count: entries.length },
-          { id: "clock_in", label: "Entrada", icon: UserCheck, count: entries.filter((e: any) => e.entry_type === "clock_in").length },
-          { id: "lunch_out", label: "Almoço", icon: Clock, count: entries.filter((e: any) => e.entry_type === "lunch_out").length },
-          { id: "clock_out", label: "Saída", icon: ShieldCheck, count: entries.filter((e: any) => e.entry_type === "clock_out").length },
-        ]}
-        activeTab={filterType}
-        onTabChange={(id) => setFilterType(id)}
-        searchQuery={searchEmployee}
-        onSearchChange={setSearchEmployee}
-        searchPlaceholder="Buscar por colaborador ou matrícula..."
-        onMetricsClick={() => setIsDashboardOpen(true)}
-        primaryAction={{ label: "Auditoria de Compliance", onClick: () => navigate({ to: "/workspace/rh/compliance" }) }}
-      />
 
       {/* ── Dashboard Drawer Sob Demanda ── */}
       <WorkspaceDashboardSheet

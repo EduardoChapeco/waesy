@@ -335,7 +335,38 @@ export const UNIFIED_NICHE_SPECS: Record<UnifiedNicheId, UnifiedNicheSpec> = {
     macroVertical: "services_specialists",
     defaultVerticalSku: "waesy_salon_beauty",
     themeClass: "theme-health",
-    aliases: ["salao", "salao_cabelo", "cabeleireiro", "manicure", "unhas_manicure", "studio_beleza", "sobrancelha", "cilios", "nail_designer"],
+    aliases: [
+      "salao",
+      "salao_de_beleza",
+      "salao de beleza",
+      "salao_cabelo",
+      "cabeleireiro",
+      "manicure",
+      "unhas",
+      "unhas_manicure",
+      "esmalteria",
+      "studio_beleza",
+      "beauty",
+      "beauty_studio",
+      "beleza",
+      "beleza_estetica",
+      "beauty_wellness",
+      "health_beauty",
+      "hair",
+      "hair_salon",
+      "cabelo",
+      "cabelos",
+      "maquiagem",
+      "makeup",
+      "sobrancelha",
+      "sobrancelhas",
+      "cilios",
+      "megahair",
+      "escovaria",
+      "penteado",
+      "nail_designer",
+      "wowbook",
+    ],
     capabilities: {
       hasAgenda: true,
       hasClinicalAnamnesis: false,
@@ -1785,36 +1816,104 @@ export function tryResolveUnifiedNicheId(input?: unknown): UnifiedNicheId | null
     const explicitCandidates = [
       obj.primary_niche_id,
       storeObj.primary_niche_id,
+      obj.niche_id,
+      obj.nicheId,
+      storeObj.niche_id,
+      storeObj.nicheId,
       obj.segment,
       obj.type,
       obj.category,
       obj.niche,
+      obj.sub_niche,
+      obj.business_type,
+      obj.store_type,
+      obj.vertical,
       storeObj.segment,
       storeObj.type,
       storeObj.category,
       storeObj.niche,
+      storeObj.sub_niche,
+      storeObj.business_type,
+      storeObj.store_type,
+      storeObj.vertical,
       settings.primary_niche_id,
+      settings.niche_id,
+      settings.nicheId,
       settings.segment,
       settings.type,
       settings.niche,
+      settings.sub_niche,
+      settings.business_type,
       storeSettings.primary_niche_id,
+      storeSettings.niche_id,
+      storeSettings.nicheId,
       storeSettings.segment,
       storeSettings.type,
       storeSettings.niche,
+      storeSettings.sub_niche,
+      storeSettings.business_type,
     ];
 
+    const enabledNichesRaw =
+      Array.isArray(obj.enabled_niches)
+        ? obj.enabled_niches
+        : Array.isArray(storeObj.enabled_niches)
+          ? storeObj.enabled_niches
+          : Array.isArray(settings.enabled_niches)
+            ? settings.enabled_niches
+            : Array.isArray(storeSettings.enabled_niches)
+              ? storeSettings.enabled_niches
+              : [];
+
+    const firstSpecificEnabled = enabledNichesRaw
+      .map((item) => (typeof item === "string" ? classifySingleString(item) : null))
+      .find((hit): hit is UnifiedNicheId => Boolean(hit && hit !== "generic" && hit !== "services"));
+
+    let resolvedExplicit: UnifiedNicheId | null = null;
     for (const candidate of explicitCandidates) {
       if (typeof candidate === "string" && candidate.trim()) {
         const hit = classifySingleString(candidate);
         if (hit && hit !== "generic") {
-          return hit;
+          resolvedExplicit = hit;
+          break;
         }
       }
     }
 
     const fallbackName = String(obj.name || storeObj.name || "");
     const fallbackDesc = String(obj.description || storeObj.description || "");
-    return classifySingleString(`${fallbackName} ${fallbackDesc}`);
+    const nameDescHit = classifySingleString(`${fallbackName} ${fallbackDesc}`);
+
+    // Refina guarda-chuva amplo "services" quando enabled_niches ou nome/descrição
+    // apontam para sub-nicho especializado de serviços (ex.: "Rafaella Beauty Studio").
+    if (resolvedExplicit === "services") {
+      if (firstSpecificEnabled) return firstSpecificEnabled;
+      if (
+        nameDescHit &&
+        [
+          "beauty_salon",
+          "barbershop",
+          "aesthetics_clinic",
+          "dental",
+          "psychology",
+          "vet_petshop",
+          "healthcare",
+        ].includes(nameDescHit)
+      ) {
+        return nameDescHit;
+      }
+      return "services";
+    }
+
+    if (resolvedExplicit) {
+      return resolvedExplicit;
+    }
+
+    if (firstSpecificEnabled) {
+      return firstSpecificEnabled;
+    }
+
+    return nameDescHit;
   }
 
   return null;
@@ -1844,7 +1943,48 @@ function classifySingleString(raw: string): UnifiedNicheId | null {
   if (hasAnyWord(tokens, norm, ["barbearia", "barbeiro", "barber", "barbershop"], ["barbear"])) {
     return "barbershop";
   }
-  if (hasAnyWord(tokens, norm, ["salao", "cabeleireiro", "manicure", "pedicure", "lash", "nail", "visagismo"], ["cabeleir", "manicur"])) {
+  if (
+    hasAnyWord(
+      tokens,
+      norm,
+      [
+        "salao",
+        "salon",
+        "beauty",
+        "beleza",
+        "cabelo",
+        "cabelos",
+        "hair",
+        "hairstyle",
+        "hairdresser",
+        "cabeleireiro",
+        "cabeleireira",
+        "manicure",
+        "pedicure",
+        "esmalteria",
+        "unhas",
+        "unha",
+        "sobrancelha",
+        "sobrancelhas",
+        "cilios",
+        "cilio",
+        "maquiagem",
+        "makeup",
+        "megahair",
+        "escovaria",
+        "penteado",
+        "penteados",
+        "trancas",
+        "mechas",
+        "progressiva",
+        "coloracao",
+        "lash",
+        "nail",
+        "visagismo",
+      ],
+      ["cabeleir", "manicur", "esmalter", "sobrancelh", "maquiag"],
+    )
+  ) {
     return "beauty_salon";
   }
   if (hasAnyWord(tokens, norm, ["estetica", "harmonizacao", "spa", "biomedicina", "micropigmentacao", "depilacao", "massagem"], ["estetic", "harmoniz", "depilac"])) {

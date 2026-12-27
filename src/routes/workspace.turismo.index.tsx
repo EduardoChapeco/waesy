@@ -1403,7 +1403,11 @@ export default function WorkspaceTurismoCockpitPage() {
               ]
             : undefined
         }
-        onMetricsClick={activeViewTab === "propostas" ? undefined : () => setIsDashboardOpen(true)}
+        onMetricsClick={
+          activeViewTab === "propostas" || activeViewTab === "dashboard"
+            ? undefined
+            : () => setIsDashboardOpen(true)
+        }
         onColumnsClick={activeViewTab === "kanban" ? () => setIsCustomizerOpen(true) : undefined}
         secondaryActions={
           activeViewTab === "kanban"

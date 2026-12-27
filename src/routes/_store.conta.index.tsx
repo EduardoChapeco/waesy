@@ -241,11 +241,13 @@ function AccountDashboardPage() {
       ],
     },
     {
-      title: "Documentos & Identidade",
+      title: "Documentos & Equipe",
       items: [
         { to: "/conta/contratos", label: "Contratos", icon: FileText },
         { to: "/conta/verificacao", label: "Verificação", icon: ShieldCheck },
-        { to: "/conta/colaborador", label: "Vínculos", icon: Users },
+        { to: "/conta/colaborador", label: "Colaborador", icon: Users },
+        { to: "/profissional" as any, label: "App Prof.", icon: Briefcase },
+        { to: "/garcom" as any, label: "App Garçom", icon: Store },
       ],
     },
     {

@@ -210,7 +210,7 @@ function AdminOrderDetailPage() {
     try {
       const sender = {
         storeName: order.store?.name || "Waesy Hub",
-        city: order.store?.address_city || "São Miguel do Oeste",
+        city: order.store?.address_city || "",
         state: order.store?.address_state || "SC",
         zipCode: order.store?.address_zip || "89900-000",
       };
@@ -221,7 +221,7 @@ function AdminOrderDetailPage() {
         number: address.number || address.numero || "S/N",
         complement: address.complement || address.complemento,
         neighborhood: address.neighborhood || address.bairro || "Centro",
-        city: address.city || address.cidade || "São Miguel do Oeste",
+        city: address.city || address.cidade || "",
         state: address.state || address.uf || "SC",
         zipCode: address.zip || address.cep || "89900-000",
         phone: customer.phone,

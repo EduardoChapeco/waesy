@@ -379,9 +379,53 @@ export const getCustomer360 = createServerFn({ method: "GET" })
  // 2. Busca Pedidos
  const { data: orders } = await supabase
  .from("orders")
- .select("id, public_token, total_cents, status, created_at")
+ .select("id, public_token, total_cents, subtotal_cents, discount_cents, status, table_identifier, created_at")
  .eq("customer_id", customerId)
+ .eq("store_id", identity.store_id)
  .order("created_at", { ascending: false });
+
+ // 2B. Busca Comandas / Atendimentos (Beleza, Saúde, Clínica, Barbearia, Pet, Serviços)
+ let customerAppointments: any[] = [];
+ try {
+   const apptRes = await supabase
+     .from("booking_appointments")
+     .select(`
+       id, status, scheduled_at, duration_minutes, price_cents, service_title,
+       payment_status, payment_method, discount_cents, tip_cents, final_total_cents,
+       extra_items, pass_id, notes, guest_name,
+       booking_services(id, title, price_cents),
+       booking_resources(id, name, specialty)
+     `)
+     .eq("store_id", identity.store_id)
+     .eq("customer_id", customerId)
+     .order("scheduled_at", { ascending: false })
+     .limit(50);
+   if (!apptRes.error && Array.isArray(apptRes.data)) {
+     customerAppointments = apptRes.data;
+   }
+ } catch {
+   customerAppointments = [];
+ }
+
+ // 2C. Busca Ordens de Serviço (Assistência Técnica, Oficina, Automotivo)
+ let customerServiceOrders: any[] = [];
+ try {
+   const osPhoneTail = customer.phone ? String(customer.phone).replace(/\D/g, "").slice(-8) : "";
+   if (osPhoneTail) {
+     const osRes = await supabase
+       .from("service_orders")
+       .select("id, status, equipment_name, vehicle_plate, vehicle_brand_model, parts_used, labor_cost_cents, parts_cost_cents, total_cost_cents, client_name, client_phone, created_at")
+       .eq("store_id", identity.store_id)
+       .ilike("client_phone", `%${osPhoneTail}%`)
+       .order("created_at", { ascending: false })
+       .limit(50);
+     if (!osRes.error && Array.isArray(osRes.data)) {
+       customerServiceOrders = osRes.data;
+     }
+   }
+ } catch {
+   customerServiceOrders = [];
+ }
 
  // 3. Busca Documentos anexos com cálculo de validade e URL assinada do cofre privado
  const { data: documents } = await supabase
@@ -808,6 +852,32 @@ export const getCustomer360 = createServerFn({ method: "GET" })
     });
   });
 
+  (customerAppointments || []).forEach((a: any) => {
+    const amt = Number(a.final_total_cents ?? a.price_cents ?? a.booking_services?.price_cents ?? 0);
+    timeline.push({
+      id: `appointment_${a.id}`,
+      type: "appointment",
+      title: `Comanda: ${a.service_title || a.booking_services?.title || "Atendimento"}`,
+      description: `Status: ${a.status} • Profissional: ${a.booking_resources?.name || "—"} • R$ ${(amt / 100).toFixed(2)}`,
+      status: a.status,
+      timestamp: a.scheduled_at,
+      metadata: { appointment_id: a.id, amount_cents: amt, payment_method: a.payment_method },
+    });
+  });
+
+  (customerServiceOrders || []).forEach((os: any) => {
+    const amt = Number(os.total_cost_cents ?? os.labor_cost_cents ?? 0);
+    timeline.push({
+      id: `os_${os.id}`,
+      type: "service_order",
+      title: `OS #${String(os.id).slice(0, 8)}: ${os.equipment_name || "Serviço Técnico"}`,
+      description: `Status: ${os.status}${os.vehicle_plate ? ` • Placa: ${os.vehicle_plate}` : ""} • R$ ${(amt / 100).toFixed(2)}`,
+      status: os.status,
+      timestamp: os.created_at,
+      metadata: { service_order_id: os.id, amount_cents: amt },
+    });
+  });
+
   timeline.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
 
  // Cálculos de LTV e ticket médio
@@ -903,6 +973,8 @@ export const getCustomer360 = createServerFn({ method: "GET" })
   tags: customer.tags || [],
   },
   orders: orders || [],
+  appointments: customerAppointments || [],
+  serviceOrders: customerServiceOrders || [],
   documents: processedDocs,
   commercialLeads: commercialLeads || [],
   addresses: customer.address_line ? [{

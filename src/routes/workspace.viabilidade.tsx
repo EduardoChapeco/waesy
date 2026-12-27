@@ -188,7 +188,7 @@ function WorkspaceViabilityAuthorizedView({
   const initialNicheSlug = activeStudy?.niche_slug || resolveStoreNicheSlug(store);
   const initialNicheDefaults =
     NICHE_VIABILITY_DEFAULTS[initialNicheSlug] || NICHE_VIABILITY_DEFAULTS.gastronomia;
-  const initialCity = activeStudy?.city || store?.city || "Chapecó";
+  const initialCity = activeStudy?.city || store?.city || "";
   const initialState = activeStudy?.state || store?.state || "SC";
 
   const [formState, setFormState] = useState<ViabilityPromptState>(() => ({
@@ -389,7 +389,7 @@ function WorkspaceViabilityAuthorizedView({
     const storeNiche = resolveStoreNicheSlug(store);
     const defaults =
       NICHE_VIABILITY_DEFAULTS[storeNiche] || NICHE_VIABILITY_DEFAULTS.gastronomia;
-    const storeCity = store.city || "Chapecó";
+    const storeCity = store.city || "";
     const storeState = store.state || "SC";
     setPendingPin(null);
     setPendingPinLabel(null);
@@ -525,7 +525,7 @@ function WorkspaceViabilityAuthorizedView({
           nicheSlug: formState.nicheSlug,
           ideaDescription: formState.ideaDescription.trim() || defaults.defaultIdea,
           targetAddress: cleanedAddress,
-          city: formState.city.trim() || "Chapecó",
+          city: formState.city.trim(),
           state: formState.state.trim() || "SC",
           latitude: targetLat,
           longitude: targetLon,

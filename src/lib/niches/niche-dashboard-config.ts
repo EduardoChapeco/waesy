@@ -69,6 +69,12 @@ export interface NicheDepartmentTile {
 export interface NicheDashboardConfig {
   statusCopy: NicheOperationalStatusCopy;
   kpiLabels: NicheDashboardKpiLabels;
+  subtitle: string;
+  customersKpiLabel: string;
+  rankingTitle: string;
+  rankingCountLabel: string;
+  showInventoryAlerts: boolean;
+  showAbandonedCarts: boolean;
   ordersDestination: string;
   catalogDestination: string;
   catalogSubtitle: (criticalStockCount: number) => string;
@@ -108,6 +114,365 @@ const SERVICE_ORDER_NICHES = new Set<string>([
   "tech_repair",
   "accounting",
 ]);
+
+export interface NicheEfficiencyKpi {
+  id: string;
+  label: string;
+  value: string;
+  sub: string;
+  tone?: "default" | "success" | "warning" | "destructive";
+  to: string;
+}
+
+export interface NicheEfficiencyInput {
+  grossRevenueCents: number;
+  netRevenueCents: number;
+  completedCount: number;
+  cancelledCount: number;
+  cancellationRatePct: number;
+  averagePrepMinutes: number | null;
+  delayedCount: number;
+  newCustomers30d: number;
+  newLeads30d: number;
+  abandonedCartsCount: number;
+  criticalStockCount: number;
+  ordersNeedsSeparation: number;
+  activeProductsCount: number;
+  vgvActiveCents: number;
+  activeProposalsCount: number;
+  tourismQuotesCount: number;
+  tourismOpenProposalsCount: number;
+  tourismUpcomingGroupsCount: number;
+  tourismSalesCount: number;
+  tourismCommissionCents: number;
+  tourismConversionRatePct: number | null;
+  todayAppointmentsCount: number;
+  noShowsTodayCount: number;
+  appointmentNoShowRatePct: number | null;
+  appointmentAttendanceRatePct: number | null;
+  openTablesCount: number;
+  openServiceOrdersCount: number;
+  waitingApprovalOsCount: number;
+  openServiceOrdersValueCents: number;
+  serviceOrderCompletionRatePct: number | null;
+  eventTicketsSoldCount: number;
+  eventCheckinsCount: number;
+}
+
+function formatPctOrDash(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "--";
+  return `${Math.round(value)}%`;
+}
+
+function formatBrlCompact(cents: number): string {
+  return new Intl.NumberFormat("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+    minimumFractionDigits: 2,
+  }).format((cents || 0) / 100);
+}
+
+/**
+ * Calcula 4 KPIs executivos contextuais por domínio (100% dados reais, zero números sintéticos).
+ */
+export function buildNicheEfficiencyKpis(
+  config: Pick<NicheDashboardConfig, "dataDomain" | "ordersDestination" | "catalogDestination" | "catalogSubtitle">,
+  input: NicheEfficiencyInput,
+): NicheEfficiencyKpi[] {
+  const { dataDomain } = config;
+  const totalFinished = input.completedCount + input.cancelledCount;
+  const netMarginPct =
+    input.grossRevenueCents > 0
+      ? Math.round((input.netRevenueCents / input.grossRevenueCents) * 100)
+      : null;
+  const fulfillmentRatePct =
+    totalFinished > 0 ? Math.round((input.completedCount / totalFinished) * 100) : null;
+
+  if (dataDomain === "tourism") {
+    const commissionPct =
+      input.grossRevenueCents > 0 && input.tourismCommissionCents > 0
+        ? Math.round((input.tourismCommissionCents / input.grossRevenueCents) * 1000) / 10
+        : null;
+    return [
+      {
+        id: "tourism_conversion",
+        label: "Conversão Propostas",
+        value: formatPctOrDash(input.tourismConversionRatePct),
+        sub: `${input.tourismSalesCount} venda(s) • ${input.tourismOpenProposalsCount} aberta(s)`,
+        tone:
+          input.tourismConversionRatePct == null
+            ? "default"
+            : input.tourismConversionRatePct >= 25
+              ? "success"
+              : "warning",
+        to: "/workspace/turismo/propostas",
+      },
+      {
+        id: "tourism_commission",
+        label: "Comissão / Margem",
+        value: commissionPct != null ? `${commissionPct}%` : "--",
+        sub:
+          input.tourismCommissionCents > 0
+            ? formatBrlCompact(input.tourismCommissionCents)
+            : "Sem comissão lançada",
+        tone: commissionPct != null && commissionPct >= 10 ? "success" : "default",
+        to: "/workspace/turismo/comissoes",
+      },
+      {
+        id: "tourism_groups",
+        label: "Próximos Grupos",
+        value: String(input.tourismUpcomingGroupsCount),
+        sub: `${input.tourismQuotesCount} cotação(ões) no período`,
+        to: "/workspace/turismo/grupos",
+      },
+      {
+        id: "tourism_travelers",
+        label: "Viajantes (30d)",
+        value: `+${input.newCustomers30d}`,
+        sub: "Novos no CRM",
+        to: "/workspace/clientes",
+      },
+    ];
+  }
+
+  if (dataDomain === "appointments") {
+    return [
+      {
+        id: "appt_attendance",
+        label: "Comparecimento",
+        value: formatPctOrDash(input.appointmentAttendanceRatePct),
+        sub: `${input.completedCount} realizado(s) no período`,
+        tone:
+          input.appointmentAttendanceRatePct == null
+            ? "default"
+            : input.appointmentAttendanceRatePct >= 80
+              ? "success"
+              : "warning",
+        to: "/workspace/agenda",
+      },
+      {
+        id: "appt_noshow",
+        label: "Taxa de Falta",
+        value: formatPctOrDash(input.appointmentNoShowRatePct),
+        sub: `${input.noShowsTodayCount} falta(s) hoje`,
+        tone:
+          input.appointmentNoShowRatePct != null && input.appointmentNoShowRatePct >= 15
+            ? "destructive"
+            : "default",
+        to: "/workspace/agenda",
+      },
+      {
+        id: "appt_today",
+        label: "Agenda de Hoje",
+        value: String(input.todayAppointmentsCount),
+        sub: "Horários ativos",
+        to: "/workspace/agenda",
+      },
+      {
+        id: "appt_leads",
+        label: "Captação (30d)",
+        value: `+${input.newCustomers30d}`,
+        sub: `${input.newLeads30d} novo(s) lead(s)`,
+        to: "/workspace/crm",
+      },
+    ];
+  }
+
+  if (dataDomain === "service_orders") {
+    return [
+      {
+        id: "os_pipeline",
+        label: "Valor em OS Abertas",
+        value: formatBrlCompact(input.openServiceOrdersValueCents),
+        sub: `${input.openServiceOrdersCount} OS em execução`,
+        to: "/workspace/ordens-servico",
+      },
+      {
+        id: "os_approval",
+        label: "Aguardando Aprovação",
+        value: String(input.waitingApprovalOsCount),
+        sub: "Orçamentos pendentes",
+        tone: input.waitingApprovalOsCount > 0 ? "warning" : "default",
+        to: "/workspace/ordens-servico",
+      },
+      {
+        id: "os_completion",
+        label: "Conclusão de OS",
+        value: formatPctOrDash(input.serviceOrderCompletionRatePct),
+        sub: `${input.completedCount} finalizada(s)`,
+        tone:
+          input.serviceOrderCompletionRatePct != null && input.serviceOrderCompletionRatePct >= 85
+            ? "success"
+            : "default",
+        to: "/workspace/ordens-servico",
+      },
+      {
+        id: "os_parts",
+        label: "Peças Críticas",
+        value: input.criticalStockCount > 0 ? `${input.criticalStockCount} itens` : "Regular",
+        sub: "Estoque baixo",
+        tone: input.criticalStockCount > 0 ? "warning" : "success",
+        to: "/workspace/estoque/alertas",
+      },
+    ];
+  }
+
+  if (dataDomain === "gastronomy") {
+    return [
+      {
+        id: "gastro_tables",
+        label: "Mesas Ocupadas",
+        value: String(input.openTablesCount),
+        sub: "Salão agora",
+        to: "/workspace/pdv/comandas",
+      },
+      {
+        id: "gastro_prep_sla",
+        label: "Tempo Médio KDS",
+        value: input.averagePrepMinutes != null ? `${input.averagePrepMinutes} min` : "--",
+        sub:
+          input.delayedCount > 0
+            ? `${input.delayedCount} pedido(s) em atraso`
+            : `${input.ordersNeedsSeparation} em preparo`,
+        tone: input.delayedCount > 0 ? "destructive" : "default",
+        to: "/workspace/pdv/cozinha",
+      },
+      {
+        id: "gastro_margin",
+        label: "Margem Líquida",
+        value: formatPctOrDash(netMarginPct),
+        sub: formatBrlCompact(input.netRevenueCents),
+        tone: netMarginPct != null && netMarginPct >= 70 ? "success" : "default",
+        to: "/workspace/relatorios/gastronomia",
+      },
+      {
+        id: "gastro_supplies",
+        label: "Insumos Críticos",
+        value: input.criticalStockCount > 0 ? `${input.criticalStockCount} alertas` : "Regular",
+        sub: "Despensa e cardápio",
+        tone: input.criticalStockCount > 0 ? "warning" : "success",
+        to: "/workspace/estoque",
+      },
+    ];
+  }
+
+  if (dataDomain === "events") {
+    const checkinRatePct =
+      input.eventTicketsSoldCount > 0
+        ? Math.round((input.eventCheckinsCount / input.eventTicketsSoldCount) * 100)
+        : null;
+    const pendingCheckins = Math.max(0, input.eventTicketsSoldCount - input.eventCheckinsCount);
+    return [
+      {
+        id: "events_checkin_rate",
+        label: "Taxa de Check-in",
+        value: formatPctOrDash(checkinRatePct),
+        sub: `${input.eventCheckinsCount} de ${input.eventTicketsSoldCount}`,
+        tone: checkinRatePct != null && checkinRatePct >= 70 ? "success" : "default",
+        to: "/workspace/eventos",
+      },
+      {
+        id: "events_pending",
+        label: "Pendentes na Portaria",
+        value: String(pendingCheckins),
+        sub: "Ingressos não validados",
+        to: "/workspace/eventos",
+      },
+      {
+        id: "events_leads",
+        label: "Novos Leads (30d)",
+        value: `+${input.newLeads30d}`,
+        sub: "Divulgação ativa",
+        to: "/workspace/crm",
+      },
+      {
+        id: "events_participants",
+        label: "Participantes (30d)",
+        value: `+${input.newCustomers30d}`,
+        sub: "Base CRM",
+        to: "/workspace/clientes",
+      },
+    ];
+  }
+
+  if (dataDomain === "high_value") {
+    const avgListingTicketCents =
+      input.activeProductsCount > 0
+        ? Math.round(input.vgvActiveCents / input.activeProductsCount)
+        : 0;
+    return [
+      {
+        id: "hv_vgv",
+        label: "VGV da Carteira",
+        value: formatBrlCompact(input.vgvActiveCents),
+        sub: `${input.activeProductsCount} ativo(s) publicados`,
+        to: config.catalogDestination,
+      },
+      {
+        id: "hv_avg_listing",
+        label: "Valor Médio Ativo",
+        value: avgListingTicketCents > 0 ? formatBrlCompact(avgListingTicketCents) : "--",
+        sub: "Por item da carteira",
+        to: config.catalogDestination,
+      },
+      {
+        id: "hv_proposals",
+        label: "Propostas Ativas",
+        value: String(input.activeProposalsCount),
+        sub: "Em negociação",
+        to: "/workspace/orcamentos",
+      },
+      {
+        id: "hv_leads",
+        label: "Novos Leads (30d)",
+        value: `+${input.newLeads30d}`,
+        sub: `${input.newCustomers30d} novo(s) cliente(s)`,
+        to: "/workspace/crm",
+      },
+    ];
+  }
+
+  // commerce (default)
+  return [
+    {
+      id: "com_fulfillment",
+      label: "Taxa de Entrega",
+      value: formatPctOrDash(fulfillmentRatePct),
+      sub: `${input.completedCount} concluído(s) • ${input.cancelledCount} cancel.`,
+      tone:
+        fulfillmentRatePct == null
+          ? "default"
+          : fulfillmentRatePct >= 90
+            ? "success"
+            : "warning",
+      to: config.ordersDestination,
+    },
+    {
+      id: "com_margin",
+      label: "Margem Líquida",
+      value: formatPctOrDash(netMarginPct),
+      sub: `${input.ordersNeedsSeparation} em separação`,
+      tone: netMarginPct != null && netMarginPct >= 70 ? "success" : "default",
+      to: "/workspace/financeiro/caixa",
+    },
+    {
+      id: "com_abandoned",
+      label: "Carrinhos Abandonados",
+      value: String(input.abandonedCartsCount),
+      sub: "Últimos 7 dias",
+      tone: input.abandonedCartsCount > 0 ? "warning" : "default",
+      to: "/workspace/crm",
+    },
+    {
+      id: "com_stock",
+      label: "Estoque Crítico",
+      value: input.criticalStockCount > 0 ? `${input.criticalStockCount} alertas` : "Regular",
+      sub: config.catalogSubtitle(input.criticalStockCount),
+      tone: input.criticalStockCount > 0 ? "warning" : "success",
+      to: "/workspace/estoque/alertas",
+    },
+  ];
+}
 
 export function resolveNicheDashboardConfig(
   semantics: NicheSemantics,
@@ -620,9 +985,88 @@ export function resolveNicheDashboardConfig(
     },
   ];
 
+  const metaByDomain = (() => {
+    switch (dataDomain) {
+      case "tourism":
+        return {
+          subtitle: "Cotações, propostas, vendas e grupos",
+          customersKpiLabel: "Viajantes",
+          rankingTitle: "Ranking de unidades",
+          rankingCountLabel: "Reservas",
+          showInventoryAlerts: false,
+          showAbandonedCarts: false,
+        };
+      case "gastronomy":
+        return {
+          subtitle: "Salão, KDS, comandas e delivery",
+          customersKpiLabel: "Clientes atendidos",
+          rankingTitle: "Ranking de unidades",
+          rankingCountLabel: "Pedidos",
+          showInventoryAlerts: true,
+          showAbandonedCarts: true,
+        };
+      case "appointments":
+        return {
+          subtitle: HEALTH_NICHES.has(unifiedNicheId)
+            ? "Consultas, pacientes e faturamento"
+            : "Visão geral de vendas e agendamentos",
+          customersKpiLabel: HEALTH_NICHES.has(unifiedNicheId)
+            ? "Pacientes atendidos"
+            : "Clientes atendidos",
+          rankingTitle: "Ranking de unidades",
+          rankingCountLabel: HEALTH_NICHES.has(unifiedNicheId) ? "Consultas" : "Agend.",
+          showInventoryAlerts: false,
+          showAbandonedCarts: false,
+        };
+      case "service_orders":
+        return {
+          subtitle: "Ordens de serviço, execução e faturamento",
+          customersKpiLabel: "Clientes atendidos",
+          rankingTitle: "Ranking de unidades",
+          rankingCountLabel: "OS",
+          showInventoryAlerts: true,
+          showAbandonedCarts: false,
+        };
+      case "high_value":
+        return {
+          subtitle:
+            niche === "legal" || unifiedNicheId === "law_firm"
+              ? "Processos, contratos e honorários"
+              : "Carteira, propostas e fechamentos",
+          customersKpiLabel:
+            niche === "legal" || unifiedNicheId === "law_firm"
+              ? "Clientes ativos"
+              : "Leads e compradores",
+          rankingTitle: "Ranking de unidades",
+          rankingCountLabel: "Negócios",
+          showInventoryAlerts: false,
+          showAbandonedCarts: false,
+        };
+      case "events":
+        return {
+          subtitle: "Bilheteria, lotes e check-ins ao vivo",
+          customersKpiLabel: "Participantes",
+          rankingTitle: "Ranking de unidades",
+          rankingCountLabel: "Ingressos",
+          showInventoryAlerts: false,
+          showAbandonedCarts: false,
+        };
+      default:
+        return {
+          subtitle: "Visão geral de vendas, pedidos e catálogo",
+          customersKpiLabel: "Clientes atendidos",
+          rankingTitle: "Ranking de unidades",
+          rankingCountLabel: "Pedidos",
+          showInventoryAlerts: true,
+          showAbandonedCarts: true,
+        };
+    }
+  })();
+
   return {
     statusCopy,
     kpiLabels,
+    ...metaByDomain,
     ordersDestination,
     catalogDestination,
     catalogSubtitle,

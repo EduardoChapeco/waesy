@@ -138,6 +138,7 @@ function WorkspaceCandidatesPage() {
     employeeId: string;
   } | null>(null);
   const [copiedPin, setCopiedPin] = useState(false);
+  const [hunterDetailCandidate, setHunterDetailCandidate] = useState<HunterCandidateDTO | null>(null);
 
   const handleExecuteHunterSearch = async (queryText?: string) => {
     if (!isPro) {
@@ -391,7 +392,13 @@ function WorkspaceCandidatesPage() {
   };
 
   return (
-    <div className="w-full space-y-4 sm:space-y-6 pb-20 animate-in fade-in duration-200">
+    <div
+      className={
+        viewMode === "kanban"
+          ? "w-full flex-1 min-h-0 flex flex-col gap-3 pb-20 sm:pb-0 sm:h-full sm:overflow-hidden animate-in fade-in duration-200"
+          : "w-full space-y-4 sm:space-y-6 pb-20 animate-in fade-in duration-200"
+      }
+    >
       {/* ── 1. TopBar Silenciosa Apple HIG ── */}
       <div className="flex flex-row items-center justify-between gap-2 border-b border-border/40 pb-3 pt-1">
         <div className="flex items-center gap-2 min-w-0">
@@ -609,15 +616,14 @@ function WorkspaceCandidatesPage() {
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                    <Button asChild variant="outline" size="sm" className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold">
-                      <Link
-                        to="/u/$username"
-                        params={{ username: candidate.username }}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <ExternalLink className="size-3 mr-1" /> Perfil
-                      </Link>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setHunterDetailCandidate(candidate)}
+                      className="h-11 min-h-11 px-3 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      Ver Perfil
                     </Button>
                   </div>
                 </div>
@@ -1471,6 +1477,96 @@ function WorkspaceCandidatesPage() {
               <Link to="/workspace/rh/ponto">
                 Ver no Espelho de Ponto
               </Link>
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Interno do Candidato (Isolado no Workspace) */}
+      <Dialog
+        open={Boolean(hunterDetailCandidate)}
+        onOpenChange={(open) => !open && setHunterDetailCandidate(null)}
+      >
+        <DialogContent className="sm:max-w-lg rounded-xl bg-card space-y-4">
+          <DialogHeader>
+            <div className="flex items-center gap-3">
+              {hunterDetailCandidate?.avatarUrl ? (
+                <img
+                  src={hunterDetailCandidate.avatarUrl}
+                  alt={hunterDetailCandidate.fullName}
+                  className="size-12 rounded-xl object-cover shrink-0 bg-muted"
+                />
+              ) : (
+                <div className="size-12 rounded-xl bg-muted text-foreground flex items-center justify-center font-bold text-sm shrink-0">
+                  {hunterDetailCandidate?.fullName?.charAt(0).toUpperCase() || "C"}
+                </div>
+              )}
+              <div className="min-w-0">
+                <DialogTitle className="text-base font-bold text-foreground truncate">
+                  {hunterDetailCandidate?.fullName}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-muted-foreground truncate">
+                  {hunterDetailCandidate?.headline || hunterDetailCandidate?.occupation || "Profissional"}
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {hunterDetailCandidate && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div className="space-y-1">
+                  <span className="text-muted-foreground block">Localização</span>
+                  <span className="font-medium text-foreground">
+                    {[hunterDetailCandidate.city, hunterDetailCandidate.state].filter(Boolean).join(", ") || "Não informada"}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-muted-foreground block">Experiência</span>
+                  <span className="font-medium text-foreground font-mono">
+                    {hunterDetailCandidate.totalExperienceMonths > 0
+                      ? `${Math.round((hunterDetailCandidate.totalExperienceMonths / 12) * 10) / 10} anos`
+                      : "Iniciante"}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-muted-foreground block">Senioridade</span>
+                  <span className="font-medium text-foreground">
+                    {hunterDetailCandidate.seniority || "Não informada"}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-muted-foreground block">Pretensão</span>
+                  <span className="font-medium text-foreground font-mono">
+                    {hunterDetailCandidate.salaryExpectationCents
+                      ? formatMoney(hunterDetailCandidate.salaryExpectationCents)
+                      : "A combinar"}
+                  </span>
+                </div>
+              </div>
+
+              {hunterDetailCandidate.skills?.length > 0 && (
+                <div className="space-y-2">
+                  <span className="text-xs font-medium text-muted-foreground block">Competências</span>
+                  <div className="flex flex-wrap gap-2">
+                    {hunterDetailCandidate.skills.map((sk) => (
+                      <Badge key={sk} variant="secondary" className="text-xs">
+                        {sk}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              onClick={() => setHunterDetailCandidate(null)}
+              className="h-11 min-h-11 rounded-lg text-xs font-semibold"
+            >
+              Fechar
             </Button>
           </DialogFooter>
         </DialogContent>

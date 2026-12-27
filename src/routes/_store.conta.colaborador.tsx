@@ -5,8 +5,25 @@ import { Clock, MapPin, FileText, Send, CheckCircle2, Calendar, CreditCard, Brie
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { recordTimeClock, listEmployeeTimeEntries, listEmployeePayslips, acknowledgePayslip, createEmployeeRequest, getMyEmployeeRecord } from "@/services/hr.functions";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  recordTimeClock,
+  listEmployeeTimeEntries,
+  listEmployeePayslips,
+  listMyEmployeeRequests,
+  listMyCommissions,
+  acknowledgePayslip,
+  createEmployeeRequest,
+  getMyEmployeeRecord,
+} from "@/services/hr.functions";
 import { getRevenueGoalsAndForecast } from "@/services/revenue-goals.functions";
 import { EmployeeCommercialProfilePanel } from "@/components/tourism/EmployeeCommercialProfilePanel";
 import { formatMoney, parseReaisToCents } from "@/lib/money";
@@ -40,23 +57,35 @@ function ColaboradorPortalPage() {
   const [geoCoords, setGeoCoords] = useState<{ lat: number; lng: number } | null>(null);
 
   const queryClient = useQueryClient();
-  const employeeId = employee?.id;
+  const employeeId = employee?.hasHrRecord === false ? null : employee?.id || null;
 
   const { data: timeEntries = [] } = useQuery({
     queryKey: ["my-time-entries", employeeId],
-    queryFn: () => listEmployeeTimeEntries({ data: { employeeId } }),
-    enabled: !!employeeId,
+    queryFn: () => listEmployeeTimeEntries({ data: { employeeId: employeeId! } }),
+    enabled: Boolean(employeeId),
   });
 
   const { data: payslips = [] } = useQuery({
     queryKey: ["my-payslips", employeeId],
-    queryFn: () => listEmployeePayslips({ data: { employeeId } }),
-    enabled: !!employeeId,
+    queryFn: () => listEmployeePayslips({ data: { employeeId: employeeId! } }),
+    enabled: Boolean(employeeId),
+  });
+
+  const { data: myRequests = [] } = useQuery({
+    queryKey: ["my-employee-requests", employeeId],
+    queryFn: () => listMyEmployeeRequests({ data: { employeeId: employeeId! } }),
+    enabled: Boolean(employeeId),
   });
 
   const [competenceMonth] = useState<string>(
     `${new Date().getUTCFullYear()}-${String(new Date().getUTCMonth() + 1).padStart(2, "0")}`,
   );
+
+  const { data: myCommissionsData } = useQuery({
+    queryKey: ["my-internal-commissions", competenceMonth],
+    queryFn: () => listMyCommissions({ data: { competenceMonth, limit: 100 } }),
+    enabled: activeTab === "comissoes",
+  });
 
   const [goalYear, goalMonth] = competenceMonth.split("-").map((n) => parseInt(n, 10));
   const { data: myGoalsData } = useQuery({
@@ -113,6 +142,7 @@ function ColaboradorPortalPage() {
       setRequestTitle("");
       setRequestDesc("");
       setRequestAmount("");
+      queryClient.invalidateQueries({ queryKey: ["my-employee-requests"] });
     },
     onError: (err: Error) => {
       toast.error(err.message || "Erro ao enviar solicitação.");
@@ -195,16 +225,20 @@ function ColaboradorPortalPage() {
         </div>
       </div>
 
-      {!employee && (
+      {!employeeId && (
         <div className="max-w-4xl mx-auto px-0 sm:px-4 md:px-0 pt-4">
           <div className="rounded-lg border border-border/80 bg-muted/30 p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-foreground">Vínculo em Aberto ou em Homologação</p>
+              <p className="text-sm font-semibold text-foreground">
+                {employee?.recordKind === "workspace_member"
+                  ? "Perfil de Equipe Ativo (Sem Ficha de RH/CLT)"
+                  : "Vínculo em Aberto ou em Homologação"}
+              </p>
               <p className="text-xs text-muted-foreground">
-                Seu perfil ainda não está associado a uma folha de pagamento ativa. Solicite ao gestor da sua empresa para vincular seu perfil na equipe da loja.
+                Você já pode acessar seus apps operacionais e extrato de comissões. Para bater ponto, solicitar vales e assinar holerites, peça ao gestor para cadastrar sua ficha em Equipe/RH.
               </p>
             </div>
-            <Button asChild variant="outline" size="sm" className="rounded-lg min-h-11 sm:min-h-9 h-11 sm:h-10 text-xs shrink-0">
+            <Button asChild variant="outline" size="sm" className="rounded-lg h-11 min-h-11 text-xs shrink-0">
               <Link to="/conta">Voltar para Conta</Link>
             </Button>
           </div>
@@ -212,15 +246,49 @@ function ColaboradorPortalPage() {
       )}
 
       <div className="max-w-4xl mx-auto px-0 sm:px-4 md:px-0 pt-4 sm:pt-6 space-y-6">
+        {/* Atalhos Rápidos dos Apps Operacionais do Turno */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <Link
+            to={"/profissional" as any}
+            className="rounded-xl border border-border/70 bg-card p-4 flex items-center justify-between gap-3 hover:border-primary/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-foreground truncate">App Profissional</p>
+              <p className="text-xs text-muted-foreground truncate">Salão, clínicas e comandas</p>
+            </div>
+            <Briefcase className="size-4 text-primary shrink-0" aria-hidden="true" />
+          </Link>
+          <Link
+            to={"/garcom" as any}
+            className="rounded-xl border border-border/70 bg-card p-4 flex items-center justify-between gap-3 hover:border-primary/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-foreground truncate">App do Garçom</p>
+              <p className="text-xs text-muted-foreground truncate">Mesas e envio para KDS</p>
+            </div>
+            <Calendar className="size-4 text-primary shrink-0" aria-hidden="true" />
+          </Link>
+          <Link
+            to="/conta/entregador"
+            className="rounded-xl border border-border/70 bg-card p-4 flex items-center justify-between gap-3 hover:border-primary/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-foreground truncate">App Entregador</p>
+              <p className="text-xs text-muted-foreground truncate">Waesy Go, entregas e ganhos</p>
+            </div>
+            <CreditCard className="size-4 text-primary shrink-0" aria-hidden="true" />
+          </Link>
+        </div>
+
  {activeTab === "ponto" && (
  <div className="space-y-6">
- {/* Relógio Digital Flutuante */}
- <div className="bg-card border border-border rounded-lg p-8 text-center relative overflow-hidden">
- <div className="absolute top-4 right-4 flex items-center gap-2 text-xs text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950 px-3 py-1 rounded-full border border-emerald-300 dark:border-emerald-800">
- <MapPin className="h-3.5 w-3.5" /> GPS Ativo
+ {/* Relógio Digital */}
+ <div className="bg-card border border-border rounded-lg p-6 sm:p-8 text-center relative overflow-hidden">
+ <div className="absolute top-4 right-4 flex items-center gap-2 text-xs text-foreground bg-muted px-3 py-1 rounded-full border border-border">
+ <MapPin className="h-3.5 w-3.5 text-primary" aria-hidden="true" /> GPS Ativo
  </div>
 
- <div className="font-mono text-5xl sm:text-6xl font-black tracking-tight text-foreground">
+ <div className="font-mono text-4xl sm:text-6xl font-black tracking-tight text-foreground pt-6 sm:pt-0">
  {currentTime.toLocaleTimeString("pt-BR")}
  </div>
  <p className="text-sm text-muted-foreground mt-2 capitalize">
@@ -231,34 +299,35 @@ function ColaboradorPortalPage() {
  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-8">
  <Button
  onClick={() => clockMutation.mutate("clock_in")}
- disabled={clockMutation.isPending}
- className="min-h-13 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-foreground font-bold flex flex-col gap-1 shadow-xs shadow-emerald-600/20"
+ disabled={!employeeId || clockMutation.isPending}
+ className="h-14 min-h-14 rounded-lg font-bold flex flex-col gap-1 focus-visible:ring-2"
  >
  <span>Entrada</span>
  <span className="text-2xs opacity-80 font-normal">Início da jornada</span>
  </Button>
  <Button
  onClick={() => clockMutation.mutate("lunch_out")}
- disabled={clockMutation.isPending}
+ disabled={!employeeId || clockMutation.isPending}
  variant="outline"
- className="min-h-13 rounded-lg border-border font-bold flex flex-col gap-1"
+ className="h-14 min-h-14 rounded-lg border-border font-bold flex flex-col gap-1 focus-visible:ring-2"
  >
  <span>Saída Almoço</span>
  <span className="text-2xs text-muted-foreground font-normal">Pausa refeição</span>
  </Button>
  <Button
  onClick={() => clockMutation.mutate("lunch_in")}
- disabled={clockMutation.isPending}
+ disabled={!employeeId || clockMutation.isPending}
  variant="outline"
- className="min-h-13 rounded-lg border-border font-bold flex flex-col gap-1"
+ className="h-14 min-h-14 rounded-lg border-border font-bold flex flex-col gap-1 focus-visible:ring-2"
  >
  <span>Volta Almoço</span>
  <span className="text-2xs text-muted-foreground font-normal">Retorno da pausa</span>
  </Button>
  <Button
  onClick={() => clockMutation.mutate("clock_out")}
- disabled={clockMutation.isPending}
- className="min-h-13 rounded-lg bg-rose-600 hover:bg-rose-500 text-foreground font-bold flex flex-col gap-1 shadow-xs shadow-rose-600/20"
+ disabled={!employeeId || clockMutation.isPending}
+ variant="destructive"
+ className="h-14 min-h-14 rounded-lg font-bold flex flex-col gap-1 focus-visible:ring-2"
  >
  <span>Saída</span>
  <span className="text-2xs opacity-80 font-normal">Fim do expediente</span>
@@ -266,25 +335,39 @@ function ColaboradorPortalPage() {
  </div>
  </div>
 
+ {/* Resumo rápido do ponto */}
+ <div className="grid grid-cols-2 gap-3">
+   <div className="rounded-xl border border-border bg-card p-4 space-y-1">
+     <span className="text-xs text-muted-foreground block">Batidas registradas</span>
+     <span className="text-2xl font-bold font-mono tabular-nums text-foreground">{timeEntries.length}</span>
+   </div>
+   <div className="rounded-xl border border-border bg-card p-4 space-y-1">
+     <span className="text-xs text-muted-foreground block">Solicitações abertas</span>
+     <span className="text-2xl font-bold font-mono tabular-nums text-primary">
+       {(myRequests as any[]).filter((r) => r.status === "pending" || r.status === "under_review").length}
+     </span>
+   </div>
+ </div>
+
  {/* Histórico Recente de Marcações */}
- <div className="bg-card rounded-lg border border-border p-6 ">
+ <div className="bg-card rounded-lg border border-border p-6">
  <h3 className="font-bold text-sm text-foreground mb-4 flex items-center gap-2">
- <Clock className="h-4 w-4 text-primary" /> Batidas Registradas Hoje
+ <Clock className="h-4 w-4 text-primary" aria-hidden="true" /> Batidas Recentes
  </h3>
  <div className="space-y-2">
  {timeEntries.length === 0 ? (
  <p className="text-xs text-muted-foreground py-4 text-center">
- Nenhuma marcação registrada hoje até o momento.
+ Nenhuma marcação registrada até o momento.
  </p>
  ) : (
- timeEntries.slice(0, 5).map((entry: any) => (
+ timeEntries.slice(0, 10).map((entry: any) => (
  <div key={entry.id} className="flex items-center justify-between p-3 rounded-lg bg-muted/40 border border-border">
  <div className="flex items-center gap-3">
- <CheckCircle2 className="h-4 w-4 text-emerald-500" />
- <span className="text-xs font-semibold capitalize">{entry.entry_type.replace("_", " ")}</span>
+ <CheckCircle2 className="h-4 w-4 text-primary" aria-hidden="true" />
+ <span className="text-xs font-semibold capitalize">{String(entry.entry_type || "").replace("_", " ")}</span>
  </div>
  <span className="font-mono text-xs text-foreground font-bold">
- {formatTimeOnly(entry.recorded_at)}
+ {formatDateTime(entry.recorded_at)}
  </span>
  </div>
  ))
@@ -324,7 +407,7 @@ function ColaboradorPortalPage() {
  Assinar Recebimento
  </Button>
  ) : (
- <Badge variant="outline" className="bg-emerald-500/10 text-emerald-500 border-emerald-500/20 text-xs py-1 px-3 rounded-lg">
+ <Badge variant="secondary" className="text-xs py-1 px-3 rounded-lg">
  Assinado Digitalmente
  </Badge>
  )}
@@ -343,22 +426,25 @@ function ColaboradorPortalPage() {
  )}
 
  {activeTab === "solicitacoes" && (
+ <div className="space-y-6">
  <div className="bg-card p-6 rounded-lg border border-border space-y-4">
- <h3 className="font-bold text-base text-foreground">Solicitar Vale, Adiantamento ou Férias</h3>
- 
+ <h3 className="font-bold text-base text-foreground">Solicitar Vale, Adiantamento, Ajuste ou Férias</h3>
+
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div className="space-y-2">
  <label className="text-xs font-semibold text-muted-foreground">Tipo de Pedido</label>
- <select
- value={requestType}
- onChange={(e) => setRequestType(e.target.value)}
- className="w-full h-11 min-h-11 rounded-lg bg-background border border-border px-3 text-sm"
- >
- <option value="salary_advance">Adiantamento Salarial / Vale</option>
- <option value="vacation">Agendamento de Férias</option>
- <option value="leave_absence">Atestado Médico / Licença</option>
- <option value="reimbursement">Reembolso de Despesa</option>
- </select>
+ <Select value={requestType} onValueChange={setRequestType}>
+   <SelectTrigger className="w-full h-11 min-h-11 rounded-lg text-sm focus-visible:ring-2" aria-label="Tipo de pedido">
+     <SelectValue />
+   </SelectTrigger>
+   <SelectContent>
+     <SelectItem value="salary_advance">Adiantamento Salarial / Vale</SelectItem>
+     <SelectItem value="time_adjustment">Ajuste de Ponto</SelectItem>
+     <SelectItem value="vacation">Agendamento de Férias</SelectItem>
+     <SelectItem value="leave_absence">Atestado Médico / Licença</SelectItem>
+     <SelectItem value="reimbursement">Reembolso de Despesa</SelectItem>
+   </SelectContent>
+ </Select>
  </div>
 
  <div className="space-y-2">
@@ -367,7 +453,7 @@ function ColaboradorPortalPage() {
  placeholder="0,00"
  value={requestAmount}
  onChange={(e) => setRequestAmount(e.target.value)}
- className="min-h-11 rounded-lg"
+ className="h-11 min-h-11 rounded-lg"
  />
  </div>
  </div>
@@ -378,27 +464,77 @@ function ColaboradorPortalPage() {
  placeholder="Ex: Adiantamento para despesa emergencial"
  value={requestTitle}
  onChange={(e) => setRequestTitle(e.target.value)}
- className="min-h-11 rounded-lg"
+ className="h-11 min-h-11 rounded-lg"
  />
  </div>
 
  <div className="space-y-2">
  <label className="text-xs font-semibold text-muted-foreground">Justificativa Detalhada</label>
- <textarea
+ <Textarea
  placeholder="Descreva a razão do pedido para análise do RH..."
  value={requestDesc}
  onChange={(e) => setRequestDesc(e.target.value)}
- className="w-full min-h-25 p-3 rounded-lg bg-background border border-border text-sm"
+ className="min-h-24 rounded-lg text-sm"
  />
  </div>
 
  <Button
  onClick={() => requestMutation.mutate()}
- disabled={!requestTitle.trim() || !requestDesc.trim() || requestMutation.isPending}
- className="w-full min-h-12 rounded-lg font-bold"
+ disabled={!employeeId || !requestTitle.trim() || !requestDesc.trim() || requestMutation.isPending}
+ className="w-full h-11 min-h-11 rounded-lg font-bold focus-visible:ring-2"
  >
- <Send className="h-4 w-4 mr-2" /> Enviar Solicitação ao RH
+ <Send className="h-4 w-4 mr-2" aria-hidden="true" /> Enviar Solicitação ao RH
  </Button>
+ </div>
+
+ {/* Histórico: Minhas Solicitações */}
+ <div className="bg-card p-6 rounded-lg border border-border space-y-3">
+   <h3 className="font-bold text-sm text-foreground">Minhas Solicitações</h3>
+   {(myRequests as any[]).length === 0 ? (
+     <p className="text-xs text-muted-foreground py-4 text-center">
+       Nenhuma solicitação enviada até o momento.
+     </p>
+   ) : (
+     <div className="divide-y divide-border/50">
+       {(myRequests as any[]).map((req: any) => (
+         <div key={req.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+           <div className="min-w-0 space-y-1">
+             <div className="flex items-center gap-2 flex-wrap">
+               <span className="font-bold text-foreground truncate">{req.title}</span>
+               <Badge
+                 variant={
+                   req.status === "approved"
+                     ? "default"
+                     : req.status === "rejected"
+                       ? "destructive"
+                       : "secondary"
+                 }
+                 className="text-2xs"
+               >
+                 {req.status === "approved"
+                   ? "Aprovada"
+                   : req.status === "rejected"
+                     ? "Recusada"
+                     : req.status === "under_review"
+                       ? "Em Análise"
+                       : "Pendente"}
+               </Badge>
+             </div>
+             <p className="text-muted-foreground">{formatDateTime(req.created_at)}</p>
+             {req.reviewer_notes && (
+               <p className="text-foreground">Retorno RH: {req.reviewer_notes}</p>
+             )}
+           </div>
+           {req.amount_cents != null && req.amount_cents > 0 && (
+             <span className="font-mono font-bold text-foreground shrink-0">
+               {formatMoney(Number(req.amount_cents))}
+             </span>
+           )}
+         </div>
+       ))}
+     </div>
+   )}
+ </div>
  </div>
         )}
 
@@ -464,9 +600,70 @@ function ColaboradorPortalPage() {
               </div>
             )}
 
+            {/* Extrato Real de Comissões (`public.commissions`) */}
+            <div className="bg-card border border-border rounded-lg p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h3 className="text-sm font-bold text-foreground">Extrato de Comissões ({competenceMonth})</h3>
+                <Badge variant="outline" className="text-2xs font-mono">
+                  {(myCommissionsData?.summary?.totalCount || 0)} lançamento(s)
+                </Badge>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="rounded-lg bg-muted/40 p-3 space-y-1">
+                  <span className="text-2xs text-muted-foreground block">Pendente</span>
+                  <span className="text-sm font-bold font-mono text-foreground">
+                    {formatMoney(myCommissionsData?.summary?.pendingCents || 0)}
+                  </span>
+                </div>
+                <div className="rounded-lg bg-muted/40 p-3 space-y-1">
+                  <span className="text-2xs text-muted-foreground block">Disponível</span>
+                  <span className="text-sm font-bold font-mono text-primary">
+                    {formatMoney(myCommissionsData?.summary?.availableCents || 0)}
+                  </span>
+                </div>
+                <div className="rounded-lg bg-muted/40 p-3 space-y-1">
+                  <span className="text-2xs text-muted-foreground block">Pago</span>
+                  <span className="text-sm font-bold font-mono text-foreground">
+                    {formatMoney(myCommissionsData?.summary?.paidCents || 0)}
+                  </span>
+                </div>
+              </div>
+              {(myCommissionsData?.items || []).length === 0 ? (
+                <p className="text-xs text-muted-foreground py-3 text-center">
+                  Nenhuma comissão interna lançada nesta competência.
+                </p>
+              ) : (
+                <div className="divide-y divide-border/50">
+                  {(myCommissionsData?.items || []).map((c: any) => (
+                    <div key={c.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-foreground truncate">
+                          {c.metadata?.service_title ||
+                            (c.source_type === "booking"
+                              ? "Comanda / Atendimento"
+                              : c.source_type === "service_order"
+                                ? "Ordem de Serviço"
+                                : c.source_type === "pdv"
+                                  ? "Venda PDV"
+                                  : "Pedido")}
+                        </p>
+                        <p className="text-2xs text-muted-foreground">{formatDateTime(c.created_at)}</p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="font-mono font-bold text-foreground block">
+                          {formatMoney(Number(c.commission_amount_cents ?? c.amount_cents ?? 0))}
+                        </span>
+                        <span className="text-2xs text-muted-foreground uppercase">{c.status}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="bg-card border border-border rounded-lg p-4 sm:p-5">
               <EmployeeCommercialProfilePanel
-                employeeId={employeeId}
+                employeeId={employeeId || undefined}
                 profileId={(employee as any)?.profile_id || undefined}
                 competenceMonth={competenceMonth}
               />

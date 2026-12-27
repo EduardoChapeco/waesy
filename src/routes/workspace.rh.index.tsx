@@ -174,8 +174,6 @@ function WorkspaceRHHubPage() {
         ]}
         activeTab={activeTab}
         onTabChange={(id) => setActiveTab(id as any)}
-        onOpenDashboard={activeTab !== "overview" ? () => setActiveTab("overview") : undefined}
-        dashboardLabel="Dashboard"
         searchValue={activeTab === "colaboradores" ? searchTerm : undefined}
         onSearchChange={activeTab === "colaboradores" ? setSearchTerm : undefined}
         searchPlaceholder="Buscar por nome, CPF ou cargo..."

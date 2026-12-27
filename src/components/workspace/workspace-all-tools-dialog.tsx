@@ -73,7 +73,7 @@ function getFrequentToolsForNiche(semantics: any, unifiedNicheId: string) {
     const isVehicle = unifiedNicheId === "vehicles" || semantics.nicheId === "vehicles";
     return [
       { title: isVehicle ? "Veículos" : "Imóveis", path: "/workspace/catalogo/produtos", icon: Building2, badge: "Carteira" },
-      { title: "Funil CRM", path: "/workspace/crm", icon: Target, badge: "Leads" },
+      { title: "Clientes & CRM", path: "/workspace/crm", icon: Users, badge: "Base" },
       { title: "Propostas", path: "/workspace/orcamentos", icon: FileSpreadsheet, badge: "Vendas" },
       { title: isVehicle ? "Ordens de Serviço" : "Vistorias", path: isVehicle ? "/workspace/ordens-servico" : "/workspace/imoveis/manutencoes", icon: Wrench, badge: isVehicle ? "OS" : "Campo" },
       { title: "Clientes", path: "/workspace/clientes", icon: Users, badge: "Interessados" },
@@ -202,7 +202,7 @@ const SECTOR_TOOL_GROUPS: SectorGroup[] = [
       { title: "Respostas", path: "/workspace/whatsapp/automacoes", icon: Zap },
       { title: "Notificações", path: "/workspace/notificacoes", icon: Bell },
       { title: "Clientes", path: "/workspace/clientes", icon: Users },
-      { title: "Contatos", path: "/workspace/crm", icon: Target },
+      { title: "Clientes & CRM", path: "/workspace/crm", icon: Users },
       { title: "Funil", path: "/workspace/comercial", icon: Target },
       { title: "Avaliações", path: "/workspace/avaliacoes", icon: Star },
       { title: "Depoimentos", path: "/workspace/cms/avaliacoes", icon: Star },
@@ -399,6 +399,7 @@ const SECTOR_TOOL_GROUPS: SectorGroup[] = [
       { title: "Aplicativo", path: "/workspace/configuracoes/pwa", icon: Globe },
       { title: "Privacidade", path: "/workspace/configuracoes/privacidade-loja", icon: ShieldCheck },
       { title: "Sessões e Acessos", path: "/workspace/configuracoes/sessoes", icon: ShieldCheck },
+      { title: "Meu Perfil", path: "/workspace/perfil", icon: Users },
       { title: "Conformidade", path: "/workspace/configuracoes/conformidade", icon: ShieldCheck },
       { title: "Qualidade", path: "/workspace/qualidade", icon: ShieldCheck },
       { title: "Fretes", path: "/workspace/configuracoes/fretes/cotacoes", icon: Truck },
@@ -570,7 +571,7 @@ export function WorkspaceAllToolsDialog({
  </DialogTitle>
  </div>
  <span className="text-2xs font-mono text-muted-foreground uppercase tracking-wider hidden sm:inline">
- Workspace • {activeStore?.name || "Waesy"}
+ Workspace • {activeStore?.name || "Painel"}
  </span>
  </div>
 

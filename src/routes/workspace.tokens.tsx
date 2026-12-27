@@ -220,12 +220,11 @@ function WorkspaceTokensAuthorizedView({
  const purchasedTokens = Math.max(0, (wallet.balance || 0) - promoTokens);
 
  return (
- <div className="flex-1 overflow-y-auto no-scrollbar px-0 sm:px-6 py-4 md:py-6 space-y-6 bg-background">
+ <div className="flex-1 overflow-y-auto no-scrollbar space-y-5 bg-background">
  <WorkspaceCanonicalToolbar
-   title="Tokens"
    tabs={[
-     { id: "visao_geral", label: "Visão Geral e Pacotes" },
-     { id: "calculadora", label: "Comparativo de Economia" },
+     { id: "visao_geral", label: "Pacotes" },
+     { id: "calculadora", label: "Economia" },
      { id: "faturamento", label: "Faturamento e Limites" },
      { id: "dashboard", label: "Visão Geral", icon: BarChart3 },
    ]}

@@ -569,6 +569,7 @@ export async function _processPOSSale(input: {
  customerName?: string;
  customerId?: string | null;
  amountPaidCents?: number;
+ idempotencyKey?: string;
 }) {
  const supabase = getServerClient();
  const identity = await getServerIdentity();
@@ -646,7 +647,9 @@ export async function _processPOSSale(input: {
  title: item.title,
  sku: item.sku,
  })),
- p_idempotency_key: `pos-${identity.store_id}-${Date.now()}`, // Ideally passed from client, but fallback here
+ p_idempotency_key:
+   input.idempotencyKey?.trim() ||
+   `pos-${identity.store_id}-${Date.now()}`,
  });
 
  if (rpcError) {
@@ -737,6 +740,7 @@ export const processPOSSale = createServerFn({ method: "POST" })
  customerName: z.string().optional(),
  customerId: z.string().uuid().nullable().optional(),
  amountPaidCents: z.number().int().min(0).optional(),
+ idempotencyKey: z.string().min(8).max(120).optional(),
  }),
  )
  .handler(async ({ data }) => {

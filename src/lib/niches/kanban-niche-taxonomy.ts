@@ -1054,6 +1054,14 @@ const EXTRA_NICHE_ALIASES: Record<string, KanbanNicheTaxonomyId> = {
   escola: "education",
   eventos: "events",
   salao: "beauty_salon",
+  salao_de_beleza: "beauty_salon",
+  beleza: "beauty_salon",
+  beauty: "beauty_salon",
+  beauty_studio: "beauty_salon",
+  hair_salon: "beauty_salon",
+  esmalteria: "beauty_salon",
+  unhas: "beauty_salon",
+  maquiagem: "beauty_salon",
   health_beauty: "beauty_salon",
   barbearia: "barbershop",
   estetica: "aesthetics_clinic",
@@ -1076,18 +1084,31 @@ const EXTRA_NICHE_ALIASES: Record<string, KanbanNicheTaxonomyId> = {
 };
 
 export function resolveKanbanNicheId(nicheOrStore?: StoreNicheHint): KanbanNicheTaxonomyId {
+  if (nicheOrStore && typeof nicheOrStore === "object") {
+    const ssotResolved = tryResolveUnifiedNicheId(nicheOrStore as Record<string, any>);
+    if (ssotResolved && ssotResolved !== "generic" && ssotResolved !== "services") {
+      return ssotResolved as KanbanNicheTaxonomyId;
+    }
+  }
+
   const candidates: string[] = [];
   if (typeof nicheOrStore === "string") {
     candidates.push(nicheOrStore);
   } else if (nicheOrStore && typeof nicheOrStore === "object") {
-    const settings = (nicheOrStore.settings as Record<string, any>) || {};
-    if (nicheOrStore.primary_niche_id) candidates.push(String(nicheOrStore.primary_niche_id));
+    const anyStore = nicheOrStore as Record<string, any>;
+    const settings = (anyStore.settings as Record<string, any>) || {};
+    if (anyStore.primary_niche_id) candidates.push(String(anyStore.primary_niche_id));
+    if (settings.primary_niche_id) candidates.push(String(settings.primary_niche_id));
     if (settings.niche_id) candidates.push(String(settings.niche_id));
     if (settings.unified_niche_id) candidates.push(String(settings.unified_niche_id));
     if (settings.niche) candidates.push(String(settings.niche));
-    if (nicheOrStore.niche) candidates.push(String(nicheOrStore.niche));
-    if (nicheOrStore.store_type) candidates.push(String(nicheOrStore.store_type));
-    if (nicheOrStore.category) candidates.push(String(nicheOrStore.category));
+    if (settings.segment) candidates.push(String(settings.segment));
+    if (settings.type) candidates.push(String(settings.type));
+    if (anyStore.niche) candidates.push(String(anyStore.niche));
+    if (anyStore.segment) candidates.push(String(anyStore.segment));
+    if (anyStore.type) candidates.push(String(anyStore.type));
+    if (anyStore.store_type) candidates.push(String(anyStore.store_type));
+    if (anyStore.category) candidates.push(String(anyStore.category));
   }
 
   for (const raw of candidates) {

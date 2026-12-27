@@ -693,7 +693,7 @@ function HrPayrollPage() {
   };
 
   return (
-    <div className="w-full space-y-6 pb-16">
+    <div className="w-full space-y-5">
       {/* ── NAVEGAÇÃO DE SUBMÓDULOS DE RH / DP ── */}
       <HrSubmoduleNavigation
         activeModule="folha"
@@ -702,7 +702,6 @@ function HrPayrollPage() {
 
       {/* ── TOOLBAR CANÔNICA DE RH & DP ── */}
       <WorkspaceCanonicalToolbar
-        title="Folha de Pagamento"
         tabs={[
           { id: "folha", label: "Folha Mensal", count: storeEmployees.length },
           { id: "colaboradores", label: "Dossiês & Benefícios", count: storeEmployees.length },
@@ -777,7 +776,7 @@ function HrPayrollPage() {
         <div className="space-y-6">
           <div className="p-3 rounded-xl border border-border bg-muted/40 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2 text-foreground">
-              <ShieldCheck className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+              <ShieldCheck className="size-4 text-success-strong shrink-0" />
               <span>
                 <strong>Apuração Comercial:</strong> Comissões e premiações comerciais de turismo são apuradas no módulo comercial com recibos próprios e documentação fiscal.
               </span>
@@ -794,7 +793,7 @@ function HrPayrollPage() {
                 <Wallet className="size-3.5 text-primary" />
                 Total Líquido a Pagar
               </span>
-              <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
+              <div className="text-2xl font-mono font-bold text-success-strong">
                 {formatMoney(kpis.totalToPayCents)}
               </div>
               <p className="text-xs text-muted-foreground font-mono">
@@ -833,7 +832,7 @@ function HrPayrollPage() {
                 <ArrowDownRight className="size-3.5 text-rose-600" />
                 Vales & Adiantamentos (-)
               </span>
-              <div className="text-2xl font-mono font-bold text-rose-600 dark:text-rose-400">
+              <div className="text-2xl font-mono font-bold text-destructive">
                 -{formatMoney(kpis.totalAdvancesCents)}
               </div>
               <p className="text-xs text-muted-foreground font-mono">
@@ -999,7 +998,7 @@ function HrPayrollPage() {
                             </td>
 
                             {/* Salário Líquido Final */}
-                            <td className="p-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm">
+                            <td className="p-3 text-right font-mono font-bold text-success-strong text-sm">
                               {formatMoney(calc?.netSalaryCents || 0)}
                             </td>
 
@@ -1063,7 +1062,7 @@ function HrPayrollPage() {
                         </div>
                         <div className="text-right">
                           <span className="text-muted-foreground block text-xs">Líquido a Pagar</span>
-                          <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                          <span className="font-bold text-success-strong">
                             {formatMoney(calc?.netSalaryCents || 0)}
                           </span>
                         </div>
@@ -1075,7 +1074,7 @@ function HrPayrollPage() {
                         </div>
                         <div className="text-right">
                           <span className="text-muted-foreground block text-xs">Vales & Descontos</span>
-                          <span className="text-rose-600 dark:text-rose-400">
+                          <span className="text-destructive">
                             -{formatMoney(calc?.advancesDiscountCents || 0)}
                           </span>
                         </div>
@@ -1374,7 +1373,7 @@ function HrPayrollPage() {
                 </div>
                 <div className="text-right">
                   <span className="text-xs text-muted-foreground uppercase font-bold block">Valor Bruto</span>
-                  <span className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  <span className="text-2xl font-mono font-bold text-success-strong">
                     {formatMoney(simType === "rescisao" ? (simResult as any)?.totalSeveranceGrossCents || 0 : (simResult as any)?.totalVacationGrossCents || 0)}
                   </span>
                 </div>
@@ -1407,7 +1406,7 @@ function HrPayrollPage() {
                           </div>
                           <div className="p-3 flex justify-between bg-muted/20">
                             <span>Multa Rescisória FGTS</span>
-                            <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                            <span className="font-bold text-success-strong">
                               {formatMoney((simResult as any)?.fgtsPenaltyCents || 0)}
                             </span>
                           </div>
@@ -1839,8 +1838,8 @@ function HrPayrollPage() {
                 <span
                   className={`text-base font-mono font-bold ${
                     statementData.summary?.netBalanceCents < 0
-                      ? "text-rose-600 dark:text-rose-400"
-                      : "text-emerald-600 dark:text-emerald-400"
+                      ? "text-destructive"
+                      : "text-success-strong"
                   }`}
                 >
                   {formatMoney(statementData.summary?.netBalanceCents || 0)}
@@ -1862,7 +1861,7 @@ function HrPayrollPage() {
                     </div>
                     <span
                       className={`font-mono font-bold ${
-                        rec.amount_cents < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"
+                        rec.amount_cents < 0 ? "text-destructive" : "text-success-strong"
                       }`}
                     >
                       {rec.amount_cents < 0 ? "-" : "+"}

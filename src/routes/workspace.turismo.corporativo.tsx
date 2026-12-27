@@ -323,64 +323,32 @@ export default function AgencyCorporateCockpitPage() {
   }
 
   return (
-    <div className="flex flex-col min-h-dvh bg-background text-foreground">
-      <WorkspaceCanonicalToolbar title="Gestão de Viagens Corporativas & B2B">
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setRfpSheetOpen(true)}
-            className="h-11 min-h-11 gap-2 rounded-lg px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <FileText className="size-4 text-primary" aria-hidden="true" />
-            <span>Solicitações RFP</span>
-          </Button>
-          <Badge variant="outline" className="text-xs font-mono">
-            Agência Homologada
-          </Badge>
-        </div>
-      </WorkspaceCanonicalToolbar>
+    <div className="flex flex-col min-h-dvh bg-background text-foreground space-y-5">
+      <WorkspaceCanonicalToolbar
+        tabs={[
+          { id: "contas", label: "Empresas Clientes", icon: Building2, count: accounts.length },
+          { id: "pendencias", label: "Precisa de Você", icon: AlertTriangle },
+          { id: "faturamento", label: "Faturamento", icon: CreditCard, count: invoices.length },
+          { id: "conciliacao", label: "Conciliação", icon: RefreshCw, count: reconciliationCases.length },
+          { id: "creditos", label: "Créditos (EMD)", icon: FileText },
+          { id: "governanca", label: "Contratos & Crédito", icon: ShieldCheck },
+          { id: "whatsapp_ia", label: "WhatsApp IA", icon: MessageSquare },
+        ]}
+        activeTab={activeTab}
+        onTabChange={(val) => setActiveTab(val as TabType)}
+        searchPlaceholder="Buscar empresa cliente por nome..."
+        searchValue={activeTab === "contas" ? searchTerm : undefined}
+        onSearchChange={activeTab === "contas" ? setSearchTerm : undefined}
+        secondaryActions={[
+          {
+            label: "Solicitações RFP",
+            icon: FileText,
+            onClick: () => setRfpSheetOpen(true),
+          },
+        ]}
+      />
 
-      <div className="p-4 sm:p-6 w-full space-y-6">
-        {/* Régua de Navegação Multimodal da Agência (Submódulos de Turismo) */}
-        <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar border-b border-border/60 pb-3 tab-list">
-          <Link
-            to="/workspace/turismo"
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/40 flex items-center gap-2 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span>Funil Geral</span>
-          </Link>
-          <Link
-            to="/workspace/turismo/cotacoes"
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/40 flex items-center gap-2 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span>Cotações Rápidas</span>
-          </Link>
-          <Link
-            to="/workspace/turismo/aereos"
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/40 flex items-center gap-2 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span>Aéreos & GDS</span>
-          </Link>
-          <div className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold bg-primary/10 text-primary border border-primary/20 flex items-center gap-2 shrink-0">
-            <Building2 className="size-4" />
-            <span>Viagens Corporativas B2B</span>
-          </div>
-          <Link
-            to="/workspace/turismo/reacomodacao"
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/40 flex items-center gap-2 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span>Reacomodação ANAC</span>
-          </Link>
-          <Link
-            to="/workspace/turismo/grupos"
-            className="h-11 min-h-11 px-4 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/40 flex items-center gap-2 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span>Excursões & Frota</span>
-          </Link>
-        </div>
-
+      <div className="w-full space-y-5">
         {/* Métricas Principais (Tufte Data-Ink / Sem Card Soup) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
           <div className="p-4 rounded-2xl border border-border bg-card space-y-1">
@@ -405,35 +373,9 @@ export default function AgencyCorporateCockpitPage() {
           </div>
         </div>
 
-        {/* Régua de Navegação Horizontal Contínua (B.39) */}
-        <div className="waesy-tab-strip flex flex-nowrap items-center border-b border-border pb-3">
-          <SegmentedControl
-            size="sm"
-            value={activeTab}
-            onChange={(val) => setActiveTab(val as TabType)}
-            options={[
-              { id: "contas", label: "Empresas Clientes", icon: <Building2 className="size-3.5" />, badge: String(accounts.length) },
-              { id: "pendencias", label: "Fila 'Precisa de Você'", icon: <AlertTriangle className="size-3.5" /> },
-              { id: "faturamento", label: "Faturamento", icon: <CreditCard className="size-3.5" />, badge: String(invoices.length) },
-              { id: "conciliacao", label: "Conciliação", icon: <RefreshCw className="size-3.5" />, badge: String(reconciliationCases.length) },
-              { id: "creditos", label: "Créditos Aéreos (EMD)", icon: <FileText className="size-3.5" /> },
-              { id: "governanca", label: "Contratos & Crédito", icon: <ShieldCheck className="size-3.5" /> },
-              { id: "whatsapp_ia", label: "Suporte & WhatsApp IA", icon: <MessageSquare className="size-3.5" /> },
-            ]}
-          />
-        </div>
-
         {/* ABA 1: EMPRESAS CLIENTES */}
         {activeTab === "contas" && (
           <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <Input
-                placeholder="Buscar empresa cliente por nome..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="h-11 rounded-lg text-xs max-w-sm"
-              />
-            </div>
 
             {filteredAccounts.length === 0 ? (
               <div className="p-8 rounded-lg border border-border bg-card text-center text-xs text-muted-foreground space-y-2">

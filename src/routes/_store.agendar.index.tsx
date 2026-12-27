@@ -92,6 +92,9 @@ function BookingIndexPage() {
   const [selectedService, setSelectedService] = useState<any | null>(null);
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
+  const [selectedModality, setSelectedModality] = useState<"in_store" | "at_home" | "online">("in_store");
+  const [serviceAddressStreet, setServiceAddressStreet] = useState("");
+  const [serviceAddressNeighborhood, setServiceAddressNeighborhood] = useState("");
   const [selectedPassId, setSelectedPassId] = useState<string | null>(null);
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
@@ -114,10 +117,10 @@ function BookingIndexPage() {
 
   // Horários disponíveis para o serviço selecionado no Sheet
   const { data: slotsResult, isLoading: isLoadingSlots } = useQuery({
-    queryKey: ["service-slots", selectedService?.id, selectedDate],
+    queryKey: ["service-slots", selectedService?.id, selectedDate, selectedModality],
     queryFn: () =>
       getAvailableSlots({
-        data: { service_id: selectedService.id, date: selectedDate },
+        data: { service_id: selectedService.id, date: selectedDate, modality: selectedModality },
       }),
     enabled: !!selectedService?.id && !!selectedDate,
   });
@@ -146,6 +149,15 @@ function BookingIndexPage() {
           scheduled_at: scheduledIso,
           notes: notes || undefined,
           pass_id: selectedPassId || undefined,
+          modality: selectedModality,
+          service_address:
+            selectedModality === "at_home" &&
+            (serviceAddressStreet.trim() || serviceAddressNeighborhood.trim())
+              ? {
+                  street: serviceAddressStreet.trim() || undefined,
+                  neighborhood: serviceAddressNeighborhood.trim() || undefined,
+                }
+              : null,
         },
       });
     },
@@ -172,6 +184,11 @@ function BookingIndexPage() {
     setSelectedService(service);
     setSelectedSlot(null);
     setSelectedPassId(null);
+    setSelectedModality(
+      service?.modality === "at_home" || service?.modality === "online" ? service.modality : "in_store",
+    );
+    setServiceAddressStreet("");
+    setServiceAddressNeighborhood("");
     setIsSuccess(false);
   };
 
@@ -772,6 +789,63 @@ function BookingIndexPage() {
                       />
                     </div>
                   </div>
+
+                  {(() => {
+                    const allowed: Array<"in_store" | "at_home" | "online"> =
+                      Array.isArray(selectedService.allowed_modalities) &&
+                      selectedService.allowed_modalities.length > 0
+                        ? selectedService.allowed_modalities
+                        : [selectedService.modality || "in_store"];
+                    if (allowed.length <= 1 && selectedModality !== "at_home") return null;
+                    return (
+                      <div className="space-y-3 pt-2 border-t border-border/60">
+                        {allowed.length > 1 && (
+                          <div className="flex flex-wrap gap-2">
+                            {allowed.map((mod) => (
+                              <button
+                                key={mod}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedModality(mod);
+                                  setSelectedSlot(null);
+                                }}
+                                className={cn(
+                                  "min-h-11 px-3 rounded-lg border text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                  selectedModality === mod
+                                    ? "border-primary bg-primary/10 text-primary"
+                                    : "border-border bg-card text-muted-foreground hover:text-foreground",
+                                )}
+                              >
+                                {mod === "at_home" ? "A Domicílio" : mod === "online" ? "Online" : "Na Loja"}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {selectedModality === "at_home" && (
+                          <div className="space-y-2">
+                            <Input
+                              required
+                              placeholder="Endereço do atendimento (rua e número)"
+                              value={serviceAddressStreet}
+                              onChange={(e) => setServiceAddressStreet(e.target.value)}
+                              className="h-11 min-h-11 rounded-lg text-base sm:text-xs"
+                            />
+                            <Input
+                              placeholder="Bairro"
+                              value={serviceAddressNeighborhood}
+                              onChange={(e) => setServiceAddressNeighborhood(e.target.value)}
+                              className="h-11 min-h-11 rounded-lg text-base sm:text-xs"
+                            />
+                            {Number(selectedService.travel_fee_cents || 0) > 0 && (
+                              <p className="text-xs text-muted-foreground font-mono">
+                                Taxa base de deslocamento: +{formatMoney(Number(selectedService.travel_fee_cents))}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </form>
               )
             )}

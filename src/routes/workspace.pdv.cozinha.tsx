@@ -615,7 +615,7 @@ function KDSDashboard() {
  </div>
 
  <div className="border-t border-dashed border-neutral-400 pt-2 text-center text-xs text-neutral-500">
- Impresso via Waesy Cozinha Inteligente
+ Comanda de Cozinha (KDS)
  </div>
  </div>
  </div>

@@ -104,8 +104,8 @@ export function ProductEditorLayout({ sections, children, preview }: ProductEdit
                 className={cn(
                   "flex items-center gap-2 px-3 py-2 min-h-11 text-xs font-semibold rounded-full whitespace-nowrap border transition-colors cursor-pointer focus-visible:ring-2 focus-visible:ring-ring",
                   isActive
-                    ? "bg-primary text-primary-foreground border-primary"
-                    : "bg-card border-border text-muted-foreground hover:text-foreground",
+                    ? "bg-muted text-foreground border-border font-bold"
+                    : "bg-card border-border/60 text-muted-foreground hover:text-foreground",
                 )}
               >
                 {section.icon && <span className="size-3.5">{section.icon}</span>}

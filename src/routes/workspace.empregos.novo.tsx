@@ -68,7 +68,7 @@ function WorkspaceNewJobPage() {
   const [title, setTitle] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [category, setCategory] = useState<any>("comercial");
-  const [location, setLocation] = useState("São Miguel do Oeste - SC");
+  const [location, setLocation] = useState("");
   const [workplaceType, setWorkplaceType] = useState<any>("Presencial");
   const [contractType, setContractType] = useState<any>("CLT");
   const [salaryDisplay, setSalaryDisplay] = useState("A combinar");
@@ -247,7 +247,7 @@ function WorkspaceNewJobPage() {
               <Input
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                placeholder="Ex: São Miguel do Oeste - SC"
+                placeholder="Ex: Cidade - UF"
                 className="h-10 text-xs rounded-lg"
                 required
               />

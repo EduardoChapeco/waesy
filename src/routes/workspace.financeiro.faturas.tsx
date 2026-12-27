@@ -213,42 +213,36 @@ function WorkspaceFaturasPage() {
   };
 
   return (
-    <div className="w-full px-0 sm:px-4 space-y-6 pb-20">
+    <div className="w-full space-y-5">
       <SubscriptionModuleNav openInvoicesCount={kpis.pendingCount} />
-      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border/60 pb-4">
-        <h1 className="text-xl sm:text-2xl font-semibold text-foreground tracking-tight">
-          Faturas da Plataforma
-        </h1>
-
-        <div className="flex items-center gap-2 p-1 bg-muted/40 rounded-lg border border-border/60">
-          <Button
-            variant={viewMode === "invoices" ? "default" : "ghost"}
-            size="sm"
-            onClick={() => setViewMode("invoices")}
-            className="h-8 text-xs font-semibold rounded-lg min-h-11 sm:min-h-0"
-          >
-            Faturas Mensais
-          </Button>
-          <Button
-            variant={viewMode === "ledger" ? "default" : "ghost"}
-            size="sm"
-            onClick={() => setViewMode("ledger")}
-            className="h-8 text-xs font-semibold rounded-lg gap-2 min-h-11 sm:min-h-0"
-          >
-            <Scale className="size-3.5" />
-            Razão & Microtaxas
-          </Button>
-          <Button
-            variant={viewMode === "studio" ? "default" : "ghost"}
-            size="sm"
-            onClick={() => setViewMode("studio")}
-            className="h-8 text-xs font-semibold rounded-lg gap-2 min-h-11 sm:min-h-0"
-          >
-            <FileText className="size-3.5" />
-            Estúdio de Fatura
-          </Button>
-        </div>
-      </header>
+      <div className="waesy-tab-strip flex items-center gap-2 p-1 bg-muted/40 rounded-lg border border-border/60 w-fit max-w-full overflow-x-auto no-scrollbar">
+        <Button
+          variant={viewMode === "invoices" ? "secondary" : "ghost"}
+          size="sm"
+          onClick={() => setViewMode("invoices")}
+          className="h-11 min-h-11 sm:h-9 sm:min-h-9 text-xs font-semibold rounded-md shrink-0"
+        >
+          Faturas Mensais
+        </Button>
+        <Button
+          variant={viewMode === "ledger" ? "secondary" : "ghost"}
+          size="sm"
+          onClick={() => setViewMode("ledger")}
+          className="h-11 min-h-11 sm:h-9 sm:min-h-9 text-xs font-semibold rounded-md gap-2 shrink-0"
+        >
+          <Scale className="size-3.5" />
+          Razão & Microtaxas
+        </Button>
+        <Button
+          variant={viewMode === "studio" ? "secondary" : "ghost"}
+          size="sm"
+          onClick={() => setViewMode("studio")}
+          className="h-11 min-h-11 sm:h-9 sm:min-h-9 text-xs font-semibold rounded-md gap-2 shrink-0"
+        >
+          <FileText className="size-3.5" />
+          Estúdio de Fatura
+        </Button>
+      </div>
 
       {viewMode === "ledger" && isLedgerError && (
         <ErrorState
@@ -363,10 +357,10 @@ function WorkspaceFaturasPage() {
             Faturas Liquidadas
           </span>
           <div className="flex items-baseline justify-between">
-            <span className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
+            <span className="text-2xl font-black text-success-strong font-mono">
               {kpis.paidCount}
             </span>
-            <Badge variant="outline" className="font-mono text-xs rounded-lg text-emerald-600 border-emerald-500/30">
+            <Badge variant="outline" className="font-mono text-xs rounded-lg text-success-strong border-success/30">
               Histórico Ativo
             </Badge>
           </div>

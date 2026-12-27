@@ -790,7 +790,7 @@ function WorkspaceLayout() {
                 variant="default"
                 className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
-                <Link to="/workspace/configuracoes/planos">Ativar Waesy Pro</Link>
+                <Link to="/workspace/configuracoes/planos">Ativar Plano Pro</Link>
               </Button>
               <Button
                 asChild

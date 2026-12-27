@@ -244,43 +244,9 @@ function SubPainelEventoPage() {
 
 
  return (
- <div className="space-y-6">
- {/* Topbar & Breadcrumb */}
- <div className="flex flex-wrap items-center justify-between gap-4">
- <div className="flex items-center gap-3">
- <NativeBackButton fallbackHref="/workspace/eventos" />
- <div>
- <div className="flex items-center gap-2">
- <Badge variant="outline" className="text-xs">
- {event.category || "Evento"}
- </Badge>
- <p className="text-xs text-muted-foreground">
- {event.location} • {new Date(event.event_date).toLocaleDateString("pt-BR")}
- </p>
- </div>
- </div>
- </div>
-
- <div className="flex items-center gap-2">
- <Button asChild variant="outline" size="sm" className="gap-2 h-11 sm:h-9 px-4 rounded-lg text-xs font-bold focus-visible:ring-2 focus-visible:ring-primary">
- <Link to="/workspace/eventos/$id/checkin" params={{ id: event.id }}>
- <QrCode className="size-4" />
- Portaria Fullscreen
- </Link>
- </Button>
-
- <Button asChild variant="ghost" size="sm" className="gap-2 h-11 sm:h-9 px-4 rounded-lg text-xs font-bold focus-visible:ring-2 focus-visible:ring-primary">
- <Link to="/evento/$id" params={{ id: event.id }} target="_blank">
- <ExternalLink className="size-4" />
- Vitrine Pública
- </Link>
- </Button>
- </div>
- </div>
-
- {/* Toolbar Canônica */}
+ <div className="space-y-5">
+ {/* Toolbar Canônica Única (Portaria Fullscreen, Vitrine Pública e Escalar Equipe em Ações) */}
  <WorkspaceCanonicalToolbar
- title={event.title}
  tabs={[
  { id: "ingressos", label: "Lotes", icon: Ticket, count: lots.length },
  { id: "participantes", label: "Inscritos", icon: Users, count: tickets.length },
@@ -303,9 +269,26 @@ function SubPainelEventoPage() {
  onTabChange={setActiveTab}
  secondaryActions={[
  {
+ label: "Portaria Fullscreen",
+ icon: QrCode,
+ onClick: () => void router.navigate({ to: "/workspace/eventos/$id/checkin", params: { id: event.id } }),
+ },
+ {
+ label: "Vitrine Pública",
+ icon: ExternalLink,
+ onClick: () => {
+ if (typeof window !== "undefined") window.open(`/evento/${event.id}`, "_blank", "noopener,noreferrer");
+ },
+ },
+ {
  label: "Escalar Equipe",
  icon: Users,
  onClick: () => setIsTeamSheetOpen(true),
+ },
+ {
+ label: "Voltar a Eventos",
+ icon: ArrowLeft,
+ onClick: () => void router.navigate({ to: "/workspace/eventos" }),
  },
  ]}
  primaryAction={{

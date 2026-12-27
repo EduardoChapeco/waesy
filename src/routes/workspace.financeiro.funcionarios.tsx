@@ -425,7 +425,7 @@ function HrFinancePage() {
   const getAsoStatusBadge = (asoValidUntil?: string) => {
     if (!asoValidUntil) {
       return (
-        <Badge variant="outline" className="text-3xs font-semibold text-rose-600 border-rose-500/30 bg-rose-500/10">
+        <Badge variant="outline" className="text-3xs font-semibold text-destructive border-destructive/30 bg-destructive/10">
           ASO Pendente
         </Badge>
       );
@@ -436,7 +436,7 @@ function HrFinancePage() {
 
     if (diffDays <= 0) {
       return (
-        <Badge variant="outline" className="text-3xs font-bold text-rose-600 border-rose-500/40 bg-rose-500/10">
+        <Badge variant="outline" className="text-3xs font-bold text-destructive border-destructive/40 bg-destructive/10">
           ASO Vencido
         </Badge>
       );
@@ -449,7 +449,7 @@ function HrFinancePage() {
       );
     }
     return (
-      <Badge variant="outline" className="text-3xs font-semibold text-emerald-600 border-emerald-500/30 bg-emerald-500/10">
+      <Badge variant="outline" className="text-3xs font-semibold text-success-strong border-success/30 bg-success/10">
         ASO Válido ({diffDays}d)
       </Badge>
     );
@@ -718,9 +718,8 @@ function HrFinancePage() {
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
+    <div className="w-full space-y-5 animate-in fade-in duration-200">
       <WorkspaceCanonicalToolbar
-        title="Folha de Pagamento"
         tabs={[
           { id: "folha", label: "Folha Mensal", icon: FileSpreadsheet },
           { id: "colaboradores", label: "Dossiês & Fichas", icon: Users, count: storeEmployees.length },
@@ -787,7 +786,7 @@ function HrFinancePage() {
               <Wallet className="size-3.5 text-primary" />
               Total Líquido a Pagar
             </span>
-            <div className="text-2xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
+            <div className="text-2xl font-mono font-bold text-success-strong">
               {formatMoney(kpis.totalToPayCents)}
             </div>
             <p className="text-xs text-muted-foreground font-mono">
@@ -826,7 +825,7 @@ function HrFinancePage() {
               <ArrowDownRight className="size-3.5 text-rose-600" />
               Vales & Adiantamentos (-)
             </span>
-            <div className="text-2xl font-mono font-bold text-rose-600 dark:text-rose-400">
+            <div className="text-2xl font-mono font-bold text-destructive">
               -{formatMoney(kpis.totalAdvancesCents)}
             </div>
             <p className="text-xs text-muted-foreground font-mono">
@@ -1023,12 +1022,12 @@ function HrFinancePage() {
                             </td>
 
                             {/* INSS (auto) */}
-                            <td className="p-3 text-right font-mono text-rose-600 dark:text-rose-400 font-bold">
+                            <td className="p-3 text-right font-mono text-destructive font-bold">
                               {calc.inssDiscountCents > 0 ? `-${formatMoney(calc.inssDiscountCents)}` : "—"}
                             </td>
 
                             {/* IRRF (auto) */}
-                            <td className="p-3 text-right font-mono text-rose-600 dark:text-rose-400 font-bold">
+                            <td className="p-3 text-right font-mono text-destructive font-bold">
                               {calc.irrfDiscountCents > 0 ? `-${formatMoney(calc.irrfDiscountCents)}` : "—"}
                             </td>
 
@@ -1038,7 +1037,7 @@ function HrFinancePage() {
                             </td>
 
                             {/* Líquido Final a Pagar */}
-                            <td className="p-3 text-right font-mono font-bold text-sm text-emerald-600 dark:text-emerald-400">
+                            <td className="p-3 text-right font-mono font-bold text-sm text-success-strong">
                               {formatMoney(calc.netSalaryCents)}
                             </td>
 
@@ -1105,7 +1104,7 @@ function HrFinancePage() {
                     <div className="flex flex-wrap items-center justify-between sm:justify-end gap-4 border-t md:border-t-0 pt-3 md:pt-0 border-border/40">
                       <div className="text-left md:text-right">
                         <p className="text-xs uppercase font-bold text-muted-foreground">Líquido a Pagar</p>
-                        <p className="text-xl font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                        <p className="text-xl font-mono font-bold text-success-strong">
                           {formatMoney(calc.netSalaryCents)}
                         </p>
                         <p className="text-xs font-mono text-muted-foreground">
@@ -1832,8 +1831,8 @@ function HrFinancePage() {
                             variant="outline"
                             className={`text-xs font-bold ${
                               r.amount_cents > 0
-                                ? "text-emerald-600 border-emerald-500/30 bg-emerald-500/10"
-                                : "text-rose-600 border-rose-500/30 bg-rose-500/10"
+                                ? "text-success-strong border-success/30 bg-success/10"
+                                : "text-destructive border-destructive/30 bg-destructive/10"
                             }`}
                           >
                             {r.type === "advance"
@@ -1915,7 +1914,7 @@ function HrFinancePage() {
                   </div>
                 </SelectItem>
                 <SelectItem value="adjustment">
-                  <div className="flex items-center text-emerald-600 dark:text-emerald-400 font-medium text-xs">
+                  <div className="flex items-center text-success-strong font-medium text-xs">
                     <ArrowUpRight className="w-4 h-4 mr-2" /> Bônus / Gratificação (Crédito na Folha)
                   </div>
                 </SelectItem>

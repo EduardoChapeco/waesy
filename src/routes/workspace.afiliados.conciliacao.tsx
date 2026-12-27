@@ -88,11 +88,10 @@ function MerchantAffiliateReconciliationPage() {
   );
 
   return (
-    <div className="space-y-6 w-full px-0 sm:px-4 pb-24">
+    <div className="space-y-5 w-full">
       <AffiliateModuleNav />
 
       <WorkspaceCanonicalToolbar
-        title="Conciliação de Afiliados"
         tabs={[
           { id: "all", label: "Todas as Faturas", count: invoices.length },
           {

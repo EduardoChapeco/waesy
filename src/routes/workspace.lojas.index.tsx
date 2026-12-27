@@ -338,42 +338,42 @@ function WorkspaceStoresHubPage() {
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder="Buscar por nome, ID ou cidade..."
+        filters={[
+          ...(cities.length > 0
+            ? [
+                {
+                  id: "city",
+                  label: "Cidade",
+                  value: cityFilter,
+                  defaultValue: "all",
+                  options: [
+                    { label: "Todas cidades", value: "all" },
+                    ...cities.map((c) => ({ label: c, value: c })),
+                  ],
+                  onChange: setCityFilter,
+                },
+              ]
+            : []),
+          {
+            id: "status",
+            label: "Status",
+            value: statusFilter,
+            defaultValue: "all",
+            options: [
+              { label: "Todos status", value: "all" },
+              { label: "Online", value: "online" },
+              { label: "Pausadas", value: "paused" },
+              { label: "Fechadas", value: "closed" },
+              { label: "Inativas", value: "inactive" },
+            ],
+            onChange: (v) => setStatusFilter(v as any),
+          },
+        ]}
         primaryAction={{
           label: "Nova Loja",
           icon: Plus,
           onClick: openNewUnit,
         }}
-        children={
-          <div className="flex items-center gap-2">
-            {cities.length > 0 && (
-              <Select value={cityFilter} onValueChange={setCityFilter}>
-                <SelectTrigger className="h-11 sm:h-9 w-36 rounded-lg text-xs">
-                  <SelectValue placeholder="Cidade" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Todas cidades</SelectItem>
-                  {cities.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {c}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as any)}>
-              <SelectTrigger className="h-11 sm:h-9 w-36 rounded-lg text-xs">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos status</SelectItem>
-                <SelectItem value="online">Online</SelectItem>
-                <SelectItem value="paused">Pausadas</SelectItem>
-                <SelectItem value="closed">Fechadas</SelectItem>
-                <SelectItem value="inactive">Inativas</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        }
       />
 
       {/* 2. KPIs de Rede (3 blocos limpos) */}

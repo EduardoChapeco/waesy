@@ -305,8 +305,6 @@ function CommissionsPage() {
         ]}
         activeTab={activeTab}
         onTabChange={(id) => setActiveTab(id as typeof activeTab)}
-        onOpenDashboard={activeTab !== "dashboard" ? () => setActiveTab("dashboard") : undefined}
-        dashboardLabel="Dashboard"
         searchValue={activeTab === "extrato" ? searchTerm : undefined}
         onSearchChange={activeTab === "extrato" ? setSearchTerm : undefined}
         searchPlaceholder="Buscar por vendedor ou pedido..."

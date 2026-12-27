@@ -83,7 +83,7 @@ describe("SPEC-20261028: Unificação de Perfis e Centralização da Capa no Bra
     expect(brandKitFn).toContain("storeUpdates.banner_url = data.logos.cover_url;");
   });
 
-  it("não deve conter opção de upload de capa no perfil civil (_store.conta.perfil.tsx)", () => {
+  it("delega o perfil civil (_store.conta.perfil.tsx) ao editor unificado UserProfileEditor sem código legado de capa", () => {
     const file = fs.readFileSync(
       path.resolve("src/routes/_store.conta.perfil.tsx"),
       "utf8"
@@ -92,7 +92,8 @@ describe("SPEC-20261028: Unificação de Perfis e Centralização da Capa no Bra
     expect(file).not.toContain("coverInputRef");
     expect(file).not.toContain("1:1 Squircle + 21:9 Panorâmica");
     expect(file).not.toContain("Sem banner (Proporção 3:1 Compacta & Discreta)");
-    expect(file).toContain("Card 1: Identidade Visual Canônica (Avatar 1:1");
+    expect(file).toContain("UserProfileEditor");
+    expect(file).toContain('mode="civil"');
   });
 
   it("não deve conter opção de upload de capa panorâmica no CreatorProfileSheetEditor", () => {
