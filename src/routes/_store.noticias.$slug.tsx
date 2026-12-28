@@ -75,22 +75,23 @@ export const Route = createFileRoute("/_store/noticias/$slug")({
       scripts: jsonLd ? [
         {
           type: "application/ld+json",
-          children: JSON.stringify(jsonLd)
+          children: JSON.stringify(jsonLd).replace(/</g, "\\u003c")
         }
       ] : []
     };
   },
   loader: async ({ params }) => {
+    let data: any = null;
     try {
-      const data = await getArticleDetail({ data: { slug: params.slug } }).catch(() => null);
-      if (!data || !data.article) {
-        throw notFound();
-      }
-      return data;
+      data = await getArticleDetail({ data: { slug: params.slug } });
     } catch (err) {
       console.error("[loader:_store.noticias.$slug] Unhandled error:", err);
       return { article: null, sponsors: [], related: [], linkedEvent: null } as any;
     }
+    if (!data || !data.article) {
+      throw notFound();
+    }
+    return data;
   },
   component: NoticiaDetailPage,
 });
@@ -99,6 +100,81 @@ export const Route = createFileRoute("/_store/noticias/$slug")({
  * Catálogo normativo de termos estruturais internos que NUNCA devem ser
  * renderizados como subtítulos/cabeçalhos editoriais na matéria pública.
  */
+function isSafeExternalHref(raw?: string | null): boolean {
+  if (!raw || typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+function getSafeVideoEmbedUrl(raw?: string | null): string | null {
+  if (!raw || typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (host.includes("youtube.com")) {
+      const v = parsed.searchParams.get("v");
+      if (v && /^[a-zA-Z0-9_-]{6,20}$/.test(v)) return `https://www.youtube-nocookie.com/embed/${v}`;
+      const match = parsed.pathname.match(/\/(?:embed|shorts)\/([a-zA-Z0-9_-]{6,20})/);
+      if (match) return `https://www.youtube-nocookie.com/embed/${match[1]}`;
+    }
+    if (host === "youtu.be") {
+      const id = parsed.pathname.replace(/^\//, "").split("/")[0];
+      if (id && /^[a-zA-Z0-9_-]{6,20}$/.test(id)) return `https://www.youtube-nocookie.com/embed/${id}`;
+    }
+    if (host.includes("vimeo.com")) {
+      const match = parsed.pathname.match(/\/(?:video\/)?(\d{5,15})/);
+      if (match) return `https://player.vimeo.com/video/${match[1]}`;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function renderArticleVideoEmbed(rawUrl: string, title: string, isCover: boolean) {
+  const embedUrl = getSafeVideoEmbedUrl(rawUrl);
+  if (embedUrl) {
+    return (
+      <iframe
+        src={embedUrl}
+        title={title}
+        className="size-full border-0"
+        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+        sandbox="allow-scripts allow-same-origin allow-presentation"
+        allowFullScreen
+        loading="lazy"
+      />
+    );
+  }
+  if (!isSafeExternalHref(rawUrl)) return null;
+  if (/\.(mp3|wav|ogg|m4a)(\?|$)/i.test(rawUrl)) {
+    return (
+      <div className="size-full flex items-center justify-center p-6 bg-muted/40">
+        <audio controls preload="metadata" src={rawUrl} className="w-full max-w-md" />
+      </div>
+    );
+  }
+  return (
+    <video
+      src={rawUrl}
+      controls
+      preload="metadata"
+      playsInline
+      autoPlay={isCover}
+      muted={isCover}
+      className="size-full object-cover"
+    />
+  );
+}
+
 const FORBIDDEN_HEADER_KEYWORDS = [
   "síntese", "sintese",
   "resumo",
@@ -332,11 +408,11 @@ function NoticiaDetailPage() {
                 {article.reading_time_minutes} min de leitura
               </span>
 
-              {(article as any).source_url && (
+              {isSafeExternalHref((article as any).source_url) && (
                 <>
                   <span>•</span>
                   <a
-                    href={(article as any).source_url}
+                    href={String((article as any).source_url)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 font-semibold text-primary hover:underline min-h-11"
@@ -365,12 +441,7 @@ function NoticiaDetailPage() {
           <figure className="space-y-2">
             <div className="relative aspect-16/9 rounded-lg overflow-hidden bg-muted">
               {article.cover_media_type === "video" ? (
-                <video
-                  src={article.cover_media_url}
-                  autoPlay
-                  controls
-                  className="size-full object-cover"
-                />
+                renderArticleVideoEmbed(article.cover_media_url, article.title, true)
               ) : (
                 <img
                   src={article.cover_media_url}
@@ -505,12 +576,13 @@ function NoticiaDetailPage() {
 
                   {section.type === "video" && section.content && (
                     <figure className="my-6 space-y-2">
-                      <video
-                        controls
-                        preload="metadata"
-                        src={Array.isArray(section.content) ? section.content[0] : String(section.content)}
-                        className="w-full aspect-16/9 rounded-lg bg-foreground/5 border border-border/40"
-                      />
+                      <div className="w-full aspect-16/9 rounded-lg overflow-hidden bg-foreground/5 border border-border/40">
+                        {renderArticleVideoEmbed(
+                          Array.isArray(section.content) ? section.content[0] : String(section.content),
+                          section.caption || article.title,
+                          false,
+                        )}
+                      </div>
                       {section.caption && (
                         <figcaption className="text-xs text-muted-foreground italic text-center font-sans">
                           {decodeHtmlEntities(section.caption)}

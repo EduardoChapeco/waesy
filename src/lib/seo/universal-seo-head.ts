@@ -102,7 +102,7 @@ export function buildUniversalHead(options: UniversalSeoHeadOptions) {
   if (jsonLd) {
     scripts.push({
       type: "application/ld+json",
-      children: JSON.stringify(jsonLd),
+      children: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
     });
   }
 

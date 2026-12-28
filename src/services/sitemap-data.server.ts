@@ -100,13 +100,15 @@ export async function fetchEmpresasSitemapData(): Promise<EmpresasSitemapData> {
 
 export async function fetchNewsSitemapArticles(): Promise<NewsSitemapRow[]> {
   const db = getServerClient();
-  const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+  const nowIso = new Date().toISOString();
+  const fortyEightHoursAgo = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
 
   const { data: recentArticles, error: recentErr } = await db
     .from("news_articles")
     .select("slug, title, published_at, created_at, category")
     .eq("status", "published")
-    .gte("published_at", threeDaysAgo)
+    .gte("published_at", fortyEightHoursAgo)
+    .lte("published_at", nowIso)
     .order("published_at", { ascending: false })
     .limit(1000);
 
@@ -115,23 +117,7 @@ export async function fetchNewsSitemapArticles(): Promise<NewsSitemapRow[]> {
     throw new Error(`Erro ao consultar notícias recentes para sitemap: ${recentErr.message}`);
   }
 
-  if (recentArticles && recentArticles.length > 0) {
-    return recentArticles as NewsSitemapRow[];
-  }
-
-  const { data: fallbackArticles, error: fbErr } = await db
-    .from("news_articles")
-    .select("slug, title, published_at, created_at, category")
-    .eq("status", "published")
-    .order("published_at", { ascending: false })
-    .limit(100);
-
-  if (fbErr) {
-    console.error("[sitemap-data] fetchNewsSitemapArticles fallback query error:", fbErr.message);
-    throw new Error(`Erro ao consultar notícias para sitemap: ${fbErr.message}`);
-  }
-
-  return (fallbackArticles || []) as NewsSitemapRow[];
+  return (recentArticles || []) as NewsSitemapRow[];
 }
 
 export async function fetchMainSitemapDynamicPaths(page: number, pageSize: number): Promise<string[]> {

@@ -741,7 +741,7 @@ function InlineNewsletterCapture({
   storeId: string;
 }) {
   const [email, setEmail] = useState("");
-  const [consent, setConsent] = useState(true);
+  const [consent, setConsent] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [joined, setJoined] = useState(false);
 

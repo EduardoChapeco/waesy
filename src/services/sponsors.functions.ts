@@ -166,11 +166,26 @@ export interface SponsorsSuperPanelSummaryDTO {
   };
 }
 
+const isSafeUrlString = (value: string): boolean => {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+};
+
 const optionalUrlOrEmpty = z
   .string()
   .trim()
   .optional()
   .nullable()
+  .refine((v) => !v || isSafeUrlString(v), {
+    message: "URL inválida — use apenas http://, https:// ou caminho relativo.",
+  })
   .transform((v) => (v && v.length > 0 ? v : null));
 
 const sponsorPayloadSchema = z.object({
@@ -715,6 +730,17 @@ export const createSponsorCreativeFn = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
     if (!identity.store_id) throw new Error("Acesso negado.");
+
+    const { data: parentSponsor, error: sponsorErr } = await supabase
+      .from("sponsors")
+      .select("id")
+      .eq("id", input.sponsor_id)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+
+    if (sponsorErr || !parentSponsor) {
+      throw new Error("Patrocinador não encontrado neste espaço de trabalho.");
+    }
 
     const { data, error } = await supabase
       .from("sponsor_creatives")

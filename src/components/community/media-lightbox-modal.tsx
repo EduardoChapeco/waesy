@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X, Heart, MessageSquare, ChevronLeft, ChevronRight, Share2, Download, Eye } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -59,14 +59,32 @@ export function MediaLightboxModal({
 
   const currentMediaUrl = post.media_urls[currentIndex] || "";
 
- // Query para estatísticas exclusivas das fotos
+ const isRealPostId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(post.id);
+
+ // Query para estatísticas exclusivas das fotos (ignora modo preview sem UUID real)
  const statsQueryKey = ["post-media-stats", post.id];
  const { data: mediaStats = {}, isLoading: isStatsLoading } = useQuery({
  queryKey: statsQueryKey,
  queryFn: () => getPostMediaStats({ data: { postId: post.id } }),
- enabled: isOpen,
+ enabled: isOpen && isRealPostId,
  });
  void isStatsLoading;
+
+ useEffect(() => {
+   if (!isOpen) return;
+   const handleKeyDown = (e: KeyboardEvent) => {
+     if (e.key === "Escape") {
+       e.preventDefault();
+       onClose();
+     } else if (e.key === "ArrowLeft" && post.media_urls.length > 1) {
+       setCurrentIndex((prev) => Math.max(0, prev - 1));
+     } else if (e.key === "ArrowRight" && post.media_urls.length > 1) {
+       setCurrentIndex((prev) => Math.min(post.media_urls.length - 1, prev + 1));
+     }
+   };
+   window.addEventListener("keydown", handleKeyDown);
+   return () => window.removeEventListener("keydown", handleKeyDown);
+ }, [isOpen, onClose, post.media_urls.length]);
 
  const currentStat = mediaStats[currentMediaUrl] || {
  likes_count: 0,
@@ -110,7 +128,12 @@ export function MediaLightboxModal({
  if (!isOpen || post.media_urls.length === 0 || !currentMediaUrl) return null;
 
  return (
- <div className="fixed inset-0 z-50 bg-neutral-950 flex flex-col justify-between animate-in fade-in duration-200 select-none">
+ <div
+   role="dialog"
+   aria-modal="true"
+   aria-label={`Visualizador de mídia (${currentIndex + 1} de ${post.media_urls.length})`}
+   className="fixed inset-0 z-50 bg-neutral-950 flex flex-col justify-between pt-safe-modal animate-in fade-in duration-200 select-none"
+ >
  {/* Top Bar */}
  <div className="px-4 py-3 flex items-center justify-between text-neutral-50 z-10 shrink-0">
  <div className="flex items-center gap-3 min-w-0">
@@ -129,8 +152,9 @@ export function MediaLightboxModal({
  </div>
 
  <button
+  type="button"
   onClick={onClose}
-  className="size-11 rounded-full bg-card/10 hover:bg-card/20 flex items-center justify-center text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+  className="size-11 min-h-11 min-w-11 rounded-full bg-card border border-border hover:bg-muted flex items-center justify-center text-foreground transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
   aria-label="Fechar"
   >
   <X className="size-5" />

@@ -83,8 +83,8 @@ export default function WorkspaceSocialStudioPage() {
   });
 
   const { data: newsArticles = [] } = useQuery({
-    queryKey: ["public-news-studio"],
-    queryFn: () => listPublicArticles({ data: { limit: 24, regionHint: "vale_do_paraiba" } }),
+    queryKey: ["public-news-studio", store?.id || "all"],
+    queryFn: () => listPublicArticles({ data: { limit: 24, storeId: store?.id || undefined } }),
   });
 
   // Campos do formulário (iniciam vazios; preenchidos pelo usuário ou item real do catálogo)
@@ -733,7 +733,7 @@ export default function WorkspaceSocialStudioPage() {
                     maxFiles={1}
                     bucket="post-media"
                     folder="marketing/studio"
-                    aspect={ratio === "9:16" ? 9 / 16 : 1}
+                    aspect={ratio === "9:16" ? 9 / 16 : ratio === "4:5" ? 4 / 5 : ratio === "16:9" ? 16 / 9 : 1}
                     accept="image"
                     label="Imagem do Card"
                   />

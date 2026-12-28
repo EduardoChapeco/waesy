@@ -87,7 +87,7 @@ export function BrandedAppSectionPicker({
       const hay = `${sec.label} ${sec.description} ${sec.id} ${sec.category}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [allSections, category, search]);
+  }, [allSections, category, search, storeNiche]);
 
   return (
     <div

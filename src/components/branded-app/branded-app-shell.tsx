@@ -1813,6 +1813,7 @@ export function BrandedAppShell({
             <WaesyNewsPortal
               initialArticles={bundle.newsArticles || []}
               initialBanners={bundle.banners || []}
+              initialSponsors={bundle.sponsors || []}
               storeId={store.id}
               brandTitle={appConfig.app_name || store.name}
               brandLogoUrl={squareLogo}

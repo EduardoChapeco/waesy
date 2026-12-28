@@ -14725,3 +14725,26 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   - Deploy Cloudflare Pages (`--project-name=usewaesy --branch=main --no-bundle`, `task-2308`) → Exit `0` (`50s`, `1577/1577` arquivos, `269` novos): **`https://59f86b82.usewaesy.pages.dev`**.
   - `npm.cmd run typecheck` → não reexecutado após Wave 6 (`TIMEOUT=180s` registrado anteriormente em `task-2174`).
 - **Pendências SQL/RLS (não aplicadas sem confirmação específica):** `sponsors_magic_token_public_read`, `0067_media_assets_pipeline.sql`, `lead_form_submissions`, schema editorial (`authors`, `newsletter_subscribers`, `news_articles.{seo_title,seo_description}`), backfill `booking_services.allowed_modalities`, revisão RLS legado (`0080_booking_appointments.sql`, `20260810170000_booking_resources.sql`).
+
+---
+
+### DEC-748: Auditoria Independente das 180 Microfases (MF001–MF120 / CF001–CF060) & Remediações B1
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-748
+- **Baseline B0:** `HEAD 0f26fe31097619dcec2b7fc9313cdc4a4a3c60a3` | branch `feat/nativization-spatial-3d-and-wrangler4-ci`.
+- **Auditores paralelos read-only:** `a775fa93` (Site/OmniBuilder), `c8627e56` (BrandedApp/WaesyStudio), `73d3152b` (News Domain/Security/DB).
+- **Correções B1 Aplicadas (Sem Deploy / Sem Migrations Destrutivas):**
+  1. `src/services/builder.functions.ts`: removido fallback global cross-tenant de `news_articles`, `authorizeBuilderStoreContext` em `listExperienceDocuments`, `resolveStoreContext` agora lança erro em `targetStoreId` de outro tenant, projeção pública de `sponsors`.
+  2. `src/services/news.functions.ts`: `PUBLIC_SPONSOR_COLUMNS` em endpoints públicos (+ `.eq("active", true)` em `listStorePublicSponsors`), remoção de PII/notas internas em `getPublicSponsorReport`, `assertStoreAccess` com 3º arg `storeId` em social schedules/settings, `assertStoreAccess` em `listWorkspaceSponsors`/`createSponsor`/`importArticleFromUrl`/`aiSummarizeArticle`/`listStoreSponsoredCampaigns`/`updateArticleAdConfigFn`/`syncRegionalMinedNewsFn`, filtro `published_at <= now` e `editorial_stage != oculto`, SSRF/SVG/redirect manual/auth em `fetchNewsImageDataUrlFn`.
+  3. `src/services/sponsors.functions.ts`: `isSafeUrlString` contra `javascript:`/`data:` e validação de dono do `sponsor_id` em `createSponsorCreativeFn`.
+  4. `src/services/studio.functions.ts`: removido fallback nil-UUID em `generateCarouselFromMinedContent` e l.1819, auth obrigatória em `refineSlideTextWithAI`, `assertStoreAccess` em briefings, falha honesta em `publishStudioCarouselToSocial`.
+  5. `src/services/lead-forms.functions.ts`: `consentAccepted` explícito em quick signup e `isSpam` barrado antes de `ingestOmnichannelLead`.
+  6. `src/lib/seo/universal-seo-head.ts` & `src/routes/_store.noticias.$slug.tsx`: escape JSON-LD `\u003c`, `throw notFound()` fora do `try/catch`, `isSafeExternalHref`, suporte YouTube-nocookie/Vimeo/audio e `muted playsInline preload="metadata"`.
+  7. `src/lib/news/news-studio-templates.ts`: corrigido bug `width`→`baseWidth` no export PNG (`renderNewsArtToPngDataUrl`) e removidos cidade/breaking/likes sintéticos em `normalizePrometheeArticle`.
+  8. `src/routes/workspace.marketing.studio.tsx` (sem `regionHint` fixo + crop `4:5`/`16:9`), `branded-app-shell.tsx` (`initialSponsors`), `branded-app-section-picker.tsx` (`storeNiche` dep), `native-interactive-views.tsx` (`consent=false`), `media-lightbox-modal.tsx` (UUID guard + ARIA + Escape/Arrows + `pt-safe-modal`), `PrometheeNewsFeedBlock.tsx` (sem cross-fallback), `PrometheeNewsNavBlock.tsx` (sem SJC/SP fixo), `editorial-ad-slot.tsx` (UUID guard), `waesy-news-portal.tsx` (sem state `"SP"` fixo), `sitemap-data.server.ts` (48h estrito).
+- **Artefatos Canônicos:**
+  - `docs/audits/FORENSIC-180-MICROPHASES-LEDGER-B1.md` (`180/180` IDs únicos; `VALIDADO EM B1=68`, `PARCIAL=77`, `AUSENTE=1`, `QUEBRADO=2`, `INTEGRADO NÃO VALIDADO=20`, `BLOQUEADO EXTERNO=12`).
+  - `scripts/audit/validate-180-ledger.mjs` (PASS `180/180`).
+  - `docs/specs/MIGRATION-PROPOSAL-NEWS-RLS-AND-DOMAIN.md` (proposta SQL aditiva — NÃO aplicada).
+  - `src/services/__tests__/audit-180-remediations.test.ts` (`11/11` verdes).
+- **Status Global:** `PARCIAL — REMEDIAÇÃO EM ANDAMENTO` (sem deploy produtivo e sem migrations SQL aplicados sem autorização específica).

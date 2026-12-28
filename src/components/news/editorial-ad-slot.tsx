@@ -96,6 +96,15 @@ export function EditorialAdSlot({
       return;
     }
 
+    const isValidStoreUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      storeId || "",
+    );
+    if (!isValidStoreUuid) {
+      setAd(null);
+      setIsLoading(false);
+      return;
+    }
+
     let isMounted = true;
     setIsLoading(true);
 
