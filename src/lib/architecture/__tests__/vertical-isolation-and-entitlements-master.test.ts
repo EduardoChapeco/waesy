@@ -152,4 +152,24 @@ describe("Matriz Adversarial de Isolamento Vertical & Governança de Planos", ()
     const pdv = fs.readFileSync(path.resolve("src/routes/workspace.pdv.index.tsx"), "utf8");
     expect(pdv).not.toContain("Waesy Comércio Local");
   });
+
+  it("P1/P2 Wave 6: collapse no header admin-master, zero Excelência Tour/Waesy em guia de embarque e SSR host em _store.cadastro", () => {
+    const adminMaster = fs.readFileSync(path.resolve("src/routes/admin-master.tsx"), "utf8");
+    expect(adminMaster).toContain("hidden waesy-expanded-flex size-11 min-w-11 min-h-11 rounded-xl items-center justify-center");
+
+    const adminModulos = fs.readFileSync(path.resolve("src/routes/admin-master.modulos.tsx"), "utf8");
+    expect(adminModulos).not.toContain("Excelência Tour");
+
+    const embarques = fs.readFileSync(path.resolve("src/routes/workspace.turismo.embarques.tsx"), "utf8");
+    expect(embarques).not.toContain("Waesy Turismo & Inteligência Operacional");
+    expect(embarques).not.toContain("Waesy Travel Operations");
+
+    const cadastro = fs.readFileSync(path.resolve("src/routes/_store.cadastro.tsx"), "utf8");
+    expect(cadastro).toContain("getRequestHostFn");
+    expect(cadastro).toContain("resolveSubsystemFromHost");
+    expect(cadastro).toContain("brandHref={isDedicatedPortal ? \"/entrar\" : \"/\"}");
+
+    const authSplit = fs.readFileSync(path.resolve("src/components/auth/auth-split-shell.tsx"), "utf8");
+    expect(authSplit).toContain("to={(brandHref || backHref || \"/\") as any}");
+  });
 });

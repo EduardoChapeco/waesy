@@ -30,21 +30,38 @@ export const Route = createFileRoute("/_store/cadastro")({
  },
  loader: async () => {
  try {
+ const { getRequestHostFn } = await import("@/services/identity.functions");
+ const { resolveSubsystemFromHost } = await import("@/lib/vertical-subsystems");
+ const effectiveHost =
+ typeof window !== "undefined"
+ ? window.location.host
+ : await getRequestHostFn().catch(() => "");
+ const subsystem = effectiveHost ? resolveSubsystemFromHost(effectiveHost) : null;
+ const hostSubId = subsystem?.id;
+ const isDedicatedPortal = Boolean(
+ hostSubId && hostSubId !== "waesy" && hostSubId !== "explorer" && hostSubId !== "admin",
+ );
  const brand = await getPublicBrandSettings().catch(() => null);
- return { brand };
+ return {
+ brand,
+ hostSubId: hostSubId || null,
+ isDedicatedPortal,
+ portalName: isDedicatedPortal ? subsystem?.name || null : null,
+ };
  } catch {
- return { brand: null };
+ return { brand: null, hostSubId: null, isDedicatedPortal: false, portalName: null };
  }
  },
  component: RegisterPage,
 });
 
 function RegisterPage() {
- const { brand } = ((Route.useLoaderData?.() as any) || {});
+ const { brand, hostSubId, isDedicatedPortal, portalName } = ((Route.useLoaderData?.() as any) || {});
  const navigate = useNavigate();
  const router = useRouter();
  const search = Route.useSearch();
- const returnUrl = normalizeInternalReturnPath(search.returnUrl, "/");
+ const defaultAfterAuth = isDedicatedPortal && hostSubId ? `/onboarding/empresa?vertical=${hostSubId}` : "/";
+ const returnUrl = normalizeInternalReturnPath(search.returnUrl, defaultAfterAuth);
  const errorParam = search.error;
  const [step, setStep] = useState<1 | 2 | 3>(1);
  const [showPassword, setShowPassword] = useState(false);
@@ -104,7 +121,7 @@ function RegisterPage() {
  }
  await router.invalidate();
  await getUserSession().catch(() => null);
- window.location.href = returnUrl || "/";
+ window.location.href = returnUrl || defaultAfterAuth;
  } catch (e: unknown) {
  toast.error((e instanceof Error ? e.message : String(e)) || "Erro ao cadastrar.");
  }
@@ -142,17 +159,30 @@ function RegisterPage() {
   return (
     <AuthSplitExperienceShell
       brand={brand}
+      brandTitle={portalName || undefined}
       step={step}
       totalSteps={3}
-      backHref="/"
+      backHref={isDedicatedPortal ? "/entrar" : "/"}
+      brandHref={isDedicatedPortal ? "/entrar" : "/"}
       onBack={step > 1 ? () => setStep((s) => (s === 3 ? 2 : 1)) : undefined}
-      subtitle="Novo Cadastro Waesy"
+      subtitle={isDedicatedPortal ? `Novo Cadastro ${portalName || ""}`.trim() : "Novo Cadastro Waesy"}
       desktopHeadline="Crie sua conta em poucos passos."
-      desktopDescription="Comece a comprar, anunciar classificados, acompanhar pedidos e abrir seu negócio local em um único ambiente."
-      desktopHighlights={[
-        { title: "Cadastro Guiado por Etapas", detail: "Fluxo progressivo sem sobrecarga visual no celular ou no computador." },
-        { title: "Sessão Única Multi-Apps", detail: "Entre uma vez e navegue entre Hub, Marketplace, Notícias e Waesy Go." },
-      ]}
+      desktopDescription={
+        isDedicatedPortal
+          ? "Configure seu acesso operacional e gerencie sua equipe em um ambiente dedicado."
+          : "Comece a comprar, anunciar classificados, acompanhar pedidos e abrir seu negócio local em um único ambiente."
+      }
+      desktopHighlights={
+        isDedicatedPortal
+          ? [
+              { title: "Cadastro Guiado por Etapas", detail: "Fluxo progressivo sem sobrecarga visual no celular ou no computador." },
+              { title: "Ambiente Dedicado", detail: "Acesso isolado para sua operação, equipe e configurações." },
+            ]
+          : [
+              { title: "Cadastro Guiado por Etapas", detail: "Fluxo progressivo sem sobrecarga visual no celular ou no computador." },
+              { title: "Sessão Única Multi-Apps", detail: "Entre uma vez e navegue entre Hub, Marketplace, Notícias e Waesy Go." },
+            ]
+      }
       footerSlot={
         <Link
           to="/entrar"

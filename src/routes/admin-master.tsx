@@ -300,24 +300,12 @@ function AdminMasterLayout() {
         <TooltipProvider delayDuration={120}>
           <div className="w-14 bg-rail border-r border-sidebar-border flex flex-col items-center justify-between py-2 shrink-0 h-dvh">
             <div className="h-11 flex items-center justify-center shrink-0">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => setIsSubSidebarOpen((prev) => !prev)}
-                    aria-label={isSubSidebarOpen ? "Recolher menu" : "Expandir menu"}
-                    className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <SidebarSimple
-                      size={20}
-                      weight={isSubSidebarOpen ? "fill" : "regular"}
-                    />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={8}>
-                  {isSubSidebarOpen ? "Recolher menu" : "Expandir menu"}
-                </TooltipContent>
-              </Tooltip>
+              <div
+                aria-hidden="true"
+                className="size-10 rounded-xl bg-foreground text-background flex items-center justify-center shrink-0"
+              >
+                <StatefulNavIcon icon={Shield} active={true} size={18} className="size-4" />
+              </div>
             </div>
 
             <nav
@@ -519,6 +507,18 @@ function AdminMasterLayout() {
         {/* Top Header */}
         <header className="h-14 border-b border-border/40 bg-background px-4 sm:px-6 flex items-center justify-between gap-2 shrink-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsSubSidebarOpen((prev) => !prev)}
+              aria-label={isSubSidebarOpen ? "Recolher menu" : "Expandir menu"}
+              title={isSubSidebarOpen ? "Recolher menu" : "Expandir menu"}
+              className="hidden waesy-expanded-flex size-11 min-w-11 min-h-11 rounded-xl items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+            >
+              <SidebarSimple
+                size={20}
+                weight={isSubSidebarOpen ? "fill" : "regular"}
+              />
+            </button>
             <Button
               variant="ghost"
               size="sm"

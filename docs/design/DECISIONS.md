@@ -14704,3 +14704,24 @@ outeTree.gen.ts), WorkspaceCanonicalToolbar, cards squircles sem truncamento com
   - `npm.cmd run build` standalone (`task-2221`) → Exit `0` (`9m58s`); `dist/_worker.js/index.js` = **`24.797 MiB`** (`26,001,907` bytes, folga `212,493` bytes abaixo de `25.00 MiB`), `SYNTAX_OK`.
   - `npm.cmd run typecheck` → `TIMEOUT=180s` (em `task-2174`, anterior à Onda 5; não aprovado e não reexecutado após Onda 5).
 - **Gate Humano:** Nenhuma migration SQL aplicada e nenhum deploy realizado após `DEC-744` (`https://79083f28.usewaesy.pages.dev`). Deploy de `DEC-745` + `DEC-746` e migrations/RLS aguardam confirmação explícita.
+
+---
+
+### DEC-747: Wave 6 — Collapse no Header Master, Isolamento SSR em Cadastro & Deploy em Produção
+- **Data (ISO):** `2026-12-27`
+- **ID da Decisão:** DEC-747
+- **Contexto:** Usuário autorizou execução das melhorias pendentes e deploy completo em produção (`usewaesy` / `main`).
+- **Melhorias Aplicadas:**
+  1. `src/routes/admin-master.tsx`: botão de colapsar menu (`SidebarSimple`) movido do topo do rail para o `<header>` principal (desktop `waesy-expanded-flex`, `size-11`), alinhado ao `workspace-shell.tsx`; escudo da marca fixado no topo do rail.
+  2. `src/routes/admin-master.modulos.tsx:783`: removida menção hardcoded ao cliente `"Excelência Tour"` na descrição da extensão WhatsApp Web.
+  3. `src/routes/workspace.turismo.embarques.tsx:1210,1260`: removidas menções `"Waesy Turismo & Inteligência Operacional"` e `"Waesy Travel Operations"` do guia de embarque imprimível (agora usa `store?.name` com fallback neutro).
+  4. `src/components/auth/auth-split-shell.tsx`: adicionada prop opcional `brandHref` (default `backHref || "/"`), corrigindo link fixo `"/"` na marca.
+  5. `src/routes/_store.cadastro.tsx`: adicionada detecção SSR de subsistema via `getRequestHostFn()` + `resolveSubsystemFromHost()`, evitando vazamento de branding, link `"/"` e redirect civil pós-cadastro em hosts verticais isolados.
+  6. `src/lib/architecture/__tests__/vertical-isolation-and-entitlements-master.test.ts`: adicionado teste de regressão da Wave 6 (`10` testes no arquivo).
+- **Evidências Reais:**
+  - `node scripts/design-lint.mjs --ratchet` → `0/2926` (`P0=0, P1=0, P2=0, P3=0`).
+  - Vitest → `17/17` arquivos, `107/107` testes verdes (`4/4` `29/29` + `13/13` `78/78`, Exit `0`).
+  - `npm.cmd run build` standalone (`task-2300`) → Exit `0` (`8m22s`); `dist/_worker.js/index.js` = **`24.799 MiB`** (`26,003,220` bytes, folga `211,180` bytes abaixo de `25.00 MiB`), `SYNTAX_OK`.
+  - Deploy Cloudflare Pages (`--project-name=usewaesy --branch=main --no-bundle`, `task-2308`) → Exit `0` (`50s`, `1577/1577` arquivos, `269` novos): **`https://59f86b82.usewaesy.pages.dev`**.
+  - `npm.cmd run typecheck` → não reexecutado após Wave 6 (`TIMEOUT=180s` registrado anteriormente em `task-2174`).
+- **Pendências SQL/RLS (não aplicadas sem confirmação específica):** `sponsors_magic_token_public_read`, `0067_media_assets_pipeline.sql`, `lead_form_submissions`, schema editorial (`authors`, `newsletter_subscribers`, `news_articles.{seo_title,seo_description}`), backfill `booking_services.allowed_modalities`, revisão RLS legado (`0080_booking_appointments.sql`, `20260810170000_booking_resources.sql`).

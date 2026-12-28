@@ -780,7 +780,7 @@ function AdminMasterModulosPage() {
                   Waesy Ingest • WhatsApp Web
                 </h2>
                 <p className="text-xs text-muted-foreground leading-relaxed">
-                  Extração e higienização de contatos de grupos e conversas com envio idempotente direto ao Waesy CRM da Excelência Tour.
+                  Extração e higienização de contatos de grupos e conversas com envio idempotente direto ao CRM da agência.
                 </p>
                 <div className="pt-1 text-2xs font-mono text-muted-foreground">
                   <span>Destino: WhatsApp Web (web.whatsapp.com)</span>

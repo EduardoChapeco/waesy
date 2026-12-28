@@ -1207,7 +1207,7 @@ function WorkspaceBoardingPage() {
                     Guia de Embarque e Roteiro
                   </h1>
                   <p className="text-xs text-muted-foreground uppercase font-mono tracking-widest mt-1">
-                    Waesy Turismo & Inteligência Operacional
+                    {loaderData?.store?.name || currentStore?.name || "Guia Operacional de Embarque"}
                   </p>
                 </div>
                 <div className="text-right">
@@ -1257,7 +1257,7 @@ function WorkspaceBoardingPage() {
             </div>
 
             <div className="border-t border-border/60 pt-4 text-xs text-muted-foreground flex justify-between">
-              <span>Waesy Travel Operations</span>
+              <span>{loaderData?.store?.name || currentStore?.name || "Agência Emissora"}</span>
               <span className="font-mono">Documento Autenticado</span>
             </div>
           </div>

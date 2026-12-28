@@ -20,6 +20,7 @@ export interface AuthSplitExperienceShellProps {
   brandTitle?: string;
   subtitle?: string;
   backHref?: string;
+  brandHref?: string;
   onBack?: () => void;
   step?: number;
   totalSteps?: number;
@@ -37,6 +38,7 @@ export function AuthSplitExperienceShell({
   brandTitle,
   subtitle = "Ecossistema Local",
   backHref = "/",
+  brandHref,
   onBack,
   step,
   totalSteps,
@@ -88,7 +90,7 @@ export function AuthSplitExperienceShell({
               )}
 
               <Link
-                to="/"
+                to={(brandHref || backHref || "/") as any}
                 className="inline-flex items-center gap-2 min-h-11 px-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0"
               >
                 <PlatformBrandMark
