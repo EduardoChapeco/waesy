@@ -15,7 +15,16 @@ import {
   Store,
   X,
 } from "lucide-react";
-import { getCanonicalMapStyle, setupMapResizeObserver } from "@/lib/map-styles";
+import {
+  applyMapCameraMode,
+  getCanonicalMapStyle,
+  setupMapResizeObserver,
+} from "@/lib/map-styles";
+import {
+  buildCatchmentExtrusionFeatures,
+  MAP_CAMERA_PRESETS,
+  type SpatialViewMode,
+} from "@/lib/spatial/spatial-core";
 import {
   calculateHaversineDistanceKm,
   generateCatchmentRingsFeatureCollection,
@@ -111,6 +120,7 @@ export function GeomarketingInteractiveMap({
   const [mapRetryCount, setMapRetryCount] = useState(0);
   const [selectedPoi, setSelectedPoi] = useState<GeoPointOfInterest | null>(null);
   const [themeRevision, setThemeRevision] = useState(0);
+  const [viewMode, setViewMode] = useState<SpatialViewMode>("2d");
   const [visibleLayers, setVisibleLayers] = useState<{
     isochrones: boolean;
     competitors: boolean;
@@ -256,6 +266,7 @@ export function GeomarketingInteractiveMap({
 
       const sourceId = "cortex-isochrone-source";
       const fillLayerId = "cortex-isochrone-fill";
+      const extrusionLayerId = "cortex-isochrone-extrusion";
       const lineLayerId = "cortex-isochrone-line";
 
       const ringWalk5 = resolveTokenColorForMap("--success");
@@ -272,11 +283,16 @@ export function GeomarketingInteractiveMap({
         ringDrive,
       ];
 
+      const extrudedGeojson = buildCatchmentExtrusionFeatures(geojsonData, 1);
+
       const existingSource = map.getSource(sourceId);
       if (existingSource) {
-        existingSource.setData(geojsonData);
+        existingSource.setData(extrudedGeojson);
         if (map.getLayer(fillLayerId)) {
           map.setPaintProperty(fillLayerId, "fill-color", fillPaintExpr);
+        }
+        if (map.getLayer(extrusionLayerId)) {
+          map.setPaintProperty(extrusionLayerId, "fill-extrusion-color", fillPaintExpr);
         }
         if (map.getLayer(lineLayerId)) {
           map.setPaintProperty(lineLayerId, "line-color", fillPaintExpr);
@@ -284,7 +300,7 @@ export function GeomarketingInteractiveMap({
       } else {
         map.addSource(sourceId, {
           type: "geojson",
-          data: geojsonData,
+          data: extrudedGeojson,
         });
 
         map.addLayer({
@@ -306,6 +322,26 @@ export function GeomarketingInteractiveMap({
         });
 
         map.addLayer({
+          id: extrusionLayerId,
+          type: "fill-extrusion",
+          source: sourceId,
+          paint: {
+            "fill-extrusion-color": fillPaintExpr,
+            "fill-extrusion-height": ["coalesce", ["get", "extrusionHeightM"], 60],
+            "fill-extrusion-base": ["coalesce", ["get", "baseHeightM"], 0],
+            "fill-extrusion-opacity": [
+              "match",
+              ["get", "travelMode"],
+              "walk_5min",
+              0.38,
+              "walk_10min",
+              0.24,
+              0.14,
+            ],
+          },
+        });
+
+        map.addLayer({
           id: lineLayerId,
           type: "line",
           source: sourceId,
@@ -317,17 +353,30 @@ export function GeomarketingInteractiveMap({
         });
       }
 
-      const visibility = visibleLayers.isochrones ? "visible" : "none";
+      const is3D = viewMode !== "2d";
+      const fillVisibility = visibleLayers.isochrones && !is3D ? "visible" : "none";
+      const extrusionVisibility = visibleLayers.isochrones && is3D ? "visible" : "none";
+      const lineVisibility = visibleLayers.isochrones ? "visible" : "none";
       if (map.getLayer(fillLayerId)) {
-        map.setLayoutProperty(fillLayerId, "visibility", visibility);
+        map.setLayoutProperty(fillLayerId, "visibility", fillVisibility);
+      }
+      if (map.getLayer(extrusionLayerId)) {
+        map.setLayoutProperty(extrusionLayerId, "visibility", extrusionVisibility);
       }
       if (map.getLayer(lineLayerId)) {
-        map.setLayoutProperty(lineLayerId, "visibility", visibility);
+        map.setLayoutProperty(lineLayerId, "visibility", lineVisibility);
       }
     } catch (err) {
       console.warn("[GeomarketingInteractiveMap] Aviso ao atualizar camadas GeoJSON:", err);
     }
-  }, [centerLat, centerLon, isochroneGeojson, isMapLoaded, visibleLayers.isochrones, themeRevision]);
+  }, [centerLat, centerLon, isochroneGeojson, isMapLoaded, visibleLayers.isochrones, themeRevision, viewMode]);
+
+  // Aplica transição de câmera 2D / 2.5D / 3D sem alterar coordenadas do domínio
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !isMapLoaded) return;
+    applyMapCameraMode(map, viewMode);
+  }, [viewMode, isMapLoaded]);
 
   // Atualiza marcador de prévia ao clicar em qualquer esquina
   useEffect(() => {
@@ -683,29 +732,52 @@ export function GeomarketingInteractiveMap({
           </Button>
         </div>
 
-        {/* Controles de Zoom compactos */}
-        <div
-          data-surface="popover"
-          className="hidden sm:flex items-center gap-1 p-1 rounded-xl bg-card border border-border shadow-overlay"
-        >
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => mapInstanceRef.current?.zoomIn({ duration: 250 })}
-            aria-label="Aproximar mapa"
-            className="size-11 min-h-11 min-w-11 p-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+        {/* Controles de Zoom e Perspectiva 2D/2.5D/3D compactos */}
+        <div className="flex items-center gap-2">
+          <div
+            role="group"
+            aria-label="Modo de perspectiva do mapa"
+            data-surface="popover"
+            className="flex items-center gap-1 p-1 rounded-xl bg-card border border-border shadow-overlay"
           >
-            <Plus className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => mapInstanceRef.current?.zoomOut({ duration: 250 })}
-            aria-label="Afastar mapa"
-            className="size-11 min-h-11 min-w-11 p-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+            {(["2d", "2.5d", "3d"] as SpatialViewMode[]).map((mode) => (
+              <Button
+                key={mode}
+                type="button"
+                variant={viewMode === mode ? "default" : "ghost"}
+                onClick={() => setViewMode(mode)}
+                aria-pressed={viewMode === mode}
+                aria-label={`Visão ${MAP_CAMERA_PRESETS[mode].label}`}
+                className="h-11 min-h-11 px-3 rounded-lg text-xs font-mono font-bold focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {MAP_CAMERA_PRESETS[mode].label}
+              </Button>
+            ))}
+          </div>
+
+          <div
+            data-surface="popover"
+            className="hidden sm:flex items-center gap-1 p-1 rounded-xl bg-card border border-border shadow-overlay"
           >
-            <Minus className="size-4" />
-          </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => mapInstanceRef.current?.zoomIn({ duration: 250 })}
+              aria-label="Aproximar mapa"
+              className="size-11 min-h-11 min-w-11 p-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => mapInstanceRef.current?.zoomOut({ duration: 250 })}
+              aria-label="Afastar mapa"
+              className="size-11 min-h-11 min-w-11 p-0 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Minus className="size-4" />
+            </Button>
+          </div>
         </div>
 
         {/* Legenda discreta de isócronas */}

@@ -938,7 +938,7 @@ export default function CompanyCorporateTravelPage() {
                         asChild
                         className="h-11 min-h-11 px-4 text-xs font-medium focus-visible:ring-2 focus-visible:ring-primary"
                       >
-                        <Link to="/viajante/viagem/$id" params={{ id: String(trip.id) }} search={{ token: undefined }}>
+                        <Link to="/workspace/turismo/viagens/$id" params={{ id: String(trip.id) }}>
                           Ver Dossiê da Viagem
                           <ArrowRight className="size-4 ml-2" />
                         </Link>

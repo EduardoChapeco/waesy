@@ -291,7 +291,7 @@ function WorkspaceRecipesManagementPage() {
 
         <div className="flex items-center gap-2">
           <Button asChild variant="outline" size="sm" className="rounded-lg text-xs h-9 gap-2 min-h-11 sm:min-h-0">
-            <Link to="/receitas">
+            <Link to="/receitas" target="_blank" rel="noopener noreferrer">
               <Eye className="size-3.5" />
               <span>Ver Vitrine Pública</span>
             </Link>

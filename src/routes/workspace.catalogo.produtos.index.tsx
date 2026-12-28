@@ -1051,30 +1051,12 @@ function AdminProductsPage() {
               icon: Plus,
               onClick: () => navigate({ to: "/workspace/catalogo/produtos/novo" }),
             }}
-            viewSwitcher={
-              <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-lg">
-                <Button
-                  size="sm"
-                  variant={viewMode === "table" ? "default" : "ghost"}
-                  onClick={() => setViewMode("table")}
-                  className="h-11 min-h-11 sm:h-9 px-3 rounded-md text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                  title="Visualização em Tabela"
-                >
-                  <List className="size-3.5" />
-                  <span className="hidden sm:inline">Tabela</span>
-                </Button>
-                <Button
-                  size="sm"
-                  variant={viewMode === "cards" ? "default" : "ghost"}
-                  onClick={() => setViewMode("cards")}
-                  className="h-11 min-h-11 sm:h-9 px-3 rounded-md text-xs font-bold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-                  title="Visualização em Grade de Cards"
-                >
-                  <LayoutGrid className="size-3.5" />
-                  <span className="hidden sm:inline">Grade</span>
-                </Button>
-              </div>
-            }
+            viewModes={[
+              { id: "table", label: "Tabela", icon: List },
+              { id: "cards", label: "Grade", icon: LayoutGrid },
+            ]}
+            activeViewMode={viewMode}
+            onViewModeChange={(mode) => setViewMode(mode as "table" | "cards")}
           />
 
           {/* Modal de Importação de Classificados — F05 */}

@@ -11,6 +11,7 @@ import {
   COMMERCIAL_MODULE_CATALOG,
   STORE_PLANS,
   VERTICAL_PLAN_CATALOG,
+  calculateStorePlanChargeCents,
   type CommercialModuleId,
   type StorePlanTier,
   type VerticalPlanSkuId,
@@ -82,9 +83,7 @@ export function resolveOnboardingPlanProvisioning(params: {
   const chargeAmountCents =
     isCondoHost || requestedTier === "free"
       ? 0
-      : billingCycle === "annual"
-        ? Math.round(requestedDef.monthlyPriceCents * 12 * 0.85)
-        : requestedDef.monthlyPriceCents;
+      : calculateStorePlanChargeCents(requestedTier, billingCycle);
 
   if (isCondoHost) {
     return {
@@ -842,6 +841,7 @@ export const FastRegisterCompanySchema = z.object({
     })
     .optional(),
   operationalModel: z.enum(["single", "condo_salon_partner"]).default("single").optional(),
+  offersHomeService: z.boolean().optional(),
   condoRules: z
     .object({
       defaultSplitMode: z.enum(["percentage", "fixed_monthly", "fixed_per_service"]).default("percentage"),
@@ -1179,6 +1179,37 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
       working_hours: data.workingHoursText ? { summary: data.workingHoursText } : null,
       created_via: "unified_5step_onboarding",
       operational_model: data.operationalModel || "single",
+          ...(typeof data.offersHomeService === "boolean"
+            ? {
+                order_types: {
+                  delivery: data.offersHomeService ? false : true,
+                  takeout: true,
+                  in_person: true,
+                  dine_in: true,
+                  at_home: data.offersHomeService,
+                  in_loco: data.offersHomeService,
+                  remote_online: true,
+                },
+                home_service: {
+                  enabled: data.offersHomeService,
+                  pricingModel: "free_radius_plus_per_km",
+                  baseFeeCents: 0,
+                  freeRadiusKm: 0,
+                  perKmCents: 0,
+                  maxRadiusKm: null,
+                  minOrderFreeCents: null,
+                  zones: [],
+                  defaultHours: [1, 2, 3, 4, 5].map((dayOfWeek) => ({
+                    dayOfWeek,
+                    enabled: true,
+                    startTime: "08:00",
+                    endTime: "18:00",
+                    breakStart: null,
+                    breakEnd: null,
+                  })),
+                },
+              }
+            : {}),
       requested_modules: data.selectedModules || planDecision.enabledModules,
       payment_preferences: data.paymentConfig || null,
       channels_preferences: data.channelsConfig || null,
@@ -1545,8 +1576,8 @@ export const fastRegisterCompany = createServerFn({ method: "POST" })
           latitude: typeof data.latitude === "number" ? data.latitude : null,
           longitude: typeof data.longitude === "number" ? data.longitude : null,
           reference_point: data.referencePoint?.trim() || null,
-          accepts_pickup: true,
-          accepts_delivery: true,
+          accepts_pickup: settings?.order_types?.takeout ?? true,
+          accepts_delivery: settings?.order_types?.delivery ?? (settings?.order_types?.at_home ? false : true),
           is_active: true,
         },
         ...(data.additionalLocations || []).map((loc) => ({

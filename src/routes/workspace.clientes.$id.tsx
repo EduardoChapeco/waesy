@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
-import { User, Save, MapPin, ShieldCheck, FileText, Mail, Phone, AlertTriangle, Gift, HeartPulse, Calendar, CreditCard, History, Tag, TrendingUp, Plane, Users2, Smartphone, ExternalLink, Copy, Award, Luggage, QrCode, CheckCircle2, ChevronRight, Share2, Compass, Armchair, Utensils, Receipt, Megaphone, Lock, Plus, Trash2, Printer, Check, MoreHorizontal, GitMerge } from "lucide-react";
+import { User, Save, MapPin, ShieldCheck, FileText, Mail, Phone, AlertTriangle, Gift, HeartPulse, Calendar, CreditCard, History, Tag, TrendingUp, Plane, Users2, Smartphone, ExternalLink, Copy, Award, Luggage, QrCode, CheckCircle2, ChevronRight, Share2, Compass, Armchair, Utensils, Receipt, Megaphone, Lock, Plus, Trash2, Printer, Check, MoreHorizontal, GitMerge, Brain } from "lucide-react";
 import { CommercialBudgetPadSheet } from "@/components/documents/CommercialBudgetPadSheet";
 import { MergeCustomerDialog } from "@/components/crm/merge-customer-dialog";
 import { PageHeader } from "@/components/commerce/page-header";
@@ -25,13 +25,17 @@ import { EmptyState } from "@/components/state/states";
 import { MediaUploader } from "@/components/ui/media-uploader";
 import { getCustomer360, updateCustomer, updateCustomerCrm, addCustomerClinicalRecord, grantCustomerStoreCredit, saveTravelerPreferences, upsertCustomerAddress, deleteCustomerAddress } from "@/services/crm.functions";
 import { DocumentsPanel } from "@/components/crm/DocumentsPanel";
+import { CustomerChronosMemoryPanel } from "@/components/tourism/chronos/CustomerChronosMemoryPanel";
 import { formatMoney } from "@/lib/money";
+import { buildComandaThermalReceipt } from "@/lib/comanda-receipt";
+import { printThermalReceipt } from "@/lib/thermal-printer";
 import { exportElementAsPdf } from "@/lib/pdf-export";
 import { Customer360PrintableDossier } from "@/components/dossier/customer-360-printable-dossier";
 import { recordLeadOrCustomerConsent, revokeConsentAction } from "@/services/legal-telemetry.functions";
 import { generateCustomerAppMagicAccessFn } from "@/services/branded-app.functions";
 import { CANONICAL_LEGAL_POLICIES, type LegalPolicyType, type ConsentRecordItem } from "@/types/legal-consent";
 import { useNicheTranslation } from "@/hooks/use-niche-translation";
+import { useWorkspaceStore } from "@/components/workspace/workspace-store-context";
 
 export const Route = createFileRoute("/workspace/clientes/$id")({
   head: () => ({ meta: [{ title: "Ficha do Cliente | Workspace" }] }),
@@ -51,7 +55,8 @@ function CustomerDetailPage() {
   const routeCtx = Route.useRouteContext() as any;
   const { id } = Route.useParams();
   const router = useRouter();
-  const { nicheId } = useNicheTranslation(data?.store ?? routeCtx?.store ?? routeCtx?.activeStore);
+  const activeStore = useWorkspaceStore();
+  const { nicheId } = useNicheTranslation(data?.store ?? activeStore ?? routeCtx?.store ?? routeCtx?.activeStore);
   const isTourism = nicheId === "tourism";
 
   const [activeTab, setActiveTab] = useState("timeline");
@@ -790,6 +795,18 @@ function CustomerDetailPage() {
             <ShieldCheck className="size-3.5 text-primary" />
             <span>Termos & LGPD ({(data.consentRecords || []).length})</span>
           </TabsTrigger>
+          <TabsTrigger value="chronos" className="text-xs font-semibold gap-2 shrink-0 px-3 py-2 rounded-lg min-h-9 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Brain className="size-3.5 text-primary" />
+            <span>Memória IA</span>
+          </TabsTrigger>
+          {((data.appointments?.length || 0) + (data.serviceOrders?.length || 0) + (data.orders?.length || 0) > 0) && (
+            <TabsTrigger value="comandas" className="text-xs font-semibold gap-2 shrink-0 px-3 py-2 rounded-lg min-h-9 whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Receipt className="size-3.5 text-primary" />
+              <span>
+                Comandas ({(data.appointments?.length || 0) + (data.serviceOrders?.length || 0) + (data.orders?.length || 0)})
+              </span>
+            </TabsTrigger>
+          )}
         </TabsList>
 
         {/* ── Aba 1: Timeline Unificada ── */}
@@ -2047,6 +2064,204 @@ function CustomerDetailPage() {
               );
             })}
           </div>
+        </TabsContent>
+
+        {/* ── Aba: Memória IA (Chronos) ── */}
+        <TabsContent value="chronos" className="space-y-4">
+          <CustomerChronosMemoryPanel
+            customerId={data?.profile?.id || id}
+            storeId={data?.profile?.store_id || undefined}
+          />
+        </TabsContent>
+
+        {/* ── Aba: Comandas, Atendimentos & OS Multi-Nicho ── */}
+        <TabsContent value="comandas" className="space-y-4">
+          {((data.appointments?.length || 0) === 0 && (data.serviceOrders?.length || 0) === 0 && (data.orders?.length || 0) === 0) ? (
+            <EmptyState
+              title="Nenhuma comanda registrada"
+              description="Atendimentos, comandas fechadas e ordens de serviço deste cliente aparecerão aqui com opção de reimpressão."
+            />
+          ) : (
+            <div className="space-y-3">
+              {(data.appointments || []).map((appt: any) => {
+                const title = appt.service_title || appt.booking_services?.title || "Atendimento";
+                const proName = appt.booking_resources?.name || "Sem profissional";
+                const totalCents = Number(appt.final_total_cents ?? appt.price_cents ?? appt.booking_services?.price_cents ?? 0);
+                const extras: any[] = Array.isArray(appt.extra_items) ? appt.extra_items : [];
+                const isClosed = appt.status === "completed";
+                return (
+                  <div
+                    key={`appt-${appt.id}`}
+                    className="rounded-xl border border-border/60 bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Badge variant={isClosed ? "default" : "secondary"} className="text-2xs">
+                          {isClosed ? "Comanda Fechada" : appt.status}
+                        </Badge>
+                        <span className="text-sm font-bold text-foreground truncate">{title}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(appt.scheduled_at).toLocaleString("pt-BR")} • Profissional: {proName}
+                        {extras.length > 0 ? ` • +${extras.length} item(ns)` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="text-right">
+                        <span className="text-sm font-bold font-mono tabular-nums text-foreground block">
+                          {formatMoney(totalCents)}
+                        </span>
+                        {appt.payment_method && (
+                          <span className="text-2xs text-muted-foreground uppercase">{appt.payment_method}</span>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-2 focus-visible:ring-2"
+                        onClick={() =>
+                          printThermalReceipt(
+                            buildComandaThermalReceipt({
+                              kind: "salon_comanda",
+                              isConference: !isClosed,
+                              storeName: data?.store?.name || "Estabelecimento",
+                              id: appt.id,
+                              date: appt.scheduled_at,
+                              customerName: data?.profile?.name || appt.guest_name || "Cliente",
+                              customerDoc: data?.profile?.taxId || undefined,
+                              professionalName: proName,
+                              hasActivePass: Boolean(appt.pass_id),
+                              items: [
+                                {
+                                  title,
+                                  qty: 1,
+                                  unitPriceCents: appt.pass_id ? 0 : Number(appt.price_cents ?? appt.booking_services?.price_cents ?? 0),
+                                  itemType: "service",
+                                },
+                                ...extras.map((ex) => ({
+                                  title: ex.title || "Item extra",
+                                  qty: Number(ex.quantity || 1),
+                                  unitPriceCents: Number(ex.unit_price_cents || 0),
+                                  itemType: (ex.item_type === "product" ? "product" : "service") as "product" | "service",
+                                })),
+                              ],
+                              discountCents: Number(appt.discount_cents || 0),
+                              tipCents: Number(appt.tip_cents || 0),
+                              totalCents,
+                              paymentMethod: isClosed ? appt.payment_method : undefined,
+                            }),
+                            "80mm",
+                          )
+                        }
+                      >
+                        <Printer className="size-3.5" aria-hidden="true" />
+                        <span>{isClosed ? "Reimprimir" : "Conferência"}</span>
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {(data.serviceOrders || []).map((os: any) => {
+                const totalCents = Number(os.total_cost_cents ?? os.labor_cost_cents ?? 0);
+                const parts: any[] = Array.isArray(os.parts_used) ? os.parts_used : [];
+                return (
+                  <div
+                    key={`os-${os.id}`}
+                    className="rounded-xl border border-border/60 bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Badge variant="outline" className="text-2xs">OS #{String(os.id).slice(0, 8)}</Badge>
+                        <span className="text-sm font-bold text-foreground truncate">{os.equipment_name || "Serviço Técnico"}</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(os.created_at).toLocaleString("pt-BR")} • Status: {os.status}
+                        {os.vehicle_plate ? ` • Placa: ${os.vehicle_plate}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <span className="text-sm font-bold font-mono tabular-nums text-foreground">
+                        {formatMoney(totalCents)}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-2 focus-visible:ring-2"
+                        onClick={() =>
+                          printThermalReceipt(
+                            buildComandaThermalReceipt({
+                              kind: "service_order",
+                              isConference: !["completed", "delivered"].includes(os.status),
+                              storeName: data?.store?.name || "Estabelecimento",
+                              id: os.id,
+                              date: os.created_at,
+                              customerName: data?.profile?.name || os.client_name || "Cliente",
+                              equipmentLabel: os.equipment_name,
+                              vehiclePlate: os.vehicle_plate || undefined,
+                              items: [
+                                ...parts.map((p) => ({
+                                  title: p.name || "Peça",
+                                  qty: Number(p.quantity || 1),
+                                  unitPriceCents: Number(p.unit_price_cents || 0),
+                                  itemType: "part" as const,
+                                })),
+                                ...(Number(os.labor_cost_cents || 0) > 0
+                                  ? [{ title: "Mão de Obra", qty: 1, unitPriceCents: Number(os.labor_cost_cents), itemType: "service" as const }]
+                                  : []),
+                              ],
+                              totalCents,
+                            }),
+                            "80mm",
+                          )
+                        }
+                      >
+                        <Printer className="size-3.5" aria-hidden="true" />
+                        <span>Imprimir OS</span>
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {(data.orders || []).map((ord: any) => (
+                <div
+                  key={`ord-${ord.id}`}
+                  className="rounded-xl border border-border/60 bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Badge variant="outline" className="text-2xs">
+                        {ord.table_identifier ? `Comanda ${ord.table_identifier}` : `Pedido #${String(ord.id).slice(0, 8)}`}
+                      </Badge>
+                      <span className="text-xs text-muted-foreground uppercase">{ord.status}</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {new Date(ord.created_at).toLocaleString("pt-BR")}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="text-sm font-bold font-mono tabular-nums text-foreground">
+                      {formatMoney(Number(ord.total_cents || 0))}
+                    </span>
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold gap-2 focus-visible:ring-2"
+                    >
+                      <Link to="/workspace/pedidos/$id/recibo" params={{ id: ord.id }}>
+                        <Printer className="size-3.5" aria-hidden="true" />
+                        <span>Recibo</span>
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </TabsContent>
       </Tabs>
 

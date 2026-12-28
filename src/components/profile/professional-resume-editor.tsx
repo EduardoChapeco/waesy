@@ -183,9 +183,9 @@ export function ProfessionalResumeEditor({
       positions: [
         {
           title: "Tech Lead e Arquiteto de Software",
-          companyName: "Waesy Platform",
+          companyName: "Sua Empresa",
           employmentType: "Full-time",
-          location: "São Miguel do Oeste, SC",
+          location: "Cidade, UF",
           isCurrent: true,
           startDate: { month: 1, year: 2023 },
           endDate: null,
@@ -193,9 +193,9 @@ export function ProfessionalResumeEditor({
         },
         {
           title: "Desenvolvedor Sênior Full Stack",
-          companyName: "Tech Hub Brasil",
+          companyName: "Empresa Anterior",
           employmentType: "CLT",
-          location: "Florianópolis, SC",
+          location: "Cidade, UF",
           isCurrent: false,
           startDate: { month: 3, year: 2020 },
           endDate: { month: 12, year: 2022 },
@@ -340,10 +340,41 @@ export function ProfessionalResumeEditor({
  };
 
  return (
- <div className="space-y-8 animate-in fade-in duration-200">
-       
+ <div className="space-y-6 animate-in fade-in duration-200">
+ {/* ── Barra Superior de Completude e Ações (Restaura 100% dos controles do editor) ── */}
+ <div className="p-4 rounded-xl bg-card border border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+   <div className="space-y-2 flex-1 min-w-0">
+     <div className="flex items-center justify-between gap-2 text-xs">
+       <span className="font-semibold text-foreground">Preenchimento do currículo</span>
+       <span className="font-mono tabular-nums text-muted-foreground">{profileStrength.score}%</span>
+     </div>
+     <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+       <div className="h-full bg-primary transition-colors duration-300" style={{ width: `${profileStrength.score}%` }} />
+     </div>
+   </div>
+   <div className="flex flex-wrap items-center gap-2 shrink-0">
+     <Button
+       type="button"
+       variant="outline"
+       size="sm"
+       onClick={() => setActiveModal("availability")}
+       className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
+     >
+       Disponibilidade
+     </Button>
+     <Button
+       type="button"
+       variant="outline"
+       size="sm"
+       onClick={() => setIsLinkedInModalOpen(true)}
+       className="h-11 min-h-11 px-4 rounded-lg text-xs font-semibold cursor-pointer"
+     >
+       Importar LinkedIn
+     </Button>
+   </div>
+ </div>
 
- {/* ── 3. Headline & Resumo (Sobre Mim) ── */}
+ {/* ── 3. Apresentação Profissional ── */}
  <div className="p-5 rounded-lg bg-card border border-border/60 space-y-4 shadow-none">
  <div className="flex items-center justify-between pb-3 border-b border-border/40">
  <h3 className="text-sm font-bold text-foreground">Apresentação Profissional</h3>
@@ -368,7 +399,7 @@ export function ProfessionalResumeEditor({
  <div className="space-y-3">
  <div className="space-y-1">
  <div className="flex items-center justify-between">
- <Label className="text-xs font-bold text-muted-foreground">Título Profissional (Headline)</Label>
+ <Label className="text-xs font-medium text-muted-foreground">Título profissional</Label>
  <span className="text-xs font-mono text-muted-foreground">
  {(resumeData.headline || "").length}/120
  </span>
@@ -383,7 +414,7 @@ export function ProfessionalResumeEditor({
  </div>
 
  <div className="space-y-1">
- <Label className="text-xs font-bold text-muted-foreground">Resumo Executivo (Sobre Mim)</Label>
+ <Label className="text-xs font-medium text-muted-foreground">Sobre</Label>
  <Textarea
  value={resumeData.summary || ""}
  onChange={(e) => onChange({ ...resumeData, summary: e.target.value })}
@@ -399,13 +430,9 @@ export function ProfessionalResumeEditor({
  <div className="p-5 rounded-lg bg-card border border-border/60 space-y-3 shadow-none">
  <div className="flex items-center justify-between pb-2 border-b border-border/40">
  <div>
- <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
- <Tag className="size-4 text-primary" />
- <span>Competências & Habilidades ({skills.length})</span>
+ <h3 className="text-sm font-semibold text-foreground">
+   Competências ({skills.length})
  </h3>
- <p className="text-xs text-muted-foreground">
- Palavras-chave essenciais usadas por recrutadores nos filtros de busca.
- </p>
  </div>
  </div>
 
@@ -470,13 +497,9 @@ export function ProfessionalResumeEditor({
  <div className="p-5 rounded-lg bg-card border border-border/60 space-y-4 shadow-none">
  <div className="flex items-center justify-between pb-3 border-b border-border/40">
  <div>
- <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
- <Building2 className="size-4 text-primary" />
- <span>Experiências Profissionais ({experiences.length})</span>
+ <h3 className="text-sm font-semibold text-foreground">
+   Experiências ({experiences.length})
  </h3>
- <p className="text-xs text-muted-foreground">
- Histórico de cargos com vínculo a empresas e lojas da região.
- </p>
  </div>
  <Button
  type="button"
@@ -553,13 +576,9 @@ export function ProfessionalResumeEditor({
  <div className="p-5 rounded-lg bg-card border border-border/60 space-y-4 shadow-none">
  <div className="flex items-center justify-between pb-3 border-b border-border/40">
  <div>
- <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
- <GraduationCap className="size-4 text-primary" />
- <span>Formação Acadêmica ({normalizedEducations.length})</span>
+ <h3 className="text-sm font-semibold text-foreground">
+   Formação acadêmica ({normalizedEducations.length})
  </h3>
- <p className="text-xs text-muted-foreground">
- Graduação, pós-graduação, cursos técnicos e certificações acadêmicas.
- </p>
  </div>
  <Button
  type="button"
@@ -627,13 +646,9 @@ export function ProfessionalResumeEditor({
  <div className="p-5 rounded-lg bg-card border border-border/60 space-y-4 shadow-none">
  <div className="flex items-center justify-between pb-3 border-b border-border/40">
  <div>
- <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
- <Award className="size-4 text-warning-strong" />
- <span>Licenças & Certificados ({certifications.length})</span>
+ <h3 className="text-sm font-semibold text-foreground">
+   Licenças e certificados ({certifications.length})
  </h3>
- <p className="text-xs text-muted-foreground">
- Certificações técnicas, licenças profissionais e órgãos emissores.
- </p>
  </div>
  <Button
  type="button"
@@ -711,13 +726,9 @@ export function ProfessionalResumeEditor({
     <div className="p-5 rounded-lg bg-card border border-border/60 space-y-4 shadow-none">
       <div className="flex items-center justify-between pb-3 border-b border-border/40">
         <div>
-          <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-            <ShieldCheck className="size-4 text-primary" />
-            <span>Carteiras Profissionais & Alvarás ({licenses.length})</span>
+          <h3 className="text-sm font-semibold text-foreground">
+            Registros e alvarás ({licenses.length})
           </h3>
-          <p className="text-xs text-muted-foreground">
-            Registros de classe (OAB, CRM, CREA, CRC, CRO, etc.), alvarás e carteiras com comprovação.
-          </p>
         </div>
         <Button
           type="button"
@@ -764,7 +775,7 @@ export function ProfessionalResumeEditor({
                     </p>
                   )}
                   <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
-                    <span className="inline-flex items-center gap-1 text-emerald-600 font-medium">
+                    <span className="inline-flex items-center gap-1 text-success-strong font-medium">
                       <CheckCircle2 className="size-3" />
                       <span>Ativo</span>
                     </span>
@@ -808,13 +819,9 @@ export function ProfessionalResumeEditor({
  <div className="p-5 rounded-lg bg-card border border-border/60 space-y-4 shadow-none">
  <div className="flex items-center justify-between pb-3 border-b border-border/40">
  <div>
- <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
- <Layers className="size-4 text-violet-500" />
- <span>Projetos em Destaque & Portfólio ({projects.length})</span>
+ <h3 className="text-sm font-semibold text-foreground">
+   Projetos e portfólio ({projects.length})
  </h3>
- <p className="text-xs text-muted-foreground">
- Cases, criações e trabalhos de impacto com links externos e imagens.
- </p>
  </div>
  <Button
  type="button"
@@ -910,9 +917,8 @@ export function ProfessionalResumeEditor({
  {/* Voluntariado */}
  <div className="p-5 rounded-lg bg-card border border-border/60 space-y-3 shadow-none">
  <div className="flex items-center justify-between pb-2 border-b border-border/40">
- <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
- <HeartHandshake className="size-4 text-rose-500" />
- <span>Voluntariado ({volunteering.length})</span>
+ <h3 className="text-sm font-semibold text-foreground">
+   Voluntariado ({volunteering.length})
  </h3>
  <Button
  type="button"
@@ -969,9 +975,8 @@ export function ProfessionalResumeEditor({
  {/* Causas Sociais */}
  <div className="p-5 rounded-lg bg-card border border-border/60 space-y-3 shadow-none">
  <div className="flex items-center justify-between pb-2 border-b border-border/40">
- <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
- <Layers className="size-4 text-emerald-500" />
- <span>Causas que Apoio ({causes.length})</span>
+ <h3 className="text-sm font-semibold text-foreground">
+   Causas ({causes.length})
  </h3>
  <Button
  type="button"
@@ -1009,13 +1014,9 @@ export function ProfessionalResumeEditor({
  <div className="p-5 rounded-lg bg-card border border-border/60 space-y-4 shadow-none">
  <div className="flex items-center justify-between pb-3 border-b border-border/40">
  <div>
- <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
- <LanguagesIcon className="size-4 text-sky-500" />
- <span>Idiomas ({languages.length})</span>
+ <h3 className="text-sm font-semibold text-foreground">
+   Idiomas ({languages.length})
  </h3>
- <p className="text-xs text-muted-foreground">
- Nível de proficiência para comunicação e negócios internacionais.
- </p>
  </div>
  <Button
  type="button"
@@ -1352,20 +1353,20 @@ export function ProfessionalResumeEditor({
                     ) : (
                       <>
                         <FileJson className="size-4" />
-                        <span>Processar e Validar Dados (Zod)</span>
+                        <span>Processar dados</span>
                       </>
                     )}
                   </Button>
                 ) : (
-                  <div className="p-4 rounded-lg bg-emerald-500/10 border border-emerald-500/30 space-y-3">
+                  <div className="p-4 rounded-lg bg-success/10 border border-success/30 space-y-3">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
-                        <Check className="size-4 text-emerald-600" />
-                        <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                          Dados Extraídos com Sucesso!
+                        <Check className="size-4 text-success-strong" />
+                        <span className="text-xs font-bold text-success-strong">
+                          Dados extraídos
                         </span>
                       </div>
-                      <Badge variant="outline" className="text-xs border-emerald-500/40 text-emerald-600 font-mono">
+                      <Badge variant="outline" className="text-xs border-success/40 text-success-strong font-mono">
                         {linkedInPreview.experiences?.length || 0} cargos
                       </Badge>
                     </div>
@@ -1379,10 +1380,10 @@ export function ProfessionalResumeEditor({
                     <Button
                       type="button"
                       onClick={handleApplyLinkedInData}
-                      className="w-full h-11 min-h-11 rounded-lg font-bold text-xs gap-2 bg-emerald-600 hover:bg-emerald-700 text-foreground shadow-xs cursor-pointer"
+                      className="w-full h-11 min-h-11 rounded-lg font-bold text-xs gap-2 bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
                     >
                       <ArrowRight className="size-4" />
-                      <span>Aplicar ao Meu Currículo Waesy (1s)</span>
+                      <span>Aplicar ao currículo</span>
                     </Button>
                   </div>
                 )}
@@ -1859,7 +1860,7 @@ export function ExperienceEditSheet({
               <div className="flex items-center justify-between">
                 <Label className="text-xs font-bold text-foreground flex items-center gap-2">
                   <Building2 className="size-4 text-primary" />
-                  <span>Avaliação e Salário (Comunidade de Talentos)</span>
+                  <span>Remuneração e avaliação</span>
                 </Label>
                 <span className="text-xs text-muted-foreground font-mono">Opcional</span>
               </div>

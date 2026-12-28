@@ -452,7 +452,12 @@ export const requestStorePlanCheckout = createServerFn({ method: "POST" })
 
     if (data.targetType === "tier") {
       const tier = data.targetId as StorePlanTier;
-      if (!(tier in STORE_PLANS) || tier === "free" || STORE_PLANS[tier]?.adminOnly) {
+      if (tier === "free") {
+        throw new Error(
+          "O retorno ao Plano Gratuito requer cancelamento da assinatura atual com suporte ou no encerramento do ciclo vigente.",
+        );
+      }
+      if (!(tier in STORE_PLANS) || STORE_PLANS[tier]?.adminOnly) {
         throw new Error("Plano selecionado inválido para checkout.");
       }
       intent = { kind: "tier", targetTier: tier, billingCycle: data.billingCycle };
@@ -503,6 +508,23 @@ export const requestStorePlanCheckout = createServerFn({ method: "POST" })
       (openInvoices || []).find((inv: any) => inv.notes === upgradeNotes)?.id || null;
 
     if (!invoiceId) {
+      // Cancela faturas de upgrade pendentes anteriores divergentes para evitar faturas órfãs em aberto
+      const staleUpgradeIds = (openInvoices || [])
+        .filter(
+          (inv: any) =>
+            typeof inv.notes === "string" &&
+            inv.notes.startsWith("upgrade_") &&
+            inv.notes !== upgradeNotes &&
+            inv.status === "pending",
+        )
+        .map((inv: any) => inv.id);
+      if (staleUpgradeIds.length > 0) {
+        await db
+          .from("platform_invoices")
+          .update({ status: "cancelled" })
+          .in("id", staleUpgradeIds)
+          .eq("store_id", data.storeId);
+      }
       const start = new Date();
       const end = new Date(start);
       end.setMonth(end.getMonth() + (data.billingCycle === "annual" ? 12 : 1));

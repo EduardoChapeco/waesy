@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity, requirePlatformAdmin } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess, requirePlatformAdmin } from "@/lib/server-access";
 import { isPlatformAdminIdentity } from "@/lib/identity-core";
 import { z } from "zod";
 
@@ -27,7 +27,14 @@ export const getStoreActiveModules = createServerFn({ method: "GET" })
   .validator(z.object({ storeId: z.string().uuid() }))
   .handler(async ({ data: { storeId } }) => {
     const supabase = getServerClient();
-    const identity = await getServerIdentity().catch(() => null);
+    const identity = await getServerIdentity();
+    const isAdmin = isPlatformAdminIdentity(identity);
+    if (!isAdmin) {
+      assertStoreAccess(identity, ["owner", "admin", "manager", "seller", "operator", "support", "staff", "editor"]);
+      if (identity.store_id && identity.store_id !== storeId) {
+        throw new Error("Acesso negado aos módulos de outra empresa.");
+      }
+    }
     try {
       const [platformRes, storeRes, profileRes] = await Promise.all([
         supabase.from("platform_modules_config").select("*"),
@@ -75,10 +82,14 @@ export const getStoreActiveModules = createServerFn({ method: "GET" })
           activeMap[m.module_key] = false;
           continue;
         }
-        if (rawStoreModules && !Array.isArray(rawStoreModules) && typeof rawStoreModules === "object") {
-          activeMap[m.module_key] = (rawStoreModules as Record<string, boolean>)[m.module_key] !== false;
+        if (Array.isArray(rawStoreModules)) {
+          activeMap[m.module_key] =
+            m.category === "public_discovery" ||
+            (rawStoreModules as string[]).includes(m.module_key);
+        } else if (rawStoreModules && typeof rawStoreModules === "object") {
+          activeMap[m.module_key] = (rawStoreModules as Record<string, boolean>)[m.module_key] === true;
         } else {
-          activeMap[m.module_key] = true;
+          activeMap[m.module_key] = m.category === "public_discovery";
         }
       }
 

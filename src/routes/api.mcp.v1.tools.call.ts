@@ -14,6 +14,8 @@ import {
   buildStructuredApiErrorResponse,
 } from "@/lib/agentic/agentic-readiness-engine";
 import { AI_TOOLS_RISK_REGISTRY } from "@/registries/ai-tools-risk-registry";
+import { isWriteScopeOrAction } from "@/lib/mcp/mcp-policy-engine";
+import { extractClientIp } from "@/lib/rate-limiter";
 
 import type {} from "@tanstack/react-start";
 
@@ -93,6 +95,7 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
         try {
           const body = await request.json();
           const inboundAuthToken = extractInboundMcpAuthToken(request);
+          const clientIp = extractClientIp(request);
 
           // 1. Suporte Nativo a JSON-RPC 2.0 (MCP Streamable HTTP Handshake: initialize, tools/list, tools/call, etc.)
           if (body && typeof body === "object" && (body.jsonrpc === "2.0" || typeof body.method === "string")) {
@@ -164,7 +167,8 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
                     result: {
                       tools: filteredTools.map((t) => {
                         const risk = AI_TOOLS_RISK_REGISTRY[t.name];
-                        const isReadOnly = risk ? risk.riskTier === "READ" : t.tier === "public";
+                        const isWrite = isWriteScopeOrAction((t as any).requiredScope);
+                        const isReadOnly = risk ? risk.riskTier === "READ" : !isWrite;
                         const isDestructive = risk
                           ? risk.riskTier === "IRREVERSIBLE" || risk.riskTier === "FINANCIAL"
                           : false;
@@ -421,7 +425,7 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
                 );
               }
 
-              const rpcResult = await executeMcpToolCall(parsedRpc.data);
+              const rpcResult = await executeMcpToolCall({ ...parsedRpc.data, clientIp });
               const rpcErrText = rpcResult.status === "error" ? rpcResult.content?.[0]?.text || "" : "";
               const origin = new URL(request.url).origin;
               const isUnauthorized = rpcErrText.includes("401 Unauthorized");
@@ -510,7 +514,7 @@ export const Route = createFileRoute("/api/mcp/v1/tools/call")({
             );
           }
 
-          const result = await executeMcpToolCall(parsed.data);
+          const result = await executeMcpToolCall({ ...parsed.data, clientIp });
           const isError = result.status === "error";
 
           let httpStatus = 200;

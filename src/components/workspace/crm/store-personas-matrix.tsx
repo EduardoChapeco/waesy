@@ -266,7 +266,7 @@ export function StorePersonasMatrix() {
           onClick={() => setSelectedStage("all")}
           className={`px-3 h-11 min-h-11 rounded-lg border text-xs font-semibold shrink-0 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             selectedStage === "all"
-              ? "border-primary bg-primary text-primary-foreground"
+              ? "border-border bg-muted text-foreground"
               : "border-border/60 bg-card text-muted-foreground hover:bg-muted/40"
           }`}
         >

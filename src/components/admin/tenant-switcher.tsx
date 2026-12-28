@@ -121,16 +121,16 @@ export function TenantSwitcher({ identity }: TenantSwitcherProps) {
 
  <CommandSeparator />
 
- <CommandGroup heading="Acesso Civil">
+ <CommandGroup heading="Troca de Espaço">
  <CommandItem
- value="sair para conta pessoal"
+ value="seletor de empresas"
  onSelect={() => {
- window.location.href = "/conta";
+ window.location.href = "/auth/portal-selector";
  }}
  className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
  >
  <User className="h-4 w-4 shrink-0" />
- <span>Ir para Conta Pessoal</span>
+ <span>Alternar Portal</span>
  </CommandItem>
  </CommandGroup>
  </CommandList>

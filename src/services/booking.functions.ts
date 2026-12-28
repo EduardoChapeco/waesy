@@ -2,19 +2,304 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
 import { resolveTenantStoreId } from "@/lib/server-access";
-import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
+import {
+  getServerIdentity,
+  assertStoreAccess,
+  assertWorkspaceModulePermission,
+} from "@/lib/server-access";
 import { getWorkingIntervalsForDate } from "@/services/store.functions";
 import { sendWhatsAppNotification } from "./integrations.functions";
 import { assertStoreEntitlement } from "@/lib/architecture/module-plan-governance";
+import { resolveBookingDepositCents } from "@/lib/billing-recurrence";
+import { formatMoney } from "@/lib/money";
 import {
   calculateAppointmentCheckoutTotals,
+  computeComandaCommissionAllocations,
   isMissingSchemaObjectError,
   isSlotBlockedByResourceBlock,
   resolveAppointmentCommissionBeneficiary,
   sanitizeClinicalAttachmentUrl,
   splitIntervalByBreak,
+  validateComandaPaymentSplits,
   type BookingTimeInterval,
 } from "@/lib/booking/belasis-booking-rules";
+import {
+  formatComandaNumber,
+  normalizePosComandaSettings,
+  pickNextRandomComandaNumber,
+  resolveFiscalEmissionPlan,
+  type NormalizedPosComandaSettings,
+} from "@/lib/comanda-numbering";
+
+// --- HELPERS INTERNOS DE COMANDA CANÔNICA, NUMERAÇÃO & FILA FISCAL ---
+
+async function loadStoreComandaSettings(
+  db: any,
+  storeId: string,
+): Promise<NormalizedPosComandaSettings> {
+  const res = await db
+    .from("pos_settings")
+    .select("*")
+    .eq("store_id", storeId)
+    .maybeSingle();
+  if (res.error && !isMissingSchemaObjectError(res.error)) {
+    console.warn("[booking] loadStoreComandaSettings warning:", res.error.message);
+  }
+  return normalizePosComandaSettings(res.data || null);
+}
+
+async function allocateComandaNumberLabel(
+  db: any,
+  storeId: string,
+  settings: NormalizedPosComandaSettings,
+  manualOverride?: string | null,
+): Promise<string | null> {
+  if (!settings.comanda_numbering_enabled && !manualOverride?.trim()) {
+    return null;
+  }
+
+  const fmt = (val: string | number) =>
+    formatComandaNumber(val, {
+      prefix: settings.comanda_number_prefix,
+      padding: settings.comanda_number_padding,
+    });
+
+  if (manualOverride?.trim()) {
+    return fmt(manualOverride.trim());
+  }
+
+  if (settings.comanda_numbering_mode === "manual") {
+    return null;
+  }
+
+  if (settings.comanda_numbering_mode === "random") {
+    const { data: openRows } = await db
+      .from("orders")
+      .select("table_identifier")
+      .eq("store_id", storeId)
+      .not("table_identifier", "is", null)
+      .not("status", "in", "(paid,cancelled,refunded)")
+      .limit(1000);
+    const activeLabels = (openRows || []).map((r: any) => String(r.table_identifier || ""));
+    const picked = pickNextRandomComandaNumber({
+      min: settings.comanda_number_min,
+      max: settings.comanda_number_max,
+      activeLabels,
+    });
+    if (picked == null) {
+      throw new Error(
+        `Todas as comandas da faixa ${settings.comanda_number_min}–${settings.comanda_number_max} estão em uso.`,
+      );
+    }
+    return fmt(picked);
+  }
+
+  // Modo sequencial: tenta RPC atômica `next_comanda_number` primeiro
+  const rpcRes = await db.rpc("next_comanda_number", { p_store_id: storeId });
+  if (!rpcRes.error && rpcRes.data != null) {
+    return fmt(Number(rpcRes.data));
+  }
+
+  // Fallback seguro quando migration ainda não foi aplicada
+  const { data: openOrders } = await db
+    .from("orders")
+    .select("table_identifier")
+    .eq("store_id", storeId)
+    .not("table_identifier", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(50);
+  let maxUsed = settings.comanda_number_min - 1;
+  for (const r of openOrders || []) {
+    const d = Number(String(r.table_identifier || "").replace(/\D/g, ""));
+    if (Number.isFinite(d) && d > maxUsed) maxUsed = d;
+  }
+  const nextVal = maxUsed + 1 > settings.comanda_number_max ? settings.comanda_number_min : maxUsed + 1;
+  return fmt(nextVal);
+}
+
+async function ensureAppointmentComandaOrder(
+  db: any,
+  params: {
+    storeId: string;
+    appt: any;
+    settings: NormalizedPosComandaSettings;
+    actorId: string | null;
+    manualNumber?: string | null;
+  },
+): Promise<{ orderId: string | null; comandaNumber: string | null }> {
+  const existingOrderId = params.appt?.comanda_order_id || null;
+  const existingNumber = params.appt?.comanda_number || null;
+  if (existingOrderId) {
+    return { orderId: existingOrderId, comandaNumber: existingNumber };
+  }
+
+  const label = await allocateComandaNumberLabel(
+    db,
+    params.storeId,
+    params.settings,
+    params.manualNumber,
+  );
+  const serviceTitle =
+    params.appt?.service_title || params.appt?.booking_services?.title || "Atendimento";
+  const basePriceCents = Math.max(
+    0,
+    Math.round(
+      Number(params.appt?.price_cents ?? params.appt?.booking_services?.price_cents ?? 0),
+    ),
+  );
+  const nowIso = new Date().toISOString();
+
+  const orderInsertPayload: Record<string, any> = {
+    store_id: params.storeId,
+    customer_id: params.appt?.customer_id || null,
+    seller_id: params.actorId,
+    status: "draft",
+    table_identifier: label || `SALAO-${String(params.appt?.id || "").slice(0, 6).toUpperCase()}`,
+    items_snapshot: [
+      {
+        title: serviceTitle,
+        qty: 1,
+        unit_price_cents: params.appt?.pass_id ? 0 : basePriceCents,
+        type: "service",
+        appointment_id: params.appt?.id,
+      },
+    ],
+    subtotal_cents: params.appt?.pass_id ? 0 : basePriceCents,
+    shipping_cents: 0,
+    discount_cents: 0,
+    total_cents: params.appt?.pass_id ? 0 : basePriceCents,
+    created_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  let createdOrderId: string | null = null;
+  const ordRes = await db
+    .from("orders")
+    .insert(orderInsertPayload)
+    .select("id, table_identifier")
+    .single();
+
+  if (ordRes.error) {
+    console.warn("[booking] ensureAppointmentComandaOrder order insert warning:", ordRes.error.message);
+    return { orderId: null, comandaNumber: label };
+  }
+  createdOrderId = ordRes.data?.id || null;
+
+  if (createdOrderId && params.appt?.id) {
+    const linkPatch: Record<string, any> = {
+      comanda_order_id: createdOrderId,
+      updated_at: nowIso,
+    };
+    if (label) linkPatch.comanda_number = label;
+
+    let upd = await db
+      .from("booking_appointments")
+      .update(linkPatch)
+      .eq("id", params.appt.id)
+      .eq("store_id", params.storeId);
+
+    if (upd.error && isMissingSchemaObjectError(upd.error)) {
+      upd = await db
+        .from("booking_appointments")
+        .update({ comanda_order_id: createdOrderId, updated_at: nowIso })
+        .eq("id", params.appt.id)
+        .eq("store_id", params.storeId);
+    }
+
+    try {
+      await db.from("comanda_audit_logs").insert({
+        store_id: params.storeId,
+        appointment_id: params.appt.id,
+        order_id: createdOrderId,
+        action: "open",
+        actor_id: params.actorId,
+        metadata: {
+          comanda_number: label,
+          numbering_mode: params.settings.comanda_numbering_mode,
+        },
+      });
+    } catch {
+      // defensivo caso migration pendente
+    }
+  }
+
+  return { orderId: createdOrderId, comandaNumber: label };
+}
+
+async function enqueueFiscalDocumentsForComanda(
+  db: any,
+  params: {
+    storeId: string;
+    orderId: string;
+    appointmentId?: string | null;
+    docTypes: Array<"NFSe" | "NFCe" | "NFe">;
+    totalCents: number;
+    customerName?: string | null;
+    customerDoc?: string | null;
+    settings: NormalizedPosComandaSettings;
+    triggerMode: "auto_on_checkout" | "manual";
+  },
+): Promise<{ queued: string[]; skipped: string[]; hasActiveProvider: boolean }> {
+  const queued: string[] = [];
+  const skipped: string[] = [];
+  if (!params.docTypes.length) return { queued, skipped, hasActiveProvider: false };
+
+  const cfgRes = await db
+    .from("store_nfe_configs")
+    .select("id, provider, is_active, environment")
+    .eq("store_id", params.storeId)
+    .maybeSingle();
+
+  const hasActiveProvider = Boolean(
+    !cfgRes.error && cfgRes.data?.is_active && cfgRes.data?.provider,
+  );
+  const queueStatus = hasActiveProvider ? "pending" : "pending_provider";
+  const nowIso = new Date().toISOString();
+
+  for (const docType of params.docTypes) {
+    const eventType = `emit_${docType.toLowerCase()}`;
+    const existing = await db
+      .from("fiscal_events_queue")
+      .select("id")
+      .eq("store_id", params.storeId)
+      .eq("order_id", params.orderId)
+      .eq("event_type", eventType)
+      .limit(1)
+      .maybeSingle();
+
+    if (existing.data?.id) {
+      skipped.push(docType);
+      continue;
+    }
+
+    const ins = await db.from("fiscal_events_queue").insert({
+      store_id: params.storeId,
+      order_id: params.orderId,
+      event_type: eventType,
+      status: queueStatus,
+      payload: {
+        invoice_type: docType,
+        appointment_id: params.appointmentId || null,
+        total_cents: params.totalCents,
+        customer_name: params.customerName || null,
+        customer_doc: params.customerDoc || null,
+        lc116_code: params.settings.fiscal_lc116_default,
+        cnae_code: params.settings.fiscal_cnae_default,
+        trigger_mode: params.triggerMode,
+        has_active_provider: hasActiveProvider,
+      },
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
+    if (ins.error) {
+      console.warn(`[booking] fiscal_events_queue insert warning (${docType}):`, ins.error.message);
+      continue;
+    }
+    queued.push(docType);
+  }
+
+  return { queued, skipped, hasActiveProvider };
+}
 
 // --- SCHEMAS ---
 
@@ -28,6 +313,15 @@ export const bookingServiceSchema = z.object({
  status: z.enum(["active", "archived"]),
 });
 
+import {
+  calculateHomeServiceTravelFeeCents,
+  haversineDistanceKm,
+  isHomeServiceEnabled,
+  resolveEffectiveHomeServiceHours,
+  resolveOpenSourceDrivingDistanceKm,
+  type HomeServicePolicyConfig,
+} from "@/lib/booking/home-service-rules";
+
 export const createAppointmentSchema = z.object({
  service_id: z.string().uuid(),
  guest_name: z.string().min(2, "Nome é obrigatório"),
@@ -37,6 +331,23 @@ export const createAppointmentSchema = z.object({
  pass_id: z.string().uuid().optional(),
  resource_id: z.string().uuid().optional(),
  location_id: z.string().uuid().optional().nullable(),
+ modality: z.enum(["in_store", "at_home", "online"]).optional(),
+ service_address: z
+   .object({
+     street: z.string().optional(),
+     number: z.string().optional(),
+     complement: z.string().optional(),
+     neighborhood: z.string().optional(),
+     city: z.string().optional(),
+     state: z.string().optional(),
+     zip_code: z.string().optional(),
+     reference: z.string().optional(),
+   })
+   .optional()
+   .nullable(),
+ distance_km: z.number().nonnegative().optional().nullable(),
+ client_lat: z.number().min(-90).max(90).optional().nullable(),
+ client_lng: z.number().min(-180).max(180).optional().nullable(),
 });
 
 export const rescheduleAppointmentSchema = z.object({
@@ -289,6 +600,10 @@ export const listBookingServices = createServerFn({ method: "GET" })
  const storeLogo = storeSettings.logoUrl || storeSettings.logo_url || null;
  return {
  ...row,
+ allowed_modalities:
+ Array.isArray(row.allowed_modalities) && row.allowed_modalities.length > 0
+ ? row.allowed_modalities
+ : [row.modality || "in_store"],
  stores: row.stores ? {
  ...row.stores,
  avatar_url: storeLogo,
@@ -354,6 +669,10 @@ export const getBookingServiceById = createServerFn({ method: "GET" })
 
       return {
         ...service,
+        allowed_modalities:
+          Array.isArray((service as any).allowed_modalities) && (service as any).allowed_modalities.length > 0
+            ? (service as any).allowed_modalities
+            : [(service as any).modality || "in_store"],
         stores: service.stores ? {
           ...service.stores,
           avatar_url: storeLogo,
@@ -380,24 +699,50 @@ export const getAvailableSlots = createServerFn({ method: "GET" })
       service_id: z.string().uuid(),
       date: z.string(),
       resource_id: z.string().uuid().optional(),
+      modality: z.enum(["in_store", "at_home", "online"]).optional(),
     }),
   )
-  .handler(async ({ data: { service_id, date, resource_id } }) => {
+  .handler(async ({ data: { service_id, date, resource_id, modality } }) => {
     try {
       const db = getServerClient();
 
-      // 1. Buscar serviço para saber a duração e loja
-      const { data: service, error: sErr } = await db
+      // 1. Buscar serviço para saber a duração, modalidade e loja
+      let svcQuery = await db
         .from("booking_services")
-        .select("id, duration_minutes, store_id")
+        .select("id, duration_minutes, store_id, modality, allowed_modalities")
         .eq("id", service_id)
         .single();
+      if (svcQuery.error && isMissingSchemaObjectError(svcQuery.error)) {
+        svcQuery = (await db
+          .from("booking_services")
+          .select("id, duration_minutes, store_id, modality")
+          .eq("id", service_id)
+          .single()) as any;
+      }
+      const { data: service, error: sErr } = svcQuery;
 
       if (sErr || !service) throw new Error("Serviço não encontrado.");
 
       const tenantStoreId = await resolveTenantStoreId();
       const storeId = service.store_id || tenantStoreId;
       if (!storeId) throw new Error("Loja não encontrada no contexto.");
+      const effectiveModality = modality || (service as any).modality || "in_store";
+      const svcAllowedModalities = Array.isArray((service as any).allowed_modalities)
+        ? (service as any).allowed_modalities
+        : [(service as any).modality || "in_store"];
+      if (!svcAllowedModalities.includes(effectiveModality)) {
+        return { status: "success" as const, data: [] };
+      }
+
+      const { data: storeSettingsRow } = await db
+        .from("stores")
+        .select("settings")
+        .eq("id", storeId)
+        .maybeSingle();
+      const storeHomePolicy = ((storeSettingsRow?.settings as Record<string, any> | null)?.home_service || null) as Partial<HomeServicePolicyConfig> | null;
+      if (effectiveModality === "at_home" && !isHomeServiceEnabled(storeSettingsRow?.settings as Record<string, any> | null)) {
+        return { status: "success" as const, data: [] };
+      }
 
       // 2. Buscar agendamentos existentes do dia
       const startOfDay = new Date(`${date}T00:00:00.000Z`);
@@ -424,54 +769,102 @@ export const getAvailableSlots = createServerFn({ method: "GET" })
       // Se houver resource_id específico, carregar dados e disponibilidades do recurso
       let resourceCapacity = 1;
       let effectiveIntervals: BookingTimeInterval[] = storeIntervals;
+      const targetDayOfWeek = new Date(`${date}T12:00:00.000Z`).getUTCDay();
 
       if (resource_id) {
         let resData: any = null;
         let resErr: any = null;
-        const richRes = await db
+        const homeRes = await db
           .from("booking_resources")
-          .select("id, capacity, status, booking_resource_availabilities(day_of_week, start_time, end_time, break_start, break_end)")
+          .select("id, capacity, status, offers_home_service, home_service_use_store_hours, home_service_hours, booking_resource_availabilities(day_of_week, start_time, end_time, break_start, break_end)")
           .eq("id", resource_id)
           .eq("store_id", storeId)
           .maybeSingle();
 
-        if (richRes.error && isMissingSchemaObjectError(richRes.error)) {
-          const fallbackRes = await db
+        if (homeRes.error && isMissingSchemaObjectError(homeRes.error)) {
+          const richRes = await db
             .from("booking_resources")
-            .select("id, capacity, status, booking_resource_availabilities(day_of_week, start_time, end_time)")
+            .select("id, capacity, status, booking_resource_availabilities(day_of_week, start_time, end_time, break_start, break_end)")
             .eq("id", resource_id)
             .eq("store_id", storeId)
             .maybeSingle();
-          resData = fallbackRes.data;
-          resErr = fallbackRes.error;
+          if (richRes.error && isMissingSchemaObjectError(richRes.error)) {
+            const fallbackRes = await db
+              .from("booking_resources")
+              .select("id, capacity, status, booking_resource_availabilities(day_of_week, start_time, end_time)")
+              .eq("id", resource_id)
+              .eq("store_id", storeId)
+              .maybeSingle();
+            resData = fallbackRes.data;
+            resErr = fallbackRes.error;
+          } else {
+            resData = richRes.data;
+            resErr = richRes.error;
+          }
         } else {
-          resData = richRes.data;
-          resErr = richRes.error;
+          resData = homeRes.data;
+          resErr = homeRes.error;
         }
 
         if (!resErr && resData) {
           if (resData.status === "inactive") {
             return { status: "success" as const, data: [] };
           }
+          if (effectiveModality === "at_home" && resData.offers_home_service === false) {
+            return { status: "success" as const, data: [] };
+          }
           if (resData.capacity && resData.capacity > 0) {
             resourceCapacity = resData.capacity;
           }
 
-          const targetDayOfWeek = new Date(`${date}T12:00:00.000Z`).getUTCDay();
-          const avails = (resData.booking_resource_availabilities || []).filter(
-            (a: any) => a.day_of_week === targetDayOfWeek,
-          );
-
-          // Se o profissional tem escalas cadastradas, validar presença no dia
-          if (avails.length > 0) {
-            effectiveIntervals = avails.map((a: any) => ({
-              from: a.start_time.slice(0, 5),
-              to: a.end_time.slice(0, 5),
-              break_start: a.break_start ? String(a.break_start).slice(0, 5) : null,
-              break_end: a.break_end ? String(a.break_end).slice(0, 5) : null,
-            }));
+          if (effectiveModality === "at_home") {
+            const resolvedHome = resolveEffectiveHomeServiceHours(storeHomePolicy?.defaultHours, {
+              offers_home_service: resData.offers_home_service,
+              home_service_use_store_hours: resData.home_service_use_store_hours,
+              home_service_hours: resData.home_service_hours,
+            });
+            if (resolvedHome.hours.length === 0) {
+              return { status: "success" as const, data: [] };
+            }
+            const dayHome = resolvedHome.hours.find((h) => h.dayOfWeek === targetDayOfWeek);
+            if (!dayHome || !dayHome.enabled) {
+              return { status: "success" as const, data: [] };
+            }
+            effectiveIntervals = [
+              {
+                from: String(dayHome.startTime).slice(0, 5),
+                to: String(dayHome.endTime).slice(0, 5),
+                break_start: dayHome.breakStart ? String(dayHome.breakStart).slice(0, 5) : null,
+                break_end: dayHome.breakEnd ? String(dayHome.breakEnd).slice(0, 5) : null,
+              },
+            ];
+          } else {
+            const avails = (resData.booking_resource_availabilities || []).filter(
+              (a: any) => a.day_of_week === targetDayOfWeek,
+            );
+            if (avails.length > 0) {
+              effectiveIntervals = avails.map((a: any) => ({
+                from: a.start_time.slice(0, 5),
+                to: a.end_time.slice(0, 5),
+                break_start: a.break_start ? String(a.break_start).slice(0, 5) : null,
+                break_end: a.break_end ? String(a.break_end).slice(0, 5) : null,
+              }));
+            }
           }
         }
+      } else if (effectiveModality === "at_home" && Array.isArray(storeHomePolicy?.defaultHours) && storeHomePolicy.defaultHours.length > 0) {
+        const dayHome = storeHomePolicy.defaultHours.find((h) => h.dayOfWeek === targetDayOfWeek);
+        if (!dayHome || !dayHome.enabled) {
+          return { status: "success" as const, data: [] };
+        }
+        effectiveIntervals = [
+          {
+            from: String(dayHome.startTime).slice(0, 5),
+            to: String(dayHome.endTime).slice(0, 5),
+            break_start: dayHome.breakStart ? String(dayHome.breakStart).slice(0, 5) : null,
+            break_end: dayHome.breakEnd ? String(dayHome.breakEnd).slice(0, 5) : null,
+          },
+        ];
       }
 
       // 3b. Carregar bloqueios pontuais (almoço avulso, folga, férias) para o dia
@@ -554,11 +947,26 @@ export const createAppointment = createServerFn({ method: "POST" })
       const db = getServerClient();
 
       // 1. Obter store_id a partir do serviço agendado
-      const { data: service, error: sErr } = await db
+      let svcRes = await db
         .from("booking_services")
-        .select("id, store_id, title, duration_minutes, price_cents")
+        .select("id, store_id, title, duration_minutes, price_cents, requires_deposit, deposit_cents, deposit_percent, modality, allowed_modalities, travel_fee_cents, travel_fee_per_km_cents, travel_radius_km")
         .eq("id", input.service_id)
         .single();
+      if (svcRes.error && isMissingSchemaObjectError(svcRes.error)) {
+        svcRes = (await db
+          .from("booking_services")
+          .select("id, store_id, title, duration_minutes, price_cents, requires_deposit, deposit_cents, deposit_percent, modality, travel_fee_cents, travel_fee_per_km_cents, travel_radius_km")
+          .eq("id", input.service_id)
+          .single()) as any;
+      }
+      if (svcRes.error && isMissingSchemaObjectError(svcRes.error)) {
+        svcRes = (await db
+          .from("booking_services")
+          .select("id, store_id, title, duration_minutes, price_cents, requires_deposit, deposit_cents, deposit_percent")
+          .eq("id", input.service_id)
+          .single()) as any;
+      }
+      const { data: service, error: sErr } = svcRes;
 
       if (sErr || !service) throw new Error("Serviço não encontrado.");
 
@@ -584,14 +992,132 @@ export const createAppointment = createServerFn({ method: "POST" })
       const identity = await getServerIdentity().catch(() => null);
       if (identity?.id) customer_id = identity.id;
 
+      let selectedResourceRow: any = null;
       if (input.resource_id) {
-        const { data: resource } = await db
+        let resQuery = await db
           .from("booking_resources")
-          .select("id, store_id, status")
+          .select("id, store_id, status, offers_home_service, home_service_base_fee_cents, home_service_per_km_cents, home_service_radius_km, home_service_zones")
           .eq("id", input.resource_id)
           .maybeSingle();
+        if (resQuery.error && isMissingSchemaObjectError(resQuery.error)) {
+          resQuery = (await db
+            .from("booking_resources")
+            .select("id, store_id, status")
+            .eq("id", input.resource_id)
+            .maybeSingle()) as any;
+        }
+        const { data: resource } = resQuery;
         if (!resource || resource.store_id !== storeId || resource.status !== "active") {
           throw new Error("Recurso de agenda inválido para este serviço.");
+        }
+        selectedResourceRow = resource;
+      }
+
+      const effectiveModality = input.modality || (service as any).modality || "in_store";
+      const serviceAllowedModalities: string[] =
+        Array.isArray((service as any).allowed_modalities) && (service as any).allowed_modalities.length > 0
+          ? (service as any).allowed_modalities
+          : [String((service as any).modality || "in_store")];
+      if (!serviceAllowedModalities.includes(effectiveModality)) {
+        throw new Error("Modalidade de atendimento indisponível para este serviço.");
+      }
+
+      let computedTravelFeeCents = 0;
+      if (effectiveModality === "at_home") {
+        if (!isHomeServiceEnabled(storeRow?.settings as Record<string, any> | null)) {
+          throw new Error("Este estabelecimento não oferece atendimento a domicílio no momento.");
+        }
+        if (selectedResourceRow && selectedResourceRow.offers_home_service === false) {
+          throw new Error("Este profissional não realiza atendimento a domicílio.");
+        }
+        const homePolicy = ((storeRow?.settings as Record<string, any> | null)?.home_service || {}) as Partial<HomeServicePolicyConfig>;
+        const requiresDistanceVerification =
+          homePolicy.pricingModel === "free_radius_plus_per_km" ||
+          homePolicy.pricingModel === "distance_zones" ||
+          Number(homePolicy.perKmCents || 0) > 0;
+        const rawDistanceKm = input.distance_km != null ? Number(input.distance_km) : null;
+        const storeSettingsObj = (storeRow?.settings as Record<string, any> | null) || {};
+        const storeLat = Number(storeSettingsObj.latitude);
+        const storeLng = Number(storeSettingsObj.longitude);
+        const hasStoreCoords = Number.isFinite(storeLat) && Number.isFinite(storeLng);
+        const hasClientCoords =
+          input.client_lat != null &&
+          input.client_lng != null &&
+          Number.isFinite(Number(input.client_lat)) &&
+          Number.isFinite(Number(input.client_lng));
+        const serverComputedDistanceKm =
+          hasStoreCoords && hasClientCoords
+            ? haversineDistanceKm(
+                { lat: storeLat, lng: storeLng },
+                { lat: Number(input.client_lat), lng: Number(input.client_lng) },
+              )
+            : null;
+        const effectiveDistanceKm =
+          serverComputedDistanceKm !== null
+            ? serverComputedDistanceKm
+            : rawDistanceKm !== null && Number.isFinite(rawDistanceKm) && rawDistanceKm > 0
+              ? rawDistanceKm
+              : 0;
+        if (requiresDistanceVerification && serverComputedDistanceKm === null) {
+          // Anti-fraude: sem coordenada real verificada, valida política e garante no mínimo a taxa base
+          const baseCheck = calculateHomeServiceTravelFeeCents({
+            distanceKm: effectiveDistanceKm,
+            orderSubtotalCents: Number(service.price_cents || 0),
+            storePolicy: homePolicy,
+            serviceOverride: {
+              travel_fee_cents: (service as any).travel_fee_cents ?? null,
+              travel_fee_per_km_cents: (service as any).travel_fee_per_km_cents ?? null,
+              travel_radius_km: (service as any).travel_radius_km ?? null,
+            },
+            professionalOverride: selectedResourceRow
+              ? {
+                  offers_home_service: selectedResourceRow.offers_home_service,
+                  home_service_base_fee_cents: selectedResourceRow.home_service_base_fee_cents,
+                  home_service_per_km_cents: selectedResourceRow.home_service_per_km_cents,
+                  home_service_radius_km: selectedResourceRow.home_service_radius_km,
+                  home_service_zones: selectedResourceRow.home_service_zones,
+                }
+              : null,
+          });
+          if (!baseCheck.allowed) {
+            throw new Error(baseCheck.reason || "Atendimento a domicílio indisponível para este endereço.");
+          }
+          const minBase = Math.max(
+            0,
+            Math.round(
+              Number(
+                selectedResourceRow?.home_service_base_fee_cents ??
+                  (service as any).travel_fee_cents ??
+                  homePolicy.baseFeeCents ??
+                  0,
+              ),
+            ),
+          );
+          computedTravelFeeCents = Math.max(baseCheck.feeCents, minBase);
+        } else {
+          const feeCalc = calculateHomeServiceTravelFeeCents({
+            distanceKm: effectiveDistanceKm,
+            orderSubtotalCents: Number(service.price_cents || 0),
+            storePolicy: homePolicy,
+            serviceOverride: {
+              travel_fee_cents: (service as any).travel_fee_cents ?? null,
+              travel_fee_per_km_cents: (service as any).travel_fee_per_km_cents ?? null,
+              travel_radius_km: (service as any).travel_radius_km ?? null,
+            },
+            professionalOverride: selectedResourceRow
+              ? {
+                  offers_home_service: selectedResourceRow.offers_home_service,
+                  home_service_base_fee_cents: selectedResourceRow.home_service_base_fee_cents,
+                  home_service_per_km_cents: selectedResourceRow.home_service_per_km_cents,
+                  home_service_radius_km: selectedResourceRow.home_service_radius_km,
+                  home_service_zones: selectedResourceRow.home_service_zones,
+                }
+              : null,
+          });
+          if (!feeCalc.allowed) {
+            throw new Error(feeCalc.reason || "Atendimento a domicílio indisponível para este endereço.");
+          }
+          computedTravelFeeCents = feeCalc.feeCents;
         }
       }
 
@@ -673,7 +1199,7 @@ export const createAppointment = createServerFn({ method: "POST" })
  }
  }
 
- const { data, error } = await db
+ let { data, error } = await db
  .from("booking_appointments")
  .insert({
  store_id: storeId,
@@ -688,9 +1214,37 @@ export const createAppointment = createServerFn({ method: "POST" })
  pass_id: input.pass_id || null,
  resource_id: input.resource_id || null,
  status: apptStatus,
+ modality: effectiveModality,
+ service_address: effectiveModality === "at_home" ? (input.service_address || null) : null,
+ distance_km: effectiveModality === "at_home" ? (input.distance_km ?? null) : null,
+ travel_fee_cents: computedTravelFeeCents,
  })
  .select()
  .single();
+
+ if (error && isMissingSchemaObjectError(error)) {
+ const fallbackAppt = await db
+ .from("booking_appointments")
+ .insert({
+ store_id: storeId,
+ location_id: input.location_id || null,
+ service_id: input.service_id,
+ customer_id,
+ guest_name: input.guest_name,
+ guest_phone: input.guest_phone,
+ scheduled_at: input.scheduled_at,
+ duration_minutes: service.duration_minutes || 60,
+ notes: input.notes,
+ pass_id: input.pass_id || null,
+ resource_id: input.resource_id || null,
+ status: apptStatus,
+ modality: effectiveModality,
+ })
+ .select()
+ .single();
+ data = fallbackAppt.data;
+ error = fallbackAppt.error;
+ }
 
  if (error) throw error;
 
@@ -739,6 +1293,25 @@ export const createAppointment = createServerFn({ method: "POST" })
         );
       }
 
+      const storeSettings = (storeRow?.settings as Record<string, any> | null) || {};
+      const depositInfo = resolveBookingDepositCents({
+        priceCents: Number(service.price_cents || 0),
+        requiresDeposit: Boolean((service as any).requires_deposit),
+        depositCents: (service as any).deposit_cents != null ? Number((service as any).deposit_cents) : null,
+        depositPercent: (service as any).deposit_percent != null ? Number((service as any).deposit_percent) : null,
+        storePaymentPolicy: storeSettings.service_payment_policy || null,
+        storeDepositPercent:
+          storeSettings.service_deposit_percentage != null ? Number(storeSettings.service_deposit_percentage) : null,
+        waivedByPass: Boolean(input.pass_id),
+      });
+
+      const statusLabel =
+        apptStatus === "confirmed"
+          ? "Confirmado"
+          : depositInfo.requiresDeposit
+            ? `Pré-reservado (sinal de ${formatMoney(depositInfo.depositCents)} para confirmar)`
+            : "Pendente";
+
       // Notificação ativa via WhatsApp Cloud API (se configurada e número disponível)
       if (input.guest_phone && storeId) {
         const formattedDate = new Date(input.scheduled_at).toLocaleString("pt-BR", {
@@ -753,7 +1326,7 @@ export const createAppointment = createServerFn({ method: "POST" })
           sendWhatsAppNotification({
             storeId,
             recipientPhone: input.guest_phone,
-            messageText: `Olá, ${input.guest_name}! Seu agendamento para "${service.title}" foi registrado com sucesso para ${formattedDate}. Status: ${apptStatus === "confirmed" ? "Confirmado" : "Pendente"}.`,
+            messageText: `Olá, ${input.guest_name}! Seu agendamento para "${service.title}" foi registrado para ${formattedDate}. Status: ${statusLabel}.`,
           }).catch((wErr) => console.warn("[booking] WhatsApp notification falhou (não bloqueante):", wErr)),
         );
       }
@@ -762,7 +1335,7 @@ export const createAppointment = createServerFn({ method: "POST" })
         await Promise.allSettled(backgroundTasks);
       }
 
- return { status: "success" as const, data };
+ return { status: "success" as const, data, deposit: depositInfo };
  } catch (error: unknown) {
  console.error("[booking.functions] createAppointment error:", error);
  throw new Error(
@@ -773,6 +1346,136 @@ export const createAppointment = createServerFn({ method: "POST" })
 
 // --- PUBLIC RESOURCE DISCOVERY ---
 
+/**
+ * Valida CEP via BrasilAPI v2 / Geocoding ou coordenadas GPS reais, calcula distância
+ * Haversine contra a loja e retorna a taxa exata conforme política/profissional/serviço.
+ */
+export const resolveHomeServiceDistanceAndFee = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      service_id: z.string().uuid(),
+      resource_id: z.string().uuid().optional().nullable(),
+      zip_code: z.string().optional().nullable(),
+      client_lat: z.number().min(-90).max(90).optional().nullable(),
+      client_lng: z.number().min(-180).max(180).optional().nullable(),
+      estimated_distance_km: z.number().nonnegative().optional().nullable(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const db = getServerClient();
+    const { data: service } = await db
+      .from("booking_services")
+      .select("id, store_id, price_cents, travel_fee_cents, travel_fee_per_km_cents, travel_radius_km")
+      .eq("id", input.service_id)
+      .maybeSingle();
+
+    if (!service) throw new Error("Serviço não encontrado.");
+
+    const { data: store } = await db
+      .from("stores")
+      .select("id, settings")
+      .eq("id", service.store_id)
+      .maybeSingle();
+
+    const settings = (store?.settings as Record<string, any> | null) || {};
+    const homePolicy = (settings.home_service || {}) as Partial<HomeServicePolicyConfig>;
+    const storeLat = Number(settings.latitude);
+    const storeLng = Number(settings.longitude);
+    const hasStoreCoords = Number.isFinite(storeLat) && Number.isFinite(storeLng);
+
+    let resolvedAddress: {
+      street?: string;
+      neighborhood?: string;
+      city?: string;
+      state?: string;
+      zip_code?: string;
+      lat?: number | null;
+      lng?: number | null;
+    } | null = null;
+    let cepValid = false;
+    let clientLat = input.client_lat != null ? Number(input.client_lat) : null;
+    let clientLng = input.client_lng != null ? Number(input.client_lng) : null;
+    let distanceSource: "gps" | "geocoded" | "quote" = "quote";
+
+    const cleanCep = String(input.zip_code || "").replace(/\D/g, "");
+    if (cleanCep.length === 8) {
+      const { lookupCep } = await import("./public-apis.functions");
+      const cepData = await lookupCep({ data: { cep: cleanCep } });
+      cepValid = Boolean(cepData);
+      resolvedAddress = {
+        street: cepData.street || undefined,
+        neighborhood: cepData.neighborhood || undefined,
+        city: cepData.city || undefined,
+        state: cepData.state || undefined,
+        zip_code: cleanCep,
+        lat: cepData.latitude ?? null,
+        lng: cepData.longitude ?? null,
+      };
+      if (clientLat == null && cepData.latitude != null && cepData.longitude != null) {
+        clientLat = cepData.latitude;
+        clientLng = cepData.longitude;
+        distanceSource = "geocoded";
+      }
+    } else if (clientLat != null && clientLng != null) {
+      distanceSource = "gps";
+    }
+
+    if (input.client_lat != null && input.client_lng != null) {
+      distanceSource = "gps";
+    }
+
+    let routingEngine: "osrm" | "haversine" | null = null;
+    let durationMinutes: number | null = null;
+    let distanceKm =
+      input.estimated_distance_km != null && Number.isFinite(input.estimated_distance_km)
+        ? Number(input.estimated_distance_km)
+        : 0;
+    if (hasStoreCoords && clientLat != null && clientLng != null) {
+      const routed = await resolveOpenSourceDrivingDistanceKm(
+        { lat: storeLat, lng: storeLng },
+        { lat: clientLat, lng: clientLng },
+      );
+      distanceKm = routed.distanceKm;
+      routingEngine = routed.engine;
+      durationMinutes = routed.durationMinutes;
+    }
+
+    let profOverride: any = null;
+    if (input.resource_id) {
+      const resQuery = await db
+        .from("booking_resources")
+        .select("offers_home_service, home_service_base_fee_cents, home_service_per_km_cents, home_service_radius_km, home_service_zones")
+        .eq("id", input.resource_id)
+        .eq("store_id", service.store_id)
+        .maybeSingle();
+      if (!resQuery.error) profOverride = resQuery.data;
+    }
+
+    const feeResult = calculateHomeServiceTravelFeeCents({
+      distanceKm,
+      orderSubtotalCents: Number(service.price_cents || 0),
+      storePolicy: homePolicy,
+      serviceOverride: {
+        travel_fee_cents: (service as any).travel_fee_cents ?? null,
+        travel_fee_per_km_cents: (service as any).travel_fee_per_km_cents ?? null,
+        travel_radius_km: (service as any).travel_radius_km ?? null,
+      },
+      professionalOverride: profOverride,
+    });
+
+    return {
+      cepValid,
+      distanceKm,
+      distanceSource,
+      routingEngine,
+      durationMinutes,
+      clientLat,
+      clientLng,
+      resolvedAddress,
+      feeResult,
+    };
+  });
+
 export const listPublicStoreResources = createServerFn({ method: "GET" })
   .validator(z.object({ store_id: z.string().uuid() }))
   .handler(async ({ data: { store_id } }) => {
@@ -780,7 +1483,7 @@ export const listPublicStoreResources = createServerFn({ method: "GET" })
       const db = getServerClient();
       const richRes = await db
         .from("booking_resources")
-        .select("id, name, resource_type, capacity, status, avatar_url, specialty, bio, online_booking_enabled")
+        .select("id, name, resource_type, capacity, status, avatar_url, specialty, bio, online_booking_enabled, offers_home_service, home_service_use_store_hours, home_service_hours, home_service_base_fee_cents, home_service_per_km_cents, home_service_radius_km, home_service_zones")
         .eq("store_id", store_id)
         .eq("status", "active")
         .order("name", { ascending: true });
@@ -791,6 +1494,22 @@ export const listPublicStoreResources = createServerFn({ method: "GET" })
 
       if (!isMissingSchemaObjectError(richRes.error)) {
         console.error("[booking.functions] listPublicStoreResources error:", richRes.error);
+        return [];
+      }
+
+      const midRes = await db
+        .from("booking_resources")
+        .select("id, name, resource_type, capacity, status, avatar_url, specialty, bio, online_booking_enabled")
+        .eq("store_id", store_id)
+        .eq("status", "active")
+        .order("name", { ascending: true });
+
+      if (!midRes.error) {
+        return (midRes.data || []).filter((r: any) => r.online_booking_enabled !== false);
+      }
+
+      if (!isMissingSchemaObjectError(midRes.error)) {
+        console.error("[booking.functions] listPublicStoreResources error:", midRes.error);
         return [];
       }
 
@@ -828,6 +1547,9 @@ export const listResources = createServerFn({ method: "GET" }).handler(async () 
         id, name, resource_type, capacity, status,
         employee_id, avatar_url, specialty, phone, email, color_hex,
         default_commission_rate, online_booking_enabled, bio,
+        offers_home_service, home_service_use_store_hours, home_service_hours,
+        home_service_base_fee_cents, home_service_per_km_cents, home_service_radius_km,
+        home_service_zones,
         booking_resource_availabilities (
           id, day_of_week, start_time, end_time, break_start, break_end
         ),
@@ -845,6 +1567,32 @@ export const listResources = createServerFn({ method: "GET" }).handler(async () 
 
     if (!isMissingSchemaObjectError(richRes.error)) {
       throw richRes.error;
+    }
+
+    const legacyRichRes = await db
+      .from("booking_resources")
+      .select(
+        `
+        id, name, resource_type, capacity, status,
+        employee_id, avatar_url, specialty, phone, email, color_hex,
+        default_commission_rate, online_booking_enabled, bio,
+        booking_resource_availabilities (
+          id, day_of_week, start_time, end_time, break_start, break_end
+        ),
+        booking_service_resources (
+          service_id
+        )
+        `,
+      )
+      .eq("store_id", storeId)
+      .order("name", { ascending: true });
+
+    if (!legacyRichRes.error) {
+      return { status: "success" as const, data: legacyRichRes.data || [] };
+    }
+
+    if (!isMissingSchemaObjectError(legacyRichRes.error)) {
+      throw legacyRichRes.error;
     }
 
     const { data, error } = await db
@@ -890,6 +1638,33 @@ export const saveResource = createServerFn({ method: "POST" })
       default_commission_rate: z.number().min(0).max(100).nullable().optional(),
       online_booking_enabled: z.boolean().optional(),
       bio: z.string().trim().max(600).nullable().optional(),
+      offers_home_service: z.boolean().optional(),
+      home_service_use_store_hours: z.boolean().optional(),
+      home_service_hours: z
+        .array(
+          z.object({
+            dayOfWeek: z.number().int().min(0).max(6),
+            enabled: z.boolean(),
+            startTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/),
+            endTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/),
+            breakStart: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).nullable().optional(),
+            breakEnd: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).nullable().optional(),
+          }),
+        )
+        .optional(),
+      home_service_base_fee_cents: z.number().int().min(0).nullable().optional(),
+      home_service_per_km_cents: z.number().int().min(0).nullable().optional(),
+      home_service_radius_km: z.number().min(0).nullable().optional(),
+      home_service_zones: z
+        .array(
+          z.object({
+            id: z.string(),
+            label: z.string(),
+            maxKm: z.number().positive(),
+            feeCents: z.number().int().min(0),
+          }),
+        )
+        .optional(),
       availabilities: z.array(
         z.object({
           day_of_week: z.number().int().min(0).max(6),
@@ -917,6 +1692,13 @@ export const saveResource = createServerFn({ method: "POST" })
           throw new Error("Horário de início do intervalo deve ser anterior ao término.");
         }
       }
+      if (Array.isArray(input.home_service_hours)) {
+        for (const h of input.home_service_hours) {
+          if (h.enabled && h.startTime.slice(0, 5) >= h.endTime.slice(0, 5)) {
+            throw new Error("Horário de início do atendimento a domicílio deve ser anterior ao término.");
+          }
+        }
+      }
 
       const db = getServerClient();
       let resourceId = input.id;
@@ -939,14 +1721,31 @@ export const saveResource = createServerFn({ method: "POST" })
         online_booking_enabled: input.online_booking_enabled ?? true,
         bio: input.bio || null,
       };
+      const homeServiceFields: Record<string, unknown> = {
+        ...richFields,
+        ...(input.offers_home_service !== undefined ? { offers_home_service: input.offers_home_service } : {}),
+        ...(input.home_service_use_store_hours !== undefined ? { home_service_use_store_hours: input.home_service_use_store_hours } : {}),
+        ...(input.home_service_hours !== undefined ? { home_service_hours: input.home_service_hours } : {}),
+        ...(input.home_service_base_fee_cents !== undefined ? { home_service_base_fee_cents: input.home_service_base_fee_cents } : {}),
+        ...(input.home_service_per_km_cents !== undefined ? { home_service_per_km_cents: input.home_service_per_km_cents } : {}),
+        ...(input.home_service_radius_km !== undefined ? { home_service_radius_km: input.home_service_radius_km } : {}),
+        ...(input.home_service_zones !== undefined ? { home_service_zones: input.home_service_zones } : {}),
+      };
 
       if (!resourceId) {
         let ins = await db
           .from("booking_resources")
-          .insert({ store_id: storeId, ...richFields })
+          .insert({ store_id: storeId, ...homeServiceFields })
           .select("id")
           .single();
 
+        if (ins.error && isMissingSchemaObjectError(ins.error)) {
+          ins = await db
+            .from("booking_resources")
+            .insert({ store_id: storeId, ...richFields })
+            .select("id")
+            .single();
+        }
         if (ins.error && isMissingSchemaObjectError(ins.error)) {
           ins = await db
             .from("booking_resources")
@@ -959,12 +1758,21 @@ export const saveResource = createServerFn({ method: "POST" })
       } else {
         let upd = await db
           .from("booking_resources")
-          .update(richFields)
+          .update(homeServiceFields)
           .eq("id", resourceId)
           .eq("store_id", storeId)
           .select("id")
           .maybeSingle();
 
+        if (upd.error && isMissingSchemaObjectError(upd.error)) {
+          upd = await db
+            .from("booking_resources")
+            .update(richFields)
+            .eq("id", resourceId)
+            .eq("store_id", storeId)
+            .select("id")
+            .maybeSingle();
+        }
         if (upd.error && isMissingSchemaObjectError(upd.error)) {
           upd = await db
             .from("booking_resources")
@@ -1107,7 +1915,17 @@ export const listAppointments = createServerFn({ method: "GET" })
   .handler(async ({ data: input }) => {
     try {
       const identity = await getServerIdentity();
-      assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+      assertStoreAccess(identity, [
+        "owner",
+        "admin",
+        "manager",
+        "gerente",
+        "professional",
+        "cashier",
+        "caixa",
+        "seller",
+        "atendente",
+      ]);
       const storeId = await resolveTenantStoreId();
       if (!storeId) throw new Error("Loja não encontrada no contexto.");
 
@@ -1130,6 +1948,18 @@ export const listAppointments = createServerFn({ method: "GET" })
           id, store_id, service_id, resource_id, location_id, customer_id,
           guest_name, guest_phone, scheduled_at, duration_minutes, status, notes,
           pass_id, session_number, price_cents, service_title, cancellation_policy,
+          modality, service_address, distance_km, travel_fee_cents,
+          payment_status, payment_method, reschedule_count, formula_notes,
+          return_reminder_at, supplies_deducted, discount_cents, tip_cents,
+          final_total_cents, is_overbooking_fit, extra_items, created_at,
+          booking_services(id, title, price_cents, duration_minutes, modality, guidelines, cancellation_policy, category),
+          booking_resources(id, name, resource_type, employee_id, avatar_url, specialty),
+          stores(id, name, slug, phone, logo_url)
+          `;
+      const midSelect = `
+          id, store_id, service_id, resource_id, location_id, customer_id,
+          guest_name, guest_phone, scheduled_at, duration_minutes, status, notes,
+          pass_id, session_number, price_cents, service_title, cancellation_policy,
           modality, payment_status, payment_method, reschedule_count, formula_notes,
           return_reminder_at, supplies_deducted, discount_cents, tip_cents,
           final_total_cents, is_overbooking_fit, extra_items, created_at,
@@ -1149,6 +1979,9 @@ export const listAppointments = createServerFn({ method: "GET" })
           `;
 
       let res = await buildApptQuery(richSelect);
+      if (res.error && isMissingSchemaObjectError(res.error)) {
+        res = await buildApptQuery(midSelect);
+      }
       if (res.error && isMissingSchemaObjectError(res.error)) {
         res = await buildApptQuery(baseSelect);
       }
@@ -1200,6 +2033,7 @@ export const upsertBookingServiceSchema = z.object({
   category: z.string().optional().nullable(),
   gender_target: z.string().optional().nullable(),
   modality: z.enum(["in_store", "at_home", "online"]).default("in_store"),
+  allowed_modalities: z.array(z.enum(["in_store", "at_home", "online"])).optional(),
   image_url: z.string().optional().nullable(),
   cover_url: z.string().optional().nullable(),
   gallery_urls: z.array(z.string().trim().min(1)).default([]),
@@ -1252,6 +2086,7 @@ export const bulkBookingServicesActionSchema = z.object({
     .object({
       category: z.string().min(1).optional(),
       modality: z.enum(["in_store", "at_home", "online"]).optional(),
+      allowed_modalities: z.array(z.enum(["in_store", "at_home", "online"])).optional(),
       gender_target: z.string().min(1).optional(),
       duration_minutes: z.number().int().min(5).max(1440).optional(),
       price_adjustment_type: z.enum(["percent", "fixed_cents", "set_cents"]).optional(),
@@ -1406,6 +2241,10 @@ export const listWorkspaceBookingServices = createServerFn({ method: "GET" })
         post_service_checklist: Array.isArray(svc.post_service_checklist) ? svc.post_service_checklist : [],
         tags: Array.isArray(svc.tags) ? svc.tags : [],
         modality: svc.modality || "in_store",
+        allowed_modalities:
+          Array.isArray(svc.allowed_modalities) && svc.allowed_modalities.length > 0
+            ? svc.allowed_modalities
+            : [svc.modality || "in_store"],
         buffer_minutes_before: Number(svc.buffer_minutes_before || 0),
         buffer_minutes_after: Number(svc.buffer_minutes_after || 0),
         allows_overbooking: Boolean(svc.allows_overbooking),
@@ -1467,9 +2306,7 @@ async function cloneSingleBookingService(
   storeId: string,
   sourceService: any,
 ) {
-  const { data: cloned, error: insertErr } = await db
-    .from("booking_services")
-    .insert({
+  const baseClonePayload = {
       store_id: storeId,
       title: `${sourceService.title} (Cópia)`,
       description: sourceService.description ?? null,
@@ -1478,6 +2315,10 @@ async function cloneSingleBookingService(
       category: sourceService.category ?? "geral",
       gender_target: sourceService.gender_target ?? "todos",
       modality: sourceService.modality ?? "in_store",
+      travel_fee_cents: Number(sourceService.travel_fee_cents || 0),
+      travel_fee_per_km_cents: Number(sourceService.travel_fee_per_km_cents || 0),
+      travel_radius_km: sourceService.travel_radius_km ?? null,
+      home_service_notes: sourceService.home_service_notes ?? null,
       image_url: sourceService.image_url ?? null,
       status: sourceService.status ?? "active",
       included_items: Array.isArray(sourceService.included_items) ? sourceService.included_items : [],
@@ -1486,9 +2327,25 @@ async function cloneSingleBookingService(
       allows_overbooking: Boolean(sourceService.allows_overbooking),
       guidelines: sourceService.guidelines ?? null,
       cancellation_policy: sourceService.cancellation_policy ?? null,
-    })
+  };
+  const allowedList =
+    Array.isArray(sourceService.allowed_modalities) && sourceService.allowed_modalities.length > 0
+      ? sourceService.allowed_modalities
+      : [sourceService.modality ?? "in_store"];
+
+  let cloneRes = await db
+    .from("booking_services")
+    .insert({ ...baseClonePayload, allowed_modalities: allowedList })
     .select()
     .single();
+  if (cloneRes.error && isMissingSchemaObjectError(cloneRes.error)) {
+    cloneRes = await db
+      .from("booking_services")
+      .insert(baseClonePayload)
+      .select()
+      .single();
+  }
+  const { data: cloned, error: insertErr } = cloneRes;
 
   if (insertErr || !cloned) throw insertErr || new Error("Falha ao duplicar serviço.");
 
@@ -1587,6 +2444,10 @@ export const upsertBookingService = createServerFn({ method: "POST" })
         category: input.category ?? "geral",
         gender_target: input.gender_target ?? "todos",
         modality: input.modality ?? "in_store",
+        allowed_modalities:
+          Array.isArray(input.allowed_modalities) && input.allowed_modalities.length > 0
+            ? input.allowed_modalities
+            : [input.modality ?? "in_store"],
         image_url: finalImage,
         gallery_urls: input.gallery_urls ?? [],
         video_url: input.video_url ?? null,
@@ -1624,8 +2485,9 @@ export const upsertBookingService = createServerFn({ method: "POST" })
       };
 
       let savedService: any;
+      const { allowed_modalities: _allowedModalities, ...payloadWithoutAllowed } = payload as Record<string, any>;
       if (input.id) {
-        const { data, error } = await db
+        let updRes = await db
           .from("booking_services")
           .update({
             ...payload,
@@ -1636,10 +2498,23 @@ export const upsertBookingService = createServerFn({ method: "POST" })
           .select()
           .single();
 
-        if (error) throw error;
-        savedService = data;
+        if (updRes.error && isMissingSchemaObjectError(updRes.error)) {
+          updRes = await db
+            .from("booking_services")
+            .update({
+              ...payloadWithoutAllowed,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", input.id)
+            .eq("store_id", storeId)
+            .select()
+            .single();
+        }
+
+        if (updRes.error) throw updRes.error;
+        savedService = updRes.data;
       } else {
-        const { data, error } = await db
+        let insRes = await db
           .from("booking_services")
           .insert({
             store_id: storeId,
@@ -1648,8 +2523,19 @@ export const upsertBookingService = createServerFn({ method: "POST" })
           .select()
           .single();
 
-        if (error) throw error;
-        savedService = data;
+        if (insRes.error && isMissingSchemaObjectError(insRes.error)) {
+          insRes = await db
+            .from("booking_services")
+            .insert({
+              store_id: storeId,
+              ...payloadWithoutAllowed,
+            })
+            .select()
+            .single();
+        }
+
+        if (insRes.error) throw insRes.error;
+        savedService = insRes.data;
       }
 
       if (savedService?.id && Array.isArray(input.resource_ids)) {
@@ -1756,16 +2642,27 @@ export const bulkBookingServicesAction = createServerFn({ method: "POST" })
         const updatePayload: Record<string, any> = { updated_at: nowIso };
         if (patch.category !== undefined) updatePayload.category = patch.category;
         if (patch.modality !== undefined) updatePayload.modality = patch.modality;
+        if (Array.isArray(patch.allowed_modalities) && patch.allowed_modalities.length > 0) {
+          updatePayload.allowed_modalities = patch.allowed_modalities;
+        }
         if (patch.gender_target !== undefined) updatePayload.gender_target = patch.gender_target;
         if (patch.duration_minutes !== undefined) updatePayload.duration_minutes = patch.duration_minutes;
         if (patch.allows_overbooking !== undefined) updatePayload.allows_overbooking = patch.allows_overbooking;
 
-        const { error } = await db
+        let updBulk = await db
           .from("booking_services")
           .update(updatePayload)
           .eq("store_id", storeId)
           .in("id", ownedIds);
-        if (error) throw error;
+        if (updBulk.error && isMissingSchemaObjectError(updBulk.error) && "allowed_modalities" in updatePayload) {
+          const { allowed_modalities: _am, ...fallbackPayload } = updatePayload;
+          updBulk = await db
+            .from("booking_services")
+            .update(fallbackPayload)
+            .eq("store_id", storeId)
+            .in("id", ownedIds);
+        }
+        if (updBulk.error) throw updBulk.error;
       } else {
         await Promise.all(
           services.map((svc: any) => {
@@ -1779,6 +2676,7 @@ export const bulkBookingServicesAction = createServerFn({ method: "POST" })
             };
             if (patch.category !== undefined) updatePayload.category = patch.category;
             if (patch.modality !== undefined) updatePayload.modality = patch.modality;
+            if (patch.allowed_modalities !== undefined) updatePayload.allowed_modalities = patch.allowed_modalities;
             if (patch.gender_target !== undefined) updatePayload.gender_target = patch.gender_target;
             if (patch.duration_minutes !== undefined) updatePayload.duration_minutes = patch.duration_minutes;
             if (patch.allows_overbooking !== undefined) updatePayload.allows_overbooking = patch.allows_overbooking;
@@ -1787,7 +2685,18 @@ export const bulkBookingServicesAction = createServerFn({ method: "POST" })
               .from("booking_services")
               .update(updatePayload)
               .eq("id", svc.id)
-              .eq("store_id", storeId);
+              .eq("store_id", storeId)
+              .then(async (res: any) => {
+                if (res?.error && isMissingSchemaObjectError(res.error) && "allowed_modalities" in updatePayload) {
+                  const { allowed_modalities: _am, ...fallbackPayload } = updatePayload;
+                  return db
+                    .from("booking_services")
+                    .update(fallbackPayload)
+                    .eq("id", svc.id)
+                    .eq("store_id", storeId);
+                }
+                return res;
+              });
           }),
         );
       }
@@ -1971,11 +2880,26 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
       ]),
       completed_by: z.string().uuid().optional(),
       professional_employee_id: z.string().uuid().optional().nullable(),
+      assistant_employee_id: z.string().uuid().optional().nullable(),
+      assistant_share_pct: z.number().min(0).max(50).optional().nullable(),
       no_show_marked_by: z.string().uuid().optional(),
       cancelled_by: z.string().uuid().optional(),
       cancellation_reason: z.string().optional(),
       payment_method: z.enum(["pix", "credit_card", "debit_card", "cash", "package_credit", "at_location", "other"]).optional(),
+      payments: z
+        .array(
+          z.object({
+            method: z.enum(["pix", "credit_card", "debit_card", "cash", "package_credit", "at_location", "other"]),
+            amount_cents: z.number().int().min(1),
+            payer_label: z.string().max(80).optional().nullable(),
+          }),
+        )
+        .optional(),
+      customer_doc: z.string().max(24).optional().nullable(),
+      manual_comanda_number: z.string().max(20).optional().nullable(),
       discount_cents: z.number().int().min(0).optional(),
+      discount_reason: z.string().max(300).optional().nullable(),
+      override_manager_name: z.string().max(120).optional().nullable(),
       tip_cents: z.number().int().min(0).optional(),
       extra_items: z
         .array(
@@ -1987,6 +2911,8 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
             quantity: z.number().int().min(1).default(1),
             unit_price_cents: z.number().int().min(0),
             professional_resource_id: z.string().uuid().optional().nullable(),
+            employee_id: z.string().uuid().optional().nullable(),
+            assistant_employee_id: z.string().uuid().optional().nullable(),
           }),
         )
         .optional(),
@@ -1999,20 +2925,44 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
         status,
         completed_by,
         professional_employee_id,
+        assistant_employee_id,
+        assistant_share_pct,
         no_show_marked_by,
         cancelled_by,
         cancellation_reason,
         payment_method,
+        payments,
+        customer_doc,
+        manual_comanda_number,
         discount_cents,
+        discount_reason,
+        override_manager_name,
         tip_cents,
         extra_items,
       },
     }) => {
       try {
         const identity = await getServerIdentity();
-        assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+        assertStoreAccess(identity, [
+          "owner",
+          "admin",
+          "manager",
+          "gerente",
+          "professional",
+          "cashier",
+          "caixa",
+          "seller",
+          "atendente",
+        ]);
         const storeId = await resolveTenantStoreId();
         if (!storeId) throw new Error("Loja não selecionada.");
+
+        if (status === "completed") {
+          await assertWorkspaceModulePermission(identity, "comandas", "finalize");
+        }
+        if (discount_cents && discount_cents > 0) {
+          await assertWorkspaceModulePermission(identity, "comandas", "apply_discount");
+        }
 
         const db = getServerClient();
 
@@ -2025,15 +2975,61 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
           assertStoreEntitlement(storeRow, { capability: "agenda_services" });
         }
 
-        const { data: appt } = await db
+        let apptRes = await db
           .from("booking_appointments")
-          .select("id, pass_id, status, guest_name, service_id, resource_id, price_cents, booking_services(title, price_cents)")
+          .select("id, pass_id, status, customer_id, guest_name, service_id, resource_id, price_cents, service_title, modality, service_address, distance_km, travel_fee_cents, comanda_order_id, comanda_number, booking_services(title, price_cents)")
           .eq("id", id)
           .eq("store_id", storeId)
           .maybeSingle();
 
+        if (apptRes.error && isMissingSchemaObjectError(apptRes.error)) {
+          apptRes = await db
+            .from("booking_appointments")
+            .select("id, pass_id, status, customer_id, guest_name, service_id, resource_id, price_cents, service_title, comanda_order_id, comanda_number, booking_services(title, price_cents)")
+            .eq("id", id)
+            .eq("store_id", storeId)
+            .maybeSingle() as any;
+        }
+
+        if (apptRes.error && isMissingSchemaObjectError(apptRes.error)) {
+          apptRes = await db
+            .from("booking_appointments")
+            .select("id, pass_id, status, customer_id, guest_name, service_id, resource_id, price_cents, booking_services(title, price_cents)")
+            .eq("id", id)
+            .eq("store_id", storeId)
+            .maybeSingle() as any;
+        }
+        const appt = apptRes.data as any;
+
         if (!appt) {
           throw new Error("Agendamento não encontrado para esta loja.");
+        }
+
+        const comandaSettings = await loadStoreComandaSettings(db, storeId);
+
+        if (status === "completed" && (appt.status === "cancelled" || appt.status === "no_show")) {
+          throw new Error(
+            "Não é permitido finalizar diretamente um agendamento cancelado ou marcado como falta. Reabra pela agenda.",
+          );
+        }
+
+        // Vínculo/criação automática da comanda canônica (`orders` + `comanda_number`) no check-in / início
+        let linkedOrderId: string | null = appt.comanda_order_id || null;
+        let linkedComandaNumber: string | null = appt.comanda_number || null;
+        if (
+          (status === "checked_in" || status === "in_service") &&
+          comandaSettings.auto_open_comanda_on_checkin &&
+          !linkedOrderId
+        ) {
+          const opened = await ensureAppointmentComandaOrder(db, {
+            storeId,
+            appt,
+            settings: comandaSettings,
+            actorId: identity?.id || null,
+            manualNumber: manual_comanda_number,
+          });
+          linkedOrderId = opened.orderId;
+          linkedComandaNumber = opened.comandaNumber;
         }
 
         // Se for cancelado, estorno automático do passe de sessões se houver pass_id
@@ -2110,10 +3106,26 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
               extraItems: extra_items || [],
               discountCents: discount_cents || 0,
               tipCents: tip_cents || 0,
+              travelFeeCents: Number(appt.travel_fee_cents || 0),
             });
 
+            const effectivePayments =
+              Array.isArray(payments) && payments.length > 0 ? payments : null;
+            if (effectivePayments) {
+              const splitValidation = validateComandaPaymentSplits({
+                totalCents: checkoutTotals.netChargeCents,
+                payments: effectivePayments,
+              });
+              if (!splitValidation.isValid) {
+                throw new Error(splitValidation.error || "Divisão de pagamento inválida.");
+              }
+            }
+
             const effectivePaymentMethod =
-              payment_method || (appt.pass_id && checkoutTotals.netChargeCents === 0 ? "package_credit" : "other");
+              effectivePayments && effectivePayments.length > 0
+                ? effectivePayments[0].method
+                : payment_method ||
+                  (appt.pass_id && checkoutTotals.netChargeCents === 0 ? "package_credit" : "other");
 
             updatePayload.payment_status = "paid";
             updatePayload.payment_method = effectivePaymentMethod;
@@ -2169,89 +3181,359 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
                   .limit(1);
                 const firstVar = variants?.[0];
                 if (firstVar?.id) {
-                  const nextStock = Math.max(0, Number(firstVar.stock_on_hand || 0) - prodItem.quantity);
-                  await db
+                  const qtyOut = Math.abs(prodItem.quantity);
+                  const nextStock = Math.max(0, Number(firstVar.stock_on_hand || 0) - qtyOut);
+                  const { error: stockUpdErr } = await db
                     .from("product_variants")
                     .update({ stock_on_hand: nextStock, updated_at: nowIso })
                     .eq("id", firstVar.id)
                     .eq("product_id", ownedProduct.id);
+                  if (stockUpdErr) {
+                    console.error("[booking] Homecare variant stock update error:", stockUpdErr);
+                    throw new Error(`Falha ao baixar estoque do produto "${prodItem.title}".`);
+                  }
+
+                  // Kardex imutável em stock_movements (COM-P0-03)
+                  const { error: movErr } = await db.from("stock_movements").insert({
+                    variant_id: firstVar.id,
+                    store_id: storeId,
+                    movement_type: "sale",
+                    qty: -qtyOut,
+                    reference_type: "booking_appointment",
+                    reference_id: appt.id,
+                    channel_source: "appointments",
+                    note: `Comanda Salão (${serviceTitle}): ${prodItem.title}`,
+                    actor_id: identity?.id || null,
+                  });
+                  if (movErr) {
+                    console.error("[booking] Homecare stock_movements insert error:", movErr);
+                  }
                 }
               } catch (prodErr: any) {
                 console.warn("[booking] Homecare stock deduction warning:", prodErr?.message);
               }
             }
 
-            // 3. Lançamento financeiro idempotente: Caixa (se aberto) + DRE (financial_transactions)
-            try {
-              const chargeCents = checkoutTotals.netChargeCents;
-              if (chargeCents > 0) {
-                const [{ data: openRegister }, { data: existingCashEntry }] = await Promise.all([
-                  db
-                    .from("cash_registers")
-                    .select("id, opened_by")
-                    .eq("store_id", storeId)
-                    .eq("status", "open")
-                    .order("opened_at", { ascending: false })
-                    .limit(1)
-                    .maybeSingle(),
-                  db
-                    .from("cash_register_entries")
-                    .select("id")
-                    .eq("external_reference_id", appt.id)
-                    .eq("channel_source", "appointments")
-                    .limit(1)
-                    .maybeSingle(),
-                ]);
+            // 3. Lançamento financeiro idempotente: Caixa (se aberto) + DRE canônico (financial_transactions)
+            const chargeCents = checkoutTotals.netChargeCents;
+            const extrasSuffix =
+              (extra_items || []).length > 0
+                ? ` + ${(extra_items || []).length} item(ns)`
+                : "";
 
-                const extrasSuffix =
-                  (extra_items || []).length > 0
-                    ? ` + ${(extra_items || []).length} item(ns)`
-                    : "";
+            if (chargeCents > 0) {
+              const [{ data: openRegister }, { data: existingCashEntry }] = await Promise.all([
+                db
+                  .from("cash_registers")
+                  .select("id, opened_by")
+                  .eq("store_id", storeId)
+                  .eq("status", "open")
+                  .order("opened_at", { ascending: false })
+                  .limit(1)
+                  .maybeSingle(),
+                db
+                  .from("cash_register_entries")
+                  .select("id")
+                  .eq("external_reference_id", appt.id)
+                  .eq("channel_source", "appointments")
+                  .limit(1)
+                  .maybeSingle(),
+              ]);
 
-                if (openRegister && !existingCashEntry?.id) {
-                  await db.from("cash_register_entries").insert({
-                    cash_register_id: openRegister.id,
-                    order_id: null,
+              if (comandaSettings.require_open_cash_register && !openRegister) {
+                throw new Error(
+                  "Não é permitido fechar comanda com o caixa fechado. Abra um turno de caixa antes de receber.",
+                );
+              }
+
+              // Garantir `comanda_order_id` canônico e liquidar `orders` + `payments` de forma idempotente
+              if (!linkedOrderId) {
+                const opened = await ensureAppointmentComandaOrder(db, {
+                  storeId,
+                  appt,
+                  settings: comandaSettings,
+                  actorId: identity?.id || null,
+                  manualNumber: manual_comanda_number,
+                });
+                linkedOrderId = opened.orderId;
+                linkedComandaNumber = opened.comandaNumber;
+              }
+              if (linkedOrderId) {
+                const itemsSnapshot = [
+                  {
+                    title: serviceTitle,
+                    qty: 1,
+                    unit_price_cents: appt.pass_id ? 0 : baseServiceCents,
+                    type: "service",
+                    appointment_id: appt.id,
+                  },
+                  ...(extra_items || []).map((ex) => ({
+                    title: ex.title,
+                    qty: ex.quantity,
+                    unit_price_cents: ex.unit_price_cents,
+                    type: ex.item_type,
+                    reference_id: ex.reference_id || null,
+                  })),
+                ];
+                await db
+                  .from("orders")
+                  .update({
+                    status: "paid",
+                    items_snapshot: itemsSnapshot,
+                    subtotal_cents: checkoutTotals.subtotalCents,
+                    discount_cents: checkoutTotals.discountCents,
+                    total_cents: chargeCents,
+                    paid_at: nowIso,
+                    updated_at: nowIso,
+                  })
+                  .eq("id", linkedOrderId)
+                  .eq("store_id", storeId);
+
+                const payKey = `comanda_pay_${linkedOrderId}`;
+                const { data: existingPay } = await db
+                  .from("payments")
+                  .select("id")
+                  .eq("store_id", storeId)
+                  .eq("idempotency_key", payKey)
+                  .limit(1)
+                  .maybeSingle();
+                if (!existingPay?.id) {
+                  await db.from("payments").insert({
+                    order_id: linkedOrderId,
+                    store_id: storeId,
+                    method:
+                      effectivePaymentMethod === "pix"
+                        ? "pix"
+                        : effectivePaymentMethod === "credit_card" ||
+                            effectivePaymentMethod === "debit_card"
+                          ? "credit_card"
+                          : "manual",
+                    status: "paid",
                     amount_cents: chargeCents,
-                    entry_type: "sale",
-                    payment_method: effectivePaymentMethod,
-                    notes: `Atendimento: ${serviceTitle}${extrasSuffix} (${appt.guest_name || "Cliente"})`,
-                    created_by: identity?.id || openRegister.opened_by,
-                    channel_source: "appointments",
-                    marketplace_fee_cents: 0,
-                    net_payout_cents: chargeCents,
-                    external_reference_id: appt.id,
-                    created_at: nowIso,
+                    idempotency_key: payKey,
+                    paid_at: nowIso,
+                    provider_name:
+                      effectivePayments && effectivePayments.length > 1
+                        ? `Comanda Salão (Multi ${effectivePayments.length}x)`
+                        : `Comanda Salão (${effectivePaymentMethod.toUpperCase()})`,
                   });
                 }
 
-                // Alimentar DRE / Fluxo de Caixa (financial_transactions) de forma idempotente
-                const txNoteMarker = `[booking:${appt.id}]`;
-                const { data: existingFinTx } = await db
-                  .from("financial_transactions")
-                  .select("id")
-                  .eq("store_id", storeId)
-                  .ilike("description", `%${txNoteMarker}%`)
-                  .limit(1)
-                  .maybeSingle();
+                // Multi-pagamento (split bill) persistido em pos_multi_payments
+                if (effectivePayments && effectivePayments.length > 1) {
+                  const { data: existingSplit } = await db
+                    .from("pos_multi_payments")
+                    .select("id")
+                    .eq("store_id", storeId)
+                    .eq("order_id", linkedOrderId)
+                    .limit(1);
+                  if (!existingSplit || existingSplit.length === 0) {
+                    const splitRows = effectivePayments.map((p) => ({
+                      store_id: storeId,
+                      order_id: linkedOrderId,
+                      cash_register_id: openRegister?.id || null,
+                      payment_method:
+                        p.method === "package_credit" || p.method === "at_location"
+                          ? "other"
+                          : p.method,
+                      amount_cents: p.amount_cents,
+                      change_cents: 0,
+                      installments: 1,
+                      payer_name: p.payer_label || appt.guest_name || null,
+                      status: "approved",
+                      received_by: identity?.id || null,
+                    }));
+                    const splitRes = await db.from("pos_multi_payments").insert(splitRows);
+                    if (splitRes.error && !isMissingSchemaObjectError(splitRes.error)) {
+                      console.warn("[booking] pos_multi_payments insert warning:", splitRes.error.message);
+                    }
+                  }
+                }
 
-                if (!existingFinTx?.id) {
-                  await db.from("financial_transactions").insert({
-                    store_id: storeId,
-                    type: "income",
-                    category: "Atendimentos & Serviços",
-                    description: `Atendimento: ${serviceTitle}${extrasSuffix} — ${appt.guest_name || "Cliente"} ${txNoteMarker}`,
-                    amount_cents: chargeCents,
-                    status: "paid",
-                    payment_method: effectivePaymentMethod,
-                    due_date: nowIso.slice(0, 10),
-                    paid_at: nowIso,
-                    created_by: identity?.id || null,
+                // Fila fiscal automática (somente se configurado em pos_settings como auto_on_checkout)
+                const hasServiceItems = !appt.pass_id || (extra_items || []).some((e) => e.item_type === "service");
+                const hasProductItems = (extra_items || []).some((e) => e.item_type === "product");
+                const fiscalPlan = resolveFiscalEmissionPlan({
+                  settings: comandaSettings,
+                  hasServices: hasServiceItems,
+                  hasProducts: hasProductItems,
+                });
+                if (fiscalPlan.length > 0) {
+                  await enqueueFiscalDocumentsForComanda(db, {
+                    storeId,
+                    orderId: linkedOrderId,
+                    appointmentId: appt.id,
+                    docTypes: fiscalPlan,
+                    totalCents: chargeCents,
+                    customerName: appt.guest_name || null,
+                    customerDoc: customer_doc || null,
+                    settings: comandaSettings,
+                    triggerMode: "auto_on_checkout",
                   });
                 }
               }
-            } catch (cashErr: any) {
-              console.warn("[booking] Cash/DRE financial entry warning:", cashErr?.message);
+
+              if (openRegister && !existingCashEntry?.id) {
+                const cashEntriesPayload =
+                  effectivePayments && effectivePayments.length > 0
+                    ? effectivePayments.map((p) => ({
+                        cash_register_id: openRegister.id,
+                        order_id: linkedOrderId,
+                        amount_cents: p.amount_cents,
+                        entry_type: "sale",
+                        payment_method: p.method,
+                        notes: `Atendimento: ${serviceTitle}${extrasSuffix} (${appt.guest_name || "Cliente"})${p.payer_label ? ` — ${p.payer_label}` : ""}`,
+                        created_by: identity?.id || openRegister.opened_by,
+                        channel_source: "appointments",
+                        marketplace_fee_cents: 0,
+                        net_payout_cents: p.amount_cents,
+                        external_reference_id: appt.id,
+                        created_at: nowIso,
+                      }))
+                    : [
+                        {
+                          cash_register_id: openRegister.id,
+                          order_id: linkedOrderId,
+                          amount_cents: chargeCents,
+                          entry_type: "sale",
+                          payment_method: effectivePaymentMethod,
+                          notes: `Atendimento: ${serviceTitle}${extrasSuffix} (${appt.guest_name || "Cliente"})`,
+                          created_by: identity?.id || openRegister.opened_by,
+                          channel_source: "appointments",
+                          marketplace_fee_cents: 0,
+                          net_payout_cents: chargeCents,
+                          external_reference_id: appt.id,
+                          created_at: nowIso,
+                        },
+                      ];
+                const { error: cashErr } = await db
+                  .from("cash_register_entries")
+                  .insert(cashEntriesPayload);
+                if (cashErr) {
+                  console.error("[booking] cash_register_entries insert error:", cashErr);
+                  throw new Error("Falha ao registrar entrada no caixa da comanda.");
+                }
+              }
+
+              // Alimentar DRE canônico (financial_transactions) — enum 'revenue_pos_sale' + 'reference_date' (COM-P0-01)
+              const txNoteMarker = `[booking:${appt.id}]`;
+              const { data: existingFinTx } = await db
+                .from("financial_transactions")
+                .select("id")
+                .eq("store_id", storeId)
+                .ilike("description", `%${txNoteMarker}%`)
+                .limit(1)
+                .maybeSingle();
+
+              if (!existingFinTx?.id) {
+                const { error: finErr } = await db.from("financial_transactions").insert({
+                  store_id: storeId,
+                  type: "revenue_pos_sale",
+                  order_id: null,
+                  category: "Atendimentos & Serviços",
+                  description: `Atendimento: ${serviceTitle}${extrasSuffix} — ${appt.guest_name || "Cliente"} ${txNoteMarker}`,
+                  amount_cents: chargeCents,
+                  reference_date: nowIso.slice(0, 10),
+                  created_by: identity?.id || null,
+                });
+                if (finErr) {
+                  console.error("[booking] financial_transactions insert error:", finErr);
+                  throw new Error("Falha ao lançar receita da comanda no DRE.");
+                }
+              }
+
+              // 3B. Ledger Criptográfico Imutável SHA-256 (COM-P0-02)
+              try {
+                const { recordLedgerEntryCore } = await import("@/services/immutable-ledger.functions");
+                await recordLedgerEntryCore({
+                  transactionType: "booking_payment",
+                  amountCents: chargeCents,
+                  senderId: (appt as any).customer_id || null,
+                  storeId,
+                  referenceEntityType: "booking_appointment",
+                  referenceEntityId: appt.id,
+                  idempotencyKey: `booking_checkout:${appt.id}`,
+                  actorId: identity?.id || null,
+                  actorRole: identity?.role ?? "professional",
+                  metadata: {
+                    service_title: serviceTitle,
+                    payment_method: effectivePaymentMethod,
+                    discount_cents: checkoutTotals.discountCents,
+                    tip_cents: checkoutTotals.tipCents,
+                    extra_items_count: (extra_items || []).length,
+                  },
+                });
+              } catch (ledgerErr: any) {
+                console.error("[booking] Falha no ledger imutável da comanda:", ledgerErr?.message);
+              }
+
+              // 3C. Atualização de histórico e LTV no CRM do cliente (COM-P0-02)
+              if ((appt as any).customer_id) {
+                try {
+                  const { data: crmRow } = await db
+                    .from("customers_crm")
+                    .select("total_orders, total_spent_cents")
+                    .eq("id", (appt as any).customer_id)
+                    .eq("store_id", storeId)
+                    .maybeSingle();
+                  if (crmRow) {
+                    await db
+                      .from("customers_crm")
+                      .update({
+                        total_orders: Number((crmRow as any).total_orders || 0) + 1,
+                        total_spent_cents: Number((crmRow as any).total_spent_cents || 0) + chargeCents,
+                        last_order_at: nowIso,
+                        updated_at: nowIso,
+                      })
+                      .eq("id", (appt as any).customer_id)
+                      .eq("store_id", storeId);
+                  }
+                } catch (crmErr: any) {
+                  console.warn("[booking] CRM LTV update warning:", crmErr?.message);
+                }
+              }
+            }
+
+            // 3D. Trilha de auditoria imutável (comanda_audit_logs)
+            try {
+              const auditEntries: Array<Record<string, any>> = [
+                {
+                  store_id: storeId,
+                  appointment_id: appt.id,
+                  action: "checkout",
+                  actor_id: identity?.id || null,
+                  actor_role: identity?.role || null,
+                  amount_cents: checkoutTotals.netChargeCents,
+                  metadata: {
+                    payment_method: effectivePaymentMethod,
+                    subtotal_cents: checkoutTotals.subtotalCents,
+                    discount_cents: checkoutTotals.discountCents,
+                    tip_cents: checkoutTotals.tipCents,
+                    extra_items_count: (extra_items || []).length,
+                  },
+                },
+              ];
+              if (checkoutTotals.discountCents > 0) {
+                auditEntries.push({
+                  store_id: storeId,
+                  appointment_id: appt.id,
+                  action: "discount",
+                  actor_id: identity?.id || null,
+                  actor_role: identity?.role || null,
+                  reason: discount_reason?.trim() || null,
+                  amount_cents: checkoutTotals.discountCents,
+                  metadata: {
+                    subtotal_cents: checkoutTotals.subtotalCents,
+                    override_manager_name: override_manager_name?.trim() || null,
+                  },
+                });
+              }
+              const auditRes = await db.from("comanda_audit_logs").insert(auditEntries);
+              if (auditRes.error && !isMissingSchemaObjectError(auditRes.error)) {
+                console.error("[booking] comanda_audit_logs insert error:", auditRes.error);
+              }
+            } catch (auditErr: any) {
+              console.warn("[booking] comanda_audit_logs warning:", auditErr?.message);
             }
 
             // 4. Propagação de comissão do profissional REAL (inclusive em atendimentos via Passe/Pacote!)
@@ -2281,30 +3563,52 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
                 actorId: identity?.id,
               });
 
-              if (beneficiaryId && storeId && checkoutTotals.commissionBaseCents > 0) {
-                const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
-                await recordTransactionalCommissionServer(db, {
-                  storeId,
-                  employeeId: beneficiaryId,
-                  sourceType: "booking",
-                  sourceId: appt.id,
-                  serviceId: appt.service_id,
-                  grossBaseCents: checkoutTotals.commissionBaseCents,
-                  discountCents: checkoutTotals.discountCents,
-                  consumedProductsCostCents,
-                  explicitRatePctOverride: resourceDefaultRate,
-                  actorId: identity?.id,
-                  actorRole: identity?.role ?? "professional",
-                  idempotencyKey: `booking:${appt.id}:${beneficiaryId}`,
-                  metadata: {
-                    service_title: serviceTitle,
-                    guest_name: appt.guest_name || null,
-                    paid_via_pass: Boolean(appt.pass_id),
-                    payment_method: effectivePaymentMethod,
-                    extra_items_count: (extra_items || []).length,
-                    tip_cents: checkoutTotals.tipCents,
-                  },
+              if (storeId && checkoutTotals.commissionBaseCents > 0) {
+                const extraServicesCents = (extra_items || [])
+                  .filter((i) => i.item_type === "service")
+                  .reduce((acc, i) => acc + i.quantity * i.unit_price_cents, 0);
+                const baseSessionCommissionCents = Math.max(
+                  0,
+                  checkoutTotals.commissionBaseCents - extraServicesCents,
+                );
+                const allocations = computeComandaCommissionAllocations({
+                  primaryEmployeeId: beneficiaryId,
+                  primaryServiceTitle: serviceTitle,
+                  baseSessionCommissionCents,
+                  assistantEmployeeId: assistant_employee_id,
+                  assistantSharePct: assistant_share_pct,
+                  extraItems: extra_items || [],
                 });
+
+                const { recordTransactionalCommissionServer } = await import("@/services/commission-orchestrator.server");
+                for (const alloc of allocations) {
+                  await recordTransactionalCommissionServer(db, {
+                    storeId,
+                    employeeId: alloc.employeeId,
+                    sourceType: "booking",
+                    sourceId: appt.id,
+                    serviceId: alloc.role === "primary" || alloc.role === "assistant" ? appt.service_id : null,
+                    grossBaseCents: alloc.grossBaseCents,
+                    discountCents: alloc.role === "primary" ? checkoutTotals.discountCents : 0,
+                    consumedProductsCostCents: alloc.role === "primary" ? consumedProductsCostCents : 0,
+                    explicitRatePctOverride: alloc.role === "primary" ? resourceDefaultRate : null,
+                    actorId: identity?.id,
+                    actorRole: identity?.role ?? "professional",
+                    idempotencyKey:
+                      alloc.role === "primary" && allocations.length === 1
+                        ? `booking:${appt.id}:${alloc.employeeId}`
+                        : `booking:${appt.id}:${alloc.key}`,
+                    metadata: {
+                      service_title: alloc.sourceItemTitle,
+                      allocation_role: alloc.role,
+                      guest_name: appt.guest_name || null,
+                      paid_via_pass: Boolean(appt.pass_id),
+                      payment_method: effectivePaymentMethod,
+                      extra_items_count: (extra_items || []).length,
+                      tip_cents: alloc.role === "primary" ? checkoutTotals.tipCents : 0,
+                    },
+                  });
+                }
               }
             } catch (commErr: any) {
               console.warn("[booking] Commission orchestration warning:", commErr?.message);
@@ -2368,6 +3672,18 @@ export const updateAppointmentStatus = createServerFn({ method: "POST" })
         return { success: true, totals: checkoutTotals };
       } catch (e: unknown) {
         console.error("[booking] updateAppointmentStatus error:", e);
+        const msg = e instanceof Error ? e.message : "";
+        if (
+          msg.startsWith("Permissão negada") ||
+          msg.startsWith("Não é permitido") ||
+          msg.startsWith("Todas as comandas") ||
+          msg.startsWith("Falha ao lançar receita") ||
+          msg.startsWith("Falha ao registrar entrada no caixa") ||
+          msg.startsWith("Agendamento não encontrado") ||
+          msg.startsWith("Loja não selecionada")
+        ) {
+          throw new Error(msg);
+        }
         throw new Error("Erro ao atualizar status do agendamento.");
       }
     },
@@ -2821,9 +4137,23 @@ export const reconcilePastAppointments = createServerFn({ method: "POST" })
   .handler(async ({ data: input }) => {
     try {
       const identity = await getServerIdentity();
-      assertStoreAccess(identity, ["owner", "admin", "manager", "gerente", "professional"]);
+      assertStoreAccess(identity, [
+        "owner",
+        "admin",
+        "manager",
+        "gerente",
+        "professional",
+        "cashier",
+        "caixa",
+        "seller",
+        "atendente",
+      ]);
       const storeId = await resolveTenantStoreId();
       if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+      if (input.action === "mark_completed") {
+        await assertWorkspaceModulePermission(identity, "comandas", "finalize");
+      }
 
       const db = getServerClient();
 
@@ -2852,11 +4182,19 @@ export const reconcilePastAppointments = createServerFn({ method: "POST" })
       }
 
       // Buscar agendamentos elegíveis antes da atualização para propagar DRE, insumos e comissões sem duplicação
-      const { data: beforeRows } = await db
+      let beforeRes = await db
         .from("booking_appointments")
-        .select("id, status, pass_id, guest_name, service_id, resource_id, price_cents, booking_services(title, price_cents)")
+        .select("id, status, pass_id, guest_name, service_id, resource_id, price_cents, modality, service_address, distance_km, travel_fee_cents, booking_services(title, price_cents)")
         .in("id", input.appointment_ids)
         .eq("store_id", storeId);
+      if (beforeRes.error && isMissingSchemaObjectError(beforeRes.error)) {
+        beforeRes = (await db
+          .from("booking_appointments")
+          .select("id, status, pass_id, guest_name, service_id, resource_id, price_cents, booking_services(title, price_cents)")
+          .in("id", input.appointment_ids)
+          .eq("store_id", storeId)) as any;
+      }
+      const beforeRows = beforeRes.data;
 
       const { data, error } = await db
         .from("booking_appointments")
@@ -2899,6 +4237,7 @@ export const reconcilePastAppointments = createServerFn({ method: "POST" })
               baseServiceCents: basePriceCents,
               hasActivePass: Boolean(appt.pass_id),
               passUnitPriceCents,
+              travelFeeCents: Number(appt.travel_fee_cents || 0),
             });
 
             // 1. Baixa idempotente de insumos + custo
@@ -2921,7 +4260,7 @@ export const reconcilePastAppointments = createServerFn({ method: "POST" })
               }).catch(() => {});
             }
 
-            // 2. DRE idempotente
+            // 2. DRE canônico idempotente (COM-P0-01)
             if (totals.netChargeCents > 0) {
               const txMarker = `[booking:${appt.id}]`;
               const { data: existingFinTx } = await db
@@ -2933,18 +4272,40 @@ export const reconcilePastAppointments = createServerFn({ method: "POST" })
                 .maybeSingle();
 
               if (!existingFinTx?.id) {
-                await db.from("financial_transactions").insert({
+                const { error: finErr } = await db.from("financial_transactions").insert({
                   store_id: storeId,
-                  type: "income",
+                  type: "revenue_pos_sale",
+                  order_id: null,
                   category: "Atendimentos & Serviços",
                   description: `Atendimento (Fechamento de Turno): ${serviceTitle} — ${appt.guest_name || "Cliente"} ${txMarker}`,
                   amount_cents: totals.netChargeCents,
-                  status: "paid",
-                  payment_method: "other",
-                  due_date: nowIso.slice(0, 10),
-                  paid_at: nowIso,
+                  reference_date: nowIso.slice(0, 10),
                   created_by: identity.id,
                 });
+                if (finErr) {
+                  console.error("[booking] reconcilePastAppointments financial_transactions error:", finErr);
+                  throw new Error(`Falha ao lançar receita no DRE para o atendimento ${appt.id.slice(0, 8)}.`);
+                }
+              }
+
+              try {
+                const { recordLedgerEntryCore } = await import("@/services/immutable-ledger.functions");
+                await recordLedgerEntryCore({
+                  transactionType: "booking_payment",
+                  amountCents: totals.netChargeCents,
+                  storeId,
+                  referenceEntityType: "booking_appointment",
+                  referenceEntityId: appt.id,
+                  idempotencyKey: `booking_checkout:${appt.id}`,
+                  actorId: identity.id,
+                  actorRole: identity.role ?? "manager",
+                  metadata: {
+                    service_title: serviceTitle,
+                    reconciled_batch: true,
+                  },
+                });
+              } catch (ledgerErr: any) {
+                console.error("[booking] reconcilePastAppointments ledger error:", ledgerErr?.message);
               }
             }
 
@@ -3030,12 +4391,12 @@ export const getAppointmentDossier = createServerFn({ method: "GET" })
       const identity = await getServerIdentity().catch(() => null);
       const db = getServerClient();
 
-      const { data: appt, error: apptErr } = await db
+      let dossierRes = await db
         .from("booking_appointments")
         .select(`
           id, store_id, service_id, resource_id, customer_id, guest_name, guest_phone,
           scheduled_at, duration_minutes, status, notes, pass_id, session_number,
-          price_cents, service_title, cancellation_policy, modality, payment_status,
+          price_cents, service_title, cancellation_policy, modality, service_address, distance_km, travel_fee_cents, payment_status,
           payment_method, rescheduled_from_id, reschedule_count, cancelled_by,
           cancellation_reason, cancelled_at, check_in_at, no_show_marked_at,
           formula_notes, service_checklist, return_reminder_at, supplies_deducted,
@@ -3046,6 +4407,25 @@ export const getAppointmentDossier = createServerFn({ method: "GET" })
         `)
         .eq("id", appointment_id)
         .single();
+      if (dossierRes.error && isMissingSchemaObjectError(dossierRes.error)) {
+        dossierRes = await db
+          .from("booking_appointments")
+          .select(`
+            id, store_id, service_id, resource_id, customer_id, guest_name, guest_phone,
+            scheduled_at, duration_minutes, status, notes, pass_id, session_number,
+            price_cents, service_title, cancellation_policy, modality, payment_status,
+            payment_method, rescheduled_from_id, reschedule_count, cancelled_by,
+            cancellation_reason, cancelled_at, check_in_at, no_show_marked_at,
+            formula_notes, service_checklist, return_reminder_at, supplies_deducted,
+            completed_at, created_at, updated_at,
+            booking_services ( id, title, duration_minutes, price_cents, category, included_items, guidelines, cancellation_policy, modality ),
+            booking_resources ( id, name, resource_type ),
+            stores ( id, name, slug, avatar_url, settings, address_line:address, city, state, phone )
+          `)
+          .eq("id", appointment_id)
+          .single() as any;
+      }
+      const { data: appt, error: apptErr } = dossierRes;
 
       if (apptErr || !appt) throw new Error("Agendamento não encontrado.");
 
@@ -3422,4 +4802,448 @@ export const updateBookingWaitlistStatus = createServerFn({ method: "POST" })
 
     if (error) throw new Error(error.message || "Erro ao atualizar lista de espera.");
     return { status: "success" as const };
+  });
+
+/**
+ * Persiste itens adicionais (produtos homecare e serviços extras) em comanda aberta
+ * antes do fechamento final — garante que fechar o modal não descarte lançamentos.
+ */
+export const saveAppointmentExtraItems = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      id: z.string().uuid(),
+      extra_items: z.array(
+        z.object({
+          id: z.string(),
+          item_type: z.enum(["service", "product"]),
+          reference_id: z.string().uuid().optional().nullable(),
+          title: z.string().min(1),
+          quantity: z.number().int().min(1).default(1),
+          unit_price_cents: z.number().int().min(0),
+          professional_resource_id: z.string().uuid().optional().nullable(),
+          employee_id: z.string().uuid().optional().nullable(),
+          assistant_employee_id: z.string().uuid().optional().nullable(),
+        }),
+      ),
+      reason: z.string().max(300).optional().nullable(),
+    }),
+  )
+  .handler(async ({ data: { id, extra_items, reason } }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, [
+      "owner",
+      "admin",
+      "manager",
+      "gerente",
+      "professional",
+      "cashier",
+      "caixa",
+      "seller",
+      "atendente",
+    ]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+    const db = getServerClient();
+    const { data: current, error: fetchErr } = await db
+      .from("booking_appointments")
+      .select("id, status, extra_items")
+      .eq("id", id)
+      .eq("store_id", storeId)
+      .maybeSingle();
+
+    if (fetchErr || !current) {
+      throw new Error("Comanda não encontrada para esta loja.");
+    }
+    if (["completed", "cancelled", "no_show"].includes(current.status)) {
+      throw new Error("Não é possível alterar itens de uma comanda já encerrada.");
+    }
+
+    const prevCount = Array.isArray((current as any).extra_items)
+      ? (current as any).extra_items.length
+      : 0;
+    if (extra_items.length < prevCount) {
+      await assertWorkspaceModulePermission(identity, "comandas", "void_item");
+    }
+
+    const updRes = await db
+      .from("booking_appointments")
+      .update({
+        extra_items,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", id)
+      .eq("store_id", storeId);
+
+    if (updRes.error) {
+      if (isMissingSchemaObjectError(updRes.error)) {
+        throw new Error("A coluna extra_items requer aplicação da migration SQL de comandas.");
+      }
+      throw new Error(updRes.error.message || "Erro ao salvar itens da comanda.");
+    }
+
+    try {
+      const auditAction = extra_items.length < prevCount ? "void_item" : "add_item";
+      const auditRes = await db.from("comanda_audit_logs").insert({
+        store_id: storeId,
+        appointment_id: id,
+        action: auditAction,
+        actor_id: identity.id,
+        actor_role: identity.role || null,
+        reason: reason?.trim() || null,
+        metadata: { previous_count: prevCount, next_count: extra_items.length },
+      });
+      if (auditRes.error && !isMissingSchemaObjectError(auditRes.error)) {
+        console.error("[booking] comanda_audit_logs item change error:", auditRes.error);
+      }
+    } catch {
+      // auditoria defensiva
+    }
+
+    return { status: "success" as const, extra_items };
+  });
+
+/**
+ * Histórico avançado de Comandas de Salão / Serviços com filtros no servidor e KPIs agregados.
+ */
+export const listComandasHistory = createServerFn({ method: "GET" })
+  .validator(
+    z.object({
+      date_from: z.string().optional(),
+      date_to: z.string().optional(),
+      status: z
+        .enum(["open", "in_service", "completed", "cancelled", "all"])
+        .default("open")
+        .optional(),
+      resource_id: z.string().uuid().optional().nullable(),
+      payment_method: z.string().optional().nullable(),
+      search: z.string().optional().nullable(),
+      limit: z.number().int().min(1).max(200).default(100).optional(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, [
+      "owner",
+      "admin",
+      "manager",
+      "gerente",
+      "professional",
+      "cashier",
+      "caixa",
+      "seller",
+      "atendente",
+    ]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+    const db = getServerClient();
+
+    const buildQuery = (selectExpr: string) => {
+      let q = db
+        .from("booking_appointments")
+        .select(selectExpr)
+        .eq("store_id", storeId)
+        .order("scheduled_at", { ascending: false })
+        .limit(input.limit ?? 100);
+
+      if (input.date_from) q = q.gte("scheduled_at", input.date_from);
+      if (input.date_to) q = q.lte("scheduled_at", input.date_to);
+      if (input.resource_id) q = q.eq("resource_id", input.resource_id);
+      if (input.payment_method && input.payment_method !== "all") {
+        q = q.eq("payment_method", input.payment_method);
+      }
+      if (input.status === "open") {
+        q = q.in("status", ["pending", "confirmed", "checked_in", "in_service"]);
+      } else if (input.status === "in_service") {
+        q = q.eq("status", "in_service");
+      } else if (input.status === "completed") {
+        q = q.eq("status", "completed");
+      } else if (input.status === "cancelled") {
+        q = q.in("status", ["cancelled", "no_show"]);
+      }
+      return q;
+    };
+
+    const richSelect = `
+      id, store_id, service_id, resource_id, location_id, customer_id,
+      guest_name, guest_phone, scheduled_at, duration_minutes, status, notes,
+      pass_id, session_number, price_cents, service_title, cancellation_policy,
+      modality, service_address, distance_km, travel_fee_cents,
+      payment_status, payment_method, reschedule_count, formula_notes,
+      return_reminder_at, supplies_deducted, discount_cents, tip_cents,
+      final_total_cents, is_overbooking_fit, extra_items, comanda_order_id, comanda_number, created_at,
+      booking_services(id, title, price_cents, duration_minutes, category),
+      booking_resources(id, name, resource_type, employee_id, avatar_url, specialty),
+      stores(id, name, slug, phone, logo_url)
+    `;
+    const baseSelect = `
+      id, store_id, service_id, resource_id, location_id, customer_id,
+      guest_name, guest_phone, scheduled_at, duration_minutes, status, notes,
+      pass_id, session_number, price_cents, service_title, cancellation_policy,
+      modality, payment_status, payment_method, reschedule_count, formula_notes,
+      return_reminder_at, supplies_deducted, created_at,
+      booking_services(id, title, price_cents, duration_minutes, category),
+      booking_resources(id, name, resource_type),
+      stores(id, name, slug, phone, logo_url)
+    `;
+
+    let res = await buildQuery(richSelect);
+    if (res.error && isMissingSchemaObjectError(res.error)) {
+      res = await buildQuery(baseSelect);
+    }
+    if (res.error) throw new Error(res.error.message || "Erro ao consultar histórico de comandas.");
+
+    let rows: any[] = res.data || [];
+    const qText = (input.search || "").trim().toLowerCase();
+    if (qText) {
+      rows = rows.filter((a) => {
+        const name = String(a.guest_name || "").toLowerCase();
+        const phone = String(a.guest_phone || "").toLowerCase();
+        const svc = String(a.service_title || a.booking_services?.title || "").toLowerCase();
+        const pro = String(a.booking_resources?.name || "").toLowerCase();
+        const idShort = String(a.id || "").slice(0, 8).toLowerCase();
+        return (
+          name.includes(qText) ||
+          phone.includes(qText) ||
+          svc.includes(qText) ||
+          pro.includes(qText) ||
+          idShort.includes(qText)
+        );
+      });
+    }
+
+    const summary = rows.reduce(
+      (acc, a) => {
+        const st = String(a.status || "");
+        const total = Number(a.final_total_cents ?? a.price_cents ?? a.booking_services?.price_cents ?? 0);
+        if (["pending", "confirmed", "checked_in", "in_service"].includes(st)) acc.openCount += 1;
+        if (st === "in_service") acc.inServiceCount += 1;
+        if (st === "completed") {
+          acc.completedCount += 1;
+          acc.totalRevenueCents += total;
+          acc.totalDiscountCents += Number(a.discount_cents || 0);
+          acc.totalTipCents += Number(a.tip_cents || 0);
+        }
+        if (st === "cancelled" || st === "no_show") acc.cancelledCount += 1;
+        return acc;
+      },
+      {
+        openCount: 0,
+        inServiceCount: 0,
+        completedCount: 0,
+        cancelledCount: 0,
+        totalRevenueCents: 0,
+        totalDiscountCents: 0,
+        totalTipCents: 0,
+        averageTicketCents: 0,
+      },
+    );
+    summary.averageTicketCents =
+      summary.completedCount > 0
+        ? Math.round(summary.totalRevenueCents / summary.completedCount)
+        : 0;
+
+    return { status: "success" as const, data: rows, summary };
+  });
+
+/**
+ * Abertura manual avulsa de comanda (walk-in) com numeração configurável
+ * (`sequential`, `random` ou `manual`) e vínculo real em `orders` + `booking_appointments`.
+ */
+export const openStandaloneComanda = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      guest_name: z.string().min(2, "Informe o nome do cliente"),
+      guest_phone: z.string().optional().nullable(),
+      service_id: z.string().uuid().optional().nullable(),
+      resource_id: z.string().uuid().optional().nullable(),
+      manual_comanda_number: z.string().max(20).optional().nullable(),
+      notes: z.string().max(400).optional().nullable(),
+    }),
+  )
+  .handler(async ({ data: input }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, [
+      "owner",
+      "admin",
+      "manager",
+      "gerente",
+      "professional",
+      "cashier",
+      "caixa",
+      "seller",
+      "atendente",
+    ]);
+    await assertWorkspaceModulePermission(identity, "comandas", "create");
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+    const db = getServerClient();
+    const settings = await loadStoreComandaSettings(db, storeId);
+    if (!settings.allow_manual_walkin_comanda) {
+      throw new Error("A abertura manual de comandas avulsas está desativada nas regras do PDV.");
+    }
+
+    if (
+      settings.comanda_numbering_enabled &&
+      settings.comanda_numbering_mode === "manual" &&
+      !input.manual_comanda_number?.trim()
+    ) {
+      throw new Error("Informe o número da comanda (modo manual ativo).");
+    }
+
+    let resolvedService: any = null;
+    if (input.service_id) {
+      const svcRes = await db
+        .from("booking_services")
+        .select("id, title, duration_minutes, price_cents")
+        .eq("id", input.service_id)
+        .eq("store_id", storeId)
+        .maybeSingle();
+      resolvedService = svcRes.data || null;
+    } else {
+      const fallbackSvc = await db
+        .from("booking_services")
+        .select("id, title, duration_minutes, price_cents")
+        .eq("store_id", storeId)
+        .eq("status", "active")
+        .order("created_at", { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      resolvedService = fallbackSvc.data || null;
+    }
+
+    if (!resolvedService?.id) {
+      throw new Error("Cadastre ao menos um serviço ativo antes de abrir uma comanda avulsa.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const insertApptPayload: Record<string, any> = {
+      store_id: storeId,
+      service_id: resolvedService.id,
+      resource_id: input.resource_id || null,
+      guest_name: input.guest_name.trim(),
+      guest_phone: input.guest_phone?.trim() || "0000000000",
+      scheduled_at: nowIso,
+      duration_minutes: resolvedService.duration_minutes || 30,
+      price_cents: Number(resolvedService.price_cents || 0),
+      service_title: resolvedService.title || "Atendimento Avulso",
+      status: "in_service",
+      is_walk_in: true,
+      notes: input.notes?.trim() || null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    let apptIns = await db
+      .from("booking_appointments")
+      .insert(insertApptPayload)
+      .select("id, pass_id, status, customer_id, guest_name, service_id, resource_id, price_cents, service_title, modality, service_address, distance_km, travel_fee_cents, comanda_order_id, comanda_number, booking_services(title, price_cents)")
+      .single();
+    if (apptIns.error && isMissingSchemaObjectError(apptIns.error)) {
+      apptIns = await db
+        .from("booking_appointments")
+        .insert(insertApptPayload)
+        .select("id, pass_id, status, customer_id, guest_name, service_id, resource_id, price_cents, service_title, comanda_order_id, comanda_number, booking_services(title, price_cents)")
+        .single() as any;
+    }
+
+    if (apptIns.error || !apptIns.data) {
+      throw new Error(apptIns.error?.message || "Erro ao criar comanda avulsa.");
+    }
+
+    const opened = await ensureAppointmentComandaOrder(db, {
+      storeId,
+      appt: apptIns.data,
+      settings,
+      actorId: identity.id,
+      manualNumber: input.manual_comanda_number,
+    });
+
+    return {
+      status: "success" as const,
+      appointment: apptIns.data,
+      comanda_order_id: opened.orderId,
+      comanda_number: opened.comandaNumber,
+    };
+  });
+
+/**
+ * Enfileira emissão manual de NFS-e / NFC-e / NF-e para uma comanda na fila fiscal oficial.
+ */
+export const enqueueComandaFiscalEmission = createServerFn({ method: "POST" })
+  .validator(
+    z.object({
+      appointment_id: z.string().uuid(),
+      invoice_type: z.enum(["NFSe", "NFCe", "NFe"]),
+      customer_doc: z.string().max(24).optional().nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity, [
+      "owner",
+      "admin",
+      "manager",
+      "gerente",
+      "finance",
+      "cashier",
+      "caixa",
+      "seller",
+      "atendente",
+    ]);
+    const storeId = await resolveTenantStoreId();
+    if (!storeId) throw new Error("Loja não encontrada no contexto.");
+
+    const db = getServerClient();
+    const settings = await loadStoreComandaSettings(db, storeId);
+
+    const apptRes = await db
+      .from("booking_appointments")
+      .select("id, status, customer_id, guest_name, service_id, service_title, price_cents, final_total_cents, pass_id, comanda_order_id, comanda_number, booking_services(title, price_cents)")
+      .eq("id", data.appointment_id)
+      .eq("store_id", storeId)
+      .maybeSingle();
+
+    if (apptRes.error || !apptRes.data) {
+      throw new Error("Comanda não encontrada para esta loja.");
+    }
+
+    const appt: any = apptRes.data;
+    let orderId: string | null = appt.comanda_order_id || null;
+    if (!orderId) {
+      const ensured = await ensureAppointmentComandaOrder(db, {
+        storeId,
+        appt,
+        settings,
+        actorId: identity.id,
+      });
+      orderId = ensured.orderId;
+    }
+    if (!orderId) {
+      throw new Error("Não foi possível vincular pedido fiscal a esta comanda.");
+    }
+
+    const totalCents = Number(
+      appt.final_total_cents ?? appt.price_cents ?? appt.booking_services?.price_cents ?? 0,
+    );
+
+    const result = await enqueueFiscalDocumentsForComanda(db, {
+      storeId,
+      orderId,
+      appointmentId: appt.id,
+      docTypes: [data.invoice_type],
+      totalCents,
+      customerName: appt.guest_name || null,
+      customerDoc: data.customer_doc || null,
+      settings,
+      triggerMode: "manual",
+    });
+
+    return {
+      status: "success" as const,
+      orderId,
+      ...result,
+    };
   });

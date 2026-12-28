@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DocumentField } from "@/components/ui/document-field";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -317,10 +318,11 @@ export function NewTravelContractSheet({
                     </div>
                     <div className="space-y-1">
                       <Label className="text-xs">CPF / CNPJ *</Label>
-                      <Input
+                      <DocumentField
+                        mode="dynamic"
                         placeholder="000.000.000-00"
                         value={quickDocument}
-                        onChange={(e) => setQuickDocument(e.target.value)}
+                        onChange={(masked) => setQuickDocument(masked)}
                         className="h-11 text-xs font-mono"
                       />
                     </div>

@@ -141,7 +141,7 @@ const ROLE_DEFINITIONS: Record<
  seller: {
  label: "Vendedor / Comercial",
  description: "Atendimento a clientes, pedidos e orçamentos",
- color: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30",
+ color: "bg-success/15 text-success-strong border-success/30",
  },
  cashier: {
  label: "Operador de Caixa",
@@ -191,7 +191,7 @@ const ROLE_DEFINITIONS: Record<
  content: {
  label: "Marketing e Conteúdo",
  description: "Criação de banners, histórias, cupons e vitrines",
- color: "bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30",
+ color: "bg-destructive/15 text-destructive border-destructive/30",
  },
  support: {
  label: "Suporte ao Cliente",
@@ -318,7 +318,7 @@ export default function WorkspaceTeamPage() {
  title: "",
  company_name: "",
  category: "comercial" as any,
- location: "Chapecó / SC",
+ location: "",
  workplace_type: "Presencial" as any,
  contract_type: "CLT" as any,
  salary_display: "R$ 2.500 - R$ 3.500",
@@ -558,7 +558,7 @@ export default function WorkspaceTeamPage() {
  title: "",
  company_name: "",
  category: "comercial",
- location: "Chapecó / SC",
+ location: "",
  workplace_type: "Presencial",
  contract_type: "CLT",
  salary_display: "R$ 2.500 - R$ 3.500",
@@ -663,7 +663,7 @@ export default function WorkspaceTeamPage() {
          className="h-11 min-h-11 sm:h-9 rounded-lg font-semibold text-xs gap-2"
        >
          <Link to="/workspace/financeiro/funcionarios">
-           <Wallet className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+           <Wallet className="size-3.5 text-success-strong" />
            <span>Folha</span>
          </Link>
        </Button>
@@ -834,7 +834,7 @@ export default function WorkspaceTeamPage() {
   </Badge>
  )}
  {memberWhatsapp && (
-  <Badge variant="outline" className="text-xs px-2 py-1 font-medium rounded-lg gap-1 border-emerald-500/30 text-emerald-700 dark:text-emerald-300">
+  <Badge variant="outline" className="text-xs px-2 py-1 font-medium rounded-lg gap-1 border-success/30 text-success-strong">
    <Smartphone className="size-3" />
    <span>
     {memberWhatsapp.display_phone_number || memberWhatsapp.display_name}
@@ -855,7 +855,7 @@ export default function WorkspaceTeamPage() {
   return hasSavedDigitalSig ? (
    <Badge
     variant="outline"
-    className="text-xs px-2 py-1 font-medium rounded-lg gap-1 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+    className="text-xs px-2 py-1 font-medium rounded-lg gap-1 border-success/30 text-success-strong"
    >
     <CheckCircle2 className="size-3" />
     <span>Assinatura Digital Salva</span>
@@ -1301,7 +1301,7 @@ export default function WorkspaceTeamPage() {
  <Input
  value={jobForm.location}
  onChange={(e) => setJobForm({ ...jobForm, location: e.target.value })}
- placeholder="Ex: Centro - Chapecó / SC"
+ placeholder="Ex: Centro - Cidade / UF"
  className="h-11 min-h-11 rounded-lg text-xs"
  />
  </div>

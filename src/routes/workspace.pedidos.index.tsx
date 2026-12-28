@@ -470,7 +470,7 @@ function AdminOrdersPage() {
  : "Vendas";
 
  return (
-    <div className="w-full px-0 sm:px-0 space-y-6 pb-12 overflow-x-hidden">
+    <div className="w-full space-y-5">
  {loadError && (
   <ErrorState
    title="Erro ao carregar pedidos"
@@ -478,9 +478,8 @@ function AdminOrdersPage() {
    onRetry={() => router.invalidate()}
   />
  )}
- {/* ── Toolbar Canônica do Workspace (AGENTS.md B.26 & NC-001) ── */}
+ {/* ── Toolbar Canônica Única (1 linha limpa, zero botão esticado em children) ── */}
  <WorkspaceCanonicalToolbar
-  title={pageTitle}
   viewModes={availableViewModes.map((m) => ({
    id: m.id,
    label: m.label,
@@ -488,105 +487,65 @@ function AdminOrdersPage() {
   }))}
   activeViewMode={viewMode}
   onViewModeChange={(m) => setViewMode(m as ViewMode)}
+  secondaryActions={[
+   {
+    label: soundEnabled ? "Notificações On" : "Mudo",
+    icon: soundEnabled ? Volume2 : VolumeX,
+    onClick: () => setSoundEnabled(!soundEnabled),
+   },
+   ...(isTourism
+    ? [
+       {
+        label: "Grupos e Excursões",
+        icon: Users,
+        onClick: () => void router.navigate({ to: "/workspace/turismo/grupos" }),
+       },
+      ]
+    : isGastro
+    ? [
+       {
+        label: "KDS Praças de Cozinha",
+        icon: ChefHat,
+        onClick: () => void router.navigate({ to: "/workspace/pdv/cozinha" }),
+       },
+       {
+        label: "Frente de Caixa (PDV)",
+        icon: Store,
+        onClick: () => void router.navigate({ to: "/workspace/pdv" }),
+       },
+      ]
+    : !isServices
+    ? [
+       {
+        label: "Separação e Envio",
+        icon: PackageCheck,
+        onClick: () => void router.navigate({ to: "/workspace/pedidos/expedicao" }),
+       },
+       {
+        label: "Frente de Caixa (PDV)",
+        icon: Store,
+        onClick: () => void router.navigate({ to: "/workspace/pdv" }),
+       },
+      ]
+    : []),
+  ]}
   primaryAction={
-   isTourism ? (
-    <div className="flex items-center gap-2">
-     <Button
-      asChild
-      variant="outline"
-      size="sm"
-      className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 border-border bg-card hover:bg-muted"
-     >
-      <Link to="/workspace/turismo/grupos">
-       <Users className="size-4 text-primary" />
-       <span>Grupos e Excursões</span>
-      </Link>
-     </Button>
-     <Button
-      asChild
-      size="sm"
-      className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 bg-primary text-primary-foreground"
-     >
-      <Link to="/workspace/turismo/propostas" search={{ new: true }}>
-       <Layers className="size-4" />
-       <span>+ Nova Proposta</span>
-      </Link>
-     </Button>
-    </div>
-   ) : isServices ? (
-    <Button
-     asChild
-     size="sm"
-     className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 bg-primary text-primary-foreground"
-    >
-     <Link to="/workspace/agenda">
-      <Calendar className="size-4" />
-      <span>Grade de Agendamentos</span>
-     </Link>
-    </Button>
-   ) : isGastro ? (
-    <div className="flex items-center gap-2">
-     <Button
-      asChild
-      variant="outline"
-      size="sm"
-      className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 border-border bg-card hover:bg-muted"
-     >
-      <Link to="/workspace/pdv/cozinha">
-       <ChefHat className="size-4 text-primary" />
-       <span>KDS Praças de Cozinha</span>
-      </Link>
-     </Button>
-     <Button
-      asChild
-      variant="outline"
-      size="sm"
-      className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 border-border bg-card hover:bg-muted"
-     >
-      <Link to="/workspace/pdv">
-       <Store className="size-4 text-primary" />
-       <span>Frente de Caixa (PDV)</span>
-      </Link>
-     </Button>
-    </div>
-   ) : (
-    <div className="flex items-center gap-2">
-     <Button
-      asChild
-      variant="outline"
-      size="sm"
-      className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 border-border bg-card hover:bg-muted"
-     >
-       <Link to="/workspace/pedidos/expedicao">
-        <PackageCheck className="size-4 text-primary" />
-        <span>Separação e Envio</span>
-       </Link>
-     </Button>
-     <Button
-      asChild
-      variant="outline"
-      size="sm"
-      className="h-11 min-h-11 sm:h-9 rounded-lg font-bold text-xs gap-2 border-border bg-card hover:bg-muted"
-     >
-      <Link to="/workspace/pdv">
-       <Store className="size-4 text-primary" />
-       <span>Frente de Caixa (PDV)</span>
-      </Link>
-     </Button>
-    </div>
-   )
+   isTourism
+    ? {
+       label: "Nova Proposta",
+       icon: Layers,
+       onClick: () =>
+        void router.navigate({ to: "/workspace/turismo/propostas", search: { new: true } }),
+      }
+    : isServices
+    ? {
+       label: "Grade de Agendamentos",
+       icon: Calendar,
+       onClick: () => void router.navigate({ to: "/workspace/agenda" }),
+      }
+    : undefined
   }
- >
-  <Button
-   variant="outline"
-   size="sm"
-   onClick={() => setSoundEnabled(!soundEnabled)}
-   className={`h-11 min-h-11 sm:h-9 rounded-lg text-xs gap-2 font-bold ${soundEnabled ? "border-primary/40 text-primary" : "text-muted-foreground"}`}
-  >
-   {soundEnabled ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
-   <span>{soundEnabled ? "Notificações On" : "Mudo"}</span>
-  </Button>
- </WorkspaceCanonicalToolbar>
+ />
 
  {/* ── KPIs Operacionais de Pedidos via StatTile ── */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">

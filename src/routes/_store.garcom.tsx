@@ -6,7 +6,17 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { listRestaurantTables, updateRestaurantTableStatus, listKdsActiveOrders } from "@/services/pdv.functions";
+import { listRestaurantTables, updateRestaurantTableStatus } from "@/services/pdv.functions";
+import { addItemsToTableComanda } from "@/services/order.functions";
+import { listAdminProducts } from "@/services/admin-catalog.functions";
+import { formatMoney } from "@/lib/money";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { getUserSession } from "@/services/auth.functions";
 import { RouteErrorFallback } from "@/components/state/route-error-fallback";
 
@@ -51,7 +61,17 @@ function GarcomTerminalPage() {
  const queryClient = useQueryClient();
  const [selectedTable, setSelectedTable] = useState<any | null>(null);
  const [guestsCount, setGuestsCount] = useState(2);
- const [cartItems, setCartItems] = useState<Array<{ name: string; quantity: number; notes: string }>>([]);
+ const [cartItems, setCartItems] = useState<
+   Array<{
+     productId: string;
+     variantId: string | null;
+     name: string;
+     unitPriceCents: number;
+     quantity: number;
+     notes: string;
+   }>
+ >([]);
+ const [selectedProductId, setSelectedProductId] = useState("");
  const [newItemName, setNewItemName] = useState("");
  const [newItemNotes, setNewItemNotes] = useState("");
 
@@ -63,6 +83,13 @@ function GarcomTerminalPage() {
  refetchOnWindowFocus: false,
  });
 
+ const { data: catalog = [] } = useQuery({
+   queryKey: ["garcom-catalog-products"],
+   queryFn: () => listAdminProducts().catch(() => []),
+   enabled: Boolean(selectedTable),
+   staleTime: 60_000,
+ });
+
  const occupyTableMutation = useMutation({
  mutationFn: (tableId: string) =>
  updateRestaurantTableStatus({
@@ -72,17 +99,78 @@ function GarcomTerminalPage() {
  currentGuestsCount: guestsCount,
  },
  }),
- onSuccess: (_, tableId) => {
+ onSuccess: () => {
  toast.success("Mesa aberta com sucesso!");
  queryClient.invalidateQueries({ queryKey: ["garcom-tables"] });
  },
  });
 
+ const sendToKitchenMutation = useMutation({
+   mutationFn: () => {
+     if (!selectedTable || cartItems.length === 0) {
+       throw new Error("Adicione ao menos um item para enviar.");
+     }
+     return addItemsToTableComanda({
+       data: {
+         tableNumber: String(selectedTable.table_number),
+         items: cartItems.map((item) => ({
+           productId: item.productId,
+           variantId: item.variantId,
+           productTitle: item.name,
+           qty: item.quantity,
+           unitPriceCents: item.unitPriceCents,
+           totalCents: item.unitPriceCents * item.quantity,
+           notes: item.notes || null,
+         })),
+       },
+     });
+   },
+   onSuccess: () => {
+     toast.success("Itens persistidos e enviados para o KDS da Cozinha!");
+     setCartItems([]);
+     queryClient.invalidateQueries({ queryKey: ["garcom-tables"] });
+     queryClient.invalidateQueries({ queryKey: ["salon-tables-overview"] });
+   },
+   onError: (err: any) => {
+     toast.error(err?.message || "Falha ao enviar itens para a cozinha.");
+   },
+ });
+
  const addItemToComanda = () => {
- if (!newItemName.trim()) return;
- setCartItems([...cartItems, { name: newItemName.trim(), quantity: 1, notes: newItemNotes.trim() }]);
- setNewItemName("");
- setNewItemNotes("");
+   if (selectedProductId) {
+     const prod = (catalog as any[]).find((p) => p.id === selectedProductId);
+     if (prod) {
+       const firstVar = Array.isArray(prod.product_variants) ? prod.product_variants[0] : null;
+       setCartItems((prev) => [
+         ...prev,
+         {
+           productId: prod.id,
+           variantId: firstVar?.id || null,
+           name: prod.title || "Item",
+           unitPriceCents: Number(firstVar?.price_override_cents ?? prod.price_cents ?? 0),
+           quantity: 1,
+           notes: newItemNotes.trim(),
+         },
+       ]);
+       setSelectedProductId("");
+       setNewItemNotes("");
+       return;
+     }
+   }
+   if (!newItemName.trim()) return;
+   setCartItems((prev) => [
+     ...prev,
+     {
+       productId: `custom_${Date.now()}`,
+       variantId: null,
+       name: newItemName.trim(),
+       unitPriceCents: 0,
+       quantity: 1,
+       notes: newItemNotes.trim(),
+     },
+   ]);
+   setNewItemName("");
+   setNewItemNotes("");
  };
 
  return (
@@ -200,14 +288,26 @@ function GarcomTerminalPage() {
  {/* Formulário Rápido de Adição de Itens para Cozinha */}
  <div className="space-y-2 bg-muted/40 p-4 rounded-lg border border-border">
  <h3 className="font-bold text-xs text-foreground">Lançar Item para a Cozinha</h3>
+ <Select value={selectedProductId} onValueChange={setSelectedProductId}>
+   <SelectTrigger className="h-11 min-h-11 text-xs focus-visible:ring-2" aria-label="Selecionar item do cardápio">
+     <SelectValue placeholder="Escolher do cardápio..." />
+   </SelectTrigger>
+   <SelectContent>
+     {(catalog as any[]).map((p) => (
+       <SelectItem key={p.id} value={p.id}>
+         {p.title} — {formatMoney(Number(p.price_cents || 0))}
+       </SelectItem>
+     ))}
+   </SelectContent>
+ </Select>
  <div className="flex gap-2">
  <Input
- placeholder="Nome do Prato / Bebida"
+ placeholder="Ou digite um item avulso"
  value={newItemName}
  onChange={(e) => setNewItemName(e.target.value)}
  className="min-h-11 rounded-lg text-sm"
  />
- <Button onClick={addItemToComanda} className="min-h-11 rounded-lg px-4">
+ <Button onClick={addItemToComanda} disabled={!selectedProductId && !newItemName.trim()} className="min-h-11 rounded-lg px-4">
  <Plus className="h-4 w-4" />
  </Button>
  </div>
@@ -241,13 +341,14 @@ function GarcomTerminalPage() {
  ))}
 
  <Button
- onClick={() => {
- toast.success("Itens enviados com sucesso para o KDS da Cozinha!");
- setCartItems([]);
- }}
- className="w-full min-h-12 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-bold"
+   disabled={sendToKitchenMutation.isPending}
+   onClick={() => sendToKitchenMutation.mutate()}
+   className="w-full h-11 min-h-11 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-bold"
  >
- <Send className="h-4 w-4 mr-2" /> Enviar {cartItems.length} Itens para a Cozinha (KDS)
+   <Send className="h-4 w-4 mr-2" />
+   {sendToKitchenMutation.isPending
+     ? "Enviando..."
+     : `Enviar ${cartItems.length} Itens para a Cozinha (KDS)`}
  </Button>
  </div>
  )}

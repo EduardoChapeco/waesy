@@ -486,8 +486,6 @@ Assinatura da Loja (Consignante)`;
         ]}
         activeTab={mainTab}
         onTabChange={(id) => setMainTab(id as "dashboard" | "carnes" | "operadoras" | "condicionais")}
-        onOpenDashboard={mainTab !== "dashboard" ? () => setMainTab("dashboard") : undefined}
-        dashboardLabel="Dashboard"
         searchValue={mainTab === "carnes" ? searchTerm : mainTab === "condicionais" ? condicionaisSearch : undefined}
         onSearchChange={
           mainTab === "carnes"

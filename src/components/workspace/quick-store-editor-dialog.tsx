@@ -3,6 +3,7 @@ import { SheetPage } from "@/components/ui/sheet-page";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DocumentField } from "@/components/ui/document-field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -343,9 +344,10 @@ export function QuickStoreEditorDialog({
 
  <div className="space-y-2">
  <Label className="text-xs font-bold text-foreground">CNPJ / CPF</Label>
- <Input
+ <DocumentField
+ mode="dynamic"
  value={cnpj}
- onChange={(e) => setCnpj(e.target.value)}
+ onChange={(masked) => setCnpj(masked)}
  placeholder="00.000.000/0001-00"
  className="rounded-lg text-xs h-10"
  />

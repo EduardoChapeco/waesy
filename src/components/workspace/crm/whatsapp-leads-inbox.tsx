@@ -351,17 +351,17 @@ export function WhatsAppLeadsInbox() {
         </div>
 
         {/* Filtros por Canal Omnichannel */}
-        <div className="flex items-center gap-2 flex-wrap pb-1">
+        <div className="waesy-tab-strip flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
           {CHANNEL_OPTIONS.map((ch) => (
             <button
               key={ch.id}
               type="button"
               aria-pressed={channelFilter === ch.id}
               onClick={() => setChannelFilter(ch.id)}
-              className={`min-h-11 px-3 rounded-full text-xs font-medium whitespace-nowrap transition-colors cursor-pointer border focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden ${
+              className={`min-h-11 px-3 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer border focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden ${
                 channelFilter === ch.id
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-muted/40 text-muted-foreground border-border/60 hover:text-foreground"
+                  ? "bg-muted text-foreground border-border font-semibold"
+                  : "bg-transparent text-muted-foreground border-border/60 hover:text-foreground"
               }`}
             >
               {ch.label}
@@ -608,7 +608,7 @@ export function WhatsAppLeadsInbox() {
 
                   <Button
                     asChild
-                    variant="default"
+                    variant="secondary"
                     size="sm"
                     className="min-h-11 px-4 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-hidden"
                   >

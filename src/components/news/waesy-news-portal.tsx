@@ -289,7 +289,7 @@ export function WaesyNewsPortal({
       quote: citTitle.trim(),
       category: citCategory,
       city: citCity,
-      state: "SP",
+      state: "",
       publishedAgo: "Agora",
       publishedDateLabel: "Relato da comunidade",
       readingTime: "2 min",

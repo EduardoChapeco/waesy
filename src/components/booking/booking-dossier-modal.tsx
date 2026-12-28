@@ -232,12 +232,33 @@ export function BookingDossierModal({
           <DialogTitle className="text-lg font-bold text-foreground">
             {serviceTitle}
           </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground flex items-center gap-2 pt-1">
+          <DialogDescription className="text-xs text-muted-foreground flex items-center gap-2 pt-1 flex-wrap">
             <Store className="size-3.5 text-primary shrink-0" />
             <span className="font-semibold text-foreground">{storeName}</span>
             <span>•</span>
             <span>{getModalityLabel(modality)}</span>
+            {modality === "at_home" && Number((appointment as any)?.travel_fee_cents || 0) > 0 && (
+              <>
+                <span>•</span>
+                <span className="font-mono text-foreground">
+                  Deslocamento: +{formatMoney(Number((appointment as any).travel_fee_cents))}
+                </span>
+              </>
+            )}
           </DialogDescription>
+          {modality === "at_home" && (appointment as any)?.service_address && (
+            <p className="text-xs text-muted-foreground pt-1">
+              Endereço:{" "}
+              {[
+                (appointment as any).service_address.street,
+                (appointment as any).service_address.number,
+                (appointment as any).service_address.neighborhood,
+                (appointment as any).service_address.city,
+              ]
+                .filter(Boolean)
+                .join(", ")}
+            </p>
+          )}
         </DialogHeader>
 
         {viewMode === "details" && (

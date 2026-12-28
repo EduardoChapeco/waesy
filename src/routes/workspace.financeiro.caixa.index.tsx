@@ -332,7 +332,7 @@ function CashRegisterManagerPage() {
        variant="outline"
        className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-1"
       >
-       <ArrowDownLeft className="size-3.5 text-emerald-500" />
+       <ArrowDownLeft className="size-3.5 text-success-strong" />
        <span>Suprimento</span>
       </Button>
       <Button
@@ -341,7 +341,7 @@ function CashRegisterManagerPage() {
        variant="outline"
        className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-1"
       >
-       <ArrowUpRight className="size-3.5 text-rose-500" />
+       <ArrowUpRight className="size-3.5 text-destructive" />
        <span>Sangria</span>
       </Button>
       <Button
@@ -359,7 +359,7 @@ function CashRegisterManagerPage() {
       onClick={() => setIsOpenModalOpen(true)}
       size="sm"
       variant="outline"
-      className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-1 border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
+      className="rounded-lg text-xs font-bold h-11 min-h-11 sm:h-9 gap-1 border-success/40 text-success-strong"
      >
       <Play className="size-3.5" />
       <span>Abrir Turno de Caixa</span>
@@ -387,14 +387,14 @@ function CashRegisterManagerPage() {
               className={cn(
                 "h-11 min-h-11 px-3 py-2 rounded-lg text-xs font-semibold transition-colors flex items-center gap-2 shrink-0 cursor-pointer border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isSelected
-                  ? "bg-primary text-primary-foreground border-primary"
-                  : "bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground border-border/60"
+                  ? "bg-muted text-foreground border-border"
+                  : "bg-transparent hover:bg-muted/60 text-muted-foreground hover:text-foreground border-border/50"
               )}
             >
               <span>{term.terminal_name}</span>
               <span className="font-mono text-xs opacity-90">({formatMoney(term.cash_balance_cents)})</span>
               {term.is_mine && (
-                <Badge variant="outline" className="text-xs py-0 px-1 border-primary-foreground/30 text-inherit">
+                <Badge variant="outline" className="text-xs py-0 px-1 border-border text-inherit">
                   Meu
                 </Badge>
               )}
@@ -592,11 +592,12 @@ function CashRegisterManagerPage() {
             key={ch.id}
             type="button"
             onClick={() => setSelectedChannel(ch.id)}
-            className={cn("focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", 
-              "px-3 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap",
+            className={cn(
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "px-3 h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer border",
               selectedChannel === ch.id
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
+                ? "bg-muted text-foreground border-border font-semibold"
+                : "bg-transparent text-muted-foreground border-transparent hover:bg-muted/60 hover:text-foreground"
             )}
           >
             {ch.label}

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { getServerClient } from "@/lib/supabase";
 import { getServerIdentity, requireStaff } from "@/lib/server-access";
 import { createZipArchive, type ZipFileEntry } from "@/lib/zip-packager";
-import { EMBEDDED_EXTENSION_BUNDLES } from "@/generated/extensions-bundle.server";
+import { getEmbeddedExtensionBundle } from "@/generated/extensions-bundle.server";
 import { isExcelenciaTourStore } from "@/services/whatsapp-group-ingest.server";
 
 export class ExtensionForbiddenError extends Error {
@@ -17,7 +17,8 @@ export class ExtensionForbiddenError extends Error {
 export type ExtensionPackageType =
   | "infotravel_extension"
   | "whatsapp_extension"
-  | "infotravel_miner";
+  | "infotravel_miner"
+  | "waesy_copilot_extension";
 
 export interface ExtensionDownloadAuthResult {
   authorized: boolean;
@@ -688,11 +689,14 @@ export async function buildExtensionZip(type: ExtensionPackageType): Promise<{
   } else if (type === "infotravel_miner") {
     targetDir = join(process.cwd(), "tools", "infotravel-miner");
     filename = "waesy-miner-infotravel-scripts.zip";
+  } else if (type === "waesy_copilot_extension") {
+    targetDir = join(process.cwd(), "tools", "waesy-copilot-extension");
+    filename = "waesy-copilot-sidepanel-v1.0.zip";
   } else {
     throw new Error(`Tipo de extensão desconhecido: ${type}`);
   }
 
-  const embedded = EMBEDDED_EXTENSION_BUNDLES[type];
+  const embedded = getEmbeddedExtensionBundle(type);
   let entries: ZipFileEntry[] = Array.isArray(embedded) && embedded.length > 0
     ? embedded.map((entry) => ({
         path: entry.path,

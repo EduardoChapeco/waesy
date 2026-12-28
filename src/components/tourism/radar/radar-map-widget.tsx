@@ -12,16 +12,23 @@ export interface ActiveTravelerLocation {
 }
 
 
+const TRAVELER_STATUS_LABEL: Record<ActiveTravelerLocation["status"], string> = {
+  flight_boarding: "Embarque",
+  in_flight: "Em Voo",
+  hotel_checked_in: "No Hotel",
+  returning: "Retornando",
+};
+
 export interface RadarMapWidgetProps {
   travelers?: ActiveTravelerLocation[];
 }
 
 export function RadarMapWidget({ travelers = [] }: RadarMapWidgetProps) {
   return (
-    <div className="p-6 rounded-lg bg-card border border-border shadow-xs space-y-5">
+    <div className="p-6 rounded-lg bg-card border border-border space-y-5">
       <div className="flex items-center justify-between border-b border-border/70 pb-4">
         <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-sky-500/10 text-sky-600">
+          <div className="p-2 rounded-lg bg-primary/10 text-primary">
             <Globe className="size-5" />
           </div>
           <div>
@@ -31,8 +38,8 @@ export function RadarMapWidget({ travelers = [] }: RadarMapWidgetProps) {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-          <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">Ativo</span>
+          <span className="size-2 rounded-full bg-success" />
+          <span className="text-xs font-mono font-bold text-success">Ativo</span>
         </div>
       </div>
 
@@ -44,11 +51,13 @@ export function RadarMapWidget({ travelers = [] }: RadarMapWidgetProps) {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {travelers.map((t) => (
-            <div key={t.id} className="p-4 rounded-lg bg-muted/30 border border-border space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xl">{t.flag}</span>
-                <Badge variant="outline" className="text-3xs font-mono uppercase py-0">
-                  {t.status === 'in_flight' ? 'Em Voo' : 'No Hotel'}
+            <div key={t.id} className="p-4 rounded-lg bg-muted/40 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-mono font-bold uppercase text-muted-foreground">
+                  {t.countryCode || t.flag}
+                </span>
+                <Badge variant="outline" className="text-2xs font-mono uppercase py-0">
+                  {TRAVELER_STATUS_LABEL[t.status] || t.status}
                 </Badge>
               </div>
               <div>

@@ -132,7 +132,7 @@ const GROUP_TALK_CRM: NavGroup = {
   icon: Users,
   section: "master",
   items: [
-    { path: "/workspace/crm", label: "Funil & Negócios (CRM)", icon: Kanban },
+    { path: "/workspace/crm", label: "Clientes & CRM", icon: Users },
     { path: "/workspace/clientes", label: "Carteira de Contatos", icon: Users },
     { path: "/workspace/avaliacoes", label: "Avaliações de Clientes", icon: Star },
   ],
@@ -217,7 +217,7 @@ const GROUP_RETAIL_SALES: NavGroup = {
     { path: "/workspace/pedidos/expedicao", label: "Separação", icon: PackageCheck },
     { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
     { path: "/workspace/pedidos/trocas", label: "Devoluções", icon: ArrowRightLeft },
-    { path: "/workspace/crm", label: "CRM", icon: Kanban },
+    { path: "/workspace/crm", label: "Clientes & CRM", icon: Users },
     { path: "/workspace/comercial", label: "Funil", icon: Kanban },
     { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
   ],
@@ -414,7 +414,6 @@ const GROUP_TURISMO_OPERATIONS: NavGroup = {
     { path: "/workspace/turismo/reacomodacao", label: "Reacomodação", icon: RefreshCw },
     { path: "/workspace/turismo/corporativo", label: "Viagens Corporativas", icon: Building2 },
     { path: "/workspace/turismo/fornecedores", label: "Fornecedores", icon: Building2 },
-    { path: "/workspace/extensoes", label: "Extensões", icon: Layers },
     { path: "/workspace/turismo/destinos", label: "Destinos", icon: MapPin },
     { path: "/workspace/turismo/hoteis", label: "Hotéis", icon: Building2 },
     { path: "/workspace/turismo/vistos", label: "Vistos", icon: Globe },
@@ -450,8 +449,6 @@ const GROUP_TURISMO_FINANCE: NavGroup = {
   section: "niche",
   items: [
     { path: "/workspace/turismo/comissoes", label: "Comissões & Operadoras", icon: DollarSign },
-    { path: "/workspace/turismo/minhas-vendas", label: "Vendas por Agente", icon: TrendingUp },
-    { path: "/workspace/relatorios/metas", label: "Metas & Projeção IA", icon: Target },
   ],
 };
 
@@ -497,7 +494,6 @@ const GROUP_TURISMO_MARKETING: NavGroup = {
   icon: LayoutTemplate,
   section: "corporate",
   items: [
-    { path: "/workspace/configuracoes/pwa", label: "App Oficial", icon: LayoutGrid },
     { path: "/workspace/builder", label: "Construtor de Páginas", icon: LayoutTemplate },
     { path: "/workspace/marketing/vitrine", label: "Páginas e Vitrines", icon: LayoutTemplate },
     { path: "/workspace/marketing/hotpages", label: "Páginas de Campanha", icon: LayoutTemplate },
@@ -547,7 +543,7 @@ const GROUP_MARKETING_STUDIO: NavGroup = {
   section: "corporate",
   items: [
     { path: "/workspace/estudio", label: "Estúdio Criativo", icon: Palette },
-    { path: "/workspace/marketing/studio", label: "Studio de Artes", icon: Palette },
+    { path: "/workspace/marketing/studio", label: "Artes de Campanha", icon: Layers },
     { path: "/workspace/marketing/stories", label: "Stories de Marketing", icon: Flame },
     { path: "/workspace/marketing/banners", label: "Banners", icon: ImageIcon },
     { path: "/workspace/marketing/encartes", label: "Encartes", icon: Flame },
@@ -702,7 +698,7 @@ const GROUP_COMMERCIAL_SALES: NavGroup = {
   icon: Users,
   section: "corporate",
   items: [
-    { path: "/workspace/crm", label: "CRM", icon: Kanban },
+    { path: "/workspace/crm", label: "Clientes & CRM", icon: Users },
     { path: "/workspace/comercial", label: "Funil", icon: Kanban },
     { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
     { path: "/workspace/pdv", label: "Caixa PDV", icon: Store },
@@ -716,7 +712,7 @@ const GROUP_BEAUTY_COMMERCIAL: NavGroup = {
   icon: Users,
   section: "corporate",
   items: [
-    { path: "/workspace/crm", label: "CRM", icon: Kanban },
+    { path: "/workspace/crm", label: "Clientes & CRM", icon: Users },
     { path: "/workspace/comercial", label: "Funil", icon: Kanban },
     { path: "/workspace/orcamentos", label: "Orçamentos", icon: FileText },
     { path: "/workspace/pedidos", label: "Vendas de Produtos", icon: ShoppingBag },
@@ -729,7 +725,7 @@ const GROUP_HIGH_VALUE_COMMERCIAL: NavGroup = {
   icon: Users,
   section: "corporate",
   items: [
-    { path: "/workspace/crm", label: "CRM", icon: Kanban },
+    { path: "/workspace/crm", label: "Clientes & CRM", icon: Users },
     { path: "/workspace/comercial", label: "Funil", icon: Kanban },
     { path: "/workspace/orcamentos", label: "Propostas & Orçamentos", icon: FileText },
     { path: "/workspace/pedidos", label: "Negócios Fechados", icon: ShoppingBag },
@@ -742,7 +738,7 @@ const GROUP_PROFESSIONAL_COMMERCIAL: NavGroup = {
   icon: Users,
   section: "corporate",
   items: [
-    { path: "/workspace/crm", label: "CRM", icon: Kanban },
+    { path: "/workspace/crm", label: "Clientes & CRM", icon: Users },
     { path: "/workspace/comercial", label: "Funil", icon: Kanban },
     { path: "/workspace/orcamentos", label: "Honorários & Propostas", icon: FileText },
   ],
@@ -754,7 +750,6 @@ const GROUP_MARKETING_VITRINE: NavGroup = {
   icon: LayoutTemplate,
   section: "corporate",
   items: [
-    { path: "/workspace/configuracoes/pwa", label: "App Oficial & Catálogo", icon: LayoutGrid },
     { path: "/workspace/marketing/vitrine", label: "Páginas & Vitrines", icon: LayoutTemplate },
     { path: "/workspace/builder", label: "Construtor de Páginas", icon: LayoutTemplate },
     { path: "/workspace/marketing/brand-kit", label: "Identidade Visual", icon: Palette },
@@ -996,10 +991,10 @@ const GROUP_TEAM_RH: NavGroup = {
   items: [
     { path: "/workspace/rh", label: "Colaboradores", icon: Users },
     { path: "/workspace/rh/ponto", label: "Ponto Eletrônico", icon: Clock },
-    { path: "/workspace/rh/folha", label: "Folha & Benefícios", icon: Wallet },
+    { path: "/workspace/rh/folha", label: "Folha & Holerites", icon: Wallet },
     { path: "/workspace/rh/compliance", label: "Conformidade", icon: FileText },
     { path: "/workspace/configuracoes/equipe", label: "Acessos & Permissões", icon: ShieldCheck },
-    { path: "/workspace/financeiro/funcionarios", label: "Salários & Pagamentos", icon: Users },
+    { path: "/workspace/financeiro/funcionarios", label: "Pagamentos de Equipe", icon: Banknote },
     { path: "/workspace/financeiro/comissoes", label: "Comissões", icon: Target },
   ],
 };
@@ -1038,10 +1033,7 @@ const GROUP_GOVERNANCE_AUDIT: NavGroup = {
   label: "Conformidade",
   icon: ShieldCheck,
   section: "corporate",
-  items: [
-    { path: "/workspace/configuracoes/conformidade", label: "Conformidade Fiscal", icon: ShieldCheck },
-    { path: "/workspace/qualidade", label: "Qualidade", icon: Award },
-  ],
+  items: [],
 };
 
 /**
@@ -1099,6 +1091,7 @@ const GROUP_SETTINGS: NavGroup = {
     { path: "/workspace/configuracoes/ai", label: "Chaves de IA", icon: Zap },
     { path: "/workspace/configuracoes/inteligencia-artificial", label: "Agentes de IA", icon: Bot },
     { path: "/workspace/configuracoes/sessoes", label: "Sessões e Acessos", icon: ShieldCheck },
+    { path: "/workspace/perfil", label: "Meu Perfil", icon: UserCheck },
     { path: "/workspace/automacoes", label: "Automações", icon: Zap },
     { path: "/workspace/configuracoes/parceiros", label: "Contabilidade", icon: Building2 },
     { path: "/workspace/onboarding", label: "Ativação", icon: ListChecks },

@@ -218,14 +218,31 @@ export const DEFAULT_CANONICAL_TABLES = [
  { id: "t12", label: "Varanda", seats: 10, col: 4, row: 3, shape: "wide" },
 ];
 
-export const salonTableSchema = z.object({
- id: z.string(),
- label: z.string(),
- seats: z.number().int().positive(),
- col: z.number().int().positive(),
- row: z.number().int().positive(),
- shape: z.enum(["square", "round", "wide"]).default("square"),
-});
+export const salonTableSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    seats: z.number().int().positive(),
+    col: z.number().int().positive(),
+    row: z.number().int().positive(),
+    shape: z
+      .preprocess(
+        (v) => (String(v || "").toLowerCase() === "rectangle" ? "wide" : v),
+        z.enum(["square", "round", "wide"]),
+      )
+      .default("square"),
+    elevationM: z.number().min(0).max(50).optional(),
+    heightM: z.number().min(0.2).max(10).optional(),
+    widthM: z.number().min(0.3).max(20).optional(),
+    depthM: z.number().min(0.3).max(20).optional(),
+    rotationDeg: z.number().min(0).max(360).optional(),
+    floorLevel: z.number().int().min(0).max(30).optional(),
+    zone: z.string().max(60).optional(),
+    materialTone: z
+      .enum(["neutral", "primary", "accent", "warning", "success", "muted"])
+      .optional(),
+  })
+  .passthrough();
 
 export const saveStoreFloorPlanSchema = z.object({
  store_id: z.string().uuid().optional(),

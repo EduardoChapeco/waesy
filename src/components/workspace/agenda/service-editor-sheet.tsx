@@ -34,6 +34,8 @@ import { CurrencyField } from "@/components/ui/currency-field";
 import { NumericField } from "@/components/ui/numeric-field";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatMoney } from "@/lib/money";
+import { resolveBookingDepositCents } from "@/lib/billing-recurrence";
+import { BookingDepositGuaranteeCard } from "@/components/booking/BookingDepositGuaranteeCard";
 import { cn } from "@/lib/utils";
 import type { ResourceOption } from "./service-bulk-edit-dialog";
 
@@ -68,6 +70,7 @@ export interface ServiceEditorFormState {
   category: string;
   gender_target: string;
   modality: "in_store" | "at_home" | "online";
+  allowed_modalities?: Array<"in_store" | "at_home" | "online">;
   image_url: string | null;
   gallery_urls: string[];
   video_url: string;
@@ -120,6 +123,7 @@ export const INITIAL_SERVICE_FORM: ServiceEditorFormState = {
   category: "geral",
   gender_target: "todos",
   modality: "in_store",
+  allowed_modalities: ["in_store"],
   image_url: null,
   gallery_urls: [],
   video_url: "",
@@ -458,10 +462,21 @@ export function ServiceEditorSheet({
                 </div>
 
                 <div className="space-y-2">
-                  <Label className="text-xs font-bold text-foreground">Modalidade *</Label>
+                  <Label className="text-xs font-bold text-foreground">Modalidade Principal *</Label>
                   <Select
                     value={form.modality}
-                    onValueChange={(val) => onFormChange((prev) => ({ ...prev, modality: val as "in_store" | "at_home" | "online" }))}
+                    onValueChange={(val) => {
+                      const nextMod = val as "in_store" | "at_home" | "online";
+                      onFormChange((prev) => {
+                        const currentAllowed = prev.allowed_modalities?.length
+                          ? prev.allowed_modalities
+                          : [prev.modality];
+                        const nextAllowed = currentAllowed.includes(nextMod)
+                          ? currentAllowed
+                          : [...currentAllowed, nextMod];
+                        return { ...prev, modality: nextMod, allowed_modalities: nextAllowed };
+                      });
+                    }}
                   >
                     <SelectTrigger className="rounded-lg h-11 min-h-11 text-xs focus-visible:ring-2">
                       <SelectValue />
@@ -472,6 +487,49 @@ export function ServiceEditorSheet({
                       <SelectItem value="online" className="text-xs">Online / Teleatendimento</SelectItem>
                     </SelectContent>
                   </Select>
+                </div>
+
+                <div className="space-y-2 sm:col-span-2">
+                  <Label className="text-xs font-bold text-foreground">Modalidades Aceitas</Label>
+                  <div className="flex flex-wrap gap-3">
+                    {(
+                      [
+                        { id: "in_store", label: "Presencial" },
+                        { id: "at_home", label: "Domicílio / In-Loco" },
+                        { id: "online", label: "Online" },
+                      ] as const
+                    ).map((opt) => {
+                      const list = form.allowed_modalities?.length
+                        ? form.allowed_modalities
+                        : [form.modality];
+                      const checked = list.includes(opt.id);
+                      return (
+                        <label
+                          key={opt.id}
+                          className="inline-flex items-center gap-2 min-h-11 sm:min-h-9 px-3 rounded-lg border border-border bg-card text-xs font-medium cursor-pointer"
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={(val) => {
+                              onFormChange((prev) => {
+                                const prevList = prev.allowed_modalities?.length
+                                  ? prev.allowed_modalities
+                                  : [prev.modality];
+                                const nextList = val
+                                  ? Array.from(new Set([...prevList, opt.id]))
+                                  : prevList.filter((m) => m !== opt.id);
+                                return {
+                                  ...prev,
+                                  allowed_modalities: nextList.length > 0 ? nextList : [prev.modality],
+                                };
+                              });
+                            }}
+                          />
+                          <span>{opt.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 <div className="space-y-2">
@@ -703,32 +761,53 @@ export function ServiceEditorSheet({
                     onCheckedChange={(checked) => onFormChange((prev) => ({ ...prev, requires_deposit: checked }))}
                   />
                 </label>
-                {form.requires_deposit && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-2">
-                      <Label className="text-xs font-semibold">Sinal Fixo (R$)</Label>
-                      <CurrencyField
-                        value={form.deposit_cents ?? 0}
-                        onChange={(cents) => onFormChange((prev) => ({ ...prev, deposit_cents: cents && cents > 0 ? cents : null }))}
-                        className="h-11 min-h-11 text-xs font-mono rounded-lg focus-visible:ring-2"
-                      />
+                {form.requires_deposit && (() => {
+                  const previewDeposit = resolveBookingDepositCents({
+                    priceCents: Number(form.price_cents || 0),
+                    requiresDeposit: true,
+                    depositCents: form.deposit_cents,
+                    depositPercent: form.deposit_percent,
+                  });
+                  return (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-2">
+                          <Label className="text-xs font-semibold">Sinal Fixo (R$)</Label>
+                          <CurrencyField
+                            value={form.deposit_cents ?? 0}
+                            onChange={(cents) => onFormChange((prev) => ({ ...prev, deposit_cents: cents && cents > 0 ? cents : null }))}
+                            className="h-11 min-h-11 text-xs font-mono rounded-lg focus-visible:ring-2"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="deposit-percent" className="text-xs font-semibold">Ou Percentual (%)</Label>
+                          <Input
+                            id="deposit-percent"
+                            type="number"
+                            min={0}
+                            max={100}
+                            step="1"
+                            value={form.deposit_percent ?? ""}
+                            onChange={(e) => onFormChange((prev) => ({ ...prev, deposit_percent: e.target.value ? Math.min(100, Math.max(0, Number(e.target.value))) : null }))}
+                            placeholder="Ex: 30"
+                            className="h-11 min-h-11 text-base sm:text-sm font-mono rounded-lg focus-visible:ring-2"
+                          />
+                        </div>
+                      </div>
+                      {previewDeposit.requiresDeposit && (
+                        <BookingDepositGuaranteeCard
+                          serviceTitle={form.title || "Serviço selecionado"}
+                          clientName="Cliente"
+                          scheduleLabel="Amanhã, 10:00"
+                          depositCents={previewDeposit.depositCents}
+                          balanceCents={previewDeposit.balanceCents}
+                          stage="awaiting_deposit"
+                          isPreview
+                        />
+                      )}
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="deposit-percent" className="text-xs font-semibold">Ou Percentual (%)</Label>
-                      <Input
-                        id="deposit-percent"
-                        type="number"
-                        min={0}
-                        max={100}
-                        step="1"
-                        value={form.deposit_percent ?? ""}
-                        onChange={(e) => onFormChange((prev) => ({ ...prev, deposit_percent: e.target.value ? Math.min(100, Math.max(0, Number(e.target.value))) : null }))}
-                        placeholder="Ex: 30"
-                        className="h-11 min-h-11 text-base sm:text-sm font-mono rounded-lg focus-visible:ring-2"
-                      />
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
 
               {/* Buffers & Encaixe */}
@@ -784,7 +863,9 @@ export function ServiceEditorSheet({
                 <div className="flex items-center gap-2">
                   <Home className="size-4 text-primary" aria-hidden="true" />
                   <h4 className="text-xs font-bold text-foreground">Atendimento a Domicílio & Deslocamento</h4>
-                  {form.modality === "at_home" && <Badge variant="default" className="text-xs">Ativo</Badge>}
+                  {(form.modality === "at_home" || form.allowed_modalities?.includes("at_home")) && (
+                    <Badge variant="default" className="text-xs">Ativo</Badge>
+                  )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-2">

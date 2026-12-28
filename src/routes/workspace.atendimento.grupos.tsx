@@ -325,7 +325,7 @@ function WorkspaceAtendimentoGruposPage() {
   const instanceNameMap = new Map(instances.map((i) => [i.id, i.display_name]));
 
   return (
-    <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+    <div className="w-full space-y-5">
       {loadError ? (
         <ErrorState
           title="Falha ao carregar grupos e canais"

@@ -128,6 +128,7 @@ export async function diagnoseConversationVitalityWithAi(
     useAi?: boolean;
     persistToThreads?: boolean;
     nicheLabel?: string | null;
+    nowMs?: number;
   },
 ): Promise<{
   analyzedCount: number;
@@ -180,6 +181,7 @@ export async function diagnoseConversationVitalityWithAi(
       lastMessageAt: t.last_message_at || t.updated_at,
       isLastReplyStaff: typeof t.last_message_is_staff === "boolean" ? t.last_message_is_staff : null,
       vitalityAi: t.metadata?.vitality_ai || null,
+      nowMs: params.nowMs,
     });
 
     if (

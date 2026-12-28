@@ -187,8 +187,8 @@ export function formatRelativeEditorialTime(isoDate?: string | null): { ago: str
 
 export function normalizePrometheeArticle(raw: any, index = 0): NormalizedPrometheeArticle {
   const title = String(raw?.title || raw?.headline || raw?.name || "").trim();
-  const city = String(raw?.city || "São José dos Campos").trim();
-  const state = String(raw?.state || (city === "Chapecó" || city === "Florianópolis" ? "SC" : "SP")).trim();
+  const city = String(raw?.city || "").trim();
+  const state = String(raw?.state || "").trim();
   const category = simplifyEditorialCategory(raw?.category || raw?.category_name);
 
   // Extrai parágrafos reais de content_sections (NewsArticleDTO) ou texto corrido
@@ -308,9 +308,9 @@ export function normalizePrometheeArticle(raw: any, index = 0): NormalizedPromet
     readingTime,
     author: String(raw?.author_name || raw?.author || raw?.store_name || "Redação"),
     role: String(raw?.role || (raw?.source_url ? "Apuração Regional" : "Redação")),
-    isBreaking: Boolean(raw?.isBreaking ?? raw?.is_breaking ?? (category === "Urgente" || index < 3)),
+    isBreaking: Boolean(raw?.isBreaking ?? raw?.is_breaking ?? category === "Urgente"),
     sourceUrl: raw?.source_url || null,
-    likesCount: typeof raw?.likesCount === "number" ? raw.likesCount : Math.max(0, Number(raw?.views_count || 0)),
+    likesCount: typeof raw?.likesCount === "number" ? raw.likesCount : Math.max(0, Number(raw?.likes_count || 0)),
     commentsCount: typeof raw?.commentsCount === "number" ? raw.commentsCount : 0,
     coverImageUrl,
   };
@@ -550,14 +550,14 @@ export async function renderNewsArtToPngDataUrl(params: RenderNewsArtPngParams):
     if (loadedImg) {
       const imgH = aspect === "9:16" ? 720 : aspect === "1:1" ? 360 : 480;
       ctx.save();
-      drawRoundedRect(ctx, 92, cardTop + 36, width - 184, imgH, 32);
+      drawRoundedRect(ctx, 92, cardTop + 36, baseWidth - 184, imgH, 32);
       ctx.clip();
-      drawImageCover(ctx, loadedImg, 92, cardTop + 36, width - 184, imgH);
+      drawImageCover(ctx, loadedImg, 92, cardTop + 36, baseWidth - 184, imgH);
 
       // Pílula categoria + cidade sobre a foto real
-      const pillText = `${article.category} · ${article.city}`;
+      const pillText = article.city ? `${article.category} · ${article.city}` : article.category;
       ctx.font = "700 23px Inter, system-ui, sans-serif";
-      const pillW = Math.min(width - 240, ctx.measureText(pillText).width + 52);
+      const pillW = Math.min(baseWidth - 240, ctx.measureText(pillText).width + 52);
       ctx.save();
       ctx.globalAlpha = 0.8;
       ctx.fillStyle = hex("09090B");
@@ -587,7 +587,7 @@ export async function renderNewsArtToPngDataUrl(params: RenderNewsArtPngParams):
       headline,
       96,
       textStartY,
-      width - 192,
+      baseWidth - 192,
       aspect === "1:1" ? 50 : 58,
       loadedImg ? 4 : 6,
     );
@@ -595,7 +595,7 @@ export async function renderNewsArtToPngDataUrl(params: RenderNewsArtPngParams):
     if (mode === "single_post") {
       ctx.fillStyle = theme.mutedHex;
       ctx.font = "500 28px Inter, system-ui, sans-serif";
-      wrapCanvasText(ctx, lead, 96, afterHeadlineY + 20, width - 192, 40, aspect === "9:16" ? 6 : 3);
+      wrapCanvasText(ctx, lead, 96, afterHeadlineY + 20, baseWidth - 192, 40, aspect === "9:16" ? 6 : 3);
     } else {
       ctx.fillStyle = theme.mutedHex;
       ctx.font = "600 26px Inter, system-ui, sans-serif";
@@ -604,7 +604,7 @@ export async function renderNewsArtToPngDataUrl(params: RenderNewsArtPngParams):
         "Deslize para o lado para conferir os fatos apurados →",
         96,
         Math.min(cardTop + cardHeight - 54, afterHeadlineY + 32),
-        width - 192,
+        baseWidth - 192,
         38,
         2,
       );
@@ -619,11 +619,11 @@ export async function renderNewsArtToPngDataUrl(params: RenderNewsArtPngParams):
 
     ctx.fillStyle = theme.textHex;
     ctx.font = "900 40px Inter, system-ui, sans-serif";
-    const y1 = wrapCanvasText(ctx, "O que foi apurado até agora:", 96, cardTop + 174, width - 192, 50, 2);
+    const y1 = wrapCanvasText(ctx, "O que foi apurado até agora:", 96, cardTop + 174, baseWidth - 192, 50, 2);
 
     ctx.fillStyle = theme.mutedHex;
     ctx.font = "500 29px Inter, system-ui, sans-serif";
-    let bulletY = wrapCanvasText(ctx, lead, 96, y1 + 22, width - 192, 42, 4) + 34;
+    let bulletY = wrapCanvasText(ctx, lead, 96, y1 + 22, baseWidth - 192, 42, 4) + 34;
 
     const bullets = article.bulletSummary.length > 0 ? article.bulletSummary.slice(0, 3) : [lead];
     bullets.forEach((b, idx) => {
@@ -631,7 +631,7 @@ export async function renderNewsArtToPngDataUrl(params: RenderNewsArtPngParams):
       ctx.font = "800 28px Inter, system-ui, sans-serif";
       ctx.fillText(`0${idx + 1}.`, 96, bulletY);
       ctx.font = "600 28px Inter, system-ui, sans-serif";
-      bulletY = wrapCanvasText(ctx, b, 154, bulletY, width - 250, 40, 3) + 22;
+      bulletY = wrapCanvasText(ctx, b, 154, bulletY, baseWidth - 250, 40, 3) + 22;
     });
   } else if (slideIndex === 2) {
     ctx.fillStyle = theme.accentHex;
@@ -639,11 +639,11 @@ export async function renderNewsArtToPngDataUrl(params: RenderNewsArtPngParams):
     ctx.fill();
     ctx.fillStyle = theme.accentTextHex;
     ctx.font = "800 22px Inter, system-ui, sans-serif";
-    ctx.fillText(`CONTEXTO · ${article.city.toUpperCase()}`, 128, cardTop + 87);
+    ctx.fillText(article.city ? `CONTEXTO · ${article.city.toUpperCase()}` : "CONTEXTO", 128, cardTop + 87);
 
     ctx.fillStyle = theme.textHex;
     ctx.font = "900 42px Inter, system-ui, sans-serif";
-    const qY = wrapCanvasText(ctx, `“${article.quote}”`, 96, cardTop + 188, width - 192, 56, 5);
+    const qY = wrapCanvasText(ctx, `“${article.quote}”`, 96, cardTop + 188, baseWidth - 192, 56, 5);
 
     ctx.fillStyle = theme.mutedHex;
     ctx.font = "500 30px Inter, system-ui, sans-serif";
@@ -652,7 +652,7 @@ export async function renderNewsArtToPngDataUrl(params: RenderNewsArtPngParams):
       article.body[1] || article.body[0] || lead,
       96,
       qY + 42,
-      width - 192,
+      baseWidth - 192,
       44,
       6,
     );

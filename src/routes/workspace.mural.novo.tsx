@@ -74,8 +74,8 @@ function WorkspaceNewMuralPostPage() {
         } as any,
       });
 
-      toast.success("Publicação enviada para o Mural Comunitário!");
-      router.navigate({ to: "/mural" as any });
+      toast.success("Publicação criada.");
+      router.navigate({ to: "/workspace/marketing/publicacoes" as any });
     } catch (err: any) {
       toast.error(err.message || "Erro ao publicar no Mural.");
     } finally {

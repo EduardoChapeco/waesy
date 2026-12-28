@@ -71,20 +71,55 @@ export async function _getStoreSettings(input?: { store_id?: string | null }) {
   }
 
   const db = getServerClient();
-  const { data: store, error } = await db
+  let { data: store, error } = await db
     .from("stores")
     .select(
-      "id, name, slug, email, phone, cnpj, address, city, state, zip_code, description, logo_url, banner_url, pix_key, payment_instructions, settings, ai_knowledge_base, brand_origin, subscription_tier, enabled_modules, publish_to_marketplace, waesy_marketplace_enabled, custom_domain",
+      "id, name, slug, email, phone, cnpj, address, city, state, zip_code, description, logo_url, banner_url, pix_key, payment_instructions, settings, ai_knowledge_base, brand_origin, subscription_tier, enabled_modules, publish_to_marketplace, waesy_marketplace_enabled, custom_domain, primary_niche_id, enabled_niches, vertical_sku",
     )
     .eq("id", targetStoreId)
     .maybeSingle();
+
+  if (
+    error &&
+    (error.code === "42703" || /column .* does not exist/i.test(String(error.message || "")))
+  ) {
+    const fallbackRes = await db
+      .from("stores")
+      .select(
+        "id, name, slug, email, phone, cnpj, address, city, state, zip_code, description, logo_url, banner_url, pix_key, payment_instructions, settings, ai_knowledge_base, brand_origin, subscription_tier, enabled_modules, publish_to_marketplace, waesy_marketplace_enabled, custom_domain",
+      )
+      .eq("id", targetStoreId)
+      .maybeSingle();
+    store = fallbackRes.data as any;
+    error = fallbackRes.error;
+  }
 
   if (error) throw new Error(`Falha ao carregar configurações da loja: ${error.message}`);
   if (!store) return null;
 
   const settings = (store.settings as Record<string, any>) || {};
+  const enabledNiches = Array.isArray((store as any).enabled_niches)
+    ? (store as any).enabled_niches
+    : Array.isArray(settings.enabled_niches)
+      ? settings.enabled_niches
+      : [];
+  const primaryNicheId =
+    (store as any).primary_niche_id ||
+    settings.primary_niche_id ||
+    settings.niche_id ||
+    null;
+  const resolvedSegment =
+    settings.segment ||
+    primaryNicheId ||
+    settings.type ||
+    settings.niche ||
+    (typeof enabledNiches[0] === "string" ? enabledNiches[0] : null) ||
+    null;
   return {
     ...store,
+    primary_niche_id: primaryNicheId,
+    enabled_niches: enabledNiches,
+    vertical_sku: (store as any).vertical_sku || settings.vertical_sku || null,
     latitude: settings.latitude ?? null,
     longitude: settings.longitude ?? null,
     pix_key: store.pix_key || null,
@@ -92,10 +127,11 @@ export async function _getStoreSettings(input?: { store_id?: string | null }) {
     payment_processing_mode: settings.payment_processing_mode || "platform_gateway",
     logo_url: store.logo_url || settings.logoUrl || settings.logo_url || null,
     banner_url: store.banner_url || settings.bannerUrl || settings.banner_url || null,
-    segment: settings.segment || settings.type || settings.niche || null,
-    type: settings.type || settings.segment || null,
-    niche: settings.niche || settings.segment || null,
+    segment: resolvedSegment,
+    type: settings.type || resolvedSegment,
+    niche: settings.niche || primaryNicheId || resolvedSegment,
     order_types: settings.order_types || { delivery: true, takeout: true, dine_in: true },
+    home_service: settings.home_service || null,
     tourism_layout_mode: settings.tourism_layout_mode || "air_cover",
     checkout_layout_mode: settings.checkout_layout_mode || "auto",
     digital_delivery_type: settings.digital_delivery_type || "secure_link",
@@ -170,6 +206,8 @@ export const saveStoreSettingsSchema = z.object({
  takeout: z.boolean().default(true),
  dine_in: z.boolean().default(true),
  in_person: z.boolean().optional(),
+ at_home: z.boolean().optional(),
+ in_loco: z.boolean().optional(),
  remote_online: z.boolean().optional(),
  auto_checkout: z.boolean().optional(),
  corporate_b2b: z.boolean().optional(),
@@ -181,9 +219,36 @@ export const saveStoreSettingsSchema = z.object({
  takeout: z.boolean().default(true),
  dine_in: z.boolean().default(true),
  in_person: z.boolean().optional(),
+ at_home: z.boolean().optional(),
+ in_loco: z.boolean().optional(),
  remote_online: z.boolean().optional(),
  auto_checkout: z.boolean().optional(),
  corporate_b2b: z.boolean().optional(),
+ })
+ .optional(),
+ home_service: z
+ .object({
+ enabled: z.boolean().default(false),
+ pricingModel: z.enum(["fixed", "free_radius_plus_per_km", "distance_zones", "quote"]).default("free_radius_plus_per_km"),
+ baseFeeCents: z.number().int().min(0).default(0),
+ freeRadiusKm: z.number().min(0).default(0),
+ perKmCents: z.number().int().min(0).default(0),
+ maxRadiusKm: z.number().min(0).nullable().optional(),
+ minOrderFreeCents: z.number().int().min(0).nullable().optional(),
+ zones: z.array(z.object({
+ id: z.string(),
+ label: z.string(),
+ maxKm: z.number().positive(),
+ feeCents: z.number().int().min(0),
+ })).default([]),
+ defaultHours: z.array(z.object({
+ dayOfWeek: z.number().int().min(0).max(6),
+ enabled: z.boolean(),
+ startTime: z.string(),
+ endTime: z.string(),
+ breakStart: z.string().nullable().optional(),
+ breakEnd: z.string().nullable().optional(),
+ })).default([]),
  })
  .optional(),
  checkout_config: z.record(z.any()).optional(),
@@ -235,6 +300,7 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
  emergencyPauseUntil,
  order_types,
  orderTypes,
+ home_service,
  payment_processing_mode,
   checkout_layout_mode,
   digital_delivery_type,
@@ -286,7 +352,22 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
  const resolvedHolidayExceptions = holiday_exceptions !== undefined ? holiday_exceptions : holidayExceptions;
  const resolvedEmergencyPause = emergency_pause_until !== undefined ? emergency_pause_until : emergencyPauseUntil;
 
- const effectiveOrderTypes = resolvedOrderTypes !== undefined ? resolvedOrderTypes : currentStore?.settings?.order_types || { delivery: true, takeout: true, dine_in: true };
+ const effectiveOrderTypes =
+ resolvedOrderTypes !== undefined
+ ? { ...(currentStore?.settings?.order_types || {}), ...resolvedOrderTypes }
+ : currentStore?.settings?.order_types || { delivery: true, takeout: true, dine_in: true };
+ const effectiveHomeService =
+ home_service !== undefined
+ ? home_service
+ : currentStore?.settings?.home_service;
+
+ if (effectiveHomeService && Array.isArray(effectiveHomeService.defaultHours)) {
+   for (const h of effectiveHomeService.defaultHours) {
+     if (h.enabled && String(h.startTime).slice(0, 5) >= String(h.endTime).slice(0, 5)) {
+       throw new Error("Horário inválido na política de domicílio: o início deve ser anterior ao término.");
+     }
+   }
+ }
 
  const allowDeliveryComputed =
    explicitAllowDelivery !== undefined
@@ -372,6 +453,7 @@ export async function _saveStoreSettings(data: z.infer<typeof saveStoreSettingsS
  ? resolvedEmergencyPause
  : currentStore?.settings?.emergency_pause_until,
  order_types: effectiveOrderTypes,
+ ...(effectiveHomeService !== undefined ? { home_service: effectiveHomeService } : {}),
   checkout_layout_mode: checkout_layout_mode !== undefined ? checkout_layout_mode : currentStore?.settings?.checkout_layout_mode,
   digital_delivery_type: digital_delivery_type !== undefined ? digital_delivery_type : currentStore?.settings?.digital_delivery_type,
   digital_external_url: digital_external_url !== undefined ? digital_external_url : currentStore?.settings?.digital_external_url,

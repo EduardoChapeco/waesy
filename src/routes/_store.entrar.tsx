@@ -51,10 +51,14 @@ export const Route = createFileRoute("/_store/entrar")({
             throw redirect({ to: returnUrl as any });
           }
         }
-        const hostSubId =
+        const { getRequestHostFn } = await import("@/services/identity.functions");
+        const effectiveHost =
           typeof window !== "undefined"
-            ? (await import("@/lib/vertical-subsystems")).resolveSubsystemFromHost(window.location.host)?.id
-            : undefined;
+            ? window.location.host
+            : await getRequestHostFn().catch(() => "");
+        const hostSubId = effectiveHost
+          ? (await import("@/lib/vertical-subsystems")).resolveSubsystemFromHost(effectiveHost)?.id
+          : undefined;
         if (hostSubId === "admin" && isMaster) {
           throw redirect({ to: "/admin-master" });
         }

@@ -86,14 +86,16 @@ export function FullViewportKanban<T = any>({
           onScrollLeft={() => scrollByStep("left")}
           onScrollRight={() => scrollByStep("right")}
         />
-        <div
-          ref={scrollContainerRef}
-          className={cn(
-            "scroll-area-kanban flex w-full gap-4 items-stretch flex-1 overflow-x-auto select-none",
-            fitViewport ? "min-h-96 sm:min-h-0 sm:overflow-y-hidden pb-1" : "min-h-96 pb-4",
-            className
-          )}
-        >
+      <div
+        ref={scrollContainerRef}
+        className={cn(
+          "scroll-area-kanban flex w-full gap-4 items-stretch flex-1 min-h-0 overflow-x-auto select-none",
+          fitViewport
+            ? "h-full min-h-96 sm:min-h-0 sm:overflow-y-hidden pb-0"
+            : "waesy-kanban-min-h pb-0",
+          className
+        )}
+      >
         {columns.map((col) => {
           const isDragOver = dragOverColId === col.id;
           return (
@@ -133,7 +135,7 @@ export function FullViewportKanban<T = any>({
             }}
             className={cn(
               "flex flex-col h-full shrink-0 rounded-2xl border border-border/50 bg-muted/35 dark:bg-muted/25 transition-colors motion-reduce:transition-none overflow-hidden",
-              fitViewport ? "min-h-96 sm:min-h-0" : "min-h-96",
+              fitViewport ? "min-h-96 sm:min-h-0" : "waesy-kanban-min-h",
               isDragOver && "ring-2 ring-primary/40 border-primary/40 bg-primary/5",
               columnWidthClass
             )}

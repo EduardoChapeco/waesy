@@ -17,9 +17,15 @@ import {
   Square,
   Monitor,
   Check,
+  Layers,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import {
+  TemplateDnaGalleryPanel,
+  type TemplateDnaVariantItem,
+} from "@/components/studio/TemplateDnaGalleryPanel";
+import { TemplateDnaRenderer } from "@/components/studio/TemplateDnaRenderer";
 
 export type SocialCardFormat = "stories" | "feed" | "threads";
 export type SocialCardNiche = "product" | "travel" | "classified" | "news";
@@ -38,6 +44,8 @@ interface SocialCardGeneratorModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   data: SocialCardData;
+  brandLogoUrl?: string | null;
+  onSelectTemplateDnaVariant?: (variant: TemplateDnaVariantItem) => void;
 }
 
 const FORMAT_CONFIGS = {
@@ -68,14 +76,18 @@ export function SocialCardGeneratorModal({
   open,
   onOpenChange,
   data,
+  brandLogoUrl,
+  onSelectTemplateDnaVariant,
 }: SocialCardGeneratorModalProps) {
+  const [modalMode, setModalMode] = useState<"canvas" | "dna">("canvas");
+  const [selectedDnaVariant, setSelectedDnaVariant] = useState<TemplateDnaVariantItem | null>(null);
   const [format, setFormat] = useState<SocialCardFormat>("stories");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isCopied, setIsCopied] = useState(false);
 
   // Renderiza no Canvas sempre que o formato ou os dados mudarem
   useEffect(() => {
-    if (!open) return;
+    if (!open || modalMode !== "canvas") return;
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -200,7 +212,7 @@ export function SocialCardGeneratorModal({
     } else {
       drawContent();
     }
-  }, [open, format, data]);
+  }, [open, modalMode, format, data]);
 
   const handleDownload = () => {
     const canvas = canvasRef.current;
@@ -254,7 +266,12 @@ export function SocialCardGeneratorModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl rounded-lg p-6">
+      <DialogContent
+        className={cn(
+          "rounded-lg p-6 max-h-dvh overflow-y-auto",
+          modalMode === "dna" ? "max-w-4xl" : "max-w-2xl",
+        )}
+      >
         <DialogHeader>
           <DialogTitle className="text-base font-bold flex items-center gap-2">
             <Star className="size-4 text-warning-strong" /> Gerador Social Studio
@@ -264,6 +281,107 @@ export function SocialCardGeneratorModal({
           </DialogDescription>
         </DialogHeader>
 
+        {/* Seletor de Modo: Canvas clássico ou Templates DNA (102+) */}
+        <div
+          role="tablist"
+          aria-label="Modo do Social Studio"
+          className="grid grid-cols-2 gap-2"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={modalMode === "canvas"}
+            onClick={() => setModalMode("canvas")}
+            className={cn(
+              "flex h-11 min-h-11 items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+              modalMode === "canvas"
+                ? "border-foreground bg-foreground text-background"
+                : "border-border bg-background text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Smartphone className="size-4" aria-hidden="true" />
+            <span>Cards Rápidos</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={modalMode === "dna"}
+            onClick={() => setModalMode("dna")}
+            className={cn(
+              "flex h-11 min-h-11 items-center justify-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer",
+              modalMode === "dna"
+                ? "border-foreground bg-foreground text-background"
+                : "border-border bg-background text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Layers className="size-4" aria-hidden="true" />
+            <span>Templates DNA (102+)</span>
+          </button>
+        </div>
+
+        {modalMode === "dna" ? (
+          <div className="space-y-4">
+            {selectedDnaVariant && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg bg-muted/40 p-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-16 shrink-0">
+                    <TemplateDnaRenderer
+                      variant={selectedDnaVariant}
+                      brandLogoUrl={brandLogoUrl}
+                      brandName={data.storeName}
+                      values={{
+                        title: data.title,
+                        headline: data.title,
+                        subtitle: data.subtitle,
+                        price: data.priceFormatted,
+                        badge: data.badge,
+                        image: data.imageUrl,
+                        cover: data.imageUrl,
+                      }}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-foreground">
+                      {selectedDnaVariant.name}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Formato {selectedDnaVariant.aspect_ratio} selecionado
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setSelectedDnaVariant(null)}
+                  className="h-11 min-h-11 px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Limpar seleção
+                </Button>
+              </div>
+            )}
+
+            <TemplateDnaGalleryPanel
+              selectedVariantId={selectedDnaVariant?.id ?? null}
+              brandLogoUrl={brandLogoUrl}
+              brandName={data.storeName}
+              previewValues={{
+                title: data.title,
+                headline: data.title,
+                subtitle: data.subtitle,
+                price: data.priceFormatted,
+                badge: data.badge,
+                image: data.imageUrl,
+                cover: data.imageUrl,
+              }}
+              onSelectVariant={(variant) => {
+                setSelectedDnaVariant(variant);
+                onSelectTemplateDnaVariant?.(variant);
+                toast.success(`Template "${variant.name}" selecionado.`);
+              }}
+            />
+          </div>
+        ) : (
+          <>
         {/* Seletor de Formato (Apple HIG) */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 py-2">
           {(Object.keys(FORMAT_CONFIGS) as SocialCardFormat[]).map((f) => {
@@ -344,6 +462,8 @@ export function SocialCardGeneratorModal({
             </Button>
           </div>
         </div>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

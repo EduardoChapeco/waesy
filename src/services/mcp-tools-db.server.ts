@@ -3317,8 +3317,12 @@ export const MCP_REGISTRY_DB_HANDLERS: Record<string, McpHandlerFn> = {
         "User-Agent": "Waesy-Copilot-Agent/1.0",
       };
       if (args.action === "get_file" && args.repoName && args.filePath) {
+        const cleanRepo = String(args.repoName).trim();
+        if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(cleanRepo)) {
+          throw new Error("Nome de repositório GitHub inválido (esperado owner/repo).");
+        }
         const res = await fetch(
-          `https://api.github.com/repos/${String(args.repoName)}/contents/${encodeURIComponent(String(args.filePath))}`,
+          `https://api.github.com/repos/${cleanRepo}/contents/${encodeURIComponent(String(args.filePath))}`,
           { headers },
         );
         if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);

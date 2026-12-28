@@ -23,7 +23,7 @@ const DEFAULT_WORKSPACE_THREAD_ID = "00000000-0000-0000-0000-000000000002";
 export const Route = createFileRoute("/workspace/copilot")({
   head: () => ({
     meta: [
-      { title: "Assessor de Negócios | Painel Waesy" },
+      { title: "Copilot Operacional" },
       {
         name: "description",
         content: "Assessor executivo para apoio à gestão comercial, pedidos, estoque, campanhas e finanças da loja.",
@@ -129,7 +129,7 @@ function WorkspaceCopilotPage() {
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-2 pt-2">
             <Button asChild variant="default" className="w-full sm:w-auto h-11 min-h-11 px-5 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <Link to="/workspace/configuracoes/planos" target="_blank" rel="noopener noreferrer">Ativar Waesy Pro</Link>
+              <Link to="/workspace/configuracoes/planos" target="_blank" rel="noopener noreferrer">Ativar Plano Pro</Link>
             </Button>
             <Button asChild variant="outline" className="w-full sm:w-auto h-11 min-h-11 px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Link to="/workspace" target="_blank" rel="noopener noreferrer">Abrir Painel</Link>
@@ -181,7 +181,7 @@ function WorkspaceCopilotAuthorizedView({ loaderData }: { loaderData: any }) {
     defaultFallbackTitle: "Assessor de Negócios",
     senderName: "Copilot Operacional",
     welcomeText:
-      "Olá! Sou o seu assessor executivo de negócios no Waesy. Posso acompanhar faturamento, estoque, gerar propostas comerciais, landing pages, mapas interativos e organizar projetos. O que deseja executar agora?",
+      "Olá! Sou o seu assessor operacional. Posso acompanhar faturamento, estoque, gerar propostas comerciais, páginas, mapas interativos e organizar projetos.",
     storeId: activeStoreId,
     userId: effectiveUserId,
     isAuthenticated: Boolean(effectiveUserId),
@@ -224,7 +224,7 @@ function WorkspaceCopilotAuthorizedView({ loaderData }: { loaderData: any }) {
         activeThreadId={copilot.activeThreadId}
         messages={copilot.messages}
         mobileTitle="Copilot"
-        mobileSubtitle="Workspace Waesy"
+        mobileSubtitle="Copilot Operacional"
         onSelectThread={copilot.handleSelectThread}
         onSendMessage={copilot.handleSendMessage}
         onUploadAttachment={copilot.handleUploadAttachment}

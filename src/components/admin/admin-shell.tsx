@@ -310,7 +310,7 @@ export function AdminShell({
  await Promise.resolve(clearAppCache(router, queryClient));
 
  toast.success("Sessão encerrada.");
- window.location.href = "/";
+ window.location.href = "/painel";
  } catch (e: unknown) {
  toast.error(
  (e instanceof Error ? e.message : String(e)) || "Erro inesperado ao encerrar sessão.",
@@ -501,7 +501,7 @@ export function AdminShell({
  asChild
  className="w-full text-xs hover:bg-sidebar-accent"
  >
- <Link to="/">{collapsed ? <Store className="size-4" /> : "Ver loja pública"}</Link>
+ <Link to="/workspace">{collapsed ? <Store className="size-4" /> : "Ir para Workspace"}</Link>
  </Button>
 
  {/* User profile & Logout footer */}

@@ -12,6 +12,9 @@ import {
   resolveFlightRouteModel,
   type FlightSegmentRouteInput,
 } from "@/lib/tourism/flight-route-geometry";
+import { calculateTripCarbonSummary } from "@/lib/tourism/esg-carbon-calculator";
+import { CarbonFootprintBadge } from "@/components/tourism/CarbonFootprintBadge";
+import { FlightScoreBadge, type FlightScoreBadgeProps } from "@/components/tourism/FlightScoreBadge";
 import { FlightRouteSvgMap } from "./FlightRouteSvgMap";
 
 export interface FlightRouteMapProps {
@@ -20,6 +23,7 @@ export interface FlightRouteMapProps {
   accentColor?: string;
   heightClass?: string;
   className?: string;
+  flightScore?: FlightScoreBadgeProps;
 }
 
 /**
@@ -33,6 +37,7 @@ export function FlightRouteMap({
   accentColor,
   heightClass = "h-64 sm:h-72",
   className = "",
+  flightScore,
 }: FlightRouteMapProps) {
   const uniqueIatas = useMemo(() => extractUniqueRouteIatas(segments), [segments]);
   const [mapFailed, setMapFailed] = useState(false);
@@ -53,6 +58,17 @@ export function FlightRouteMap({
   const routeModel = useMemo(
     () => resolveFlightRouteModel(segments, dbAirports),
     [segments, dbAirports],
+  );
+
+  const carbonSummary = useMemo(
+    () =>
+      calculateTripCarbonSummary(
+        routeModel.legs.map((leg) => ({
+          originIata: leg.from.iata,
+          destinationIata: leg.to.iata,
+        })),
+      ),
+    [routeModel.legs],
   );
 
   const idaColor = accentColor || TOKEN_HEX.blue600;
@@ -299,6 +315,13 @@ export function FlightRouteMap({
               </span>
             </Badge>
           )}
+          {carbonSummary.totalCo2Kg > 0 && (
+            <CarbonFootprintBadge
+              co2Kg={carbonSummary.totalCo2Kg}
+              equivalentTreesPerYear={carbonSummary.equivalentTreesPerYear}
+            />
+          )}
+          {flightScore && <FlightScoreBadge {...flightScore} />}
         </div>
       </div>
 

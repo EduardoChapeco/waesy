@@ -8,7 +8,22 @@ import {
 } from "@/lib/server-access";
 import { getOnboardingStatus } from "@/services/onboarding.functions";
 
-export type DashboardPeriod = "today" | "7d" | "30d" | "month" | "custom";
+export type DashboardPeriod = "today" | "7d" | "30d" | "60d" | "month" | "custom";
+
+export interface DashboardRankingItem {
+  id: string;
+  label: string;
+  revenueCents: number;
+  operationsCount: number;
+  city?: string | null;
+}
+
+export interface DashboardStatusSegment {
+  key: string;
+  label: string;
+  count: number;
+  tone: "success" | "primary" | "warning" | "destructive" | "muted";
+}
 
 export interface DashboardActivity {
  id: string;
@@ -34,6 +49,7 @@ export interface DashboardSalesSeriesPoint {
 export interface DashboardPeriodPerformance {
  period: DashboardPeriod;
  comparisonLabel: string;
+ comparisonWindowLabel: string;
  grossRevenueCents: number;
  prevGrossRevenueCents: number;
  grossRevenueDeltaPct: number | null;
@@ -44,13 +60,19 @@ export interface DashboardPeriodPerformance {
  completedDeltaPct: number | null;
  averageTicketCents: number;
  prevAverageTicketCents: number;
+ averageTicketDeltaPct: number | null;
  cancelledCount: number;
  prevCancelledCount: number;
+ cancelledDeltaPct: number | null;
  cancelledLossCents: number;
  prevCancelledLossCents: number;
  cancellationRatePct: number;
  averagePrepMinutes: number | null;
  delayedCount: number;
+ customersInPeriodCount: number;
+ prevCustomersInPeriodCount: number;
+ customersDeltaPct: number | null;
+ statusSegments: DashboardStatusSegment[];
  updatedAt: string;
 }
 
@@ -78,9 +100,15 @@ export interface NicheAggregatedMetrics {
   tourismOpenProposalsCount?: number;
   tourismSalesCount?: number;
   tourismRevenueCents?: number;
+  tourismCommissionCents?: number;
+  tourismConversionRatePct?: number | null;
   tourismUpcomingGroupsCount?: number;
+  appointmentNoShowRatePct?: number | null;
+  appointmentAttendanceRatePct?: number | null;
   openServiceOrdersCount?: number;
   waitingApprovalOsCount?: number;
+  openServiceOrdersValueCents?: number;
+  serviceOrderCompletionRatePct?: number | null;
   eventTicketsSoldCount?: number;
   eventCheckinsCount?: number;
 }
@@ -111,6 +139,7 @@ export interface DashboardMetrics {
     topUnitRevenueCents?: number;
     units: DashboardStoreUnitSummary[];
   };
+  unitRanking?: DashboardRankingItem[];
  salesTodayCents: number;
  salesMonthCents: number;
  salesLastMonthCents: number;
@@ -168,6 +197,21 @@ const WEEKDAY_LAST_PT = [
   "Sáb. passado",
 ];
 
+const MONTH_SHORT_PT = [
+  "jan", "fev", "mar", "abr", "mai", "jun",
+  "jul", "ago", "set", "out", "nov", "dez",
+];
+
+function formatShortDatePt(d: Date): string {
+  const day = String(d.getDate()).padStart(2, "0");
+  const mon = MONTH_SHORT_PT[d.getMonth()] || "";
+  return `${day} ${mon}, ${d.getFullYear()}`;
+}
+
+function buildComparisonWindowLabel(prevStart: Date, prevEnd: Date): string {
+  return `${formatShortDatePt(prevStart)} – ${formatShortDatePt(prevEnd)}`;
+}
+
 function resolvePeriodWindows(
   period: DashboardPeriod,
   now: Date,
@@ -192,6 +236,7 @@ function resolvePeriodWindows(
         prevStart,
         prevEnd,
         comparisonLabel: "Período ant.",
+        comparisonWindowLabel: buildComparisonWindowLabel(prevStart, prevEnd),
         bucketMode: spanMs <= 36 * 60 * 60 * 1000 ? ("hour" as const) : ("day" as const),
       };
     }
@@ -206,6 +251,7 @@ function resolvePeriodWindows(
       prevStart,
       prevEnd,
       comparisonLabel: WEEKDAY_LAST_PT[now.getDay()],
+      comparisonWindowLabel: formatShortDatePt(prevStart),
       bucketMode: "hour" as const,
     };
   }
@@ -219,6 +265,7 @@ function resolvePeriodWindows(
       prevStart,
       prevEnd,
       comparisonLabel: "7 dias ant.",
+      comparisonWindowLabel: buildComparisonWindowLabel(prevStart, prevEnd),
       bucketMode: "day" as const,
     };
   }
@@ -232,6 +279,21 @@ function resolvePeriodWindows(
       prevStart,
       prevEnd,
       comparisonLabel: "30 dias ant.",
+      comparisonWindowLabel: buildComparisonWindowLabel(prevStart, prevEnd),
+      bucketMode: "day" as const,
+    };
+  }
+  if (period === "60d") {
+    const currentStart = new Date(startOfToday.getTime() - 59 * 24 * 60 * 60 * 1000);
+    const prevStart = new Date(currentStart.getTime() - 60 * 24 * 60 * 60 * 1000);
+    const prevEnd = new Date(currentStart.getTime() - 1);
+    return {
+      currentStart,
+      currentEnd: now,
+      prevStart,
+      prevEnd,
+      comparisonLabel: "60 dias ant.",
+      comparisonWindowLabel: buildComparisonWindowLabel(prevStart, prevEnd),
       bucketMode: "day" as const,
     };
   }
@@ -241,6 +303,7 @@ function resolvePeriodWindows(
     prevStart: startOfLastMonth,
     prevEnd: endOfLastMonth,
     comparisonLabel: "Mês anterior",
+    comparisonWindowLabel: buildComparisonWindowLabel(startOfLastMonth, endOfLastMonth),
     bucketMode: "day" as const,
   };
 }
@@ -270,7 +333,7 @@ function buildEmptySeries(
   const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
   const limit = new Date(end.getFullYear(), end.getMonth(), end.getDate());
   let guard = 0;
-  while (cursor <= limit && guard < 35) {
+  while (cursor <= limit && guard < 95) {
     const key = cursor.toISOString().slice(0, 10);
     const label = `${String(cursor.getDate()).padStart(2, "0")}/${String(cursor.getMonth() + 1).padStart(2, "0")}`;
     map.set(key, {
@@ -761,10 +824,12 @@ async function _getDashboardData(
 
    let tSalesCount = 0;
    let tRevCents = 0;
+   let tCommissionCents = 0;
    for (const s of tSales) {
      const ms = new Date(s.created_at).getTime();
      const amt = Number(s.total_cents || 0);
-     const net = Number(s.commission_cents || 0) > 0 ? Number(s.commission_cents) : amt;
+     const comm = Number(s.commission_cents || 0);
+     const net = comm > 0 ? comm : amt;
      const isCanc = String(s.status || "").toLowerCase().includes("cancel");
      if (ms >= currentStartMs && ms <= currentEndMs) {
        totalInPeriodOrders++;
@@ -781,6 +846,7 @@ async function _getDashboardData(
        } else {
          tSalesCount++;
          tRevCents += amt;
+         tCommissionCents += comm;
          grossRevenueCents += amt;
          netRevenueCents += net;
          completedCount++;
@@ -816,6 +882,9 @@ async function _getDashboardData(
    }
    nicheMetrics.tourismSalesCount = tSalesCount;
    nicheMetrics.tourismRevenueCents = tRevCents;
+   nicheMetrics.tourismCommissionCents = tCommissionCents;
+   nicheMetrics.tourismConversionRatePct =
+     tProposals.length > 0 ? Math.round((tSalesCount / tProposals.length) * 100) : null;
 
    for (const s of tSales.slice(0, 4)) {
      nicheActivities.push({
@@ -876,23 +945,53 @@ async function _getDashboardData(
    nicheMetrics.todayAppointmentsCount = todayAppts.filter((a) => a.status !== "cancelled").length;
    nicheMetrics.noShowsTodayCount = todayAppts.filter((a) => a.status === "no_show").length;
 
+   let apptDoneOrConf = 0;
+   let apptNoShow = 0;
    for (const a of list) {
      const refIso = a.scheduled_at || a.created_at;
      const ms = new Date(refIso).getTime();
      const amt = Number(a.total_cents || 0);
      const isCanc = a.status === "cancelled" || a.status === "no_show";
-     if (ms >= currentStartMs && ms <= currentEndMs && validOrders.length === 0) {
+     if (ms >= currentStartMs && ms <= currentEndMs) {
+       if (a.status === "no_show") apptNoShow++;
+       else if (["completed", "confirmed", "checked_in"].includes(a.status)) apptDoneOrConf++;
        totalInPeriodOrders++;
+       const refDate = new Date(refIso);
+       const bucketKey =
+         windows.bucketMode === "hour"
+           ? String(refDate.getHours()).padStart(2, "0")
+           : refDate.toISOString().slice(0, 10);
+       const pt = seriesMap.get(bucketKey);
        if (isCanc) {
          cancelledCount++;
          cancelledLossCents += amt;
+         if (pt) pt.cancelledCount++;
        } else if (["completed", "confirmed", "checked_in"].includes(a.status)) {
          completedCount++;
          grossRevenueCents += amt;
          netRevenueCents += amt;
+         if (pt) {
+           pt.revenueCents += amt;
+           pt.netRevenueCents += amt;
+           pt.count++;
+         }
+       }
+     } else if (ms >= prevStartMs && ms <= prevEndMs) {
+       if (isCanc) {
+         prevCancelledCount++;
+         prevCancelledLossCents += amt;
+       } else if (["completed", "confirmed", "checked_in"].includes(a.status)) {
+         prevCompletedCount++;
+         prevGrossRevenueCents += amt;
+         prevNetRevenueCents += amt;
        }
      }
    }
+   const apptTracked = apptDoneOrConf + apptNoShow;
+   nicheMetrics.appointmentNoShowRatePct =
+     apptTracked > 0 ? Math.round((apptNoShow / apptTracked) * 100) : null;
+   nicheMetrics.appointmentAttendanceRatePct =
+     apptTracked > 0 ? Math.round((apptDoneOrConf / apptTracked) * 100) : null;
 
    for (const a of list.slice(0, 5)) {
      nicheActivities.push({
@@ -924,10 +1023,60 @@ async function _getDashboardData(
      .then((r: any) => r, () => ({ data: [] as any[] }));
 
    const osList = (osRows || []) as any[];
-   nicheMetrics.openServiceOrdersCount = osList.filter(
+   const openOs = osList.filter(
      (o) => !["delivered", "completed", "cancelled"].includes(o.status),
-   ).length;
+   );
+   nicheMetrics.openServiceOrdersCount = openOs.length;
    nicheMetrics.waitingApprovalOsCount = osList.filter((o) => o.status === "waiting_approval").length;
+   nicheMetrics.openServiceOrdersValueCents = openOs.reduce(
+     (sum, o) => sum + Number(o.total_cost_cents || 0),
+     0,
+   );
+
+   let osDone = 0;
+   let osCancelled = 0;
+   for (const o of osList) {
+     const ms = new Date(o.created_at).getTime();
+     const amt = Number(o.total_cost_cents || 0);
+     const isCanc = o.status === "cancelled";
+     const isDone = o.status === "delivered" || o.status === "completed";
+     if (ms >= currentStartMs && ms <= currentEndMs) {
+       if (isCanc) osCancelled++;
+       else if (isDone) osDone++;
+       totalInPeriodOrders++;
+       const createdDate = new Date(o.created_at);
+       const bucketKey =
+         windows.bucketMode === "hour"
+           ? String(createdDate.getHours()).padStart(2, "0")
+           : createdDate.toISOString().slice(0, 10);
+       const pt = seriesMap.get(bucketKey);
+       if (isCanc) {
+         cancelledCount++;
+         cancelledLossCents += amt;
+         if (pt) pt.cancelledCount++;
+       } else if (isDone) {
+         completedCount++;
+         grossRevenueCents += amt;
+         netRevenueCents += amt;
+         if (pt) {
+           pt.revenueCents += amt;
+           pt.netRevenueCents += amt;
+           pt.count++;
+         }
+       }
+     } else if (ms >= prevStartMs && ms <= prevEndMs) {
+       if (isCanc) {
+         prevCancelledCount++;
+         prevCancelledLossCents += amt;
+       } else if (isDone) {
+         prevCompletedCount++;
+         prevGrossRevenueCents += amt;
+         prevNetRevenueCents += amt;
+       }
+     }
+   }
+   nicheMetrics.serviceOrderCompletionRatePct =
+     osDone + osCancelled > 0 ? Math.round((osDone / (osDone + osCancelled)) * 100) : null;
 
    for (const o of osList.slice(0, 5)) {
      nicheActivities.push({
@@ -982,9 +1131,44 @@ async function _getDashboardData(
      ? Math.round(prepDurationsMin.reduce((a, b) => a + b, 0) / prepDurationsMin.length)
      : null;
 
+ const statusSegments: DashboardStatusSegment[] = [
+   { key: "completed", label: "Concluídos", count: ordersBreakdown.completed, tone: "success" },
+   {
+     key: "in_progress",
+     label: "Em andamento",
+     count: ordersBreakdown.needsSeparation + ordersBreakdown.shippedOrReady,
+     tone: "primary",
+   },
+   { key: "awaiting", label: "Aguardando", count: ordersBreakdown.awaitingPayment, tone: "warning" },
+   { key: "cancelled", label: "Cancelados", count: ordersBreakdown.cancelled, tone: "destructive" },
+ ];
+
+ // 4. New Customers (30d legacy + real current vs previous period comparison)
+ const [{ count: newCustomers30d }, { count: customersInPeriodCount }, { count: prevCustomersInPeriodCount }] =
+   await Promise.all([
+     db
+       .from("customers_crm")
+       .select("id", { count: "exact", head: true })
+       .eq("store_id", storeId)
+       .gte("created_at", last30Days),
+     db
+       .from("customers_crm")
+       .select("id", { count: "exact", head: true })
+       .eq("store_id", storeId)
+       .gte("created_at", windows.currentStart.toISOString())
+       .lte("created_at", windows.currentEnd.toISOString()),
+     db
+       .from("customers_crm")
+       .select("id", { count: "exact", head: true })
+       .eq("store_id", storeId)
+       .gte("created_at", windows.prevStart.toISOString())
+       .lte("created_at", windows.prevEnd.toISOString()),
+   ]);
+
  const periodPerformance: DashboardPeriodPerformance = {
    period,
    comparisonLabel: windows.comparisonLabel,
+   comparisonWindowLabel: windows.comparisonWindowLabel,
    grossRevenueCents,
    prevGrossRevenueCents,
    grossRevenueDeltaPct: computeDeltaPct(grossRevenueCents, prevGrossRevenueCents),
@@ -995,13 +1179,19 @@ async function _getDashboardData(
    completedDeltaPct: computeDeltaPct(completedCount, prevCompletedCount),
    averageTicketCents,
    prevAverageTicketCents,
+   averageTicketDeltaPct: computeDeltaPct(averageTicketCents, prevAverageTicketCents),
    cancelledCount,
    prevCancelledCount,
+   cancelledDeltaPct: computeDeltaPct(cancelledCount, prevCancelledCount),
    cancelledLossCents,
    prevCancelledLossCents,
    cancellationRatePct,
    averagePrepMinutes,
    delayedCount,
+   customersInPeriodCount: customersInPeriodCount ?? 0,
+   prevCustomersInPeriodCount: prevCustomersInPeriodCount ?? 0,
+   customersDeltaPct: computeDeltaPct(customersInPeriodCount ?? 0, prevCustomersInPeriodCount ?? 0),
+   statusSegments,
    updatedAt: now.toISOString(),
  };
 
@@ -1021,24 +1211,36 @@ async function _getDashboardData(
    };
  });
 
- // Top performing unit in current period
- const unitRevMap = new Map<string, number>();
+ // Unit ranking in current period (revenue + operations count)
+ const unitStatsMap = new Map<string, { revenueCents: number; operationsCount: number }>();
  for (const o of validOrders) {
    const oLocId = (o as any).location_id as string | undefined;
    const ms = new Date(o.created_at).getTime();
    if (oLocId && ms >= currentStartMs && ms <= currentEndMs && ["paid", "completed", "delivered", "shipped"].includes(o.status)) {
-     unitRevMap.set(oLocId, (unitRevMap.get(oLocId) || 0) + Number(o.total_cents || 0));
+     const prev = unitStatsMap.get(oLocId) || { revenueCents: 0, operationsCount: 0 };
+     unitStatsMap.set(oLocId, {
+       revenueCents: prev.revenueCents + Number(o.total_cents || 0),
+       operationsCount: prev.operationsCount + 1,
+     });
    }
  }
- let topUnitLabel: string | null = null;
- let topUnitRevenueCents = 0;
- for (const u of mappedUnits) {
-   const rev = unitRevMap.get(u.id) || 0;
-   if (rev > topUnitRevenueCents) {
-     topUnitRevenueCents = rev;
-     topUnitLabel = u.label;
-   }
- }
+ const unitRanking: DashboardRankingItem[] = mappedUnits
+   .map((u) => {
+     const st = unitStatsMap.get(u.id) || { revenueCents: 0, operationsCount: 0 };
+     return {
+       id: u.id,
+       label: u.label,
+       city: u.city || null,
+       revenueCents: st.revenueCents,
+       operationsCount: st.operationsCount,
+     };
+   })
+   .sort((a, b) => b.revenueCents - a.revenueCents || b.operationsCount - a.operationsCount)
+   .slice(0, 5);
+
+ const topUnit = unitRanking[0];
+ const topUnitLabel: string | null = topUnit && topUnit.revenueCents > 0 ? topUnit.label : null;
+ const topUnitRevenueCents = topUnit?.revenueCents || 0;
 
  const storeLocationsSummary = {
    totalUnitsCount: mappedUnits.length,
@@ -1048,17 +1250,6 @@ async function _getDashboardData(
    topUnitRevenueCents,
    units: mappedUnits,
  };
-
- if (salesLastMonthCents > 0) {
-   growthPercentage = Math.round(((salesMonthCents - salesLastMonthCents) / salesLastMonthCents) * 100);
- }
-
- // 4. New Customers (last 30d)
- const { count: newCustomers30d } = await db
- .from("customers_crm")
- .select("id", { count: "exact", head: true })
- .eq("store_id", storeId)
- .gte("created_at", last30Days);
 
  // 4.1. New Leads CRM (last 30d)
 	const { count: newLeads30d } = await db
@@ -1242,6 +1433,7 @@ async function _getDashboardData(
  periodPerformance,
  salesSeries,
  storeLocationsSummary,
+ unitRanking,
  salesTodayCents,
  salesMonthCents,
  salesLastMonthCents,

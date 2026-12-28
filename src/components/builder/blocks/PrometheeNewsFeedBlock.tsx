@@ -49,11 +49,11 @@ export function PrometheeNewsFeedBlock({
 
     let combinedRaw: any[] = [];
     if (mode === "approved_mined_only") {
-      combinedRaw = minedRaw.length > 0 ? minedRaw : customRaw;
+      combinedRaw = minedRaw;
     } else if (mode === "custom_editorial") {
-      combinedRaw = customRaw.length > 0 ? customRaw : minedRaw;
+      combinedRaw = customRaw;
     } else {
-      combinedRaw = minedRaw.length > 0 ? [...minedRaw, ...customRaw] : customRaw;
+      combinedRaw = [...minedRaw, ...customRaw];
     }
 
     const seenSlugs = new Set<string>();
@@ -73,7 +73,7 @@ export function PrometheeNewsFeedBlock({
     });
 
     return normalized;
-  }, [data?.articles, data?.dataSource, newsArticles, portal.citizenArticles, products]);
+  }, [data?.articles, data?.dataSource, newsArticles, portal.citizenArticles]);
 
   const filteredArticles = useMemo<NormalizedPrometheeArticle[]>(() => {
     return allArticles

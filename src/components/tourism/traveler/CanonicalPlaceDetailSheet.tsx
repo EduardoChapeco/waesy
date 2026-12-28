@@ -31,6 +31,7 @@ import {
 } from "@/services/canonical-places.functions";
 import type { HydratedCanonicalPlaceDTO } from "@/lib/ai/genui-travel-schema";
 import { hasValidCoordinates } from "@/lib/ai/visual-blocks";
+import { isVideoUrl } from "@/lib/media-utils";
 
 const LazyMapLibreCanvas = lazy(() =>
   import("@/components/mobility/maplibre-canvas").then((m) => ({
@@ -138,7 +139,6 @@ export function CanonicalPlaceDetailView({
       : []),
     ...(Array.isArray(place.visual_assets.gallery) ? place.visual_assets.gallery : []),
   ].filter((item, idx, arr) => arr.findIndex((x) => x.url === item.url) === idx);
-  const isVideoUrl = (url: string) => /\.(mp4|webm|mov)(\?.*)?$/i.test(url);
   const photoGallery = galleryItems.filter((item) => !isVideoUrl(item.url));
   const videoGallery = galleryItems.filter((item) => isVideoUrl(item.url));
 

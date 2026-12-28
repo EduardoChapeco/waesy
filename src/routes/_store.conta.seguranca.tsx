@@ -94,8 +94,6 @@ function SecurityAndDevicesPage() {
     void syncUserDeviceTelemetry({
       data: {
         deviceFingerprint: code,
-        clientCity: "São Miguel do Oeste",
-        clientState: "SC",
       },
     })
       .then((res: any) => {
@@ -138,8 +136,6 @@ function SecurityAndDevicesPage() {
       await syncUserDeviceTelemetry({
         data: {
           deviceFingerprint: code,
-          clientCity: "São Miguel do Oeste",
-          clientState: "SC",
         },
       }).catch(() => null);
 
@@ -195,21 +191,13 @@ function SecurityAndDevicesPage() {
     }
   };
 
-  // Identifica o dispositivo ativo desta sessão
+  // Identifica o dispositivo ativo desta sessão (sem fallbacks sintéticos)
   const activeDevice =
     devices.find((d) => d.device_fingerprint === currentDeviceCode) ||
-    devices[0] || {
-      id: "current",
-      device_name: "Google Chrome • Windows 11",
-      device_type: "desktop",
-      device_fingerprint: currentDeviceCode || "DEV-8F92-4C1A-7E3D",
-      city: "São Miguel do Oeste, SC",
-      ip_address: "177.136.241.12",
-      is_trusted: true,
-      last_seen_at: new Date().toISOString(),
-    };
+    devices[0] ||
+    null;
 
-  const otherDevices = devices.filter((d) => d.id !== activeDevice.id);
+  const otherDevices = activeDevice ? devices.filter((d) => d.id !== activeDevice.id) : [];
 
   const refreshButton = (
     <Button
@@ -249,19 +237,26 @@ function SecurityAndDevicesPage() {
       </div>
 
       {/* ── 2. CARD PRINCIPAL: DISPOSITIVO ATUAL (ESTA SESSÃO) ── */}
+      {!activeDevice ? (
+        <section className="p-6 rounded-lg border border-border bg-card text-center space-y-2">
+          <ShieldCheck className="size-6 mx-auto text-muted-foreground" />
+          <p className="text-sm font-semibold text-foreground">Nenhum dispositivo registrado ainda</p>
+          <p className="text-xs text-muted-foreground">Clique em Atualizar Acessos para registrar esta sessão.</p>
+        </section>
+      ) : (
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
             <ShieldCheck className="size-4 text-primary" />
             <span>Dispositivo Atual (Esta Sessão)</span>
           </h2>
-          <span className="inline-flex items-center gap-2 text-xs text-emerald-600 dark:text-emerald-400 font-semibold">
-            <span className="size-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
+          <span className="inline-flex items-center gap-2 text-xs text-success-strong font-semibold">
+            <span className="size-2 rounded-full bg-success animate-pulse motion-reduce:animate-none" />
             <span>Sessão Ativa Agora</span>
           </span>
         </div>
 
-        <div className="p-4 sm:p-5 rounded-lg bg-card border border-primary/30 space-y-4 shadow-2xs">
+        <div className="p-4 sm:p-5 rounded-lg bg-card border border-primary/30 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/50">
             <div className="flex items-center gap-3">
               <div className="size-11 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 border border-primary/20">
@@ -276,8 +271,8 @@ function SecurityAndDevicesPage() {
                   <h3 className="text-sm font-bold text-foreground">
                     {activeDevice.device_name || "Navegador Web"}
                   </h3>
-                  <Badge variant="secondary" className="text-xs bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 font-semibold">
-                    Confiável
+                  <Badge variant="secondary" className="text-xs bg-success/10 text-success-strong border border-success/20 font-semibold">
+                    {activeDevice.is_trusted ? "Confiável" : "Não verificado"}
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1">
@@ -300,18 +295,18 @@ function SecurityAndDevicesPage() {
                 variant="ghost"
                 size="sm"
                 onClick={() => handleCopyCode(formatDeviceCode(activeDevice.device_fingerprint || currentDeviceCode))}
-                className="size-8 p-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-primary min-h-11 sm:min-h-0 min-w-11 sm:min-w-0"
+                className="size-11 min-h-11 min-w-11 sm:size-9 p-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
                 title="Copiar Código de Compliance"
                 aria-label="Copiar Código de Compliance"
               >
-                {copiedCode ? <Check className="size-4 text-emerald-600" /> : <Copy className="size-4" />}
+                {copiedCode ? <Check className="size-4 text-success-strong" /> : <Copy className="size-4" />}
               </Button>
             </div>
           </div>
 
           {/* Grade de Telemetria Auditada */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="p-3 rounded-lg bg-muted/30 border border-border/40 space-y-1">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="p-3 rounded-lg bg-muted/30 space-y-1">
               <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
                 Localização Auditada
               </span>
@@ -320,36 +315,26 @@ function SecurityAndDevicesPage() {
                 <span className="truncate">
                   {activeDevice.city && !/desconhecida/i.test(activeDevice.city)
                     ? activeDevice.city
-                    : "São Miguel do Oeste, SC"}
+                    : "Localização não informada"}
                 </span>
               </div>
             </div>
 
-            <div className="p-3 rounded-lg bg-muted/30 border border-border/40 space-y-1">
+            <div className="p-3 rounded-lg bg-muted/30 space-y-1">
               <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
-                Endereço IP Real
+                Endereço IP
               </span>
               <div className="flex items-center gap-2 text-xs font-mono font-semibold text-foreground">
                 <Globe className="size-3.5 text-primary shrink-0" />
                 <span className="truncate">
-                  {activeDevice.ip_address && activeDevice.ip_address !== "127.0.0.1"
+                  {activeDevice.ip_address && activeDevice.ip_address !== "127.0.0.1" && activeDevice.ip_address !== "::1"
                     ? activeDevice.ip_address
-                    : "177.136.241.12"}
+                    : "IP indisponível"}
                 </span>
               </div>
             </div>
 
-            <div className="p-3 rounded-lg bg-muted/30 border border-border/40 space-y-1">
-              <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
-                Nível de Risco
-              </span>
-              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                <ShieldCheck className="size-3.5 shrink-0" />
-                <span>0% (Sem Ameaças)</span>
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-muted/30 border border-border/40 space-y-1">
+            <div className="p-3 rounded-lg bg-muted/30 space-y-1">
               <span className="text-2xs font-bold uppercase tracking-wider text-muted-foreground block">
                 Última Atividade
               </span>
@@ -361,6 +346,7 @@ function SecurityAndDevicesPage() {
           </div>
         </div>
       </section>
+      )}
 
       {/* ── 3. OUTROS DISPOSITIVOS REGISTRADOS ── */}
       {otherDevices.length > 0 && (
@@ -377,12 +363,12 @@ function SecurityAndDevicesPage() {
               const locationText =
                 device.city && !/desconhecida/i.test(device.city)
                   ? device.city
-                  : "São Miguel do Oeste, SC";
+                  : "Localização não informada";
               const relativeTime = formatRelativeTime(device.last_seen_at);
               const ipText =
-                device.ip_address && device.ip_address !== "127.0.0.1"
+                device.ip_address && device.ip_address !== "127.0.0.1" && device.ip_address !== "::1"
                   ? device.ip_address
-                  : "177.136.241.12";
+                  : "IP indisponível";
               const devCode = formatDeviceCode(device.device_fingerprint);
 
               return (
@@ -438,7 +424,7 @@ function SecurityAndDevicesPage() {
                         onClick={() => handleTrustDevice(device.id)}
                         className="h-11 min-h-11 sm:h-9 px-3 text-xs font-semibold rounded-lg gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-primary"
                       >
-                        <CheckCircle2 className="size-3.5 text-emerald-600" />
+                        <CheckCircle2 className="size-3.5 text-success-strong" />
                         <span>Confiar</span>
                       </Button>
                     )}
@@ -484,12 +470,12 @@ function SecurityAndDevicesPage() {
                 const locationText =
                   log.city && !/desconhecida/i.test(log.city)
                     ? log.city
-                    : "São Miguel do Oeste, SC";
+                    : "Localização não informada";
                 const relativeTime = formatRelativeTime(log.created_at);
                 const ipText =
-                  log.ip_address && log.ip_address !== "127.0.0.1"
+                  log.ip_address && log.ip_address !== "127.0.0.1" && log.ip_address !== "::1"
                     ? log.ip_address
-                    : "177.136.241.12";
+                    : "IP indisponível";
                 const deviceName = log.metadata?.device_name || log.device_type || "Navegador Web";
                 const devCode = formatDeviceCode(log.device_fingerprint);
 
@@ -501,7 +487,7 @@ function SecurityAndDevicesPage() {
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div className="size-8 rounded-lg bg-muted/60 flex items-center justify-center shrink-0">
                         {isSuccess ? (
-                          <ShieldCheck className="size-4 text-emerald-600" />
+                          <ShieldCheck className="size-4 text-success-strong" />
                         ) : isFailed ? (
                           <AlertTriangle className="size-4 text-destructive" />
                         ) : (

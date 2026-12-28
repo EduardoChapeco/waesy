@@ -169,7 +169,7 @@ function WorkspacePatrocinadoresPage() {
   const { kpis } = summary;
 
   return (
-    <div className="w-full px-0 space-y-6 pb-20 animate-in fade-in duration-200">
+    <div className="w-full space-y-5 animate-in fade-in duration-200">
       <WorkspaceCanonicalToolbar
         title="Patrocinadores"
         searchPlaceholder="Buscar marca, razão social ou segmento..."
@@ -201,30 +201,12 @@ function WorkspacePatrocinadoresPage() {
             onChange: setStatusFilter,
           },
         ]}
-        viewSwitcher={
-          <div className="flex items-center gap-1 rounded-lg bg-muted/50 p-1 border border-border/60">
-            <Button
-              type="button"
-              variant={viewMode === "cards" ? "default" : "ghost"}
-              size="icon"
-              onClick={() => setViewMode("cards")}
-              className="size-9 rounded-md"
-              aria-label="Visualizar em cards"
-            >
-              <LayoutGrid className="size-4" />
-            </Button>
-            <Button
-              type="button"
-              variant={viewMode === "table" ? "default" : "ghost"}
-              size="icon"
-              onClick={() => setViewMode("table")}
-              className="size-9 rounded-md"
-              aria-label="Visualizar em tabela"
-            >
-              <List className="size-4" />
-            </Button>
-          </div>
-        }
+        viewModes={[
+          { id: "cards", label: "Grade", icon: LayoutGrid },
+          { id: "table", label: "Tabela", icon: List },
+        ]}
+        activeViewMode={viewMode}
+        onViewModeChange={(mode) => setViewMode(mode as "cards" | "table")}
         secondaryActions={[
           {
             label: "Métricas de Anúncios",

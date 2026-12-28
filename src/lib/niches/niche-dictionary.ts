@@ -1272,6 +1272,14 @@ const DICTIONARY_KEY_ALIASES: Record<string, string> = {
   pets: "pet",
   veterinaria: "vet_petshop",
   salao: "beauty_salon",
+  salao_de_beleza: "beauty_salon",
+  beleza: "beauty_salon",
+  beauty: "beauty_salon",
+  beauty_studio: "beauty_salon",
+  hair_salon: "beauty_salon",
+  esmalteria: "beauty_salon",
+  unhas: "beauty_salon",
+  maquiagem: "beauty_salon",
   barbearia: "barbershop",
   estetica: "aesthetics_clinic",
   odontologia: "dental",
@@ -1346,7 +1354,12 @@ export function getNicheTranslation(nicheIdOrStoreData: string | any): {
         break;
       }
     }
-    nicheId = matchedKey || semantics.nicheId || semantics.unifiedNicheId || "generic";
+    nicheId =
+      matchedKey && matchedKey !== "services"
+        ? matchedKey
+        : semantics.unifiedNicheId && semantics.unifiedNicheId !== "generic"
+          ? semantics.unifiedNicheId
+          : matchedKey || semantics.nicheId || "generic";
   } else {
     semantics = getNicheSemantics({});
     nicheId = "generic";

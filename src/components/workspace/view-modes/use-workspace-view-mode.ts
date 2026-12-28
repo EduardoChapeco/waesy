@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import type { WorkspaceViewMode } from "./universal-view-manager";
+
+const DEFAULT_ALLOWED_MODES: WorkspaceViewMode[] = ["table", "kanban", "cards"];
 
 export interface UseWorkspaceViewModeOptions {
   /** Identifier of the workspace module (agenda, clientes, pedidos, tarefas, etc.) */
@@ -27,7 +29,7 @@ export function useWorkspaceViewMode({
   module,
   storeId,
   defaultMode = "table",
-  allowedModes = ["table", "kanban", "cards"],
+  allowedModes = DEFAULT_ALLOWED_MODES,
   syncWithUrl = true,
   syncWithStorage = true,
 }: UseWorkspaceViewModeOptions): UseWorkspaceViewModeReturn {
@@ -38,18 +40,26 @@ export function useWorkspaceViewMode({
     navigate = null;
   }
 
+  // Stabilize allowedModes reference by content to prevent callback/effect loops
+  const allowedModesKey = allowedModes.join(",");
+  const stableAllowedModes = useMemo(
+    () => allowedModes,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allowedModesKey],
+  );
+
   // Storage key scoped to tenant and module
   const storageKey = `waesy_view_pref_${module}_${storeId || "global"}`;
 
   // Helper to validate mode against allowed list
   const sanitizeMode = useCallback(
     (val: unknown): WorkspaceViewMode | null => {
-      if (typeof val === "string" && (allowedModes as string[]).includes(val)) {
+      if (typeof val === "string" && (stableAllowedModes as string[]).includes(val)) {
         return val as WorkspaceViewMode;
       }
       return null;
     },
-    [allowedModes]
+    [stableAllowedModes]
   );
 
   // Read URL query parameter defensively
@@ -147,6 +157,6 @@ export function useWorkspaceViewMode({
   return {
     currentView,
     setViewMode,
-    allowedModes,
+    allowedModes: stableAllowedModes,
   };
 }

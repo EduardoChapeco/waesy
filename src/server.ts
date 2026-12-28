@@ -232,6 +232,14 @@ export default {
           });
         }
 
+        const isPrivateOriginBoundApi =
+          pathname.startsWith("/api/mcp/admin") ||
+          pathname.startsWith("/api/mcp/v1/chatgpt") ||
+          pathname.startsWith("/api/oauth/") ||
+          pathname.startsWith("/api/v1/extension/");
+        if (isPrivateOriginBoundApi) {
+          return response;
+        }
         const apiHeaders = new Headers(response.headers);
         const standardHeaders = buildAgentApiHeaders();
         for (const [k, v] of Object.entries(standardHeaders)) {

@@ -6,6 +6,7 @@ import { InstagramLogo, FacebookLogo, TiktokLogo, TwitterLogo, ThreadsLogo } fro
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
@@ -166,27 +167,24 @@ function SocialPublicacoesPage() {
   ];
 
   return (
-    <div className="w-full px-0 sm:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold tracking-tight">Publicações</h1>
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleOpenFollowers}
-            className="h-11 min-h-11 sm:h-9 gap-2"
-          >
-            <Users className="w-4 h-4" />
-            Seguidores
-          </Button>
-          <Button size="sm" onClick={() => setIsOpen(true)} className="h-11 min-h-11 sm:h-9 gap-2">
-            <Plus className="w-4 h-4" />
-            Nova publicação
-          </Button>
-        </div>
-      </div>
+    <div className="w-full space-y-5 animate-in fade-in duration-200">
+      <WorkspaceCanonicalToolbar
+        tabs={statusFilters.map(({ key, label }) => ({ id: key, label }))}
+        activeTab={filterStatus}
+        onTabChange={(id) => setFilterStatus(id as typeof filterStatus)}
+        secondaryActions={[
+          {
+            label: "Seguidores",
+            icon: Users,
+            onClick: handleOpenFollowers,
+          },
+        ]}
+        primaryAction={{
+          label: "Nova publicação",
+          icon: Plus,
+          onClick: () => setIsOpen(true),
+        }}
+      />
 
       {/* Aviso de configuração OAuth */}
       <div className="rounded-lg border border-warning/30 bg-warning/8 px-4 py-3 text-sm text-warning-strong flex items-start gap-3">
@@ -198,26 +196,6 @@ function SocialPublicacoesPage() {
           </Link>
           .
         </span>
-      </div>
-
-      {/* Filtros de status */}
-      <div className="flex gap-2 flex-wrap">
-        {statusFilters.map(({ key, label }) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setFilterStatus(key)}
-            className={cn(
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              "text-xs font-medium px-3 h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg border transition-colors motion-reduce:transition-none",
-              filterStatus === key
-                ? "bg-primary text-primary-foreground border-primary"
-                : "bg-transparent text-muted-foreground border-border/60 hover:border-foreground/30"
-            )}
-          >
-            {label}
-          </button>
-        ))}
       </div>
 
       {/* Lista de posts */}

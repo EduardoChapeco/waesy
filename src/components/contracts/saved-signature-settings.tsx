@@ -26,8 +26,8 @@ interface SavedSignatureSettingsCardProps {
 }
 
 export function SavedSignatureSettingsCard({
-  title = "Assinatura Eletrônica Pessoal",
-  description = "Cadastre sua assinatura e rubrica uma única vez para assinar contratos e documentos da equipe em 1 toque.",
+  title = "Assinatura eletrônica",
+  description = "Usada para assinar contratos e documentos.",
   compact = false,
   onUpdated,
   onProfileChange,
@@ -129,14 +129,9 @@ export function SavedSignatureSettingsCard({
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-            {savedSignature || savedInitials ? (
-              <Badge variant="outline" className="text-xs text-emerald-700 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10 gap-1">
-                <CheckCircle2 className="size-3" />
-                Cadastrada
-              </Badge>
-            ) : (
-              <Badge variant="secondary" className="text-xs">
-                Não cadastrada
+            {(savedSignature || savedInitials) && (
+              <Badge variant="outline" className="text-xs text-success-strong border-success/30 bg-success/10">
+                Ativa
               </Badge>
             )}
           </div>
@@ -182,11 +177,11 @@ export function SavedSignatureSettingsCard({
 
       {/* Pré-visualização Real em Papel Claro */}
       {!loading && (savedSignature || savedInitials) && activePad === "none" && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/40">
           {savedSignature && (
-            <div className="rounded-lg border border-border/70 p-3 space-y-2 bg-muted/20">
+            <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">Assinatura Padrão</span>
+                <span className="font-medium text-foreground">Assinatura</span>
                 <button
                   type="button"
                   disabled={saving}
@@ -200,7 +195,7 @@ export function SavedSignatureSettingsCard({
               <div
                 data-builder-canvas-isolated="light"
                 style={getDocumentThemeCanvasStyle({ backgroundColor: TOKEN_HEX.white }, { forceIsolate: true })}
-                className="h-20 rounded-md border border-border/60 flex items-center justify-center p-2"
+                className="h-20 rounded-lg border border-border/60 flex items-center justify-center p-2"
               >
                 <img
                   src={savedSignature}
@@ -212,9 +207,9 @@ export function SavedSignatureSettingsCard({
           )}
 
           {savedInitials && (
-            <div className="rounded-lg border border-border/70 p-3 space-y-2 bg-muted/20">
+            <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">Rubrica (Visto)</span>
+                <span className="font-medium text-foreground">Rubrica</span>
                 <button
                   type="button"
                   disabled={saving}
@@ -228,7 +223,7 @@ export function SavedSignatureSettingsCard({
               <div
                 data-builder-canvas-isolated="light"
                 style={getDocumentThemeCanvasStyle({ backgroundColor: TOKEN_HEX.white }, { forceIsolate: true })}
-                className="h-20 rounded-md border border-border/60 flex items-center justify-center p-2"
+                className="h-20 rounded-lg border border-border/60 flex items-center justify-center p-2"
               >
                 <img
                   src={savedInitials}
@@ -242,9 +237,9 @@ export function SavedSignatureSettingsCard({
       )}
 
       {activePad === "signature" && (
-        <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3">
+        <div className="pt-4 border-t border-border/40 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">Desenhar Assinatura Completa</span>
+            <span className="text-xs font-semibold text-foreground">Desenhar assinatura</span>
             <Button
               type="button"
               variant="ghost"
@@ -265,9 +260,9 @@ export function SavedSignatureSettingsCard({
       )}
 
       {activePad === "initials" && (
-        <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3">
+        <div className="pt-4 border-t border-border/40 space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">Desenhar Rubrica / Visto Curto</span>
+            <span className="text-xs font-semibold text-foreground">Desenhar rubrica</span>
             <Button
               type="button"
               variant="ghost"
@@ -280,8 +275,8 @@ export function SavedSignatureSettingsCard({
           </div>
           <DigitalSignatureCanvas
             initialSignatureUrl={savedInitials}
-            placeholderText="Desenhe suas iniciais / rubrica aqui"
-            saveLabel="Salvar Rubrica"
+            placeholderText="Desenhe suas iniciais aqui"
+            saveLabel="Salvar rubrica"
             onSave={(dataUrl) =>
               persistSignature({ initialsImageBase64: dataUrl }, "Rubrica salva com sucesso.")
             }

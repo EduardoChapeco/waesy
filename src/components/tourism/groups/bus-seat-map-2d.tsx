@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  Box,
   Bus,
   Check,
   Clock,
@@ -16,6 +17,7 @@ import {
   Users,
   Utensils,
 } from "lucide-react";
+import { projectIsometric3D } from "@/lib/spatial/spatial-core";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -129,6 +131,7 @@ export function BusSeatMap2D({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const { isCompact } = useWindowSizeClass();
   const [mobileView, setMobileView] = useState<"list" | "map">("list");
+  const [perspective, setPerspective] = useState<"2d" | "3d">("2d");
 
   // Atualiza cronômetros de hold de 15min a cada segundo quando há holds ativos
   const hasActiveHolds = useMemo(() => {
@@ -266,42 +269,199 @@ export function BusSeatMap2D({
 
   const coachTheme = layout.coach_theme || "modern_light";
 
-  const deckTabsNode = decks.length > 1 && (
-    <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Pisos do ônibus">
-      {decks.map((deckNum) => {
-        const label =
-          deckNum === 2
-            ? layout.deck2_label || "Piso Superior"
-            : layout.deck1_label || "Piso Inferior";
-        const deckSeatCells = allSeatCells.filter((c) => Number(c.deck || 1) === deckNum);
-        const deckFree = deckSeatCells.filter((c, i) => {
-          const num = parseSeatNumber(c.label, i + 1);
-          return c.status !== "blocked" && !reservationBySeat.has(num);
-        }).length;
+  const deckTabsNode = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {decks.length > 1 ? (
+        <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Pisos do ônibus">
+          {decks.map((deckNum) => {
+            const label =
+              deckNum === 2
+                ? layout.deck2_label || "Piso Superior"
+                : layout.deck1_label || "Piso Inferior";
+            const deckSeatCells = allSeatCells.filter((c) => Number(c.deck || 1) === deckNum);
+            const deckFree = deckSeatCells.filter((c, i) => {
+              const num = parseSeatNumber(c.label, i + 1);
+              return c.status !== "blocked" && !reservationBySeat.has(num);
+            }).length;
 
-        return (
-          <Button
-            key={deckNum}
-            type="button"
-            role="tab"
-            aria-selected={activeDeck === deckNum}
-            variant={activeDeck === deckNum ? "default" : "outline"}
-            onClick={() => setActiveDeck(deckNum)}
-            className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 focus-visible:ring-2"
-          >
-            <Layers className="size-4" />
-            <span>{label}</span>
-            <Badge
-              variant={activeDeck === deckNum ? "secondary" : "outline"}
-              className="text-2xs font-mono"
-            >
-              {deckFree}/{deckSeatCells.length}
-            </Badge>
-          </Button>
-        );
-      })}
+            return (
+              <Button
+                key={deckNum}
+                type="button"
+                role="tab"
+                aria-selected={activeDeck === deckNum}
+                variant={activeDeck === deckNum ? "default" : "outline"}
+                onClick={() => setActiveDeck(deckNum)}
+                className="h-11 min-h-11 px-4 rounded-xl text-xs font-bold gap-2 focus-visible:ring-2"
+              >
+                <Layers className="size-4" />
+                <span>{label}</span>
+                <Badge
+                  variant={activeDeck === deckNum ? "secondary" : "outline"}
+                  className="text-2xs font-mono"
+                >
+                  {deckFree}/{deckSeatCells.length}
+                </Badge>
+              </Button>
+            );
+          })}
+        </div>
+      ) : (
+        <div />
+      )}
+
+      <div
+        role="group"
+        aria-label="Perspectiva do mapa de poltronas"
+        className="flex items-center gap-1 p-1 rounded-xl bg-muted/50"
+      >
+        <Button
+          type="button"
+          variant={perspective === "2d" ? "default" : "ghost"}
+          aria-pressed={perspective === "2d"}
+          onClick={() => setPerspective("2d")}
+          className="h-11 min-h-11 px-3 rounded-lg text-xs font-mono font-bold focus-visible:ring-2"
+        >
+          2D
+        </Button>
+        <Button
+          type="button"
+          variant={perspective === "3d" ? "default" : "ghost"}
+          aria-pressed={perspective === "3d"}
+          onClick={() => setPerspective("3d")}
+          className="h-11 min-h-11 px-3 rounded-lg text-xs font-mono font-bold gap-1 focus-visible:ring-2"
+        >
+          <Box className="size-3.5" />
+          <span>3D</span>
+        </Button>
+      </div>
     </div>
   );
+
+  // Vista 3D explodida de múltiplos pisos (reutiliza a mesma matriz e regras RBAC/hold do 2D)
+  const deck3DScene = useMemo(() => {
+    if (perspective !== "3d") return null;
+    const width = 520;
+    const height = decks.length > 1 ? 420 : 300;
+    const maxR = layout.seat_map.reduce((acc, c) => Math.max(acc, c.r), 0) + 1;
+    const maxC = Math.max(layout.cols || 4, layout.seat_map.reduce((acc, c) => Math.max(acc, c.c), 0) + 1);
+    const params = {
+      yawDeg: 32,
+      pitchDeg: 34,
+      scale: Math.max(20, Math.min(34, 240 / Math.max(maxR, maxC))),
+      originX: width / 2,
+      originY: height / 2 + (decks.length > 1 ? 40 : 12),
+    };
+    const sortedDecks = [...decks].sort((a, b) => a - b);
+    const deckSpacingZ = decks.length > 1 ? 3.8 : 0;
+
+    const project = (wx: number, wy: number, wz: number) =>
+      projectIsometric3D(
+        { x: wx - maxC / 2, y: wy - maxR / 2, z: wz - (sortedDecks.length - 1) * deckSpacingZ * 0.5 },
+        params,
+      );
+
+    const layers = sortedDecks.map((deckNum, dIdx) => {
+      const z = dIdx * deckSpacingZ;
+      const floorPts = [
+        project(-0.2, -0.2, z),
+        project(maxC + 0.2, -0.2, z),
+        project(maxC + 0.2, maxR + 0.2, z),
+        project(-0.2, maxR + 0.2, z),
+      ]
+        .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+        .join(" ");
+      const headerPos = project(maxC / 2, -0.4, z + 0.35);
+
+      const cells = layout.seat_map
+        .filter((c) => Number(c.deck || 1) === deckNum && c.type === "seat")
+        .map((cell, idx) => {
+          const seatNum = parseSeatNumber(cell.label, idx + 1);
+          const reservation = reservationBySeat.get(seatNum) || null;
+          const feeCents = resolveSeatFeeCents(cell, pricingPolicy);
+          const isSelected = selectedSeatNumbers.includes(seatNum);
+          const isHighlighted = highlightedSeatNumbers.includes(seatNum);
+          const isBlocked = cell.status === "blocked";
+          const isHeld = reservation?.status === "held";
+          const isConfirmed =
+            reservation?.status === "confirmed" || reservation?.status === "boarded";
+          const isMaskedOtherSeller = Boolean(reservation?.masked_for_seller);
+          const isDisabled =
+            mode === "readonly" ||
+            isBlocked ||
+            (mode === "checkout" && (isConfirmed || (isHeld && !isSelected))) ||
+            (mode === "workspace" && isMaskedOtherSeller);
+
+          const cx = cell.c + 0.5;
+          const cy = cell.r + 0.5;
+          const hw = 0.36;
+          const hd = 0.36;
+          const topZ = z + 0.55;
+          const topPts = [
+            project(cx - hw, cy - hd, topZ),
+            project(cx + hw, cy - hd, topZ),
+            project(cx + hw, cy + hd, topZ),
+            project(cx - hw, cy + hd, topZ),
+          ]
+            .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+            .join(" ");
+          const frontPts = [
+            project(cx - hw, cy + hd, z),
+            project(cx + hw, cy + hd, z),
+            project(cx + hw, cy + hd, topZ),
+            project(cx - hw, cy + hd, topZ),
+          ]
+            .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+            .join(" ");
+          const center = project(cx, cy, topZ);
+
+          return {
+            key: `${deckNum}:${cell.r}:${cell.c}`,
+            cell,
+            seatNum,
+            reservation,
+            feeCents,
+            isSelected,
+            isHighlighted,
+            isBlocked,
+            isHeld,
+            isConfirmed,
+            isMaskedOtherSeller,
+            isDisabled,
+            topPts,
+            frontPts,
+            center,
+            depth: center.depth,
+          };
+        })
+        .sort((a, b) => a.depth - b.depth);
+
+      return {
+        deckNum,
+        label:
+          deckNum === 2
+            ? layout.deck2_label || "Piso Superior"
+            : layout.deck1_label || "Piso Inferior",
+        floorPts,
+        headerPos,
+        cells,
+      };
+    });
+
+    return { width, height, layers };
+  }, [
+    perspective,
+    decks,
+    layout.seat_map,
+    layout.cols,
+    layout.deck1_label,
+    layout.deck2_label,
+    reservationBySeat,
+    pricingPolicy,
+    selectedSeatNumbers,
+    highlightedSeatNumbers,
+    mode,
+  ]);
 
   const legendNode = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground px-1">
@@ -526,6 +686,127 @@ export function BusSeatMap2D({
     </div>
   );
 
+  const chassis3DNode = deck3DScene ? (
+    <div className="w-full max-w-xl mx-auto rounded-2xl bg-muted/30 p-3 sm:p-4 overflow-hidden">
+      <svg
+        viewBox={`0 0 ${deck3DScene.width} ${deck3DScene.height}`}
+        role="img"
+        aria-label="Mapa 3D em pisos explodidos das poltronas do veículo"
+        className="w-full h-80 select-none"
+      >
+        {deck3DScene.layers.map((layer) => (
+          <g key={layer.deckNum}>
+            <polygon
+              points={layer.floorPts}
+              className="fill-background stroke-border"
+              strokeWidth={1.5}
+            />
+            <text
+              x={layer.headerPos.x}
+              y={layer.headerPos.y}
+              textAnchor="middle"
+              className="text-2xs font-mono font-bold fill-muted-foreground uppercase"
+            >
+              {layer.label}
+            </text>
+            {layer.cells.map((s) => {
+              const handleSeatClick = () => {
+                if (s.isDisabled) return;
+                if (mode === "checkout") {
+                  onToggleSeat?.(s.seatNum, s.cell, s.feeCents);
+                } else if (mode === "workspace") {
+                  onInspectSeat?.(s.seatNum, s.cell, s.reservation, s.feeCents);
+                }
+              };
+              const ariaText = s.isConfirmed
+                ? s.isMaskedOtherSeller
+                  ? `Poltrona P-${String(s.seatNum).padStart(2, "0")} — Ocupada`
+                  : `Poltrona P-${String(s.seatNum).padStart(2, "0")} — ${s.reservation?.passenger_name || "Ocupada"}`
+                : s.isHeld
+                  ? `Poltrona P-${String(s.seatNum).padStart(2, "0")} — Reserva temporária`
+                  : s.isBlocked
+                    ? `Poltrona P-${String(s.seatNum).padStart(2, "0")} — Bloqueada`
+                    : `Poltrona P-${String(s.seatNum).padStart(2, "0")} Livre`;
+
+              return (
+                <g
+                  key={s.key}
+                  role="button"
+                  tabIndex={s.isDisabled ? -1 : 0}
+                  aria-disabled={s.isDisabled}
+                  aria-label={ariaText}
+                  onClick={handleSeatClick}
+                  onKeyDown={(e) => {
+                    if (!s.isDisabled && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      handleSeatClick();
+                    }
+                  }}
+                  className={cn(
+                    "focus-visible:outline-none",
+                    s.isDisabled ? "cursor-not-allowed opacity-70" : "cursor-pointer",
+                  )}
+                >
+                  <polygon
+                    points={s.frontPts}
+                    className={cn(
+                      "stroke-background",
+                      s.isSelected || s.isHighlighted
+                        ? "fill-primary/80"
+                        : s.isBlocked
+                          ? "fill-muted"
+                          : s.isConfirmed
+                            ? s.isMaskedOtherSeller
+                              ? "fill-muted-foreground/60"
+                              : "fill-foreground/80"
+                            : s.isHeld
+                              ? "fill-warning/70"
+                              : "fill-success/50",
+                    )}
+                    strokeWidth={0.8}
+                  />
+                  <polygon
+                    points={s.topPts}
+                    className={cn(
+                      "stroke-background",
+                      s.isSelected || s.isHighlighted
+                        ? "fill-primary"
+                        : s.isBlocked
+                          ? "fill-muted"
+                          : s.isConfirmed
+                            ? s.isMaskedOtherSeller
+                              ? "fill-muted-foreground"
+                              : "fill-foreground"
+                            : s.isHeld
+                              ? "fill-warning"
+                              : "fill-success/25",
+                    )}
+                    strokeWidth={1}
+                  />
+                  <text
+                    x={s.center.x}
+                    y={s.center.y + 3}
+                    textAnchor="middle"
+                    className={cn(
+                      "text-2xs font-mono font-bold pointer-events-none",
+                      s.isSelected || s.isHighlighted || (s.isConfirmed && !s.isMaskedOtherSeller)
+                        ? "fill-background"
+                        : "fill-foreground",
+                    )}
+                  >
+                    {String(s.seatNum).padStart(2, "0")}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
+        ))}
+      </svg>
+    </div>
+  ) : null;
+
+  const activeChassisNode = perspective === "3d" && chassis3DNode ? chassis3DNode : chassisNode;
+
   return (
     <div className="space-y-4">
       {/* ── Barra de Resumo, Política de Assento & Hold 15min ── */}
@@ -658,7 +939,7 @@ export function BusSeatMap2D({
             <div className="space-y-3">
               {deckTabsNode}
               {legendNode}
-              {chassisNode}
+              {activeChassisNode}
             </div>
           )}
         </div>
@@ -670,7 +951,7 @@ export function BusSeatMap2D({
               <div className="space-y-3 lg:sticky lg:top-4">
                 {deckTabsNode}
                 {legendNode}
-                {chassisNode}
+                {activeChassisNode}
               </div>
             </>
           ) : (
@@ -678,7 +959,7 @@ export function BusSeatMap2D({
               <div className="space-y-3 lg:sticky lg:top-4">
                 {deckTabsNode}
                 {legendNode}
-                {chassisNode}
+                {activeChassisNode}
               </div>
               <div className="space-y-4">{sidebar}</div>
             </>
@@ -688,7 +969,7 @@ export function BusSeatMap2D({
         <div className="space-y-3">
           {deckTabsNode}
           {legendNode}
-          {chassisNode}
+          {activeChassisNode}
         </div>
       )}
     </div>

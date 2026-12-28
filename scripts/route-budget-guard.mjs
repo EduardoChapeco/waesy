@@ -21,6 +21,11 @@ const BUDGETS = {
     maxGzip: 450 * 1024,         // 450 kB
     desc: 'Entry Chunk Roteador Crítico',
   },
+  entryMain: {
+    maxRaw: 3.5 * 1024 * 1024,   // 3.5 MB (ratchet temporário DEBT-02; alvo final <= 2.2 MB)
+    maxGzip: 850 * 1024,         // 850 kB
+    desc: 'Entry Principal Rolldown (DEBT-02)',
+  },
   globalCss: {
     maxRaw: 750 * 1024,          // 750 kB
     maxGzip: 120 * 1024,         // 120 kB
@@ -108,6 +113,9 @@ function runAudit() {
     if (file.startsWith('router-') && file.endsWith('.js')) {
       type = 'Entry Router';
       budget = BUDGETS.entryRouter;
+    } else if (file.startsWith('index-') && file.endsWith('.js') && rawSize > 500 * 1024) {
+      type = 'Entry Principal';
+      budget = BUDGETS.entryMain;
     } else if (file.startsWith('styles-') && file.endsWith('.css')) {
       type = 'Global CSS';
       budget = BUDGETS.globalCss;

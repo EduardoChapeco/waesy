@@ -85,7 +85,6 @@ import {
   dismissTaskInboxItem,
 } from "@/services/task-projects-and-inbox.functions";
 import { listKanbanStages, type KanbanStageDTO } from "@/services/kanban-config.functions";
-import { useWorkspaceViewMode } from "@/components/workspace/view-modes";
 
 import {
   CONTEXT_TYPE_LABELS,
@@ -324,10 +323,36 @@ function WorkspaceTasksPage() {
   const [activeTab, setActiveTab] = useState<"my-day" | "all" | "urgent" | "done" | "archived">(
     routeSearch?.tab || "all",
   );
-  const { currentView: viewMode, setViewMode } = useWorkspaceViewMode({
-    module: "tarefas",
-    defaultMode: routeSearch?.view || "kanban",
+  type TaskViewMode = "kanban" | "grouped" | "table" | "calendar";
+  const TASK_VIEW_MODE_KEY = "waesy_view_pref_tarefas_v2";
+  const isValidTaskViewMode = (val: unknown): val is TaskViewMode =>
+    val === "kanban" || val === "grouped" || val === "table" || val === "calendar";
+
+  const [viewMode, setViewModeState] = useState<TaskViewMode>(() => {
+    if (isValidTaskViewMode(routeSearch?.view)) return routeSearch.view;
+    if (typeof window !== "undefined") {
+      try {
+        const stored = localStorage.getItem(TASK_VIEW_MODE_KEY);
+        if (isValidTaskViewMode(stored)) return stored;
+      } catch {
+        // ignora erro de storage
+      }
+    }
+    return "kanban";
   });
+
+  const setViewMode = (nextMode: TaskViewMode) => {
+    if (!isValidTaskViewMode(nextMode)) return;
+    setViewModeState(nextMode);
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem(TASK_VIEW_MODE_KEY, nextMode);
+      } catch {
+        // ignora erro de storage
+      }
+    }
+    syncUrlSearch({ view: nextMode });
+  };
 
   const [searchQuery, setSearchQuery] = useState("");
   const [isDashboardOpen, setIsDashboardOpen] = useState(false);
@@ -383,8 +408,10 @@ function WorkspaceTasksPage() {
   }, [routeSearch?.due]);
 
   useEffect(() => {
-    if (routeSearch?.view) setViewMode(routeSearch.view);
-  }, [routeSearch?.view, setViewMode]);
+    if (routeSearch?.view && isValidTaskViewMode(routeSearch.view)) {
+      setViewModeState((prev) => (prev === routeSearch.view ? prev : routeSearch.view!));
+    }
+  }, [routeSearch?.view]);
 
   const [newTaskOpen, setNewTaskOpen] = useState(false);
   const [newTaskInitialDueDate, setNewTaskInitialDueDate] = useState<string | undefined>(undefined);
@@ -1130,11 +1157,26 @@ function WorkspaceTasksPage() {
         onRemove: () => setContextFilter("all"),
       });
     }
+    if (labelFilter !== "all") {
+      const found = (labelsCatalog || []).find((l: any) => l.id === labelFilter);
+      chips.push({
+        id: "label",
+        label: `Etiqueta: ${found?.name || "Etiqueta"}`,
+        onRemove: () => setLabelFilter("all"),
+      });
+    }
     return chips;
-  }, [assigneeFilter, currentUserId, resources.staff, priorityFilter, dueFilter, sectorFilter, contextFilter]);
+  }, [assigneeFilter, currentUserId, resources.staff, priorityFilter, dueFilter, sectorFilter, contextFilter, labelFilter, labelsCatalog]);
 
   const mobileFilterGroups: FilterGroup[] = useMemo(
     () => [
+      {
+        id: "sort",
+        label: "Ordenar por",
+        value: sortBy,
+        onChange: (val) => setSortBy(val as any),
+        options: SORT_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+      },
       {
         id: "assignee",
         label: "Responsável",
@@ -1142,6 +1184,7 @@ function WorkspaceTasksPage() {
         onChange: setAssigneeFilter,
         options: [
           { value: "all", label: "Todos" },
+          ...(currentUserId ? [{ value: currentUserId, label: "Minhas tarefas" }] : []),
           { value: "unassigned", label: "Sem responsável" },
           ...(resources.staff || []).map((s) => ({ value: s.id, label: s.full_name })),
         ],
@@ -1180,8 +1223,22 @@ function WorkspaceTasksPage() {
           ...Object.entries(CONTEXT_TYPE_LABELS).map(([value, label]) => ({ value, label })),
         ],
       },
+      ...((labelsCatalog || []).length > 0
+        ? [
+            {
+              id: "label",
+              label: "Etiqueta",
+              value: labelFilter,
+              onChange: setLabelFilter,
+              options: [
+                { value: "all", label: "Todas" },
+                ...(labelsCatalog || []).map((l: any) => ({ value: l.id, label: l.name })),
+              ],
+            },
+          ]
+        : []),
     ],
-    [assigneeFilter, priorityFilter, dueFilter, sectorFilter, contextFilter, resources.staff],
+    [sortBy, currentUserId, assigneeFilter, priorityFilter, dueFilter, sectorFilter, contextFilter, labelFilter, labelsCatalog, resources.staff],
   );
 
   if (loadError) {
@@ -1241,7 +1298,11 @@ function WorkspaceTasksPage() {
           },
         ]}
         activeTab={activeTab}
-        onTabChange={(id) => setActiveTab(id as any)}
+        onTabChange={(id) => {
+          const nextTab = id as "my-day" | "all" | "urgent" | "done" | "archived";
+          setActiveTab(nextTab);
+          syncUrlSearch({ tab: nextTab });
+        }}
         viewModes={[
           { id: "kanban", label: "Kanban", icon: Kanban },
           { id: "grouped", label: "Projetos", icon: LayoutList },
@@ -1256,7 +1317,7 @@ function WorkspaceTasksPage() {
         onOpenDashboard={() => setIsDashboardOpen(true)}
         dashboardLabel="Métricas"
         onConfigureColumns={
-          activeTab !== "archived" && viewMode !== "calendar"
+          storeId && activeTab !== "archived" && viewMode !== "calendar"
             ? () => setIsCustomizerOpen(true)
             : undefined
         }
@@ -1280,7 +1341,7 @@ function WorkspaceTasksPage() {
           onClick: () => openNewTask(),
         }}
         filterSlot={
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-nowrap items-center gap-2 shrink-0">
             <Button
               type="button"
               variant={projectsSidebarOpen || Boolean(selectedProjectId) ? "secondary" : "outline"}
@@ -1315,45 +1376,19 @@ function WorkspaceTasksPage() {
               )}
             </Button>
 
-            {currentUserId && (
-              <Button
-                type="button"
-                variant={assigneeFilter === currentUserId ? "secondary" : "outline"}
-                size="sm"
-                onClick={() => setAssigneeFilter((prev) => (prev === currentUserId ? "all" : currentUserId))}
-                aria-pressed={assigneeFilter === currentUserId}
-                className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <UserCheck className="size-4" />
-                <span>Minhas</span>
-              </Button>
-            )}
-
-            <Button
-              type="button"
-              variant={dueFilter === "overdue" ? "destructive" : "outline"}
-              size="sm"
-              onClick={() => setDueFilter((prev) => (prev === "overdue" ? "all" : "overdue"))}
-              aria-pressed={dueFilter === "overdue"}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <AlertCircle className="size-4" />
-              <span>Atrasadas</span>
-            </Button>
-
             {isCompact ? (
               <Button
                 type="button"
-                variant={popoverBadgeCount > 0 ? "secondary" : "outline"}
+                variant={popoverBadgeCount > 0 || sortBy !== "default" ? "secondary" : "outline"}
                 size="sm"
                 onClick={() => setIsFiltersOpen(true)}
                 className="h-11 min-h-11 px-3 rounded-lg text-xs font-medium gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <SlidersHorizontal className="size-4" />
                 <span>Filtros</span>
-                {popoverBadgeCount > 0 && (
+                {popoverBadgeCount + (sortBy !== "default" ? 1 : 0) > 0 && (
                   <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-xs font-mono font-bold tabular-nums">
-                    {popoverBadgeCount}
+                    {popoverBadgeCount + (sortBy !== "default" ? 1 : 0)}
                   </span>
                 )}
               </Button>
@@ -1362,28 +1397,31 @@ function WorkspaceTasksPage() {
                 <PopoverTrigger asChild>
                   <Button
                     type="button"
-                    variant={popoverBadgeCount > 0 ? "secondary" : "outline"}
+                    variant={popoverBadgeCount > 0 || sortBy !== "default" ? "secondary" : "outline"}
                     size="sm"
                     className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <SlidersHorizontal className="size-4 text-muted-foreground" />
                     <span>Filtros</span>
-                    {popoverBadgeCount > 0 && (
+                    {popoverBadgeCount + (sortBy !== "default" ? 1 : 0) > 0 && (
                       <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-xs font-mono font-bold tabular-nums">
-                        {popoverBadgeCount}
+                        {popoverBadgeCount + (sortBy !== "default" ? 1 : 0)}
                       </span>
                     )}
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent align="start" className="w-80 p-4 space-y-3">
+                <PopoverContent align="end" className="w-80 p-4 space-y-4">
                   <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                    <span className="text-xs font-semibold text-foreground">Filtros</span>
-                    {totalFacetFiltersCount > 0 && (
+                    <span className="text-xs font-semibold text-foreground">Filtros e ordenação</span>
+                    {(totalFacetFiltersCount > 0 || sortBy !== "default") && (
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={clearFacetFilters}
+                        onClick={() => {
+                          clearFacetFilters();
+                          setSortBy("default");
+                        }}
                         className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         Limpar
@@ -1391,7 +1429,54 @@ function WorkspaceTasksPage() {
                     )}
                   </div>
 
+                  {/* Atalhos Rápidos Consolidados (sem poluir a barra principal) */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {currentUserId && (
+                      <Button
+                        type="button"
+                        variant={assigneeFilter === currentUserId ? "secondary" : "outline"}
+                        size="sm"
+                        onClick={() => setAssigneeFilter((prev) => (prev === currentUserId ? "all" : currentUserId))}
+                        aria-pressed={assigneeFilter === currentUserId}
+                        className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-lg text-xs font-medium gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <UserCheck className="size-3.5" />
+                        <span>Minhas</span>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant={dueFilter === "overdue" ? "destructive" : "outline"}
+                      size="sm"
+                      onClick={() => setDueFilter((prev) => (prev === "overdue" ? "all" : "overdue"))}
+                      aria-pressed={dueFilter === "overdue"}
+                      className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-lg text-xs font-medium gap-1 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <AlertCircle className="size-3.5" />
+                      <span>Atrasadas</span>
+                    </Button>
+                  </div>
+
                   <div className="space-y-3">
+                    <div className="space-y-1">
+                      <span className="text-xs font-medium text-muted-foreground">Ordenar por</span>
+                      <Select value={sortBy} onValueChange={(v) => setSortBy(v as any)}>
+                        <SelectTrigger
+                          aria-label="Ordenar tarefas"
+                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <SelectValue placeholder="Ordem do Pipe" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {SORT_OPTIONS.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value} className="text-xs">
+                              {opt.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
                     <div className="space-y-1">
                       <span className="text-xs font-medium text-muted-foreground">Responsável</span>
                       <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
@@ -1520,36 +1605,6 @@ function WorkspaceTasksPage() {
                 </PopoverContent>
               </Popover>
             )}
-
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant={sortBy !== "default" ? "secondary" : "outline"}
-                  size="sm"
-                  aria-label="Ordenar tarefas"
-                  className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <ArrowUpDown className="size-4 text-muted-foreground" />
-                  <span>{sortBy === "default" ? "Ordem" : activeSortLabel}</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="w-48">
-                <DropdownMenuLabel className="text-xs uppercase tracking-wider text-muted-foreground">
-                  Ordenar por
-                </DropdownMenuLabel>
-                {SORT_OPTIONS.map((opt) => (
-                  <DropdownMenuItem
-                    key={opt.value}
-                    onSelect={() => setSortBy(opt.value)}
-                    className="text-xs justify-between cursor-pointer"
-                  >
-                    <span>{opt.label}</span>
-                    {sortBy === opt.value && <Check className="size-4 text-primary" />}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
           </div>
         }
       >
@@ -1625,7 +1680,7 @@ function WorkspaceTasksPage() {
       </WorkspaceCanonicalToolbar>
 
       {/* ── 2. Área Principal de Visualização (Sidebar Projetos + Inbox Dock + Kanban / Agrupado / Planilha / Calendário) ── */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 sm:overflow-hidden">
         {projectsSidebarOpen && !isCompact && (
           <TaskProjectsSidebar
             storeId={storeId}
@@ -1753,7 +1808,7 @@ function WorkspaceTasksPage() {
         <div
           className={cn(
             "flex-1 min-w-0 min-h-0 flex flex-col gap-3",
-            viewMode === "kanban" && activeTab !== "archived" && "sm:overflow-hidden",
+            viewMode === "kanban" && activeTab !== "archived" && "sm:h-full sm:overflow-hidden",
             viewMode !== "kanban" && "overflow-y-auto scrollbar-waesy",
           )}
         >
@@ -2256,7 +2311,10 @@ function WorkspaceTasksPage() {
           title="Filtros de Tarefas"
           description="Refine o quadro por responsável, prioridade, prazo, setor ou contexto."
           filters={mobileFilterGroups}
-          onReset={clearFacetFilters}
+          onReset={() => {
+            clearFacetFilters();
+            setSortBy("default");
+          }}
         />
       )}
     </div>

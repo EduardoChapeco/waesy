@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Key, ShieldCheck, Plus, Lock, Loader2, Bot, Sliders, Trash2, Zap, BookOpen, CheckCircle2 } from "lucide-react";
@@ -267,12 +267,12 @@ function AIConfigurationPage() {
     );
   });
 
+  const navigate = useNavigate();
   return (
-    <div className="w-full px-0 sm:px-4 space-y-6 pb-20">
+    <div className="w-full space-y-5">
       <WorkspaceCanonicalToolbar
-        title="Chaves de API & Modelos"
         tabs={[
-          { id: "all", label: "Visão Geral" },
+          { id: "all", label: "Todos" },
           {
             id: "provedores",
             label: "Provedores",
@@ -292,27 +292,26 @@ function AIConfigurationPage() {
         searchPlaceholder="Buscar provedores ou capacidades..."
         searchValue={search}
         onSearchChange={setSearch}
+        secondaryActions={[
+          {
+            label: "Base de Conhecimento",
+            icon: BookOpen,
+            onClick: () =>
+              void navigate({ to: "/workspace/configuracoes", search: { tab: "conhecimento" } }),
+          },
+          {
+            label: "Agentes de IA",
+            icon: Bot,
+            onClick: () =>
+              void navigate({ to: "/workspace/configuracoes/inteligencia-artificial" }),
+          },
+        ]}
         primaryAction={{
           label: "Conectar Provedor",
           icon: Plus,
           onClick: () => setDialogOpen(true),
         }}
       />
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Button asChild variant="outline" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2">
-          <Link to="/workspace/configuracoes" search={{ tab: "conhecimento" }}>
-            <BookOpen className="size-4 text-primary" />
-            <span>Base de Conhecimento</span>
-          </Link>
-        </Button>
-        <Button asChild variant="outline" className="h-11 min-h-11 rounded-lg text-xs font-medium gap-2">
-          <Link to="/workspace/configuracoes/inteligencia-artificial">
-            <Bot className="size-4 text-primary" />
-            <span>Agentes de IA</span>
-          </Link>
-        </Button>
-      </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="sm:max-w-md sm:rounded-lg pt-safe-modal">

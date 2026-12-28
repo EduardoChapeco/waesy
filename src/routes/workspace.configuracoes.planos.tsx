@@ -136,7 +136,7 @@ function WorkspaceConfiguracoesPlanosPage() {
   const activeModulesCount = modules.filter((m) => m.isActive).length;
 
   return (
-    <div className="space-y-6 w-full px-0 sm:px-4 md:px-0 pb-20">
+    <div className="space-y-5 w-full">
       <PageHeader
         title="Meu Plano"
         actions={

@@ -525,7 +525,7 @@ export async function resolveStoreContext(
       if (isGlobalAdmin) return targetStoreId;
       if (identity.store_id === targetStoreId) return targetStoreId;
       if (identity.memberships?.some((m) => m.store_id === targetStoreId)) return targetStoreId;
-      if (identity.store_id) return identity.store_id;
+      throw new Error("Acesso negado à loja solicitada.");
     }
 
     // 2. Se documentId foi fornecido, resolve do documento no banco
@@ -568,11 +568,12 @@ export const listExperienceDocuments = createServerFn({ method: "GET" })
   .validator(z.object({ type: z.string().optional(), store_id: z.string().optional() }).optional())
   .handler(async ({ data: input }) => {
     try {
-      const { getServerIdentity } = await import("@/lib/server-access");
-      const identity = await getServerIdentity();
-      if (!identity.id) throw new Error("Não autenticado.");
-
-      const storeId = await resolveStoreContext(identity, input?.store_id);
+      const { authorizeBuilderStoreContext } = await import("@/lib/server-access");
+      const authCtx = await authorizeBuilderStoreContext({
+        requestedStoreId: input?.store_id || undefined,
+        allowPlatformRootForGlobalAdmin: true,
+      });
+      const storeId = authCtx.storeId;
       const db = getServerClient();
 
       let query = db
@@ -2562,7 +2563,7 @@ export const getPublicExperienceDocumentBySlug = createServerFn({ method: "GET" 
           effectiveDocStoreId
             ? db
                 .from("sponsors")
-                .select("*")
+                .select("id, store_id, name, logo_url, banner_url, website_url, cta_label, description, tier, active, sponsor_store_id, created_at")
                 .eq("store_id", effectiveDocStoreId)
                 .eq("active", true)
                 .order("created_at", { ascending: false })
@@ -2572,18 +2573,6 @@ export const getPublicExperienceDocumentBySlug = createServerFn({ method: "GET" 
 
         hydratedNewsArticles = tenantNewsRes.data || [];
         hydratedSponsors = tenantSponsorsRes.data || [];
-
-        if (hydratedNewsArticles.length === 0) {
-          const { data: globalNews } = await db
-            .from("news_articles")
-            .select(
-              "id, store_id, author_name, source_url, ai_summary, title, slug, kicker, subtitle, content_sections, cover_media_url, cover_media_type, category, tags, reading_time_minutes, status, published_at, created_at",
-            )
-            .eq("status", "published")
-            .order("published_at", { ascending: false })
-            .limit(24);
-          hydratedNewsArticles = globalNews || [];
-        }
       }
 
       if (omniDoc?.blocks && Array.isArray(omniDoc.blocks) && omniDoc.blocks.length > 0) {

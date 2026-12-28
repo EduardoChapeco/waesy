@@ -267,6 +267,7 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
       leadCode: z.string().optional().nullable(),
       deviceType: z.string().default("mobile"),
       deviceFingerprint: z.string().optional().nullable(),
+      consentAccepted: z.boolean().optional(),
     }),
   )
   .handler(async ({ data }) => {
@@ -315,7 +316,7 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     // 1. Localiza o formulário e a loja
     const { data: formRow, error: formError } = await supabase
       .from("lead_forms")
-      .select("id, store_id, title, slug, routing_target, after_submit_action, whatsapp_target_phone, whatsapp_message_template, success_message, redirect_url, quick_signup_enabled, submissions_count")
+      .select("id, store_id, title, slug, routing_target, after_submit_action, whatsapp_target_phone, whatsapp_message_template, success_message, redirect_url, quick_signup_enabled, consent_config, submissions_count")
       .eq("slug", data.formSlug)
       .eq("status", "active")
       .single();
@@ -384,6 +385,13 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     const cleanPhone = data.contactPhone.replace(/\D/g, "");
     const cleanEmail = data.contactEmail?.trim().toLowerCase() || null;
 
+    const consentRequired = Boolean((formRow as any).consent_config?.enabled);
+    if (consentRequired && data.consentAccepted === false) {
+      throw new Error("Aceite os termos de privacidade (LGPD) para enviar o formulário.");
+    }
+
+    const canQuickSignup = Boolean(formRow.quick_signup_enabled) && (!consentRequired || data.consentAccepted === true);
+
     if (!profileId) {
       // Tenta achar perfil existente por telefone (profiles não possui coluna email)
       const { data: existingProfiles } = cleanPhone
@@ -391,8 +399,8 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
         : { data: null };
       if (existingProfiles && existingProfiles.length > 0) {
         profileId = existingProfiles[0].id;
-      } else if (formRow.quick_signup_enabled) {
-        // Criação de perfil provisório/anônimo sem fricção (Registro Rápido)
+      } else if (canQuickSignup && !isSpam) {
+        // Criação de perfil provisório/anônimo sem fricção (Registro Rápido com consentimento explícito)
         try {
           const newUserId = crypto.randomUUID();
           const { data: createdProfile, error: createError } = await supabase
@@ -403,8 +411,8 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
               phone: cleanPhone,
               role: "customer",
               is_anonymous: true,
-              terms_accepted_at: new Date().toISOString(),
-              is_consent_lgpd: true,
+              terms_accepted_at: data.consentAccepted === true ? new Date().toISOString() : null,
+              is_consent_lgpd: data.consentAccepted === true,
             })
             .select("id")
             .single();
@@ -428,7 +436,7 @@ export const submitPublicLeadForm = createServerFn({ method: "POST" })
     const routingTarget = ((formRow as any).routing_target || "crm_lead") as "crm_lead" | "task_inbox" | "both";
     let ingestedLeadId: string | null = data.leadId || null;
     let ingestedCustomerId: string | null = null;
-    if (routingTarget !== "task_inbox") {
+    if (routingTarget !== "task_inbox" && !isSpam) {
     try {
       let listingCtx: ReturnType<typeof extractClassifiedLeadContext> = null;
       if (data.classifiedId) {

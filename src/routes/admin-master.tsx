@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, redirect, Link, isRedirect, useRouterState } from "@tanstack/react-router";
 import { Star } from "lucide-react";
-import { getProfile, getUserSession } from "@/services/auth.functions";
+import { getProfile, getUserSession, signOut } from "@/services/auth.functions";
 import { isPlatformAdminSession } from "@/lib/identity-core";
 import { SidebarSimple, SquaresFour } from "@phosphor-icons/react";
 import { StatefulNavIcon } from "@/components/ui/stateful-nav-icon";
@@ -33,6 +33,7 @@ import {
   FlaskConical,
   Layout,
   Fingerprint,
+  LogOut,
   Radio,
   Gift,
   Receipt,
@@ -108,7 +109,7 @@ export const Route = createFileRoute("/admin-master")({
             Tentar Novamente
           </Button>
           <Button asChild variant="outline" className="flex-1 rounded-lg">
-            <Link to="/">Início</Link>
+            <Link to="/admin-master">Início</Link>
           </Button>
         </div>
       </div>
@@ -299,24 +300,12 @@ function AdminMasterLayout() {
         <TooltipProvider delayDuration={120}>
           <div className="w-14 bg-rail border-r border-sidebar-border flex flex-col items-center justify-between py-2 shrink-0 h-dvh">
             <div className="h-11 flex items-center justify-center shrink-0">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={() => setIsSubSidebarOpen((prev) => !prev)}
-                    aria-label={isSubSidebarOpen ? "Recolher menu" : "Expandir menu"}
-                    className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-rail-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <SidebarSimple
-                      size={20}
-                      weight={isSubSidebarOpen ? "fill" : "regular"}
-                    />
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={8}>
-                  {isSubSidebarOpen ? "Recolher menu" : "Expandir menu"}
-                </TooltipContent>
-              </Tooltip>
+              <div
+                aria-hidden="true"
+                className="size-10 rounded-xl bg-foreground text-background flex items-center justify-center shrink-0"
+              >
+                <StatefulNavIcon icon={Shield} active={true} size={18} className="size-4" />
+              </div>
             </div>
 
             <nav
@@ -390,6 +379,27 @@ function AdminMasterLayout() {
                 </TooltipTrigger>
                 <TooltipContent side="right" sideOffset={8}>
                   Vitrine
+                </TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Sair"
+                    onClick={async () => {
+                      await signOut().catch(() => null);
+                      if (typeof window !== "undefined") {
+                        window.location.href = "/painel";
+                      }
+                    }}
+                    className="size-11 min-w-11 min-h-11 rounded-xl flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-rail-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                  >
+                    <LogOut className="size-5" aria-hidden="true" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>
+                  Sair
                 </TooltipContent>
               </Tooltip>
             </div>
@@ -497,6 +507,18 @@ function AdminMasterLayout() {
         {/* Top Header */}
         <header className="h-14 border-b border-border/40 bg-background px-4 sm:px-6 flex items-center justify-between gap-2 shrink-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsSubSidebarOpen((prev) => !prev)}
+              aria-label={isSubSidebarOpen ? "Recolher menu" : "Expandir menu"}
+              title={isSubSidebarOpen ? "Recolher menu" : "Expandir menu"}
+              className="hidden waesy-expanded-flex size-11 min-w-11 min-h-11 rounded-xl items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0"
+            >
+              <SidebarSimple
+                size={20}
+                weight={isSubSidebarOpen ? "fill" : "regular"}
+              />
+            </button>
             <Button
               variant="ghost"
               size="sm"
@@ -517,7 +539,7 @@ function AdminMasterLayout() {
             </div>
           </div>
 
-          <div className="waesy-tab-strip items-center gap-2 min-w-0 max-w-full">
+          <div className="waesy-compact-medium-only items-center gap-2 min-w-0 max-w-full">
             <Button
               asChild
               size="sm"

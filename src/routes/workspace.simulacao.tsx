@@ -143,7 +143,7 @@ function SimulacaoAuthorizedView({
   const [description, setDescription] = useState("");
   const [priceReais, setPriceReais] = useState("297");
   const [maxInstallments, setMaxInstallments] = useState("3");
-  const [municipalityFilter, setMunicipalityFilter] = useState("São Miguel do Oeste - SC");
+  const [municipalityFilter, setMunicipalityFilter] = useState("");
   const [sampleSize, setSampleSize] = useState(16);
   const [selectedNiche, setSelectedNiche] = useState<string>("all");
   const [searchTerm, setSearchTerm] = useState("");

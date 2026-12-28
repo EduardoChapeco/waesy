@@ -356,29 +356,9 @@ function AutomacoesWorkflowsPage() {
   }, [workflows, activeContext, statusFilter, searchQuery]);
 
   return (
-    <div className="w-full px-0 sm:px-4 md:px-0 space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* ── Contexto por Supermódulo ── */}
-      <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar pb-1"> {/* design-lint-ignore DL-30 reason:"Rolagem horizontal intencional de tabela densa, abas ou carrossel snap-scroll" expiry:"2027-12-31" */}
-        {(Object.keys(AUTOMATION_CONTEXT_META) as AutomationContext[]).map((ctx) => {
-          const isSelected = activeContext === ctx;
-          return (
-            <Button
-              key={ctx}
-              type="button"
-              size="sm"
-              variant={isSelected ? "default" : "outline"}
-              onClick={() => setActiveContext(ctx)}
-              className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 rounded-lg text-xs font-semibold shrink-0 focus-visible:ring-2"
-            >
-              {AUTOMATION_CONTEXT_META[ctx].label}
-            </Button>
-          );
-        })}
-      </div>
-
-      {/* ── Toolbar Canônica ── */}
+    <div className="w-full space-y-5 animate-in fade-in duration-200">
+      {/* ── Toolbar Canônica (Contexto unificado em Filtros — zero barra extra) ── */}
       <WorkspaceCanonicalToolbar
-        title={activeContext === "todos" ? "Automações" : `Automações · ${AUTOMATION_CONTEXT_META[activeContext].label}`}
         tabs={[
           { id: "all", label: "Todos", icon: List, count: workflows.length },
           { id: "active", label: "Ativos", icon: CheckCircle2, count: activeCount },
@@ -397,6 +377,23 @@ function AutomacoesWorkflowsPage() {
         searchPlaceholder="Buscar workflow por título ou gatilho..."
         searchValue={activeView === "operacao" ? searchQuery : undefined}
         onSearchChange={activeView === "operacao" ? setSearchQuery : undefined}
+        filters={
+          activeView === "operacao"
+            ? [
+                {
+                  id: "context",
+                  label: "Contexto",
+                  value: activeContext,
+                  defaultValue: "todos",
+                  options: (Object.keys(AUTOMATION_CONTEXT_META) as AutomationContext[]).map((ctx) => ({
+                    label: AUTOMATION_CONTEXT_META[ctx].label,
+                    value: ctx,
+                  })),
+                  onChange: (val) => setActiveContext(val as AutomationContext),
+                },
+              ]
+            : undefined
+        }
         secondaryActions={[
           {
             label: isSeeding ? "Instalando..." : "Gatilhos Canônicos",

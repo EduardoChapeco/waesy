@@ -77,7 +77,8 @@ export function parsePlanUpgradeIntentFromInvoice(
           billingCycle: fallbackCycle,
         };
       }
-      const pendingTier = String(pendingUpgrade.target_tier || "").toLowerCase();
+      const rawPendingTier = String(pendingUpgrade.target_tier || "").toLowerCase();
+      const pendingTier = rawPendingTier === "pro" ? "professional" : rawPendingTier;
       if (
         pendingTier === "basic" ||
         pendingTier === "ultra_basic" ||

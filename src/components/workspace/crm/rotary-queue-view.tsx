@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Calendar,
@@ -150,9 +150,17 @@ function RotaryQueueSkeleton() {
 
 export interface RotaryQueueViewProps {
   onOpenCustomer?: (customer: { id: string; name: string }) => void;
+  externalSearch?: string;
+  hideInternalHeader?: boolean;
+  addModalOpenTrigger?: number;
 }
 
-export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
+export function RotaryQueueView({
+  onOpenCustomer,
+  externalSearch,
+  hideInternalHeader = false,
+  addModalOpenTrigger = 0,
+}: RotaryQueueViewProps = {}) {
   const queryClient = useQueryClient();
   const todayWeekday = new Date().getDay() === 0 ? 7 : new Date().getDay();
 
@@ -162,6 +170,8 @@ export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
   const [slaFilter, setSlaFilter] = useState<RotarySlaStatus | "all">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+
+  const effectiveSearch = externalSearch !== undefined ? externalSearch : searchQuery;
 
   // Modal: Adicionar / Editar Cliente na Carteira
   const [assignModalOpen, setAssignModalOpen] = useState(false);
@@ -361,7 +371,7 @@ export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
     if (slaFilter !== "all") {
       list = list.filter((c) => c.slaStatus === slaFilter);
     }
-    const q = searchQuery.trim().toLowerCase();
+    const q = effectiveSearch.trim().toLowerCase();
     if (q) {
       list = list.filter(
         (c) =>
@@ -371,7 +381,14 @@ export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
       );
     }
     return list;
-  }, [scopedCustomers, slaFilter, searchQuery]);
+  }, [scopedCustomers, slaFilter, effectiveSearch]);
+
+  useEffect(() => {
+    if (addModalOpenTrigger > 0) {
+      openAddModal();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [addModalOpenTrigger]);
 
   if (isError) {
     return (
@@ -385,64 +402,66 @@ export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
 
   return (
     <div className="space-y-4">
-      {/* ── 1. Cabeçalho Limpo e Ação Primária Única ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <h2 className="text-lg font-semibold tracking-tight text-foreground">
-            Dia a Dia
-          </h2>
-          <Badge variant="outline" className="text-xs font-medium tabular-nums">
-            {scopedCustomers.length} {scopedCustomers.length === 1 ? "cliente" : "clientes"}
-          </Badge>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="hidden sm:flex items-center rounded-lg border border-border/60 bg-muted/40 p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode("list")}
-              aria-label="Visualização em lista"
-              className={cn(
-                "h-11 min-h-11 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                viewMode === "list"
-                  ? "bg-card text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <List className="size-4" />
-              <span>Lista</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("grid")}
-              aria-label="Visualização em grade"
-              className={cn(
-                "h-11 min-h-11 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                viewMode === "grid"
-                  ? "bg-card text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              <LayoutGrid className="size-4" />
-              <span>Grade</span>
-            </button>
+      {/* ── 1. Cabeçalho Limpo (omitido quando unificado ao WorkspaceCanonicalToolbar) ── */}
+      {!hideInternalHeader && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">
+              Dia a Dia
+            </h2>
+            <Badge variant="outline" className="text-xs font-medium tabular-nums">
+              {scopedCustomers.length} {scopedCustomers.length === 1 ? "cliente" : "clientes"}
+            </Badge>
           </div>
 
-          <Button
-            type="button"
-            variant="default"
-            onClick={openAddModal}
-            className="h-11 min-h-11 px-4 gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Plus className="size-4" />
-            <span>Adicionar Cliente</span>
-          </Button>
-        </div>
-      </div>
+          <div className="flex items-center gap-2">
+            <div className="hidden sm:flex items-center rounded-lg border border-border/60 bg-muted/40 p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                aria-label="Visualização em lista"
+                className={cn(
+                  "h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  viewMode === "list"
+                    ? "bg-card text-foreground border border-border/70"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <List className="size-4" />
+                <span>Lista</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                aria-label="Visualização em grade"
+                className={cn(
+                  "h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  viewMode === "grid"
+                    ? "bg-card text-foreground border border-border/70"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <LayoutGrid className="size-4" />
+                <span>Grade</span>
+              </button>
+            </div>
 
-      {/* ── 2. Seletor de Dias da Semana + Busca ── */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border/60 pb-4">
-        <div className="flex items-center gap-2 flex-wrap pb-1 lg:pb-0">
+            <Button
+              type="button"
+              variant="default"
+              onClick={openAddModal}
+              className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-4 gap-2 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Plus className="size-4" />
+              <span>Adicionar Cliente</span>
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* ── 2. Seletor de Dias da Semana + (Busca ou Lista/Grade quando integrado) ── */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-border/60 pb-3">
+        <div className="waesy-tab-strip flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 lg:pb-0">
           {WEEKDAYS.map((wd) => {
             const isSelected = dayScope === wd.id;
             const isToday = todayWeekday === wd.id;
@@ -454,8 +473,8 @@ export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
                 className={cn(
                   "h-11 min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isSelected
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-muted/50 text-foreground hover:bg-muted"
+                    ? "bg-muted border border-border text-foreground"
+                    : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted"
                 )}
               >
                 <span>{wd.short}</span>
@@ -463,7 +482,7 @@ export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
                   <span
                     className={cn(
                       "size-1.5 rounded-full shrink-0",
-                      isSelected ? "bg-primary-foreground" : "bg-success"
+                      isSelected ? "bg-foreground" : "bg-success"
                     )}
                     title="Hoje"
                   />
@@ -479,7 +498,7 @@ export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
               "h-11 min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               dayScope === "urgent"
                 ? "bg-destructive text-destructive-foreground"
-                : "bg-muted/50 text-foreground hover:bg-muted"
+                : "bg-muted/40 text-foreground hover:bg-muted"
             )}
           >
             <AlertTriangle className="size-3.5" />
@@ -497,8 +516,8 @@ export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
             className={cn(
               "h-11 min-h-11 px-3 rounded-xl text-xs font-semibold transition-colors motion-reduce:transition-none cursor-pointer flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               dayScope === "all"
-                ? "bg-primary text-primary-foreground"
-                : "bg-muted/50 text-foreground hover:bg-muted"
+                ? "bg-muted border border-border text-foreground"
+                : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted"
             )}
           >
             <span>Todos</span>
@@ -506,28 +525,67 @@ export function RotaryQueueView({ onOpenCustomer }: RotaryQueueViewProps = {}) {
               ({allCustomers.length})
             </span>
           </button>
+
+          {hideInternalHeader && (
+            <Badge variant="outline" className="text-xs font-medium tabular-nums shrink-0 h-8 px-2">
+              {scopedCustomers.length} {scopedCustomers.length === 1 ? "cliente" : "clientes"}
+            </Badge>
+          )}
         </div>
 
-        <div className="relative w-full lg:w-72 shrink-0">
-          <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar cliente, telefone ou cidade..."
-            aria-label="Buscar cliente na fila Dia a Dia"
-            className="h-11 min-h-11 pl-9 pr-9 text-sm"
-          />
-          {searchQuery ? (
+        {hideInternalHeader ? (
+          <div className="hidden sm:flex items-center rounded-lg border border-border/60 bg-muted/40 p-1 shrink-0 self-start lg:self-auto">
             <button
               type="button"
-              onClick={() => setSearchQuery("")}
-              aria-label="Limpar busca"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 size-11 min-h-11 min-w-11 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setViewMode("list")}
+              aria-label="Visualização em lista"
+              className={cn(
+                "h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                viewMode === "list"
+                  ? "bg-card text-foreground border border-border/70"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
             >
-              <X className="size-4" />
+              <List className="size-4" />
+              <span>Lista</span>
             </button>
-          ) : null}
-        </div>
+            <button
+              type="button"
+              onClick={() => setViewMode("grid")}
+              aria-label="Visualização em grade"
+              className={cn(
+                "h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-md text-xs font-medium flex items-center gap-2 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                viewMode === "grid"
+                  ? "bg-card text-foreground border border-border/70"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <LayoutGrid className="size-4" />
+              <span>Grade</span>
+            </button>
+          </div>
+        ) : (
+          <div className="relative w-full lg:w-80 shrink-0">
+            <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar cliente, tel. ou cidade..."
+              aria-label="Buscar cliente na fila Dia a Dia"
+              className="h-11 min-h-11 pl-9 pr-9 text-sm"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Limpar busca"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 size-11 min-h-11 min-w-11 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X className="size-4" />
+              </button>
+            ) : null}
+          </div>
+        )}
       </div>
 
       {isLoading ? (

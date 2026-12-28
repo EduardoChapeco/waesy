@@ -939,3 +939,87 @@ export const saveStoreCustomPricingRules = createServerFn({ method: "POST" })
     return resolveEffectivePricing(updatedOverrides);
   });
 
+// ---------------------------------------------------------------------------
+// LEDGER DE TENTATIVAS DE COBRANÇA RECORRENTE (recurring_billing_attempts)
+// ---------------------------------------------------------------------------
+export interface RecurringBillingAttemptDTO {
+  id: string;
+  subscription_id: string;
+  billing_period: string;
+  amount_cents: number;
+  status: "pending" | "processing" | "paid" | "failed" | "canceled";
+  provider: string | null;
+  provider_ref: string | null;
+  idempotency_key: string;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+  subscription?: {
+    id: string;
+    billing_cycle: string | null;
+    status: string | null;
+    price_cents: number | null;
+    next_billing_date: string | null;
+    seller_profile_id: string | null;
+    subscriber_profile_id: string | null;
+    classified_id: string | null;
+  } | null;
+}
+
+/**
+ * Lista tentativas reais de cobrança recorrente vinculadas ao perfil logado
+ * (vendedor ou assinante), respeitando a política RLS de recurring_billing_attempts.
+ */
+export const listMyRecurringBillingAttempts = createServerFn({ method: "GET" })
+  .validator(
+    z
+      .object({
+        role: z.enum(["all", "seller", "subscriber"]).default("all"),
+        limit: z.number().int().min(1).max(100).default(50),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }): Promise<RecurringBillingAttemptDTO[]> => {
+    const identity = await getServerIdentity().catch(() => null);
+    if (!identity?.id) return [];
+
+    const supabase = getServerClient();
+    const roleFilter = data?.role || "all";
+    const limit = data?.limit || 50;
+
+    let subQuery = supabase
+      .from("classified_subscriptions")
+      .select("id, billing_cycle, status, price_cents, next_billing_date, seller_profile_id, subscriber_profile_id, classified_id");
+
+    if (roleFilter === "seller") {
+      subQuery = subQuery.eq("seller_profile_id", identity.id);
+    } else if (roleFilter === "subscriber") {
+      subQuery = subQuery.eq("subscriber_profile_id", identity.id);
+    } else {
+      subQuery = subQuery.or(`seller_profile_id.eq.${identity.id},subscriber_profile_id.eq.${identity.id}`);
+    }
+
+    const { data: subs, error: subErr } = await subQuery;
+    if (subErr || !subs || subs.length === 0) return [];
+
+    const subMap = new Map<string, any>();
+    for (const s of subs) subMap.set(s.id, s);
+
+    const { data: attempts, error: attErr } = await supabase
+      .from("recurring_billing_attempts")
+      .select("id, subscription_id, billing_period, amount_cents, status, provider, provider_ref, idempotency_key, error_message, created_at, updated_at")
+      .in("subscription_id", Array.from(subMap.keys()))
+      .order("billing_period", { ascending: false })
+      .limit(limit);
+
+    if (attErr || !attempts) {
+      console.warn("[billing-ledger] listMyRecurringBillingAttempts error:", attErr?.message);
+      return [];
+    }
+
+    return attempts.map((a: any) => ({
+      ...a,
+      subscription: subMap.get(a.subscription_id) || null,
+    }));
+  });
+

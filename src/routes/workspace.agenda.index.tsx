@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Calendar as CalendarIcon, Clock, CheckCircle2, FileText, Play, Ticket, ChevronLeft, ChevronRight, DollarSign, Users, MessageCircle, Smartphone, Plus, AlertTriangle, List, Kanban, Search, X, Eye, UserCheck, Ban, CalendarClock, CalendarDays, Camera, FlaskConical, Receipt, ShieldCheck } from "lucide-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -32,6 +32,7 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { AgendaHeatmap } from "@/components/workspace/AgendaHeatmap";
 import { useNicheTranslation } from "@/hooks/use-niche-translation";
+import { useWorkspaceStore } from "@/components/workspace/workspace-store-context";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
 
 export const Route = createFileRoute("/workspace/agenda/")({
@@ -328,8 +329,10 @@ function ClinicalRecordDrawer({
 
 function AdminAppointmentsPage() {
  const queryClient = useQueryClient();
+ const navigate = useNavigate();
  const routeCtx = Route.useRouteContext() as any;
- const { nicheId } = useNicheTranslation(routeCtx?.store ?? routeCtx?.activeStore);
+ const activeStore = useWorkspaceStore();
+ const { nicheId } = useNicheTranslation(activeStore ?? routeCtx?.store ?? routeCtx?.activeStore);
  const isHealthNiche = ["healthcare", "dental", "psychology", "vet_petshop"].includes(nicheId);
  const isBeautyNiche = ["beauty_salon", "aesthetics_clinic", "barbershop"].includes(nicheId);
  const recordActionLabel = isHealthNiche ? "Prontuário" : isBeautyNiche ? "Ficha Técnica" : "Histórico";
@@ -640,9 +643,8 @@ function AdminAppointmentsPage() {
    onRetry={() => void refetchAppointments()}
   />
  )}
- {/* ── Toolbar Canônica do Workspace (AGENTS.md B.26 & NC-002) ── */}
+ {/* ── Toolbar Canônica Unificada (zero barra externa duplicada) ── */}
  <WorkspaceCanonicalToolbar
-  title="Agenda"
   viewModes={[
    { id: "daily", label: "Grade Diária", icon: CalendarIcon },
    { id: "month", label: "Mensal", icon: CalendarDays },
@@ -653,115 +655,57 @@ function AdminAppointmentsPage() {
   ]}
   activeViewMode={viewMode}
   onViewModeChange={(m) => setViewMode(m as any)}
- primaryAction={
-  <div className="flex flex-wrap items-center gap-2">
-   <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
-    <Link to="/workspace/pdv/comandas">
-     <Receipt className="size-3.5 text-primary" />
-     <span>Comandas</span>
-    </Link>
-   </Button>
-   <Button type="button" size="sm" variant="outline" onClick={() => setIsBlockModalOpen(true)} className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
-    <Ban className="size-3.5 text-primary" />
-    <span>Bloquear</span>
-   </Button>
-   <Button type="button" size="sm" variant="outline" onClick={() => setIsWaitlistOpen(true)} className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
-    <CalendarClock className="size-3.5 text-primary" />
-    <span>Espera</span>
-   </Button>
-   <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
-    <Link to="/workspace/pacotes">
-     <Ticket className="size-3.5 text-primary" />
-     <span>Pacotes</span>
-    </Link>
-   </Button>
-   <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
-    <Link to="/workspace/agenda/servicos">
-     <FileText className="size-3.5 text-primary" />
-     <span>Serviços</span>
-    </Link>
-   </Button>
-   <Button asChild size="sm" variant="outline" className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2">
-    <Link to="/workspace/agenda/recursos">
-     <Users className="size-3.5 text-primary" />
-     <span>Profissionais</span>
-    </Link>
-   </Button>
-   <Button
-    type="button"
-    size="sm"
-    onClick={() => setIsManualModalOpen(true)}
-    className="rounded-lg text-xs font-bold gap-2 h-11 min-h-11 sm:h-9 focus-visible:ring-2"
-   >
-    <Plus className="size-4" />
-    <span>Novo Agendamento</span>
-   </Button>
-  </div>
- }
+  searchValue={searchQuery}
+  onSearchChange={setSearchQuery}
+  searchPlaceholder="Buscar cliente, telefone ou serviço..."
+  filters={[
+   {
+    id: "resource",
+    label: "Profissional",
+    value: resourceFilter,
+    defaultValue: "all",
+    options: [
+     { label: "Todos os profissionais", value: "all" },
+     ...(resources as any[]).map((r) => ({ label: r.name, value: r.id })),
+    ],
+    onChange: setResourceFilter,
+   },
+   ...(viewMode === "table"
+    ? [
+       {
+        id: "status",
+        label: "Status",
+        value: statusFilter,
+        defaultValue: "all",
+        options: [
+         { label: "Todos os status", value: "all" },
+         { label: "Pendente", value: "pending" },
+         { label: "Agendado", value: "confirmed" },
+         { label: "Na Recepção", value: "checked_in" },
+         { label: "Em Atendimento", value: "in_service" },
+         { label: "Concluído", value: "completed" },
+         { label: "Faltou", value: "no_show" },
+         { label: "Cancelado", value: "cancelled" },
+        ],
+        onChange: setStatusFilter,
+       },
+      ]
+    : []),
+  ]}
+  secondaryActions={[
+   { label: "Comandas", icon: Receipt, onClick: () => void navigate({ to: "/workspace/pdv/comandas" }) },
+   { label: "Bloquear", icon: Ban, onClick: () => setIsBlockModalOpen(true) },
+   { label: "Espera", icon: CalendarClock, onClick: () => setIsWaitlistOpen(true) },
+   { label: "Pacotes", icon: Ticket, onClick: () => void navigate({ to: "/workspace/pacotes" }) },
+   { label: "Serviços", icon: FileText, onClick: () => void navigate({ to: "/workspace/agenda/servicos" }) },
+   { label: "Profissionais", icon: Users, onClick: () => void navigate({ to: "/workspace/agenda/recursos" }) },
+  ]}
+  primaryAction={{
+   label: "Novo Agendamento",
+   icon: Plus,
+   onClick: () => setIsManualModalOpen(true),
+  }}
  />
-
- {/* ── Barra Unificada de Filtros & Reconciliação de Turno ── */}
- <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-   <div className="relative flex-1 min-w-0">
-     <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
-     <Input
-       type="search"
-       value={searchQuery}
-       onChange={(e) => setSearchQuery(e.target.value)}
-       placeholder="Buscar cliente, telefone ou serviço..."
-       aria-label="Buscar agendamentos"
-       className="h-11 min-h-11 pl-9 pr-9 text-base sm:text-sm focus-visible:ring-2"
-     />
-     {searchQuery && (
-       <button
-         type="button"
-         onClick={() => setSearchQuery("")}
-         aria-label="Limpar busca"
-         className="absolute right-1 top-1/2 -translate-y-1/2 size-11 flex items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-       >
-         <X className="size-4" />
-       </button>
-     )}
-   </div>
-
-   <Select value={resourceFilter} onValueChange={setResourceFilter}>
-     <SelectTrigger className="h-11 min-h-11 sm:w-52 text-xs font-semibold focus-visible:ring-2" aria-label="Filtrar por profissional">
-       <SelectValue placeholder="Todos profissionais" />
-     </SelectTrigger>
-     <SelectContent>
-       <SelectItem value="all">Todos os profissionais</SelectItem>
-       {(resources as any[]).map((r) => (
-         <SelectItem key={r.id} value={r.id}>
-           {r.name}
-         </SelectItem>
-       ))}
-     </SelectContent>
-   </Select>
-
-   {viewMode === "table" && (
-     <Select value={statusFilter} onValueChange={setStatusFilter}>
-       <SelectTrigger className="h-11 min-h-11 sm:w-44 text-xs font-semibold focus-visible:ring-2" aria-label="Filtrar por status">
-         <SelectValue placeholder="Todos status" />
-       </SelectTrigger>
-       <SelectContent>
-         <SelectItem value="all">Todos os status</SelectItem>
-         <SelectItem value="pending">Pendente</SelectItem>
-         <SelectItem value="confirmed">Agendado</SelectItem>
-         <SelectItem value="checked_in">Na Recepção</SelectItem>
-         <SelectItem value="in_service">Em Atendimento</SelectItem>
-         <SelectItem value="completed">Concluído</SelectItem>
-         <SelectItem value="no_show">Faltou</SelectItem>
-         <SelectItem value="cancelled">Cancelado</SelectItem>
-       </SelectContent>
-     </Select>
-   )}
-
-   {hasActiveFilters && (
-     <Button type="button" variant="ghost" onClick={clearFilters} className="h-11 min-h-11 px-3 text-xs font-semibold focus-visible:ring-2">
-       Limpar filtros
-     </Button>
-   )}
- </div>
 
  {pastUnresolvedAppointments.length > 0 && (
    <div
@@ -1166,7 +1110,7 @@ function AdminAppointmentsPage() {
                       {resolveApptTitle(appt)} · {resourceName}
                     </p>
                     <div className="flex items-center gap-2 pt-1 border-t border-border/30">
-                      <Button size="sm" className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md focus-visible:ring-2" onClick={() => statusMutation.mutate({ id: appt.id, status: "in_service" })}>
+                      <Button size="sm" variant="secondary" className="h-11 min-h-11 text-xs font-semibold flex-1 rounded-md focus-visible:ring-2" onClick={() => statusMutation.mutate({ id: appt.id, status: "in_service" })}>
                         Iniciar Atendimento
                       </Button>
                       <Button size="icon" variant="ghost" className="size-11 min-h-11 min-w-11 rounded-md focus-visible:ring-2" onClick={() => setSelectedAppt({ id: appt.id, name: appt.guest_name || "Cliente" })} aria-label={`${recordActionLabel} de ${appt.guest_name || "Cliente"}`}>
@@ -1310,10 +1254,10 @@ function AdminAppointmentsPage() {
        onClick={() => setSelectedDate(d)}
        className={cn(
          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-         "flex flex-col items-center justify-center min-w-14 sm:min-w-16 min-h-12 py-2 px-2 rounded-xl transition-colors duration-200 cursor-pointer",
+         "flex flex-col items-center justify-center min-w-14 sm:min-w-16 min-h-11 py-2 px-2 rounded-xl transition-colors duration-200 cursor-pointer border",
          isSelected
-           ? "bg-primary text-primary-foreground font-bold"
-           : "hover:bg-muted/60 text-muted-foreground hover:text-foreground",
+           ? "bg-muted text-foreground border-border font-bold"
+           : "border-transparent hover:bg-muted/60 text-muted-foreground hover:text-foreground",
        )}
      >
        <span className="text-xs uppercase font-bold tracking-wider">
@@ -1323,7 +1267,7 @@ function AdminAppointmentsPage() {
          {format(d, "dd")}
        </span>
        {count > 0 ? (
-         <span className={cn("text-xs font-mono font-bold leading-none mt-1", isSelected ? "text-primary-foreground" : "text-primary")}>
+         <span className={cn("text-xs font-mono font-bold leading-none mt-1", isSelected ? "text-foreground" : "text-primary")}>
            {count}
          </span>
        ) : isToday && !isSelected ? (

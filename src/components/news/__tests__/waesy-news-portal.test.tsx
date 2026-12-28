@@ -88,7 +88,7 @@ describe("WaesyNewsPortal, Modular Prométhée Omni Blocks & Real News Pipeline"
     expect(html).not.toContain("pexels.com");
 
     const norm = normalizePrometheeArticle(realArticles[0], 0);
-    expect(norm.city).toBe("São José dos Campos");
+    expect(norm.city).toBe("");
     expect(norm.category).toBe("Esportes");
     expect(norm.coverImageUrl).toBe("https://s2-g1.glbimg.com/real-editorial-photo-sjc.jpg");
 

@@ -1,7 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useMemo } from "react";
-import { UserPlus, Settings2, Users, Trash2, Building2, Plus, ShieldCheck, Copy, Clock, AlertCircle, Link2, Check, Scale } from "lucide-react";
+import { UserPlus, Settings2, Users, Trash2, Building2, Plus, ShieldCheck, Copy, Clock, AlertCircle, Link2, Check, Scale, Home } from "lucide-react";
+import { CurrencyField } from "@/components/ui/currency-field";
+import { HOME_SERVICE_WEEKDAYS, buildDefaultHomeServiceHours } from "@/components/workspace/home-service-policy-card";
+import type { HomeServiceDistanceZone, HomeServiceWeeklyHour } from "@/lib/booking/home-service-rules";
 
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { PartnerLawAgreementDialog } from "@/components/booking/partner-law-agreement-dialog";
@@ -17,6 +20,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState, ErrorState } from "@/components/state/states";
 import { useNicheTranslation } from "@/hooks/use-niche-translation";
+import { useWorkspaceStore } from "@/components/workspace/workspace-store-context";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { NicheOperationalGuard } from "@/components/workspace/niche-operational-guard";
@@ -80,7 +84,8 @@ interface AvailabilitySlot {
 function AdminResourcesPage() {
   const queryClient = useQueryClient();
   const routeCtx = Route.useRouteContext() as any;
-  const { nicheId } = useNicheTranslation(routeCtx?.store ?? routeCtx?.activeStore);
+  const activeStore = useWorkspaceStore();
+  const { nicheId } = useNicheTranslation(activeStore ?? routeCtx?.store ?? routeCtx?.activeStore);
 
   const nicheCopy = useMemo(() => {
     if (nicheId === "barbershop") {
@@ -212,6 +217,19 @@ function AdminResourcesPage() {
   const [email, setEmail] = useState<string>("");
   const [defaultCommissionRate, setDefaultCommissionRate] = useState<string>("");
   const [onlineBookingEnabled, setOnlineBookingEnabled] = useState<boolean>(true);
+  const [offersHomeService, setOffersHomeService] = useState<boolean>(false);
+  const [homeServiceUseStoreHours, setHomeServiceUseStoreHours] = useState<boolean>(true);
+  const [homeServiceHours, setHomeServiceHours] = useState<HomeServiceWeeklyHour[]>(() =>
+    buildDefaultHomeServiceHours(),
+  );
+  const [homeServiceBaseFeeCents, setHomeServiceBaseFeeCents] = useState<number>(0);
+  const [homeServicePerKmCents, setHomeServicePerKmCents] = useState<number>(0);
+  const [homeServiceOverrideFees, setHomeServiceOverrideFees] = useState<boolean>(false);
+  const [homeServiceRadiusKm, setHomeServiceRadiusKm] = useState<string>("");
+  const [homeServiceZones, setHomeServiceZones] = useState<HomeServiceDistanceZone[]>([]);
+  const [newProfZoneLabel, setNewProfZoneLabel] = useState("");
+  const [newProfZoneMaxKm, setNewProfZoneMaxKm] = useState("");
+  const [newProfZoneFeeCents, setNewProfZoneFeeCents] = useState(0);
   const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [availabilities, setAvailabilities] = useState<AvailabilitySlot[]>(DEFAULT_WEEKDAYS);
 
@@ -241,6 +259,17 @@ function AdminResourcesPage() {
     setEmail("");
     setDefaultCommissionRate("");
     setOnlineBookingEnabled(true);
+    setOffersHomeService(false);
+    setHomeServiceUseStoreHours(true);
+    setHomeServiceHours(buildDefaultHomeServiceHours());
+    setHomeServiceBaseFeeCents(0);
+    setHomeServicePerKmCents(0);
+    setHomeServiceOverrideFees(false);
+    setHomeServiceRadiusKm("");
+    setHomeServiceZones([]);
+    setNewProfZoneLabel("");
+    setNewProfZoneMaxKm("");
+    setNewProfZoneFeeCents(0);
     setSelectedServiceIds([]);
     setAvailabilities(DEFAULT_WEEKDAYS);
     setIsModalOpen(true);
@@ -260,6 +289,17 @@ function AdminResourcesPage() {
     setEmail("");
     setDefaultCommissionRate("");
     setOnlineBookingEnabled(true);
+    setOffersHomeService(false);
+    setHomeServiceUseStoreHours(true);
+    setHomeServiceHours(buildDefaultHomeServiceHours());
+    setHomeServiceBaseFeeCents(0);
+    setHomeServicePerKmCents(0);
+    setHomeServiceOverrideFees(false);
+    setHomeServiceRadiusKm("");
+    setHomeServiceZones([]);
+    setNewProfZoneLabel("");
+    setNewProfZoneMaxKm("");
+    setNewProfZoneFeeCents(0);
     setSelectedServiceIds([]);
     setAvailabilities(DEFAULT_WEEKDAYS);
     setIsModalOpen(true);
@@ -282,6 +322,22 @@ function AdminResourcesPage() {
       res.default_commission_rate != null ? String(res.default_commission_rate) : "",
     );
     setOnlineBookingEnabled(res.online_booking_enabled !== false);
+    setOffersHomeService(Boolean(res.offers_home_service));
+    setHomeServiceUseStoreHours(res.home_service_use_store_hours !== false);
+    setHomeServiceHours(
+      Array.isArray(res.home_service_hours) && res.home_service_hours.length > 0
+        ? res.home_service_hours
+        : buildDefaultHomeServiceHours(),
+    );
+    const hasExplicitFeeOverride =
+      res.home_service_base_fee_cents != null || res.home_service_per_km_cents != null;
+    setHomeServiceOverrideFees(hasExplicitFeeOverride);
+    setHomeServiceBaseFeeCents(Number(res.home_service_base_fee_cents || 0));
+    setHomeServicePerKmCents(Number(res.home_service_per_km_cents || 0));
+    setHomeServiceRadiusKm(
+      res.home_service_radius_km != null ? String(res.home_service_radius_km) : "",
+    );
+    setHomeServiceZones(Array.isArray(res.home_service_zones) ? res.home_service_zones : []);
     const linkedIds = Array.isArray(res.booking_service_resources)
       ? res.booking_service_resources.map((l: any) => l.service_id).filter(Boolean)
       : [];
@@ -315,6 +371,14 @@ function AdminResourcesPage() {
       if (invalidDayIds.length > 0) {
         throw new Error("Corrija os horários inválidos: o início deve ser anterior ao término.");
       }
+      if (
+        modalKind === "person" &&
+        offersHomeService &&
+        !homeServiceUseStoreHours &&
+        homeServiceHours.some((h) => h.enabled && String(h.startTime).slice(0, 5) >= String(h.endTime).slice(0, 5))
+      ) {
+        throw new Error("Corrija os horários de domicílio: o início deve ser anterior ao término.");
+      }
       const parsedComm = defaultCommissionRate.trim()
         ? Number(defaultCommissionRate.replace(",", "."))
         : null;
@@ -335,6 +399,23 @@ function AdminResourcesPage() {
               ? Math.max(0, Math.min(100, parsedComm))
               : null,
           online_booking_enabled: onlineBookingEnabled,
+          offers_home_service: modalKind === "person" ? offersHomeService : false,
+          home_service_use_store_hours: homeServiceUseStoreHours,
+          home_service_hours: homeServiceHours,
+          home_service_base_fee_cents:
+            modalKind === "person" && offersHomeService && homeServiceOverrideFees
+              ? Math.max(0, homeServiceBaseFeeCents)
+              : null,
+          home_service_per_km_cents:
+            modalKind === "person" && offersHomeService && homeServiceOverrideFees
+              ? Math.max(0, homeServicePerKmCents)
+              : null,
+          home_service_radius_km:
+            modalKind === "person" && offersHomeService && homeServiceRadiusKm.trim() !== ""
+              ? Math.max(0, Number(homeServiceRadiusKm.replace(",", ".")))
+              : null,
+          home_service_zones:
+            modalKind === "person" && offersHomeService ? homeServiceZones : [],
           availabilities,
           service_ids: services.length > 0 ? selectedServiceIds : undefined,
         },
@@ -847,6 +928,266 @@ function AdminResourcesPage() {
                     onChange={(url) => setAvatarUrl(url || "")}
                     bucket="avatars"
                   />
+                </div>
+
+                {/* Atendimento a Domicílio / In-Loco por Profissional */}
+                <div className="space-y-3 border-t border-border pt-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-xs font-semibold text-foreground flex items-center gap-2">
+                        <Home className="size-4 text-primary" aria-hidden="true" />
+                        <span>Atendimento a Domicílio / In-Loco</span>
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        Ativa deslocamento individual, taxa opcional e horários próprios.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={offersHomeService}
+                      onCheckedChange={setOffersHomeService}
+                      aria-label="Atende a domicílio"
+                    />
+                  </div>
+
+                  {offersHomeService && (
+                    <div className="space-y-3 pt-1">
+                      <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground">
+                            Usar taxa personalizada (override)
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Permite definir valor próprio, inclusive isenção R$ 0,00.
+                          </p>
+                        </div>
+                        <Switch
+                          checked={homeServiceOverrideFees}
+                          onCheckedChange={setHomeServiceOverrideFees}
+                          aria-label="Usar taxa personalizada de domicílio"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        {homeServiceOverrideFees && (
+                          <>
+                            <div className="space-y-1">
+                              <Label className="text-xs font-medium">Taxa base</Label>
+                              <CurrencyField
+                                value={homeServiceBaseFeeCents}
+                                onChange={setHomeServiceBaseFeeCents}
+                                className="h-11 min-h-11 text-xs font-mono"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs font-medium">Por km</Label>
+                              <CurrencyField
+                                value={homeServicePerKmCents}
+                                onChange={setHomeServicePerKmCents}
+                                className="h-11 min-h-11 text-xs font-mono"
+                              />
+                            </div>
+                          </>
+                        )}
+                        <div className="space-y-1">
+                          <Label htmlFor="prof-hs-radius" className="text-xs font-medium">
+                            Raio máx. (km)
+                          </Label>
+                          <Input
+                            id="prof-hs-radius"
+                            type="number"
+                            min={0}
+                            step="0.5"
+                            value={homeServiceRadiusKm}
+                            onChange={(e) => setHomeServiceRadiusKm(e.target.value)}
+                            placeholder="Padrão da loja"
+                            className="h-11 min-h-11 text-xs font-mono focus-visible:ring-2"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 pt-2 border-t border-border/60">
+                        <p className="text-xs font-semibold text-foreground">
+                          Faixas de distância próprias (opcional)
+                        </p>
+                        {homeServiceZones.length > 0 && (
+                          <div className="divide-y divide-border rounded-lg border border-border">
+                            {homeServiceZones.map((zone) => (
+                              <div
+                                key={zone.id}
+                                className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                              >
+                                <span className="truncate font-medium text-foreground">
+                                  {zone.label} · até {zone.maxKm} km
+                                </span>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="font-mono text-foreground">
+                                    R$ {(zone.feeCents / 100).toFixed(2).replace(".", ",")}
+                                  </span>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label={`Remover faixa ${zone.label}`}
+                                    onClick={() =>
+                                      setHomeServiceZones((prev) => prev.filter((z) => z.id !== zone.id))
+                                    }
+                                    className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-0 sm:min-w-0 text-muted-foreground hover:text-destructive"
+                                  >
+                                    <Trash2 className="size-3.5" aria-hidden="true" />
+                                  </Button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 items-end">
+                          <div className="sm:col-span-2">
+                            <Input
+                              value={newProfZoneLabel}
+                              onChange={(e) => setNewProfZoneLabel(e.target.value)}
+                              placeholder="Nome da faixa (ex: Centro)"
+                              className="h-11 min-h-11 text-xs"
+                            />
+                          </div>
+                          <div>
+                            <Input
+                              type="number"
+                              min={0.5}
+                              step="0.5"
+                              value={newProfZoneMaxKm}
+                              onChange={(e) => setNewProfZoneMaxKm(e.target.value)}
+                              placeholder="Até km"
+                              className="h-11 min-h-11 text-xs font-mono"
+                            />
+                          </div>
+                          <div className="flex gap-2 items-center">
+                            <CurrencyField
+                              value={newProfZoneFeeCents}
+                              onChange={setNewProfZoneFeeCents}
+                              className="h-11 min-h-11 text-xs font-mono flex-1 min-w-0"
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              aria-label="Adicionar faixa do profissional"
+                              onClick={() => {
+                                const label = newProfZoneLabel.trim();
+                                const maxKm = Number(newProfZoneMaxKm);
+                                if (!label || !Number.isFinite(maxKm) || maxKm <= 0) return;
+                                if (homeServiceZones.some((z) => Number(z.maxKm) === maxKm)) return;
+                                setHomeServiceZones((prev) =>
+                                  [
+                                    ...prev,
+                                    {
+                                      id: `pzone-${Date.now()}`,
+                                      label,
+                                      maxKm,
+                                      feeCents: Math.max(0, Math.round(newProfZoneFeeCents)),
+                                    },
+                                  ].sort((a, b) => a.maxKm - b.maxKm),
+                                );
+                                setNewProfZoneLabel("");
+                                setNewProfZoneMaxKm("");
+                                setNewProfZoneFeeCents(0);
+                              }}
+                              className="h-11 min-h-11 px-3 shrink-0"
+                            >
+                              <Plus className="size-4" aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-foreground">
+                            Seguir horário padrão da loja
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Desative para definir dias e horários exclusivos deste profissional.
+                          </p>
+                        </div>
+                        <Switch
+                          checked={homeServiceUseStoreHours}
+                          onCheckedChange={setHomeServiceUseStoreHours}
+                          aria-label="Seguir horário de domicílio padrão da loja"
+                        />
+                      </div>
+
+                      {!homeServiceUseStoreHours && (
+                        <div className="divide-y divide-border rounded-lg border border-border">
+                          {HOME_SERVICE_WEEKDAYS.map((day) => {
+                            const slot = homeServiceHours.find((h) => h.dayOfWeek === day.dayOfWeek) ?? {
+                              dayOfWeek: day.dayOfWeek,
+                              enabled: false,
+                              startTime: "08:00",
+                              endTime: "18:00",
+                            };
+                            return (
+                              <div
+                                key={day.dayOfWeek}
+                                className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <Switch
+                                    checked={slot.enabled}
+                                    onCheckedChange={(enabled) =>
+                                      setHomeServiceHours((prev) =>
+                                        prev.map((h) =>
+                                          h.dayOfWeek === day.dayOfWeek ? { ...h, enabled } : h,
+                                        ),
+                                      )
+                                    }
+                                    aria-label={`Domicílio ${day.label}`}
+                                  />
+                                  <span className="text-xs font-semibold text-foreground w-20">
+                                    {day.label}
+                                  </span>
+                                </div>
+                                {slot.enabled ? (
+                                  <div className="flex items-center gap-2">
+                                    <Input
+                                      type="time"
+                                      value={slot.startTime}
+                                      onChange={(e) =>
+                                        setHomeServiceHours((prev) =>
+                                          prev.map((h) =>
+                                            h.dayOfWeek === day.dayOfWeek
+                                              ? { ...h, startTime: e.target.value }
+                                              : h,
+                                          ),
+                                        )
+                                      }
+                                      aria-label={`Início domicílio ${day.label}`}
+                                      className="h-11 min-h-11 sm:h-9 sm:min-h-0 w-28 text-xs font-mono"
+                                    />
+                                    <span className="text-xs text-muted-foreground">até</span>
+                                    <Input
+                                      type="time"
+                                      value={slot.endTime}
+                                      onChange={(e) =>
+                                        setHomeServiceHours((prev) =>
+                                          prev.map((h) =>
+                                            h.dayOfWeek === day.dayOfWeek
+                                              ? { ...h, endTime: e.target.value }
+                                              : h,
+                                          ),
+                                        )
+                                      }
+                                      aria-label={`Término domicílio ${day.label}`}
+                                      className="h-11 min-h-11 sm:h-9 sm:min-h-0 w-28 text-xs font-mono"
+                                    />
+                                  </div>
+                                ) : (
+                                  <span className="text-xs text-muted-foreground">Indisponível</span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

@@ -441,7 +441,10 @@ function EnterpriseOnboardingPage() {
       {/* ── Top Header ── */}
       <header className="border-b border-border/80 bg-card/60 backdrop-blur-md sticky top-0 z-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+          <Link
+            to={initialVerticalContext.brandHeader.isVerticalBrand ? "/auth/portal-selector" : "/"}
+            className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+          >
             <PlatformBrandMark
               size="md"
               brand={
@@ -941,7 +944,12 @@ function EnterpriseOnboardingPage() {
 
       {/* ── Footer ── */}
       <footer className="border-t border-border/60 py-4 text-center text-xs text-muted-foreground">
-        <p>Waesy Platform &copy; {new Date().getFullYear()} — Registro Corporativo Seguro.</p>
+        <p>
+          {initialVerticalContext.brandHeader.isVerticalBrand
+            ? initialVerticalContext.brandHeader.brandName
+            : "Waesy Platform"}{" "}
+          &copy; {new Date().getFullYear()} — Registro Corporativo Seguro.
+        </p>
       </footer>
     </div>
   );

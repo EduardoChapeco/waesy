@@ -1542,6 +1542,66 @@ export const manageCustomerSubscription = createServerFn({ method: "POST" })
     return updated;
   });
 
+/**
+ * Equipe da loja: Gerencia assinatura recorrente de um cliente (pausar, retomar, cancelar ou alterar meio).
+ * Estritamente protegido por assertStoreAccess no store_id do registro.
+ */
+export const manageStorePackageRecurrence = createServerFn({ method: "POST" })
+  .validator(ManageCustomerSubscriptionSchema)
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) throw new Error("Autenticação necessária.");
+
+    const supabase = getServerClient();
+    const { data: rec, error: recErr } = await supabase
+      .from("service_package_recurrences")
+      .select("*")
+      .eq("id", data.recurrence_id)
+      .single();
+
+    if (recErr || !rec) throw new Error("Assinatura não encontrada.");
+
+    assertStoreAccess(identity, ["owner", "admin", "manager", "seller"], rec.store_id);
+
+    const updates: Record<string, any> = {
+      updated_at: new Date().toISOString(),
+    };
+
+    if (data.action === "pause") {
+      updates.status = "paused";
+      updates.auto_renew = false;
+    } else if (data.action === "resume") {
+      updates.status = "active";
+      updates.auto_renew = true;
+    } else if (data.action === "cancel") {
+      updates.status = "cancelled";
+      updates.auto_renew = false;
+    } else if (data.action === "change_payment_method") {
+      if (!data.payment_method) throw new Error("Informe a nova forma de pagamento.");
+      updates.payment_method = data.payment_method;
+    }
+
+    const { data: updated, error: updErr } = await supabase
+      .from("service_package_recurrences")
+      .update(updates)
+      .eq("id", data.recurrence_id)
+      .eq("store_id", rec.store_id)
+      .select()
+      .single();
+
+    if (updErr) throw new Error(`Erro ao atualizar assinatura: ${updErr.message}`);
+
+    if (rec.customer_pass_id && (data.action === "pause" || data.action === "resume" || data.action === "cancel")) {
+      await supabase
+        .from("customer_service_passes")
+        .update({ auto_renew: updates.auto_renew, updated_at: new Date().toISOString() })
+        .eq("id", rec.customer_pass_id)
+        .eq("store_id", rec.store_id);
+    }
+
+    return updated;
+  });
+
 export const savePackageRecurrence = createServerFn({ method: "POST" })
   .validator(
     z.object({

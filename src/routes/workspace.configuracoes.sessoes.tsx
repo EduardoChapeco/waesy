@@ -372,7 +372,7 @@ function WorkspaceSessionsAndAuditPage() {
                         {dev.city && (
                           <p className="flex items-center gap-1">
                             <MapPin className="size-3" />
-                            {dev.city && dev.city.includes(",") ? dev.city : `${dev.city || "São Miguel do Oeste"}, ${dev.country_code === "BR" ? "SC" : dev.country_code || "SC"}`}
+                            {dev.city ? (dev.city.includes(",") ? dev.city : `${dev.city}${dev.country_code ? `, ${dev.country_code}` : ""}`) : "Localização não informada"}
                           </p>
                         )}
                         {dev.last_seen_at && (
@@ -455,7 +455,7 @@ function WorkspaceSessionsAndAuditPage() {
                             {log.city && (
                               <span className="flex items-center gap-1">
                                 <MapPin className="size-3" />
-                                {log.city && log.city.includes(",") ? log.city : `${log.city || "São Miguel do Oeste"}, ${log.country_code === "BR" ? "SC" : log.country_code || "SC"}`}
+                                {log.city ? (log.city.includes(",") ? log.city : `${log.city}${log.country_code ? `, ${log.country_code}` : ""}`) : "Localização não informada"}
                               </span>
                             )}
                             <span>{log.metadata?.device_name || log.device_type}</span>

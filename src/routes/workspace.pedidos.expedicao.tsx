@@ -203,7 +203,7 @@ function WmsExpedicaoPage() {
           },
           sender: {
             storeName: store?.name || "Loja Waesy",
-            city: store?.city || "Chapecó",
+            city: store?.city || "",
             state: store?.state || "SC",
             zipCode: (store as any)?.zip_code || (store as any)?.zipcode || "89800-000",
           },

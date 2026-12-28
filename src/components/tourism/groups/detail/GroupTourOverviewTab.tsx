@@ -31,6 +31,7 @@ export type GroupTourTabKey =
   | "passengers"
   | "hoteis"
   | "orcamento"
+  | "bloqueios"
   | "caixa"
   | "fechamento"
   | "transporte"

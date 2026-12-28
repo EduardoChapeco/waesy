@@ -188,9 +188,9 @@ describe("DEC-578 — Orphan Routes Coverage, Editorial Zero-Fake & Marketing Mu
     expect(calendarioRoute).toContain('viewMode === "week"');
     expect(calendarioRoute).toContain('viewMode === "kanban"');
     expect(calendarioRoute).toContain('viewMode === "list"');
-    expect(calendarioRoute).toContain('to="/workspace/estudio"');
-    expect(calendarioRoute).toContain('to="/workspace/marketing/publicacoes"');
-    expect(calendarioRoute).toContain('to="/workspace/whatsapp/automacoes"');
+    expect(calendarioRoute).toMatch(/to[=:]\s*"\/workspace\/estudio"/);
+    expect(calendarioRoute).toMatch(/to[=:]\s*"\/workspace\/marketing\/publicacoes"/);
+    expect(calendarioRoute).toMatch(/to[=:]\s*"\/workspace\/whatsapp\/automacoes"/);
     expect(calendarioRoute).toContain("Nenhuma publicação agendada");
 
     const bannersRoute = read("src/routes/workspace.marketing.banners.tsx");

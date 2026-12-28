@@ -1136,7 +1136,7 @@ function WorkspaceComercialPage() {
     <div
       className={cn(
         "w-full flex-1 flex flex-col gap-3 sm:gap-4 min-h-0 overflow-x-hidden",
-        viewMode === "kanban" ? "pb-20 sm:pb-0 sm:h-full sm:overflow-hidden" : "pb-20 sm:pb-8",
+        viewMode === "kanban" ? "sm:h-full sm:overflow-hidden" : "pb-20 sm:pb-8",
       )}
     >
       {loadError && <div role="alert" className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive shrink-0">{loadError}</div>}

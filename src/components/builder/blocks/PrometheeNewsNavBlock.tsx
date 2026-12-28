@@ -17,7 +17,9 @@ export function PrometheeNewsNavBlock({
 }: PrometheeNewsNavBlockProps) {
   const portal = usePrometheePortalController();
   const [authorName, setAuthorName] = useState("");
-  const [city, setCity] = useState("São José dos Campos");
+  const [city, setCity] = useState(
+    portal.selectedCity && portal.selectedCity !== "Todas" ? portal.selectedCity : "",
+  );
   const [category, setCategory] = useState("Urgente");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -49,8 +51,8 @@ export function PrometheeNewsNavBlock({
       bulletSummary: [cleanBody.slice(0, 180)],
       quote: title.trim(),
       category,
-      city,
-      state: "SP",
+      city: city.trim() || "Geral",
+      state: "",
       publishedAgo: "Agora",
       publishedDateLabel: "Relato comunitário",
       readingTime: "2 min",

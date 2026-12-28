@@ -176,6 +176,7 @@ describe("DEC-600 — Engine de Vitalidade Humana & Hub Internal MCP Universal",
       storeId,
       useAi: false,
       persistToThreads: false,
+      nowMs,
     });
     expect(res.analyzedCount).toBe(1);
     expect(res.items[0].aiDiagnosis.whoStopped).toBe("client_asked_wait");
@@ -264,8 +265,8 @@ describe("DEC-600 — Engine de Vitalidade Humana & Hub Internal MCP Universal",
       storeId,
       useAi: false,
       persistToThreads: true,
+      nowMs,
     });
-
     expect(res.analyzedCount).toBe(1);
     expect(updatePayloads).toHaveLength(2);
     expect(updatePayloads[0]).toHaveProperty("vitality_state");
@@ -333,8 +334,8 @@ describe("DEC-600 — Engine de Vitalidade Humana & Hub Internal MCP Universal",
       storeId,
       useAi: false,
       persistToThreads: true,
+      nowMs,
     });
-
     expect(res.analyzedCount).toBe(1);
     expect(updatePayloads).toHaveLength(1);
     expect(updatePayloads[0]).toHaveProperty("vitality_state");

@@ -423,7 +423,8 @@ export function WorkspaceBuilderIndexPage() {
             document_type: newPreset,
           },
         });
-        const createdId = (res as any)?.data?.id || (res as any)?.id;
+        const createdId =
+          (res as any)?.data?.document?.id || (res as any)?.data?.id || (res as any)?.id;
         if (!createdId) {
           throw new Error((res as any)?.error || "Não foi possível criar a página.");
         }

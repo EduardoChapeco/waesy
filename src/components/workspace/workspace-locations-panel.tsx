@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Building2, ExternalLink, MapPin, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { CepField } from "@/components/ui/cep-field";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -198,9 +199,14 @@ export function WorkspaceLocationsPanel() {
           placeholder="Número"
           className="h-11 min-h-11 rounded-xl text-sm focus-visible:ring-2 focus-visible:ring-ring"
         />
-        <Input
+        <CepField
           value={zipcode}
-          onChange={(e) => setZipcode(e.target.value)}
+          onChange={(masked) => setZipcode(masked)}
+          onAddressFound={(addr) => {
+            if (addr.street) setStreet(addr.street);
+            if (addr.city) setCity(addr.city);
+            if (addr.state) setState(addr.state.toUpperCase());
+          }}
           placeholder="CEP"
           className="h-11 min-h-11 rounded-xl text-sm font-mono focus-visible:ring-2 focus-visible:ring-ring"
         />

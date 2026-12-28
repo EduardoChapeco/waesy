@@ -176,21 +176,25 @@ export function WorkspaceCanonicalToolbar({
             {viewModes!.map((vm) => {
               const VmIcon = vm.icon;
               const isVmActive = activeViewMode === vm.id;
+              const compactInactive = hasExplicitTabs && viewModes!.length > 2 && Boolean(VmIcon);
               return (
                 <button
                   key={vm.id}
                   type="button"
                   onClick={() => onViewModeChange(vm.id)}
                   aria-pressed={isVmActive}
+                  aria-label={vm.label}
+                  title={vm.label}
                   className={cn(
-                    "inline-flex items-center gap-2 px-3 rounded-md text-xs font-medium whitespace-nowrap shrink-0 h-full transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "inline-flex items-center gap-2 rounded-md text-xs font-medium whitespace-nowrap shrink-0 h-full transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    compactInactive && !isVmActive ? "px-2" : "px-3",
                     isVmActive
                       ? "bg-background text-foreground font-semibold border border-border/70"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
                   )}
                 >
                   {VmIcon && <VmIcon className="size-4 shrink-0" />}
-                  <span>{vm.label}</span>
+                  {(!compactInactive || isVmActive) && <span>{vm.label}</span>}
                 </button>
               );
             })}
@@ -223,29 +227,182 @@ export function WorkspaceCanonicalToolbar({
     hasTabs ||
     Boolean(normalizedTitle) ||
     (!inlineViewSwitcherInTier2 && Boolean(effectiveViewSwitcher));
-  const hasControls = Boolean(
+  const hasTier2FilterZone = Boolean(
     onSearchChange ||
       (filters && filters.length > 0) ||
       filterSlot ||
-      (inlineViewSwitcherInTier2 && Boolean(effectiveViewSwitcher)) ||
-      (!hasTier1 && handleColumns) ||
-      (!hasTier1 && handleDashboard) ||
-      secondaryAction ||
+      (inlineViewSwitcherInTier2 && Boolean(effectiveViewSwitcher))
+  );
+  const hasActionButtons = Boolean(
+    secondaryAction ||
       secondaryActions?.length ||
       primaryAction
   );
+  const collapseActionsIntoTier1 = hasTier1 && !hasTier2FilterZone && hasActionButtons;
+  const hasControls = Boolean(
+    hasTier2FilterZone ||
+      (!hasTier1 && handleColumns) ||
+      (!hasTier1 && handleDashboard) ||
+      (!collapseActionsIntoTier1 && hasActionButtons)
+  );
+
+  const actionButtonsCluster = hasActionButtons ? (
+    <div className="flex items-center gap-2 shrink-0">
+      {secondaryAction && (
+        <Button
+          type="button"
+          variant={secondaryAction.variant || "outline"}
+          size="sm"
+          disabled={secondaryAction.disabled}
+          onClick={secondaryAction.onClick}
+          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none hidden waesy-expanded-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          {secondaryAction.icon && <secondaryAction.icon className="size-3.5 shrink-0" />}
+          <span>{secondaryAction.label}</span>
+        </Button>
+      )}
+      {secondaryActions && secondaryActions.length === 1 && (
+        <Button
+          key={secondaryActions[0].label}
+          type="button"
+          variant={secondaryActions[0].variant || "outline"}
+          size="sm"
+          disabled={secondaryActions[0].disabled}
+          onClick={secondaryActions[0].onClick}
+          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none hidden waesy-expanded-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          {secondaryActions[0].icon &&
+            React.createElement(secondaryActions[0].icon, { className: "size-3.5 shrink-0" })}
+          <span>{secondaryActions[0].label}</span>
+        </Button>
+      )}
+      {secondaryActions && secondaryActions.length > 1 && (
+        <div className="hidden waesy-expanded-flex shrink-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <MoreHorizontal className="size-3.5 shrink-0" />
+                <span>Ações</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="rounded-lg min-w-48">
+              {secondaryActions.map((act) => (
+                <DropdownMenuItem
+                  key={act.label}
+                  onClick={act.onClick}
+                  disabled={act.disabled}
+                  className="min-h-11 text-xs gap-2 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {act.icon && <act.icon className="size-3.5" />}
+                  <span>{act.label}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
+      {(secondaryAction || secondaryActions?.length || handleColumns || handleDashboard) && (
+        <div className="waesy-compact-medium-only shrink-0">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-11 w-11 p-0 rounded-lg border-border/70 text-muted-foreground hover:text-foreground cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                title="Mais opções"
+              >
+                <MoreHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="rounded-lg min-w-44">
+              {secondaryAction && (
+                <DropdownMenuItem
+                  onClick={secondaryAction.onClick}
+                  disabled={secondaryAction.disabled}
+                  className="min-h-11 text-xs gap-2 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  {secondaryAction.icon && <secondaryAction.icon className="size-3.5" />}
+                  <span>{secondaryAction.label}</span>
+                </DropdownMenuItem>
+              )}
+              {secondaryActions?.map((act) => (
+                <DropdownMenuItem
+                  key={act.label}
+                  onClick={act.onClick}
+                  disabled={act.disabled}
+                  className="min-h-11 text-xs gap-2 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  {act.icon && <act.icon className="size-3.5" />}
+                  <span>{act.label}</span>
+                </DropdownMenuItem>
+              ))}
+              {handleDashboard && (
+                <DropdownMenuItem
+                  onClick={handleDashboard}
+                  className="min-h-11 text-xs gap-2 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  <BarChart3 className="size-3.5 text-primary" />
+                  <span>{effectiveDashboardLabel}</span>
+                </DropdownMenuItem>
+              )}
+              {handleColumns && (
+                <DropdownMenuItem
+                  onClick={handleColumns}
+                  className="min-h-11 text-xs gap-2 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  <Settings2 className="size-3.5 text-muted-foreground" />
+                  <span>Personalizar Colunas</span>
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
+      {React.isValidElement(primaryAction) ? (
+        <div className="flex items-center gap-2 shrink-0">{primaryAction}</div>
+      ) : primaryAction && typeof primaryAction === "object" && "label" in primaryAction ? (
+        <Button
+          type="button"
+          variant={(primaryAction as WorkspaceCanonicalAction).variant || "default"}
+          size="sm"
+          disabled={(primaryAction as WorkspaceCanonicalAction).disabled}
+          onClick={(primaryAction as WorkspaceCanonicalAction).onClick}
+          aria-label={(primaryAction as WorkspaceCanonicalAction).label}
+          className={cn(
+            "h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold gap-2 cursor-pointer shadow-none shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+            (primaryAction as WorkspaceCanonicalAction).variant === "outline"
+              ? "border-border/70 text-foreground hover:bg-muted/60"
+              : "bg-primary text-primary-foreground hover:bg-primary/90",
+          )}
+        >
+          {(primaryAction as WorkspaceCanonicalAction).icon &&
+            React.createElement((primaryAction as WorkspaceCanonicalAction).icon!, { className: "size-3.5 shrink-0" })}
+          {(primaryAction as WorkspaceCanonicalAction).icon ? (
+            <span className="hidden sm:inline">{(primaryAction as WorkspaceCanonicalAction).label}</span>
+          ) : (
+            <span>{(primaryAction as WorkspaceCanonicalAction).label}</span>
+          )}
+        </Button>
+      ) : null}
+    </div>
+  ) : null;
 
   return (
     <div className={cn("waesy-toolbar-container flex flex-col gap-2 py-0 select-none w-full min-w-0", className)}>
-      {/* ── TIER 1: Abas Segmentadas (Altura Canônica Unificada 36px/44px) + Utilitários de Visão ── */}
+      {/* ── TIER 1: Linha Única Segmentada + Utilitários Compactos (Zero Quebra de Linha) ── */}
       {hasTier1 && (
         <div
           className={cn(
-            "flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 w-full min-w-0",
-            hasControls ? "border-b border-border/60 pb-2" : "border-b border-border/50 pb-2",
+            "flex flex-nowrap items-center justify-between gap-2 w-full min-w-0",
+            hasControls ? "border-b border-border/60 pb-2" : "pb-1",
           )}
         >
-          {/* LADO ESQUERDO: Abas Segmentadas dentro de Trilho Coeso */}
+          {/* LADO ESQUERDO: Abas Segmentadas em Faixa Scrollável */}
           {hasTabs ? (
             <div
               role="tablist"
@@ -323,12 +480,12 @@ export function WorkspaceCanonicalToolbar({
             <div />
           )}
 
-          {/* LADO DIREITO DO TIER 1: View Switcher, Colunas & Métricas (Exatamente mesma altura 36px/44px) */}
-          {(effectiveViewSwitcher || handleDashboard || handleColumns) && (
+          {/* LADO DIREITO DO TIER 1: View Switcher, Colunas, Métricas e (quando Tier 2 vazia) Ações */}
+          {(effectiveViewSwitcher || handleDashboard || handleColumns || collapseActionsIntoTier1) && (
             <div
               className={cn(
                 "waesy-tab-strip items-center gap-2 shrink-0 max-w-full",
-                effectiveViewSwitcher ? "flex" : "hidden waesy-expanded-flex"
+                effectiveViewSwitcher || collapseActionsIntoTier1 ? "flex" : "hidden waesy-expanded-flex"
               )}
             >
               {effectiveViewSwitcher && <div className="shrink-0 flex items-center">{effectiveViewSwitcher}</div>}
@@ -338,11 +495,15 @@ export function WorkspaceCanonicalToolbar({
                   variant="outline"
                   size="sm"
                   onClick={handleColumns}
-                  className="hidden waesy-expanded-flex h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg border-border/70 text-xs font-medium text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  title="Personalizar Colunas do Kanban"
+                  aria-label="Personalizar Colunas"
+                  title="Personalizar Colunas"
+                  className={cn(
+                    "hidden waesy-expanded-flex h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg border-border/70 text-xs font-medium text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    effectiveViewSwitcher ? "w-9 px-0 justify-center" : "px-3",
+                  )}
                 >
                   <Settings2 className="size-3.5 text-muted-foreground shrink-0" />
-                  <span>Colunas</span>
+                  {!effectiveViewSwitcher && <span>Colunas</span>}
                 </Button>
               )}
 
@@ -352,12 +513,18 @@ export function WorkspaceCanonicalToolbar({
                   variant="outline"
                   size="sm"
                   onClick={handleDashboard}
-                  className="hidden waesy-expanded-flex h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={effectiveDashboardLabel}
+                  title={effectiveDashboardLabel}
+                  className={cn(
+                    "hidden waesy-expanded-flex h-11 min-h-11 sm:h-9 sm:min-h-9 rounded-lg text-xs font-medium border-border/70 text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    effectiveViewSwitcher ? "w-9 px-0 justify-center" : "px-3",
+                  )}
                 >
                   <BarChart3 className="size-3.5 text-primary shrink-0" />
-                  <span>{effectiveDashboardLabel}</span>
+                  {!effectiveViewSwitcher && <span>{effectiveDashboardLabel}</span>}
                 </Button>
               )}
+              {collapseActionsIntoTier1 && actionButtonsCluster}
             </div>
           )}
         </div>
@@ -521,144 +688,7 @@ export function WorkspaceCanonicalToolbar({
               </Button>
             )}
 
-            {/* Ação Secundária Única no Desktop */}
-            {secondaryAction && (
-              <Button
-                type="button"
-                variant={secondaryAction.variant || "outline"}
-                size="sm"
-                disabled={secondaryAction.disabled}
-                onClick={secondaryAction.onClick}
-                className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none hidden waesy-expanded-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                {secondaryAction.icon && <secondaryAction.icon className="size-3.5 shrink-0" />}
-                <span>{secondaryAction.label}</span>
-              </Button>
-            )}
-
-            {/* Múltiplas Ações Secundárias no Desktop: 1 direta se única, ou menu "Ferramentas" compacto */}
-            {secondaryActions && secondaryActions.length === 1 && (
-              <Button
-                key={secondaryActions[0].label}
-                type="button"
-                variant={secondaryActions[0].variant || "outline"}
-                size="sm"
-                disabled={secondaryActions[0].disabled}
-                onClick={secondaryActions[0].onClick}
-                className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none hidden waesy-expanded-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                {secondaryActions[0].icon &&
-                  React.createElement(secondaryActions[0].icon, { className: "size-3.5 shrink-0" })}
-                <span>{secondaryActions[0].label}</span>
-              </Button>
-            )}
-
-            {secondaryActions && secondaryActions.length > 1 && (
-              <div className="hidden waesy-expanded-flex shrink-0">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 text-foreground hover:bg-muted/60 gap-2 shrink-0 whitespace-nowrap cursor-pointer shadow-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                    >
-                      <MoreHorizontal className="size-3.5 shrink-0" />
-                      <span>Ações</span>
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="rounded-lg min-w-48">
-                    {secondaryActions.map((act) => (
-                      <DropdownMenuItem
-                        key={act.label}
-                        onClick={act.onClick}
-                        disabled={act.disabled}
-                        className="min-h-11 text-xs gap-2 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        {act.icon && <act.icon className="size-3.5" />}
-                        <span>{act.label}</span>
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            )}
-
-            {/* Menu Kebab no Mobile para Ações Secundárias */}
-            {(secondaryAction || secondaryActions?.length || handleColumns || handleDashboard) && (
-              <div className="waesy-compact-medium-only shrink-0">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-11 w-11 p-0 rounded-lg border-border/70 text-muted-foreground hover:text-foreground cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                      title="Mais opções"
-                    >
-                      <MoreHorizontal className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="rounded-lg min-w-44">
-                    {secondaryAction && (
-                      <DropdownMenuItem
-                        onClick={secondaryAction.onClick}
-                        disabled={secondaryAction.disabled}
-                        className="min-h-11 text-xs gap-2 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                      >
-                        {secondaryAction.icon && <secondaryAction.icon className="size-3.5" />}
-                        <span>{secondaryAction.label}</span>
-                      </DropdownMenuItem>
-                    )}
-                    {secondaryActions?.map((act) => (
-                      <DropdownMenuItem
-                        key={act.label}
-                        onClick={act.onClick}
-                        disabled={act.disabled}
-                        className="min-h-11 text-xs gap-2 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                      >
-                        {act.icon && <act.icon className="size-3.5" />}
-                        <span>{act.label}</span>
-                      </DropdownMenuItem>
-                    ))}
-                    {handleDashboard && (
-                      <DropdownMenuItem
-                        onClick={handleDashboard}
-                        className="min-h-11 text-xs gap-2 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                      >
-                        <BarChart3 className="size-3.5 text-primary" />
-                        <span>{effectiveDashboardLabel}</span>
-                      </DropdownMenuItem>
-                    )}
-                    {handleColumns && (
-                      <DropdownMenuItem
-                        onClick={handleColumns}
-                        className="min-h-11 text-xs gap-2 cursor-pointer font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                      >
-                        <Settings2 className="size-3.5 text-muted-foreground" />
-                        <span>Personalizar Colunas</span>
-                      </DropdownMenuItem>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </div>
-            )}
-
-            {/* Ação Primária da Tela (Botão Principal Único ou cluster customizado rolável) */}
-            {React.isValidElement(primaryAction) ? (
-              <div className="flex items-center gap-2 shrink-0">{primaryAction}</div>
-            ) : primaryAction && typeof primaryAction === "object" && "label" in primaryAction ? (
-              <Button
-                type="button"
-                size="sm"
-                disabled={(primaryAction as WorkspaceCanonicalAction).disabled}
-                onClick={(primaryAction as WorkspaceCanonicalAction).onClick}
-                className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 gap-2 cursor-pointer shadow-none shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              >
-                {(primaryAction as WorkspaceCanonicalAction).icon &&
-                  React.createElement((primaryAction as WorkspaceCanonicalAction).icon!, { className: "size-3.5 shrink-0" })}
-                <span className="hidden xs:inline sm:inline">{(primaryAction as WorkspaceCanonicalAction).label}</span>
-              </Button>
-            ) : null}
+            {actionButtonsCluster}
           </div>
         </div>
       )}

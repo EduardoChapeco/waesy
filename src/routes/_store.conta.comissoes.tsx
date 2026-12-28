@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getMyCommissionProfile, requestAffiliatePayout, listMyPayoutRequests, registerAffiliate } from "@/services/affiliates.functions";
 import { listAffiliateCommissionsForPartner } from "@/services/affiliate-ledger.functions";
+import { listMyCommissions } from "@/services/hr.functions";
 import { getUserSession } from "@/services/auth.functions";
 import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { formatDate } from "@/lib/datetime";
@@ -83,6 +84,12 @@ function AffiliateCommissionsPage() {
   const { data: ledgerData } = useQuery({
     queryKey: ["my-affiliate-commission-ledger"],
     queryFn: () => listAffiliateCommissionsForPartner(),
+    enabled: Boolean(session),
+  });
+
+  const { data: internalCommissions } = useQuery({
+    queryKey: ["my-internal-commissions-summary"],
+    queryFn: () => listMyCommissions({ data: { limit: 50 } }),
     enabled: Boolean(session),
   });
 
@@ -311,6 +318,20 @@ function AffiliateCommissionsPage() {
           </Button>
         </div>
       </div>
+
+      {(internalCommissions?.summary?.totalCount || 0) > 0 && (
+        <div className="rounded-xl border border-border/70 bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <p className="text-sm font-bold text-foreground">Comissões Internas de Equipe / Serviços</p>
+            <p className="text-xs text-muted-foreground">
+              Total acumulado: {formatMoney(internalCommissions?.summary?.totalActiveCents || 0)} • Disponível: {formatMoney(internalCommissions?.summary?.availableCents || 0)} • Pendente: {formatMoney(internalCommissions?.summary?.pendingCents || 0)}
+            </p>
+          </div>
+          <Button asChild variant="outline" size="sm" className="h-11 min-h-11 text-xs font-semibold shrink-0">
+            <Link to="/conta/colaborador">Ver Extrato</Link>
+          </Button>
+        </div>
+      )}
 
       <div className="space-y-1 md:hidden">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Comissões</h1>

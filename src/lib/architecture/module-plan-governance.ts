@@ -150,7 +150,7 @@ export const COMMERCIAL_MODULE_CATALOG: Record<CommercialModuleId, CommercialMod
     description: "Módulo gastronômico completo com cardápio 1:1, pedidos em tempo real e despacho direto para entregadores Waesy Go.",
     category: "vertical_studio",
     monthlyPriceCents: 7900, // R$ 79,00/mês
-    applicableVerticals: ["market_perishables", "retail"],
+    applicableVerticals: ["gastronomy", "market_perishables", "retail"],
     includedInTiers: ["starter", "professional", "enterprise"],
     features: [
       "Cardápio responsivo com fotos, adicionais e observações",
@@ -544,15 +544,22 @@ export function isStoreModuleActive(
     }
   }
 
-  if (currentPlan.includedModules.includes(moduleId)) {
-    return true;
-  }
+  // Zero-Trust: plano gratuito nunca herda módulos pagos de vertical_sku sem upgrade ou add-on explícito.
+  // Isolamento de vertical_sku: SKU standalone (!== waesy_bundle_pro) concede apenas seus próprios includedModules,
+  // impedindo escalada de privilégio via STORE_PLANS[baseTier].includedModules (ex.: Turismo Pro -> food_delivery/ads_booster
+  // ou Salão/Gastronomia -> ai_copilot_voice sem contratar add-on).
+  const skuKey = (store.vertical_sku || store.settings?.vertical_sku || "") as VerticalPlanSkuId;
+  const skuPlan = skuKey ? VERTICAL_PLAN_CATALOG[skuKey] : undefined;
 
-  // Zero-Trust: plano gratuito nunca herda módulos pagos de vertical_sku sem upgrade ou add-on explícito
-  if (currentPlan.tier !== "free") {
-    const skuKey = (store.vertical_sku || store.settings?.vertical_sku || "") as VerticalPlanSkuId;
-    const skuPlan = skuKey ? VERTICAL_PLAN_CATALOG[skuKey] : undefined;
-    if (skuPlan && skuPlan.includedModules.includes(moduleId)) {
+  if (skuPlan && skuPlan.sku !== "waesy_bundle_pro") {
+    if (currentPlan.tier !== "free" && skuPlan.includedModules.includes(moduleId)) {
+      return true;
+    }
+  } else {
+    if (currentPlan.includedModules.includes(moduleId)) {
+      return true;
+    }
+    if (currentPlan.tier !== "free" && skuPlan && skuPlan.includedModules.includes(moduleId)) {
       return true;
     }
   }
@@ -612,25 +619,14 @@ export type StoreGovernanceSubject = {
  */
 export function isStorePlanExempt(store: StoreGovernanceSubject | null | undefined): boolean {
   if (!store) return false;
-  if (store.is_platform_root) return true;
+  if (store.is_platform_root === true) return true;
   if (store.subscription_status === "exempt") return true;
-  if (
-    store.plan_tier === "master_full" ||
-    store.subscription_tier === "master_full" ||
-    store.settings?.plan_tier === "master_full"
-  ) {
+  if (store.plan_tier === "master_full" || store.subscription_tier === "master_full") {
     return true;
   }
-  if (
-    (store as Record<string, any>).master_license === true ||
-    store.settings?.master_license === true ||
-    String(store.settings?.license_type || (store as Record<string, any>).license_type || "")
-      .trim()
-      .toLowerCase() === "master"
-  ) {
+  if ((store as Record<string, any>).master_license === true) {
     return true;
   }
-  if (store.settings?.is_platform_demo || store.settings?.all_modules_enabled) return true;
 
   return false;
 }

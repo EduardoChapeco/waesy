@@ -10,7 +10,7 @@
 
 import React from "react";
 import { FullViewportKanban, KanbanColumnDefinition } from "@/components/workspace/kanban/full-viewport-kanban";
-import { NicheId, NicheStageConfig, getNicheManifest } from "@/lib/niches/niche-manifest";
+import { NicheId, NicheStageConfig, getNicheStages } from "@/lib/niches/niche-manifest";
 import { doesLeadBelongToStage, partitionLeadsIntoKanbanColumns } from "@/lib/niches/kanban-niche-taxonomy";
 import { StateMachineEntity, getAllowedTransitions, getStatusMeta } from "@/lib/state-machines";
 import { cn } from "@/lib/utils";
@@ -60,8 +60,7 @@ export function NicheKanbanBoard({
   fitViewport = true,
   className,
 }: NicheKanbanBoardProps) {
-  const manifest = getNicheManifest(nicheId);
-  const stages: NicheStageConfig[] = manifest.defaultStages.crm;
+  const stages: NicheStageConfig[] = getNicheStages("crm", nicheId);
   const stageDescriptors = stages.map((s) => ({
     stage_key: s.key,
     title: s.label,

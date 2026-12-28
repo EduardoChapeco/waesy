@@ -147,7 +147,13 @@ function ServicesIndexPage() {
     const q = searchTerm.trim().toLowerCase();
     return services.filter((svc) => {
       if (statusFilter !== "all" && svc.status !== statusFilter) return false;
-      if (modalityFilter !== "all" && (svc.modality || "in_store") !== modalityFilter) return false;
+      if (modalityFilter !== "all") {
+        const allowedList: string[] =
+          Array.isArray(svc.allowed_modalities) && svc.allowed_modalities.length > 0
+            ? svc.allowed_modalities
+            : [svc.modality || "in_store"];
+        if (!allowedList.includes(modalityFilter)) return false;
+      }
       if (categoryFilter !== "all" && (svc.category || "geral") !== categoryFilter) return false;
       if (q) {
         const hay = `${svc.title || ""} ${svc.description || ""} ${svc.category || ""}`.toLowerCase();
@@ -225,6 +231,10 @@ function ServicesIndexPage() {
           category: form.category || "geral",
           gender_target: form.gender_target || "todos",
           modality: form.modality,
+          allowed_modalities:
+            Array.isArray(form.allowed_modalities) && form.allowed_modalities.length > 0
+              ? form.allowed_modalities
+              : [form.modality],
           image_url: form.image_url || null,
           gallery_urls: form.gallery_urls || [],
           video_url: form.video_url.trim() || null,
@@ -445,6 +455,10 @@ function ServicesIndexPage() {
       category: service.category || "geral",
       gender_target: service.gender_target || "todos",
       modality: (service.modality || "in_store") as "in_store" | "at_home" | "online",
+      allowed_modalities:
+        Array.isArray(service.allowed_modalities) && service.allowed_modalities.length > 0
+          ? service.allowed_modalities
+          : [(service.modality || "in_store") as "in_store" | "at_home" | "online"],
       image_url: service.image_url || null,
       gallery_urls: Array.isArray(service.gallery_urls) ? service.gallery_urls : [],
       video_url: service.video_url || "",

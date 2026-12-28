@@ -1425,10 +1425,10 @@ export function AIChatShell({
         {/* Cabeçalho Nativo Mobile */}
         <div className="md:hidden">
           <NativeMobileHeader
-            title={mobileTitle || "Waesy Copilot"}
+            title={mobileTitle || "Copilot"}
             subtitle={mobileSubtitle}
             showBack={mode !== "workspace"}
-            fallbackHref={mobileFallbackHref || "/"}
+            fallbackHref={mobileFallbackHref || (mode === "workspace" ? "/workspace" : "/")}
             mobileOnly
           />
         </div>

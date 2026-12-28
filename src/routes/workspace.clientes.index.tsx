@@ -91,6 +91,7 @@ function CarteiraClientesPage() {
  }, [routeSearch?.novo, routeSearch?.search, routeSearch?.status]);
   const { currentView: viewMode, setViewMode } = useWorkspaceViewMode({
     module: "clientes",
+    storeId: store?.id,
     defaultMode: "table",
   });
 
@@ -832,7 +833,16 @@ function CarteiraClientesPage() {
  {/* ── 6. Wizard Multi-Etapa de Novo Cliente ── */}
  <NewClientWizard
  isOpen={isWizardOpen}
- onClose={() => setIsWizardOpen(false)}
+ onClose={() => {
+   setIsWizardOpen(false);
+   if (routeSearch?.novo) {
+     void router.navigate({
+       to: "/workspace/clientes",
+       search: (prev: any) => ({ ...prev, novo: undefined }),
+       replace: true,
+     });
+   }
+ }}
  onSuccess={() => router.invalidate()}
  store={store}
  teamMembers={team.map((m: any) => ({

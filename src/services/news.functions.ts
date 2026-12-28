@@ -50,6 +50,9 @@ export interface NewsArticleDTO {
   placement_overrides?: Record<string, string>;
 }
 
+export const PUBLIC_SPONSOR_COLUMNS =
+  "id, store_id, name, logo_url, banner_url, video_url, website_url, cta_label, description, tier, active, sponsor_store_id, starts_at, ends_at, max_impressions_quota, max_clicks_quota, views_count, clicks_count, placements, creatives_by_placement, placement_priority, created_at";
+
 export const CANONICAL_EDITORIAL_PLACEMENT_ZONES = [
   "portal_top_billboard",
   "breaking_rail_card",
@@ -169,6 +172,8 @@ export const listPublicArticles = createServerFn({ method: "GET" })
  `,
         )
         .eq("status", "published")
+        .or(`published_at.is.null,published_at.lte.${new Date().toISOString()}`)
+        .or("editorial_stage.is.null,editorial_stage.neq.oculto")
         .order("published_at", { ascending: false })
         .limit(Math.max(limit * 3, 60));
 
@@ -366,6 +371,8 @@ export const getArticleDetail = createServerFn({ method: "GET" })
           )
           .eq("slug", slug)
           .eq("status", "published")
+          .or(`published_at.is.null,published_at.lte.${new Date().toISOString()}`)
+          .or("editorial_stage.is.null,editorial_stage.neq.oculto")
           .limit(1)
           .maybeSingle();
 
@@ -378,7 +385,7 @@ export const getArticleDetail = createServerFn({ method: "GET" })
           const [sponsorsRes, relatedRes, eventRelRes, plansRes] = await Promise.all([
             supabase
               .from("sponsors")
-              .select("*")
+              .select(PUBLIC_SPONSOR_COLUMNS)
               .eq("store_id", articleData.store_id)
               .eq("active", true)
               .limit(6),
@@ -479,6 +486,7 @@ export const listWorkspaceArticles = createServerFn({ method: "GET" }).handler(
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) return [];
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor", "staff"]);
 
     const { data } = await supabase
       .from("news_articles")
@@ -508,6 +516,8 @@ export const createArticle = createServerFn({ method: "POST" })
       cover_media_type: z.enum(["image", "video", "gif"]).default("image"),
       category: z.string().default("geral"),
       tags: z.array(z.string()).default([]),
+      city: z.string().trim().min(2).max(120).optional(),
+      state: z.string().trim().min(2).max(4).optional(),
       reading_time_minutes: z.number().int().default(3),
       status: z.enum(["draft", "published", "archived"]).default("published"),
       editorial_stage: z
@@ -521,6 +531,7 @@ export const createArticle = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Nenhum espaço de trabalho ativo.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
 
     // Gatekeeping: Apenas veículos credenciados no Consórcio de Imprensa podem publicar
     const { data: storeInfo } = await supabase
@@ -555,6 +566,8 @@ export const createArticle = createServerFn({ method: "POST" })
         cover_media_type: input.cover_media_type,
         category: input.category,
         tags: input.tags,
+        ...(input.city ? { city: input.city } : {}),
+        ...(input.state ? { state: input.state.toUpperCase() } : {}),
         reading_time_minutes: input.reading_time_minutes,
         status: input.status,
         published_at: input.status === "published" ? new Date().toISOString() : null,
@@ -574,6 +587,7 @@ export const getWorkspaceArticleById = createServerFn({ method: "GET" })
   .handler(async ({ data: { id } }): Promise<NewsArticleDTO | null> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor", "staff"]);
     if (!identity.store_id) return null;
 
     const { data, error } = await supabase
@@ -608,6 +622,8 @@ export const updateArticle = createServerFn({ method: "POST" })
       cover_media_type: z.enum(["image", "video", "gif"]).optional(),
       category: z.string().optional(),
       tags: z.array(z.string()).optional(),
+      city: z.string().trim().min(2).max(120).nullable().optional(),
+      state: z.string().trim().min(2).max(4).nullable().optional(),
       reading_time_minutes: z.number().int().optional(),
       status: z.enum(["draft", "published", "archived"]).optional(),
       editorial_stage: z.enum(["em_apuracao", "apurado", "publicado", "oculto"]).optional(),
@@ -619,6 +635,7 @@ export const updateArticle = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Acesso negado.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
 
     const updatePayload: Record<string, any> = { ...patch, updated_at: new Date().toISOString() };
     if (patch.status === "published") {
@@ -643,6 +660,7 @@ export const deleteArticle = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Acesso negado.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
 
     const { error } = await supabase
       .from("news_articles")
@@ -661,6 +679,7 @@ export const listWorkspaceSponsors = createServerFn({ method: "GET" }).handler(
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) return [];
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], identity.store_id);
 
     const { data } = await supabase
       .from("sponsors")
@@ -690,6 +709,7 @@ export const createSponsor = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Acesso negado.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], identity.store_id);
 
     const { data, error } = await supabase
       .from("sponsors")
@@ -733,6 +753,7 @@ export const updateSponsor = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Acesso negado.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
 
     const { data, error } = await supabase
       .from("sponsors")
@@ -752,6 +773,7 @@ export const deleteSponsor = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Acesso negado.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
 
     const { error } = await supabase
       .from("sponsors")
@@ -929,8 +951,13 @@ export const getSponsorAnalytics = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    const storeId = data?.storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
+    const isAdmin = isPlatformAdminIdentity(identity);
+    const storeId = isAdmin ? data?.storeId || identity.store_id : identity.store_id;
     if (!storeId) return [];
+    if (!isAdmin && data?.storeId && data.storeId !== identity.store_id) {
+      throw new Error("Acesso negado às métricas de outra empresa.");
+    }
 
     const { data: sponsors } = await supabase
       .from("sponsors")
@@ -986,7 +1013,7 @@ export const submitCommunityNewsTip = createServerFn({ method: "POST" })
 
     if (error) {
       console.warn("[news_tips] Erro ao salvar pauta:", error.message);
-      return { success: true, message: "Sugestão recebida pela redação!" };
+      throw new Error("Não foi possível registrar sua sugestão de pauta. Tente novamente.");
     }
     return { success: true, tip };
   });
@@ -995,6 +1022,7 @@ export const listCommunityNewsTips = createServerFn({ method: "GET" }).handler(a
   const supabase = getServerClient();
   const identity = await getServerIdentity();
   if (!identity.store_id) return [];
+  assertStoreAccess(identity, ["owner", "admin", "manager", "editor", "staff"]);
 
   const { data } = await supabase
     .from("news_articles")
@@ -1044,6 +1072,11 @@ export const importArticleFromUrl = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Nenhum espaço de trabalho ativo.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], identity.store_id);
+
+    if (!isSafePublicHttpsImageUrl(input.url)) {
+      throw new Error("URL bloqueada: informe uma URL pública HTTPS válida.");
+    }
 
     const domain = new URL(input.url).hostname;
 
@@ -1251,6 +1284,7 @@ export const aiSummarizeArticle = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Acesso negado.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], identity.store_id);
 
     const { data: article, error } = await supabase
       .from("news_articles")
@@ -1279,11 +1313,12 @@ export const aiSummarizeArticle = createServerFn({ method: "POST" })
 
     const summary = aiRes.content.trim();
 
-    // Persiste o resumo no artigo
+    // Persiste o resumo no artigo com escopo multi-tenant
     await supabase
       .from("news_articles")
       .update({ ai_summary: summary, updated_at: new Date().toISOString() })
-      .eq("id", article_id);
+      .eq("id", article_id)
+      .eq("store_id", identity.store_id);
 
     return { summary };
   });
@@ -1312,8 +1347,9 @@ export const listStorePublicSponsors = createServerFn({ method: "GET" })
 
       const { data, error } = await supabase
         .from("sponsors")
-        .select("*")
+        .select(PUBLIC_SPONSOR_COLUMNS)
         .eq("store_id", targetUuid)
+        .eq("active", true)
         .order("created_at", { ascending: false });
 
       if (error) {
@@ -1339,7 +1375,7 @@ export const listPublicNewsSponsors = createServerFn({ method: "GET" })
       const limit = data?.limit || 12;
       const { data: sponsors, error } = await supabase
         .from("sponsors")
-        .select("*")
+        .select(PUBLIC_SPONSOR_COLUMNS)
         .eq("active", true)
         .order("created_at", { ascending: false })
         .limit(limit);
@@ -1520,6 +1556,13 @@ export const getPublicSponsorReport = createServerFn({ method: "GET" })
       const {
         magic_token: _magicToken,
         public_report_token: _publicReportToken,
+        internal_notes: _internalNotes,
+        document_id: _documentId,
+        contact_email: _contactEmail,
+        contact_phone: _contactPhone,
+        whatsapp_number: _whatsappNumber,
+        legal_name: _legalName,
+        contract_reference: _contractReference,
         stores: _storesRel,
         ...safeSponsorBase
       } = sponsor as Record<string, any>;
@@ -1562,6 +1605,7 @@ export const listStoreSponsoredCampaigns = createServerFn({ method: "GET" }).han
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) return [];
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], identity.store_id);
 
     const { data } = await supabase
       .from("sponsors")
@@ -1578,8 +1622,8 @@ export const listStoreSponsoredCampaigns = createServerFn({ method: "GET" }).han
  */
 export const listPressConsortiumStores = createServerFn({ method: "GET" }).handler(async () => {
   const supabase = getServerClient();
-  const identity = await getServerIdentity();
-  if (identity.role !== "admin") throw new Error("Acesso restrito à administração.");
+  const { requirePlatformAdmin } = await import("@/lib/server-access");
+  await requirePlatformAdmin();
 
   const { data, error } = await supabase
     .from("stores")
@@ -1668,6 +1712,10 @@ const FetchNewsImageDataUrlSchema = z.object({
 export const fetchNewsImageDataUrlFn = createServerFn({ method: "POST" })
   .validator(FetchNewsImageDataUrlSchema)
   .handler(async ({ data: { imageUrl } }): Promise<{ ok: boolean; dataUrl: string | null }> => {
+    const identity = await getServerIdentity();
+    if (!identity.id) {
+      return { ok: false, dataUrl: null };
+    }
     if (!isSafePublicHttpsImageUrl(imageUrl)) {
       return { ok: false, dataUrl: null };
     }
@@ -1675,27 +1723,43 @@ export const fetchNewsImageDataUrlFn = createServerFn({ method: "POST" })
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 6500);
-      const res = await fetch(imageUrl, {
-        method: "GET",
-        redirect: "follow",
-        signal: controller.signal,
-        headers: {
-          Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-          "User-Agent": "WaesyEditorialStudio/2.0",
-        },
-      });
+      let currentUrl = imageUrl;
+      let res: Response | null = null;
+      for (let hop = 0; hop < 3; hop += 1) {
+        res = await fetch(currentUrl, {
+          method: "GET",
+          redirect: "manual",
+          signal: controller.signal,
+          headers: {
+            Accept: "image/avif,image/webp,image/apng,image/png,image/jpeg,image/gif,*/*;q=0.5",
+            "User-Agent": "WaesyEditorialStudio/2.0",
+          },
+        });
+        if (res.status >= 300 && res.status < 400) {
+          const location = res.headers.get("location");
+          if (!location) {
+            clearTimeout(timeout);
+            return { ok: false, dataUrl: null };
+          }
+          const nextUrl = new URL(location, currentUrl).toString();
+          if (!isSafePublicHttpsImageUrl(nextUrl)) {
+            clearTimeout(timeout);
+            return { ok: false, dataUrl: null };
+          }
+          currentUrl = nextUrl;
+          continue;
+        }
+        break;
+      }
       clearTimeout(timeout);
 
-      if (!res.ok) return { ok: false, dataUrl: null };
-      if (res.url && !isSafePublicHttpsImageUrl(res.url)) {
-        return { ok: false, dataUrl: null };
-      }
+      if (!res || !res.ok) return { ok: false, dataUrl: null };
 
       const contentType = (res.headers.get("content-type") || "")
         .split(";")[0]
         .trim()
         .toLowerCase();
-      if (!contentType.startsWith("image/")) {
+      if (!contentType.startsWith("image/") || contentType === "image/svg+xml") {
         return { ok: false, dataUrl: null };
       }
 
@@ -1729,6 +1793,12 @@ export const syncRegionalMinedNewsFn = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
     if (!identity.id) {
       throw new Error("Autenticação necessária para sincronizar pautas.");
+    }
+    if (!isPlatformAdminIdentity(identity)) {
+      if (!identity.store_id) {
+        throw new Error("Acesso negado: loja editorial não identificada.");
+      }
+      assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], identity.store_id);
     }
 
     const regionPreset = data?.regionPreset ?? "vale_do_paraiba";
@@ -1816,10 +1886,10 @@ export const resolveEditorialAdPlacementsFn = createServerFn({ method: "POST" })
       return resolutions;
     }
 
-    // Isolamento multi-tenant estrito: busca apenas anunciantes deste portal
+    // Isolamento multi-tenant estrito: busca apenas anunciantes deste portal (projeção pública sem PII/tokens)
     const { data: rawSponsors } = await supabase
       .from("sponsors")
-      .select("*")
+      .select(PUBLIC_SPONSOR_COLUMNS)
       .eq("store_id", input.storeId)
       .eq("active", true);
 
@@ -1991,6 +2061,7 @@ export const updateArticleAdConfigFn = createServerFn({ method: "POST" })
     if (!identity.store_id) {
       throw new Error("Acesso negado: loja ou portal não identificado.");
     }
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], identity.store_id);
 
     const { data, error } = await supabase
       .from("news_articles")
@@ -2145,8 +2216,13 @@ export const getEditorialAdNetworkAnalyticsFn = createServerFn({ method: "GET" }
   .handler(async ({ data: input }): Promise<EditorialAdAnalyticsSummaryDTO | null> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
-    const storeId = input?.storeId || identity.store_id;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
+    const isAdmin = isPlatformAdminIdentity(identity);
+    const storeId = isAdmin ? input?.storeId || identity.store_id : identity.store_id;
     if (!storeId) return null;
+    if (!isAdmin && input?.storeId && input.storeId !== identity.store_id) {
+      throw new Error("Acesso negado às métricas de outra empresa.");
+    }
 
     const days = input?.days || 30;
     const sinceDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
@@ -2330,7 +2406,7 @@ export const scheduleEditorialSocialPostFn = createServerFn({ method: "POST" })
     if (!storeId) {
       throw new Error("Loja editorial não identificada para agendamento.");
     }
-    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], storeId);
 
     const supabase = getServerClient();
     const scheduledTimestamp = scheduledFor
@@ -2378,7 +2454,7 @@ export const listEditorialSocialSchedulesFn = createServerFn({ method: "GET" })
     const storeId = explicitStoreId || identity.store_id;
     if (!storeId) return [];
 
-    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], storeId);
     const supabase = getServerClient();
 
     const { data: rows, error } = await supabase
@@ -2429,7 +2505,7 @@ export const getEditorialSocialSettingsFn = createServerFn({ method: "GET" })
       };
     }
 
-    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], storeId);
     const supabase = getServerClient();
 
     const { data: row } = await supabase
@@ -2493,7 +2569,7 @@ export const updateEditorialSocialSettingsFn = createServerFn({ method: "POST" }
     if (!storeId) {
       throw new Error("Loja editorial não identificada.");
     }
-    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], storeId);
 
     const supabase = getServerClient();
     const updates: Record<string, any> = {

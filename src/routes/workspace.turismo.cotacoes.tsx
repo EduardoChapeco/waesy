@@ -339,7 +339,7 @@ export default function AgencyQuotesPage() {
  contact_name: `${(q.contact_name || "Cliente").trim()} (Cópia)`,
  contact_whatsapp: (q.contact_whatsapp || "").trim().length >= 8 ? q.contact_whatsapp.trim() : "000000000",
  contact_email: q.contact_email || null,
- origin_city: q.origin_city || "Chapecó",
+ origin_city: q.origin_city || "",
  origin_iata: q.origin_iata || null,
  destination_city: (q.destination_city || "").trim().length >= 2 ? q.destination_city.trim() : "A Definir",
  destination_iata: q.destination_iata || null,
@@ -739,7 +739,7 @@ export default function AgencyQuotesPage() {
                 renderItem: (q: any) => {
                   const cleanWhatsapp = (q.contact_whatsapp || "").replace(/\D/g, "");
                   const waMessage = encodeURIComponent(
-                    `Olá ${q.contact_name}! Sou da agência de viagens no Waesy e preparei opções para ${q.destination_city}.`,
+                    `Olá ${q.contact_name}! Sou da nossa agência de viagens e preparei opções para ${q.destination_city}.`,
                   );
                   return (
                     <Card
@@ -1160,7 +1160,7 @@ export default function AgencyQuotesPage() {
  : "Vistos e Assessoria";
 
  const waMessage = encodeURIComponent(
- `Olá ${q.contact_name}! Sou da agência de viagens no Waesy e recebi sua solicitação de cotação para ${q.destination_city} (${q.adults_count} adultos${q.children_count > 0 ? `, ${q.children_count} crianças` : ""}). Preparei algumas opções incríveis para você!`
+ `Olá ${q.contact_name}! Sou da nossa agência de viagens e recebi sua solicitação de cotação para ${q.destination_city} (${q.adults_count} adultos${q.children_count > 0 ? `, ${q.children_count} crianças` : ""}). Preparei algumas opções incríveis para você!`
  );
 
  const statusBadgeVariant =
@@ -1499,7 +1499,7 @@ export default function AgencyQuotesPage() {
        {/* ── CARD CANÔNICO: INTENÇÃO DE VIAGEM ── */}
        {managingQuote && (
          <TravelIntentCard
-           origin={managingQuote.origin_city || "Chapecó"}
+           origin={managingQuote.origin_city || ""}
            originCode={managingQuote.origin_iata || undefined}
            destination={managingQuote.destination_city || "Destino a definir"}
            destinationCode={managingQuote.destination_iata || undefined}
@@ -1766,7 +1766,7 @@ export default function AgencyQuotesPage() {
                  size="iconSm"
                  onClick={() => {
                    const cleanPhone = (managingQuote.contact_whatsapp || "").replace(/\D/g, "");
-                   window.open(`https://wa.me/55${cleanPhone}?text=${encodeURIComponent(`Olá ${managingQuote.contact_name}! Sou da agência de turismo no Waesy. Recebi sua solicitação para ${managingQuote.destination_city} e preparei opções personalizadas!`)}`, "_blank");
+                   window.open(`https://wa.me/55${cleanPhone}?text=${encodeURIComponent(`Olá ${managingQuote.contact_name}! Sou da nossa agência de turismo. Recebi sua solicitação para ${managingQuote.destination_city} e preparei opções personalizadas!`)}`, "_blank");
                  }}
                  className="text-success hover:bg-success/10"
                  title="Abrir WhatsApp do Cliente"

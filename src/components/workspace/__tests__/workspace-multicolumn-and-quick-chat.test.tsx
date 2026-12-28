@@ -252,6 +252,18 @@ describe("Workspace Multicolumn & Quick Chat Dock Architecture", () => {
     // Coluna 1 fina matte (w-14 bg-rail) + Coluna 2 recolhida por padrão (w-56 bg-sidebar ausente)
     expect(html).toContain("w-14 bg-rail");
     expect(html).not.toContain("w-56 bg-sidebar");
+    // Logo da empresa no topo da Coluna 1 (full-bleed sem borda/card interno) e botão recolher no header principal
+    expect(html).toContain("h-14 flex items-center justify-center shrink-0 w-full px-1 border-b border-rail-border");
+    expect(html).toContain("size-11 min-w-11 min-h-11 p-0 overflow-hidden rounded-xl");
+    expect(html).toContain('aria-label="Expandir submenu"');
+    // Perfil e Workspace switcher vivem exclusivamente no trilho principal (sem duplicação no header/contextual)
+    expect(html).toContain('data-testid="workspace-rail-store-switcher"');
+    expect(html).toContain('data-testid="workspace-rail-profile-trigger"');
+    expect(html).toContain('data-testid="workspace-rail-quick-create"');
+    expect(html).not.toContain("Meu perfil");
+    expect(html).not.toContain("App PWA");
+    expect((html.match(/data-testid="workspace-rail-profile-trigger"/g) || []).length).toBe(1);
+    expect((html.match(/data-testid="workspace-rail-store-switcher"/g) || []).length).toBe(1);
     // Coluna 3 montada junto ao container principal
     expect(html).toContain('data-testid="workspace-quick-chat-dock"');
     // Sem washes ruidosos bg-primary/10 ou bg-primary/15

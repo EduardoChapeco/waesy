@@ -1099,7 +1099,17 @@ export const getOrderForReceipt = createServerFn({ method: "GET" })
  .handler(async ({ data: { id } }) => {
  try {
  const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+ assertStoreAccess(identity, [
+   "owner",
+   "admin",
+   "manager",
+   "seller",
+   "waiter",
+   "garcom",
+   "cashier",
+   "caixa",
+   "atendente",
+ ]);
 
  const db = getServerClient();
  const { data, error } = await db
@@ -1206,7 +1216,17 @@ export const closePdvComanda = createServerFn({ method: "POST" })
   .handler(async ({ data: { orderId, paymentMethod } }) => {
     try {
       const identity = await getServerIdentity();
-      assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+      assertStoreAccess(identity, [
+        "owner",
+        "admin",
+        "manager",
+        "gerente",
+        "seller",
+        "cashier",
+        "caixa",
+        "atendente",
+      ]);
+      await assertWorkspaceModulePermission(identity, "comandas", "finalize");
 
       const db = getServerClient();
 
@@ -1214,7 +1234,7 @@ export const closePdvComanda = createServerFn({ method: "POST" })
       const { data: order, error: orderError } = await db
         .from("orders")
         .select(`
-          id, total_cents, subtotal_cents, discount_cents, seller_id, table_identifier, store_id, customer_id, customer_snapshot,
+          id, status, total_cents, subtotal_cents, discount_cents, seller_id, table_identifier, store_id, customer_id, customer_snapshot,
           order_items ( id, variant_id, qty, product_title, variant_sku )
         `)
         .eq("id", orderId)
@@ -1222,6 +1242,11 @@ export const closePdvComanda = createServerFn({ method: "POST" })
         .single();
 
       if (orderError || !order) throw new Error("Comanda não encontrada.");
+
+      // Guard de idempotência para retry seguro (COM-P1-01)
+      if ((order as any).status === "paid") {
+        return { success: true, replayed: true };
+      }
 
       // 2. Update order status to 'paid'
       const { error: updateError } = await db
@@ -1244,52 +1269,79 @@ export const closePdvComanda = createServerFn({ method: "POST" })
             ? "credit_card"
             : "manual";
 
-      try {
-        await db
-          .from("payments")
-          .insert({
-          order_id: orderId,
-          store_id: identity.store_id,
-          method: dbPaymentMethod,
-          status: "paid",
-          amount_cents: order.total_cents || 0,
-          idempotency_key: `comanda_pay_${orderId}_${Date.now()}`,
-          paid_at: new Date().toISOString(),
-          provider_name: `PDV Comanda (${paymentMethod.toUpperCase()})`,
-        })
-      } catch (payErr: any) {
-        console.warn("[closePdvComanda] Erro ao registrar payment:", payErr?.message);
-      }
-
-      // 4. Se houver caixa aberto, lançar entrada no caixa físico
-      const { data: activeRegister } = await db
-        .from("cash_registers")
+      const deterministicPayKey = `comanda_pay_${orderId}`;
+      const { data: existingPayment } = await db
+        .from("payments")
         .select("id")
         .eq("store_id", identity.store_id)
-        .eq("status", "open")
+        .eq("idempotency_key", deterministicPayKey)
+        .limit(1)
         .maybeSingle();
 
-      if (activeRegister) {
-        try {
-          await db
-            .from("cash_register_entries")
-            .insert({
-              cash_register_id: activeRegister.id,
-              order_id: orderId,
-              amount_cents: order.total_cents || 0,
-              entry_type: "sale",
-              payment_method: paymentMethod,
-              notes: `Comanda ${order.table_identifier || orderId.slice(0, 8)} (${paymentMethod.toUpperCase()})`,
-              created_by: identity.id,
-            });
-        } catch (regErr: any) {
-          console.warn("[closePdvComanda] Erro ao registrar no caixa:", regErr.message);
+      if (!existingPayment?.id) {
+        const { error: payErr } = await db
+          .from("payments")
+          .insert({
+            order_id: orderId,
+            store_id: identity.store_id,
+            method: dbPaymentMethod,
+            status: "paid",
+            amount_cents: order.total_cents || 0,
+            idempotency_key: deterministicPayKey,
+            paid_at: new Date().toISOString(),
+            provider_name: `PDV Comanda (${paymentMethod.toUpperCase()})`,
+          });
+        if (payErr) {
+          console.error("[closePdvComanda] Erro ao registrar payment:", payErr.message);
         }
       }
 
-      // 5. Inserir em financial_transactions (DRE da Loja)
-      try {
-        await db
+      // 4. Se houver caixa aberto, lançar entrada no caixa físico (idempotente por order_id)
+      const [{ data: activeRegister }, { data: existingCashEntry }] = await Promise.all([
+        db
+          .from("cash_registers")
+          .select("id")
+          .eq("store_id", identity.store_id)
+          .eq("status", "open")
+          .maybeSingle(),
+        db
+          .from("cash_register_entries")
+          .select("id")
+          .eq("order_id", orderId)
+          .eq("entry_type", "sale")
+          .limit(1)
+          .maybeSingle(),
+      ]);
+
+      if (activeRegister && !existingCashEntry?.id) {
+        const { error: regErr } = await db
+          .from("cash_register_entries")
+          .insert({
+            cash_register_id: activeRegister.id,
+            order_id: orderId,
+            amount_cents: order.total_cents || 0,
+            entry_type: "sale",
+            payment_method: paymentMethod,
+            notes: `Comanda ${order.table_identifier || orderId.slice(0, 8)} (${paymentMethod.toUpperCase()})`,
+            created_by: identity.id,
+          });
+        if (regErr) {
+          console.error("[closePdvComanda] Erro ao registrar no caixa:", regErr.message);
+        }
+      }
+
+      // 5. Inserir em financial_transactions (DRE da Loja) de forma idempotente
+      const { data: existingFinTx } = await db
+        .from("financial_transactions")
+        .select("id")
+        .eq("store_id", identity.store_id)
+        .eq("order_id", orderId)
+        .eq("type", "revenue_pos_sale")
+        .limit(1)
+        .maybeSingle();
+
+      if (!existingFinTx?.id) {
+        const { error: finErr } = await db
           .from("financial_transactions")
           .insert({
             store_id: identity.store_id,
@@ -1301,8 +1353,9 @@ export const closePdvComanda = createServerFn({ method: "POST" })
             reference_date: new Date().toISOString().split("T")[0],
             created_by: identity.id,
           });
-      } catch (finErr: any) {
-        console.warn("[closePdvComanda] Erro ao registrar transação financeira:", finErr.message);
+        if (finErr) {
+          console.error("[closePdvComanda] Erro ao registrar transação financeira:", finErr.message);
+        }
       }
 
       // 5B. Propagar comissão de salão/PDV segundo política SSOT (idempotente)
@@ -1903,7 +1956,17 @@ export const addItemsToTableComanda = createServerFn({ method: "POST" })
  )
  .handler(async ({ data: { tableNumber, orderId, items } }) => {
  const identity = await getServerIdentity();
- assertStoreAccess(identity, ["owner", "admin", "manager", "seller"]);
+ assertStoreAccess(identity, [
+   "owner",
+   "admin",
+   "manager",
+   "seller",
+   "waiter",
+   "garcom",
+   "cashier",
+   "caixa",
+   "atendente",
+ ]);
 
  const db = getServerClient();
  const cleanTable = tableNumber.trim().replace(/^Mesa\s+/i, "");

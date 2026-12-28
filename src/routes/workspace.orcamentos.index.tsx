@@ -177,7 +177,7 @@ function QuotesListPage() {
       className={cn(
         "flex flex-col gap-4 flex-1 min-h-0",
         viewMode === "kanban" && !isLoading && !isError && quotes.length > 0
-          ? "pb-20 sm:pb-0 sm:h-full sm:overflow-hidden"
+          ? "sm:h-full sm:overflow-hidden"
           : "pb-20 sm:pb-8",
       )}
     >

@@ -51,8 +51,8 @@ export function SubscriptionModuleNav({ openInvoicesCount = 0 }: { openInvoicesC
             className={cn(
               "inline-flex items-center gap-2 h-11 min-h-11 px-4 rounded-lg text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
               isActive
-                ? "bg-primary text-primary-foreground"
-                : "bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted/50",
+                ? "bg-muted border border-border text-foreground font-bold"
+                : "bg-transparent border border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50",
             )}
           >
             <Icon className="size-4 shrink-0" />
@@ -62,7 +62,7 @@ export function SubscriptionModuleNav({ openInvoicesCount = 0 }: { openInvoicesC
                 className={cn(
                   "px-2 py-1 rounded-full text-xs font-mono font-bold",
                   isActive
-                    ? "bg-primary-foreground/20 text-primary-foreground"
+                    ? "bg-background text-foreground"
                     : "bg-destructive/15 text-destructive",
                 )}
               >

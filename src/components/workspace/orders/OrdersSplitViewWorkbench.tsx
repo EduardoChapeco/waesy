@@ -474,8 +474,8 @@ export function OrdersSplitViewWorkbench({
           </div>
         </div>
 
-        {/* Corpo rolável */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+        {/* Corpo (scroll único global no desktop; scroll interno apenas no Sheet mobile) */}
+        <div className="flex-1 p-4 sm:p-5 space-y-5">
           {/* Card Cliente + Recorrência + Entregador */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="p-4 rounded-xl bg-muted/40 space-y-2">
@@ -827,10 +827,10 @@ export function OrdersSplitViewWorkbench({
   };
 
   return (
-    <div className="rounded-2xl bg-card overflow-hidden flex flex-col min-h-96">
-      {/* Barra Superior de Fases + Busca */}
-      <div className="p-3 sm:p-4 border-b border-border/50 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1">
+    <div className="rounded-2xl bg-card border border-border/60 overflow-hidden flex flex-col">
+      {/* Barra Superior de Fases (1 linha única sem quebra) + Controles & Busca */}
+      <div className="p-3 sm:p-4 border-b border-border/50 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="waesy-tab-strip flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar min-w-0">
           {[
             { id: "preparing" as TopPhaseTab, label: "Preparando", count: counts.preparing },
             { id: "delivering" as TopPhaseTab, label: "Entregando", count: counts.delivering },
@@ -844,7 +844,7 @@ export function OrdersSplitViewWorkbench({
               className={cn(
                 "h-11 sm:h-9 px-3 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 phaseTab === tab.id
-                  ? "bg-muted text-foreground"
+                  ? "bg-muted text-foreground border border-border/70"
                   : "text-muted-foreground hover:text-foreground hover:bg-muted/50",
               )}
             >
@@ -853,10 +853,10 @@ export function OrdersSplitViewWorkbench({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 shrink-0">
           {storeUnits.length > 1 && onLocationChange && (
             <Select value={selectedLocationId} onValueChange={onLocationChange}>
-              <SelectTrigger className="h-11 sm:h-9 w-48 rounded-lg text-xs">
+              <SelectTrigger className="h-11 sm:h-9 w-44 rounded-lg text-xs">
                 <SelectValue placeholder="Todas as unidades" />
               </SelectTrigger>
               <SelectContent>
@@ -869,16 +869,16 @@ export function OrdersSplitViewWorkbench({
               </SelectContent>
             </Select>
           )}
-          <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer min-h-11 sm:min-h-0">
+          <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer whitespace-nowrap min-h-11 sm:min-h-0">
             <Switch
               checked={autoAccept}
               disabled={autoAcceptPending}
               onCheckedChange={(checked) => void onToggleAutoAccept(checked)}
             />
-            <span>Aceitar automaticamente</span>
+            <span>Aceitar auto</span>
           </label>
           {onToggleAutoPrint && (
-            <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer min-h-11 sm:min-h-0">
+            <label className="flex items-center gap-2 text-xs font-medium text-foreground cursor-pointer whitespace-nowrap min-h-11 sm:min-h-0">
               <Switch
                 checked={autoPrint}
                 disabled={autoAcceptPending}
@@ -887,21 +887,21 @@ export function OrdersSplitViewWorkbench({
               <span>Auto-imprimir</span>
             </label>
           )}
-          <div className="relative w-full sm:w-56">
+          <div className="relative w-full sm:w-56 shrink-0">
             <Search className="size-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <Input
               value={queueSearch}
               onChange={(e) => setQueueSearch(e.target.value)}
-              placeholder="Nº pedido, 4 dígitos, nome..."
+              placeholder="Nº pedido ou nome..."
               className="h-11 sm:h-9 pl-9 rounded-lg text-xs"
             />
           </div>
         </div>
       </div>
 
-      {/* Sub-pills quando em Preparando */}
+      {/* Sub-pills quando em Preparando (neutras — sem roubar bg-primary do CTA) */}
       {phaseTab === "preparing" && (
-        <div className="px-4 py-2 border-b border-border/40 flex flex-wrap items-center gap-2 bg-muted/20">
+        <div className="waesy-tab-strip px-4 py-2 border-b border-border/40 flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar bg-muted/20">
           {[
             { id: "all" as SubFilterPill, label: "Tudo" },
             { id: "new" as SubFilterPill, label: "Novos" },
@@ -913,10 +913,10 @@ export function OrdersSplitViewWorkbench({
               type="button"
               onClick={() => setSubPill(p.id)}
               className={cn(
-                "h-11 min-h-11 px-3 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 subPill === p.id
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-card text-muted-foreground hover:text-foreground",
+                  ? "bg-card text-foreground border-border"
+                  : "bg-transparent text-muted-foreground border-transparent hover:text-foreground hover:bg-muted/60",
               )}
             >
               {p.label}
@@ -925,10 +925,10 @@ export function OrdersSplitViewWorkbench({
         </div>
       )}
 
-      {/* Split-View Master-Detail (Esquerda: Fila Viva | Direita: Workbench) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 min-h-96">
+      {/* Split-View Master-Detail (scroll único global da página — sem scrollbox aninhado) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 min-h-64">
         {/* Coluna Esquerda: Fila */}
-        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-border/50 divide-y divide-border/40 max-h-screen overflow-y-auto">
+        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-border/50 divide-y divide-border/40">
           {queueOrders.length === 0 ? (
             <div className="p-8 text-center space-y-1">
               <Clock className="size-6 text-muted-foreground/40 mx-auto" />

@@ -1070,6 +1070,7 @@ export const getBrandBriefing = createServerFn({ method: "GET" })
     const supabase = getServerClient();
 
     if (!identity.store_id) return null;
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], identity.store_id);
 
     const { data, error } = await supabase
       .from("briefings")
@@ -1121,6 +1122,7 @@ export const saveBrandBriefing = createServerFn({ method: "POST" })
     const supabase = getServerClient();
 
     if (!identity.store_id) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], identity.store_id);
 
     const companyObj = data.company ?? {};
     const audienceObj = data.audience ?? {};
@@ -1245,6 +1247,7 @@ export const generateBrandBriefingWithAI = createServerFn({ method: "POST" })
     const identity = await getServerIdentity();
 
     if (!identity.store_id) throw new Error("Loja não identificada.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"], identity.store_id);
 
     const companyCtx = await buildCompanyAiContext({
       storeId: identity.store_id,
@@ -1492,13 +1495,15 @@ export const generateCarouselFromMinedContent = createServerFn({ method: "POST" 
     }),
   )
   .handler(async ({ data }): Promise<GeneratedCarouselResultDTO> => {
-    const identity = await getServerIdentity().catch(() => ({
-      id: "00000000-0000-0000-0000-000000000000",
-      store_id: null,
-    }));
-    const supabase = getServerClient();
-
+    const identity = await getServerIdentity();
+    if (!identity.id) {
+      throw new Error("Autenticação necessária para gerar carrossel.");
+    }
     const targetStoreId = data.storeId || identity.store_id;
+    if (targetStoreId) {
+      assertStoreAccess(identity, STAFF_ROLES, targetStoreId);
+    }
+    const supabase = getServerClient();
 
     // 1. Carrega DNA da Marca (Brand Kit & Briefing)
     let brandProfile: StudioBrandProfile = { ...DEFAULT_BRAND_PROFILE };
@@ -1811,7 +1816,7 @@ export const generateCarouselFromMinedContent = createServerFn({ method: "POST" 
         canvas_data: carouselProject as any,
         thumbnail_url: coverImage,
         store_id: targetStoreId || null,
-        user_id: identity.id !== "00000000-0000-0000-0000-000000000000" ? identity.id : null,
+        user_id: identity.id || null,
       })
       .select("id, title")
       .single();
@@ -1854,6 +1859,12 @@ export const publishStudioCarouselToSocial = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    if (!identity.id) {
+      throw new Error("Autenticação necessária para publicar carrossel.");
+    }
+    if (identity.store_id) {
+      assertStoreAccess(identity, STAFF_ROLES, identity.store_id);
+    }
     const storeId = identity.store_id;
 
     let createdPostId: string | null = null;
@@ -1914,8 +1925,17 @@ export const publishStudioCarouselToSocial = createServerFn({ method: "POST" })
       }
     }
 
+    const wantsFeed = data.destination === "feed" || data.destination === "both";
+    const wantsStory = (data.destination === "story" || data.destination === "both") && mediaList.length > 0;
+    if (wantsFeed && !createdPostId) {
+      throw new Error("Falha ao publicar carrossel no Feed Social.");
+    }
+    if (wantsStory && !createdStoryId && !wantsFeed) {
+      throw new Error("Falha ao publicar carrossel nos Stories.");
+    }
+
     return {
-      success: true,
+      success: Boolean(createdPostId || createdStoryId),
       postId: createdPostId,
       storyId: createdStoryId,
       destination: data.destination,
@@ -2081,6 +2101,10 @@ export const refineSlideTextWithAI = createServerFn({ method: "POST" })
     }),
   )
   .handler(async ({ data }): Promise<{ success: boolean; variants: RefinedSlideOption[] }> => {
+    const identity = await getServerIdentity();
+    if (!identity.id) {
+      throw new Error("Autenticação necessária para refinar slide com IA.");
+    }
     const variants = await internalRefineSlideTextWithAI(data);
     return { success: true, variants };
   });

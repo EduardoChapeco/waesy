@@ -445,118 +445,244 @@ export const issuePayslip = createServerFn({ method: "POST" })
  });
 
 export const listEmployeePayslips = createServerFn({ method: "GET" })
- .validator(
- z.object({
- employeeId: z.string().uuid().optional(),
- period: z.string().optional(),
- }),
- )
- .handler(async ({ data }) => {
- const supabase = getServerClient();
- const identity = await getServerIdentity();
+  .validator(
+    z.object({
+      employeeId: z.string().uuid().optional(),
+      period: z.string().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
 
- let query = supabase
- .from("employee_payslips")
- .select("*, employee:employees(id, full_name, job_title)")
- .eq("store_id", identity.store_id)
- .order("reference_period", { ascending: false });
+    const isHrOrMgr = [
+      "owner",
+      "admin",
+      "manager",
+      "finance",
+      "rh",
+      "recruiter",
+      "gerente",
+      "financeiro",
+    ].includes(String(identity.role || "").toLowerCase());
 
- if (data?.employeeId) {
- query = query.eq("employee_id", data.employeeId);
- }
- if (data?.period) {
- query = query.eq("reference_period", data.period);
- }
+    let query = supabase
+      .from("employee_payslips")
+      .select("*, employee:employees(id, full_name, job_title, profile_id)")
+      .eq("store_id", identity.store_id)
+      .order("reference_period", { ascending: false });
 
- const { data: payslips, error } = await query;
- if (error) {
- throw new Error("Erro ao listar holerites: " + error.message);
- }
+    if (!isHrOrMgr) {
+      const { data: ownEmp } = await supabase
+        .from("employees")
+        .select("id")
+        .eq("store_id", identity.store_id)
+        .eq("profile_id", identity.id)
+        .maybeSingle();
+      if (!ownEmp?.id) return [];
+      if (data?.employeeId && data.employeeId !== ownEmp.id) {
+        throw new Error("Acesso negado: colaboradores só podem consultar os próprios holerites.");
+      }
+      query = query.eq("employee_id", ownEmp.id);
+    } else if (data?.employeeId) {
+      query = query.eq("employee_id", data.employeeId);
+    }
+    if (data?.period) {
+      query = query.eq("reference_period", data.period);
+    }
 
- return payslips || [];
- });
+    const { data: payslips, error } = await query;
+    if (error) {
+      throw new Error("Erro ao listar holerites: " + error.message);
+    }
+
+    return payslips || [];
+  });
 
 export const acknowledgePayslip = createServerFn({ method: "POST" })
- .validator(
- z.object({
- payslipId: z.string().uuid(),
- acknowledgedIp: z.string().optional(),
- }),
- )
- .handler(async ({ data }) => {
- const supabase = getServerClient();
- const identity = await getServerIdentity();
+  .validator(
+    z.object({
+      payslipId: z.string().uuid(),
+      acknowledgedIp: z.string().optional(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
 
- const { data: payslip, error } = await supabase
- .from("employee_payslips")
- .update({
- status: "acknowledged",
- acknowledged_at: new Date().toISOString(),
- acknowledged_ip: data.acknowledgedIp || "0.0.0.0",
- })
- .eq("id", data.payslipId)
- .eq("store_id", identity.store_id)
- .select()
- .single();
+    const { data: existing, error: fetchErr } = await supabase
+      .from("employee_payslips")
+      .select("id, store_id, employee_id, employee:employees(profile_id)")
+      .eq("id", data.payslipId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
 
- if (error) {
- throw new Error("Erro ao confirmar recebimento de holerite: " + error.message);
- }
+    if (fetchErr || !existing) {
+      throw new Error("Holerite não encontrado para esta loja.");
+    }
 
- return { status: "success", payslip };
- });
+    const ownerProfileId = (existing as any)?.employee?.profile_id;
+    const isHrOrMgr = ["owner", "admin", "manager", "rh", "gerente"].includes(
+      String(identity.role || "").toLowerCase(),
+    );
+    if (!isHrOrMgr && ownerProfileId !== identity.id) {
+      throw new Error("Acesso negado: você só pode assinar o próprio holerite.");
+    }
+
+    const { data: payslip, error } = await supabase
+      .from("employee_payslips")
+      .update({
+        status: "acknowledged",
+        acknowledged_at: new Date().toISOString(),
+        acknowledged_ip: data.acknowledgedIp || "0.0.0.0",
+      })
+      .eq("id", data.payslipId)
+      .eq("store_id", identity.store_id)
+      .select()
+      .single();
+
+    if (error) {
+      throw new Error("Erro ao confirmar recebimento de holerite: " + error.message);
+    }
+
+    return { status: "success", payslip };
+  });
 
 // ---------------------------------------------------------------------------
 // 3. SOLICITAÇÕES DO COLABORADOR (REQUESTS & VALES)
 // ---------------------------------------------------------------------------
+export const listMyEmployeeRequests = createServerFn({ method: "GET" })
+  .validator(
+    z
+      .object({
+        employeeId: z.string().uuid().optional(),
+        status: z.string().optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
+
+    const isHrOrMgr = [
+      "owner",
+      "admin",
+      "manager",
+      "finance",
+      "rh",
+      "recruiter",
+      "gerente",
+      "financeiro",
+    ].includes(String(identity.role || "").toLowerCase());
+
+    let query = supabase
+      .from("employee_requests")
+      .select("*, employee:employees(id, full_name, job_title, profile_id)")
+      .eq("store_id", identity.store_id)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (!isHrOrMgr) {
+      const { data: ownEmp } = await supabase
+        .from("employees")
+        .select("id")
+        .eq("store_id", identity.store_id)
+        .eq("profile_id", identity.id)
+        .maybeSingle();
+      if (!ownEmp?.id) return [];
+      if (data?.employeeId && data.employeeId !== ownEmp.id) {
+        throw new Error("Acesso negado: colaboradores só podem listar as próprias solicitações.");
+      }
+      query = query.eq("employee_id", ownEmp.id);
+    } else if (data?.employeeId) {
+      query = query.eq("employee_id", data.employeeId);
+    }
+
+    if (data?.status && data.status !== "all") {
+      query = query.eq("status", data.status);
+    }
+
+    const { data: rows, error } = await query;
+    if (error) throw new Error("Erro ao listar solicitações: " + error.message);
+    return rows || [];
+  });
+
 export const createEmployeeRequest = createServerFn({ method: "POST" })
- .validator(
- z.object({
- employeeId: z.string().uuid(),
- requestType: z.enum([
- "salary_advance",
- "leave_absence",
- "vacation",
- "time_adjustment",
- "reimbursement",
- "document_copy",
- "other",
- ]),
- title: z.string().min(2),
- description: z.string().min(5),
- amountCents: z.number().int().min(0).optional(),
- startDate: z.string().optional(),
- endDate: z.string().optional(),
- attachmentUrls: z.array(z.string()).default([]),
- }),
- )
- .handler(async ({ data }) => {
- const supabase = getServerClient();
- const identity = await getServerIdentity();
+  .validator(
+    z.object({
+      employeeId: z.string().uuid(),
+      requestType: z.enum([
+        "salary_advance",
+        "leave_absence",
+        "vacation",
+        "time_adjustment",
+        "reimbursement",
+        "document_copy",
+        "other",
+      ]),
+      title: z.string().min(2),
+      description: z.string().min(5),
+      amountCents: z.number().int().min(0).optional(),
+      startDate: z.string().optional(),
+      endDate: z.string().optional(),
+      attachmentUrls: z.array(z.string()).default([]),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const supabase = getServerClient();
+    const identity = await getServerIdentity();
+    assertStoreAccess(identity);
 
- const { data: request, error } = await supabase
- .from("employee_requests")
- .insert({
- store_id: identity.store_id,
- employee_id: data.employeeId,
- request_type: data.requestType,
- title: data.title,
- description: data.description,
- amount_cents: data.amountCents,
- start_date: data.startDate,
- end_date: data.endDate,
- attachment_urls: data.attachmentUrls,
- status: "pending",
- })
- .select()
- .single();
+    const { data: targetEmp, error: empErr } = await supabase
+      .from("employees")
+      .select("id, store_id, profile_id")
+      .eq("id", data.employeeId)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
 
- if (error) {
- throw new Error("Erro ao criar solicitação: " + error.message);
- }
+    if (empErr || !targetEmp) {
+      throw new Error("Colaborador não encontrado para esta loja.");
+    }
 
- return { status: "success", request };
- });
+    const isHrOrMgr = [
+      "owner",
+      "admin",
+      "manager",
+      "finance",
+      "rh",
+      "gerente",
+      "financeiro",
+    ].includes(String(identity.role || "").toLowerCase());
+    if (!isHrOrMgr && targetEmp.profile_id !== identity.id) {
+      throw new Error("Acesso negado: você só pode criar solicitações para o próprio cadastro.");
+    }
+
+    const { data: request, error } = await supabase
+      .from("employee_requests")
+      .insert({
+        store_id: identity.store_id,
+        employee_id: data.employeeId,
+        request_type: data.requestType,
+        title: data.title,
+        description: data.description,
+        amount_cents: data.amountCents,
+        start_date: data.startDate,
+        end_date: data.endDate,
+        attachment_urls: data.attachmentUrls,
+        status: "pending",
+      })
+      .select()
+      .single();
+
+    if (error) {
+      throw new Error("Erro ao criar solicitação: " + error.message);
+    }
+
+    return { status: "success", request };
+  });
 
 export const reviewEmployeeRequest = createServerFn({ method: "POST" })
  .validator(
@@ -651,6 +777,7 @@ export const authenticateEmployeePin = createServerFn({ method: "POST" })
  .handler(async ({ data }) => {
  const supabase = getServerClient();
  const identity = await getServerIdentity();
+ assertStoreAccess(identity);
 
  // Buscar PIN do colaborador
  const { data: pinRecord, error } = await supabase
@@ -669,11 +796,18 @@ export const authenticateEmployeePin = createServerFn({ method: "POST" })
  throw new Error("Terminal bloqueado temporariamente por excesso de tentativas incorretas.");
  }
 
- // Validação de hash (simulação de crypto hash salt)
+ // Validação de hash em tempo constante (evita timing attack)
  const crypto = await import("crypto");
- const testHash = crypto.createHash("sha256").update(data.pin + pinRecord.salt).digest("hex");
+ const testHashBuf = Buffer.from(
+   crypto.createHash("sha256").update(data.pin + pinRecord.salt).digest("hex"),
+   "utf8",
+ );
+ const storedHashBuf = Buffer.from(String(pinRecord.pin_hash || ""), "utf8");
+ const isPinMatch =
+   testHashBuf.length === storedHashBuf.length &&
+   crypto.timingSafeEqual(testHashBuf, storedHashBuf);
 
- if (testHash !== pinRecord.pin_hash) {
+ if (!isPinMatch) {
  const failed = pinRecord.failed_attempts + 1;
  const updates: Record<string, unknown> = { failed_attempts: failed };
  if (failed >= 5) {
@@ -738,12 +872,15 @@ export const getMyEmployeeRecord = createServerFn({ method: "GET" }).handler(asy
   if (employee) {
     return {
       ...employee,
+      recordKind: "employee" as const,
+      hasHrRecord: true,
       department: (employee as any).department_id || null,
       admission_date: (employee as any).hire_date || null,
     };
   }
 
-  // Fallback para membro de equipe de workspace
+  // Fallback para membro de equipe de workspace SEM inventar `id = profile_id`
+  // (evita violação de FK em employee_time_entries / employee_payslips / employee_requests)
   const { data: member } = await supabase
     .from("workspace_members")
     .select("profile_id, role, store_id, stores(id, name, logo_url)")
@@ -752,7 +889,9 @@ export const getMyEmployeeRecord = createServerFn({ method: "GET" }).handler(asy
 
   if (member) {
     return {
-      id: member.profile_id,
+      id: null,
+      recordKind: "workspace_member" as const,
+      hasHrRecord: false,
       profile_id: member.profile_id,
       store_id: member.store_id,
       full_name: identity.name || identity.fullName || "Colaborador",
@@ -764,6 +903,99 @@ export const getMyEmployeeRecord = createServerFn({ method: "GET" }).handler(asy
 
   return null;
 });
+
+/**
+ * Extrato real de comissões internas (`public.commissions`) do próprio colaborador/profissional
+ * (salão, barbearia, clínica, OS técnica, PDV, pedidos, pacotes e turismo).
+ */
+export const listMyCommissions = createServerFn({ method: "GET" })
+  .validator(
+    z
+      .object({
+        competenceMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(),
+        limit: z.number().int().min(1).max(200).default(100).optional(),
+      })
+      .optional(),
+  )
+  .handler(async ({ data }) => {
+    const identity = await getServerIdentity();
+    if (!identity?.id) {
+      return {
+        items: [],
+        summary: {
+          pendingCents: 0,
+          availableCents: 0,
+          paidCents: 0,
+          reversedCents: 0,
+          totalActiveCents: 0,
+          totalCount: 0,
+        },
+      };
+    }
+
+    const supabase = getServerClient();
+    let query = supabase
+      .from("commissions")
+      .select(
+        "id, store_id, order_id, source_type, source_id, commission_amount_cents, status, metadata, created_at, paid_at",
+      )
+      .eq("employee_id", identity.id)
+      .order("created_at", { ascending: false })
+      .limit(data?.limit ?? 100);
+
+    if (identity.store_id) {
+      query = query.eq("store_id", identity.store_id);
+    }
+
+    if (data?.competenceMonth) {
+      const [y, m] = data.competenceMonth.split("-").map(Number);
+      const startIso = new Date(Date.UTC(y, m - 1, 1)).toISOString();
+      const endIso = new Date(Date.UTC(y, m, 1)).toISOString();
+      query = query.gte("created_at", startIso).lt("created_at", endIso);
+    }
+
+    const { data: rows, error } = await query;
+    if (error) {
+      console.warn("[hr.functions] listMyCommissions warning:", error.message);
+      return {
+        items: [],
+        summary: {
+          pendingCents: 0,
+          availableCents: 0,
+          paidCents: 0,
+          reversedCents: 0,
+          totalActiveCents: 0,
+          totalCount: 0,
+        },
+      };
+    }
+
+    const items = rows || [];
+    const summary = items.reduce(
+      (acc, row: any) => {
+        const amt = Math.max(0, Math.round(Number(row.commission_amount_cents ?? row.amount_cents ?? 0)));
+        if (row.status === "pending") acc.pendingCents += amt;
+        else if (row.status === "available") acc.availableCents += amt;
+        else if (row.status === "paid") acc.paidCents += amt;
+        else if (row.status === "reversed" || row.status === "cancelled") {
+          acc.reversedCents += amt;
+        }
+        return acc;
+      },
+      {
+        pendingCents: 0,
+        availableCents: 0,
+        paidCents: 0,
+        reversedCents: 0,
+        totalActiveCents: 0,
+        totalCount: items.length,
+      },
+    );
+    summary.totalActiveCents =
+      summary.pendingCents + summary.availableCents + summary.paidCents;
+
+    return { items, summary };
+  });
 
 // ---------------------------------------------------------------------------
 // 6. DOCUMENTOS CORPORATIVOS, MANUAIS & POLÍTICAS
@@ -1408,36 +1640,58 @@ export const closePayrollAndPostToPayables = createServerFn({ method: "POST" })
     if (totalNetCents > 0) {
       const today = new Date().toISOString().split("T")[0];
       const refDate = data.paymentDate || today;
-      const desc = `Folha Oficial CLT - Competência ${data.referencePeriod} (${data.payslips.length} colaboradores)`;
+      const payrollMarker = `[payroll:${data.referencePeriod}]`;
+      const desc = `Folha Oficial CLT - Competência ${data.referencePeriod} (${data.payslips.length} colaboradores) ${payrollMarker}`;
 
-      const { error: payrollTxErr } = await supabase.from("financial_transactions").insert({
-        store_id: identity.store_id,
-        type: "expense_other",
-        amount_cents: -totalNetCents,
-        category: "folha_pagamento",
-        description: desc,
-        reference_date: refDate,
-        created_by: identity.id,
-      });
-      if (payrollTxErr) {
-        throw new Error(`Folha gravada, mas falhou ao lançar despesa no DRE: ${payrollTxErr.message}`);
+      const [{ data: existingTx }, { data: existingObl }] = await Promise.all([
+        supabase
+          .from("financial_transactions")
+          .select("id")
+          .eq("store_id", identity.store_id)
+          .ilike("description", `%${payrollMarker}%`)
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from("financial_obligations")
+          .select("id")
+          .eq("store_id", identity.store_id)
+          .ilike("title", `%${payrollMarker}%`)
+          .limit(1)
+          .maybeSingle(),
+      ]);
+
+      if (!existingTx?.id) {
+        const { error: payrollTxErr } = await supabase.from("financial_transactions").insert({
+          store_id: identity.store_id,
+          type: "expense_other",
+          amount_cents: -totalNetCents,
+          category: "folha_pagamento",
+          description: desc,
+          reference_date: refDate,
+          created_by: identity.id,
+        });
+        if (payrollTxErr) {
+          throw new Error(`Folha gravada, mas falhou ao lançar despesa no DRE: ${payrollTxErr.message}`);
+        }
       }
 
-      const { error: payrollOblErr } = await supabase.from("financial_obligations").insert({
-        store_id: identity.store_id,
-        title: desc,
-        category: "payroll",
-        supplier_name: "Folha Oficial de Colaboradores",
-        amount_cents: totalNetCents,
-        due_date: refDate,
-        status: "pending",
-        notes: `Folha CLT competência ${data.referencePeriod}. Premiações variáveis externas tramitam em recibos próprios.`,
-        source_type: "payroll",
-        off_payroll: false,
-        created_by: identity.id,
-      });
-      if (payrollOblErr) {
-        throw new Error(`Folha gravada, mas falhou ao gerar conta a pagar da folha: ${payrollOblErr.message}`);
+      if (!existingObl?.id) {
+        const { error: payrollOblErr } = await supabase.from("financial_obligations").insert({
+          store_id: identity.store_id,
+          title: desc,
+          category: "payroll",
+          supplier_name: "Folha Oficial de Colaboradores",
+          amount_cents: totalNetCents,
+          due_date: refDate,
+          status: "pending",
+          notes: `Folha CLT competência ${data.referencePeriod}. Premiações variáveis externas tramitam em recibos próprios.`,
+          source_type: "payroll",
+          off_payroll: false,
+          created_by: identity.id,
+        });
+        if (payrollOblErr) {
+          throw new Error(`Folha gravada, mas falhou ao gerar conta a pagar da folha: ${payrollOblErr.message}`);
+        }
       }
     }
 

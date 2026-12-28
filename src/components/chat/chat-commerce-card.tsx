@@ -277,17 +277,13 @@ export const ChatOrderTrackerCard: React.FC<ChatOrderTrackerCardProps> = ({
   };
 
   const currentIndex = getStepIndex(status);
-  const resolvedPickupCode =
-    pickupCode ||
-    (currentIndex >= 1 && currentIndex < 4
-      ? String(orderNumber || orderId || "4829")
-          .replace(/\D/g, "")
-          .slice(-4)
-          .padStart(4, "8")
-      : undefined);
-  const lat = currentLat ?? courier?.currentLat ?? -26.7254;
-  const lng = currentLng ?? courier?.currentLng ?? -53.5178;
-  const eta = estimatedArrival || (currentIndex === 3 ? "8-12 min" : "15-25 min");
+  const resolvedPickupCode = pickupCode || undefined;
+  const lat = currentLat ?? courier?.currentLat ?? null;
+  const lng = currentLng ?? courier?.currentLng ?? null;
+  const hasRealCoords = typeof lat === "number" && typeof lng === "number";
+  const eta = estimatedArrival || null;
+  const isWorkspaceContext =
+    typeof window !== "undefined" && window.location.pathname.startsWith("/workspace");
 
   return (
     <div className="rounded-lg border border-border/80 bg-card p-4 space-y-3 w-full max-w-sm">
@@ -356,7 +352,8 @@ export const ChatOrderTrackerCard: React.FC<ChatOrderTrackerCardProps> = ({
         </div>
       )}
 
-      {/* Botão Expansível de Mini-Mapa Ao Vivo */}
+      {/* Botão Expansível de Mini-Mapa Ao Vivo (somente quando há coordenadas reais) */}
+      {hasRealCoords && (
       <div className="space-y-2">
         <Button
           type="button"
@@ -370,7 +367,7 @@ export const ChatOrderTrackerCard: React.FC<ChatOrderTrackerCardProps> = ({
             <span>{showMap ? "Ocultar Mapa" : "Ver Mapa de Entrega"}</span>
           </span>
           <span className="flex items-center gap-2 text-muted-foreground font-mono">
-            <span>{eta}</span>
+            {eta && <span>{eta}</span>}
             {showMap ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
           </span>
         </Button>
@@ -379,12 +376,14 @@ export const ChatOrderTrackerCard: React.FC<ChatOrderTrackerCardProps> = ({
           <div className="rounded-md border border-border/70 bg-muted/30 p-3 space-y-3 animate-in fade-in duration-150">
             <div className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-2 font-semibold text-foreground">
-                <span className="size-2 rounded-full bg-emerald-500 animate-pulse motion-reduce:animate-none" />
+                <span className="size-2 rounded-full bg-success animate-pulse motion-reduce:animate-none" />
                 <span>Rastreamento GPS Ao Vivo</span>
               </span>
-              <Badge variant="secondary" className="text-xs font-mono">
-                ETA {eta}
-              </Badge>
+              {eta && (
+                <Badge variant="secondary" className="text-xs font-mono">
+                  ETA {eta}
+                </Badge>
+              )}
             </div>
 
             <div className="rounded-md border border-border/60 bg-background/80 p-3 space-y-2">
@@ -397,7 +396,7 @@ export const ChatOrderTrackerCard: React.FC<ChatOrderTrackerCardProps> = ({
                   <div className="w-2/3 h-full bg-primary rounded-full" />
                 </div>
                 <span className="flex items-center gap-2 text-foreground font-semibold">
-                  <MapPin className="size-3.5 text-emerald-600" />
+                  <MapPin className="size-3.5 text-success-strong" />
                   <span>Destino</span>
                 </span>
               </div>
@@ -407,7 +406,7 @@ export const ChatOrderTrackerCard: React.FC<ChatOrderTrackerCardProps> = ({
                   Posição: {lat.toFixed(4)}, {lng.toFixed(4)}
                 </span>
                 <a
-                  href={`https://www.google.com/maps?q=${lat},${lng}`}
+                  href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`}
                   target="_blank"
                   rel="noreferrer"
                   className="text-primary font-sans font-semibold hover:underline inline-flex items-center gap-1 focus-visible:ring-2 focus-visible:ring-primary rounded"
@@ -420,12 +419,13 @@ export const ChatOrderTrackerCard: React.FC<ChatOrderTrackerCardProps> = ({
           </div>
         )}
       </div>
+      )}
 
       {Boolean(courier) && (
         <div className="flex items-center justify-between p-2 rounded-md bg-primary/5 border border-primary/20 text-xs">
           <div>
             <p className="font-semibold text-foreground">{courier?.name}</p>
-            <p className="text-muted-foreground">{courier?.vehicle || "MotoLink Entregas"}</p>
+            <p className="text-muted-foreground">{courier?.vehicle || "Entregador"}</p>
           </div>
           {Boolean(courier?.phone) && (
             <Button
@@ -465,13 +465,20 @@ export const ChatOrderTrackerCard: React.FC<ChatOrderTrackerCardProps> = ({
           variant="outline"
           className="flex-1 h-11 min-h-11 rounded-md text-xs font-bold cursor-pointer focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
         >
-          <Link to="/conta/pedidos/$id" params={{ id: orderId }}>
-            <ExternalLink className="size-3 mr-2" />
-            Abrir Pedido
-          </Link>
+          {isWorkspaceContext ? (
+            <Link to="/workspace/pedidos/$id" params={{ id: orderId }}>
+              <ExternalLink className="size-3 mr-2" />
+              Abrir Pedido
+            </Link>
+          ) : (
+            <Link to="/conta/pedidos/$id" params={{ id: orderId }}>
+              <ExternalLink className="size-3 mr-2" />
+              Abrir Pedido
+            </Link>
+          )}
         </Button>
 
-        {Boolean(storeSlug) && (
+        {Boolean(storeSlug) && !isWorkspaceContext && (
           <Button
             asChild
             variant="outline"

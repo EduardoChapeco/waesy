@@ -28,6 +28,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { CountertopSigningModal } from "@/components/contracts/CountertopSigningModal";
+import { ContractJudicialExportButton } from "@/components/contracts/ContractJudicialExportButton";
 import { ContractGovernanceToolsSheet } from "@/components/contracts/contract-settlement-and-templates-sheet";
 import { SegmentedControl } from "@/design-system/components";
 import { SavedSignatureSettingsCard } from "@/components/contracts/saved-signature-settings";
@@ -939,6 +940,14 @@ function ContractsDashboard() {
                           >
                             <Download className="size-4" />
                           </Button>
+                          {isSigned && (
+                            <ContractJudicialExportButton
+                              contractId={contract.id}
+                              storeId={activeStore?.id || loaderStoreId || undefined}
+                              variant="ghost"
+                              showLabel={false}
+                            />
+                          )}
                           <CrudActionsMenu
                             triggerVariant="ghost"
                             triggerClassName="size-11 min-h-11 sm:size-8 sm:min-h-0 p-0 rounded-md hover:bg-muted flex items-center justify-center"
@@ -1237,6 +1246,14 @@ function ContractsDashboard() {
                     >
                       <Download className="size-4" />
                     </Button>
+                    {isSigned && (
+                      <ContractJudicialExportButton
+                        contractId={contract.id}
+                        storeId={activeStore?.id || loaderStoreId || undefined}
+                        variant="outline"
+                        showLabel={false}
+                      />
+                    )}
 
                     <CrudActionsMenu
                       triggerVariant="outline"

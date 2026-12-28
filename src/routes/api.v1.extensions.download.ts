@@ -15,12 +15,12 @@ export const Route = createFileRoute("/api/v1/extensions/download")({
 
         if (
           !typeParam ||
-          !["infotravel_extension", "whatsapp_extension", "infotravel_miner"].includes(typeParam)
+          !["infotravel_extension", "whatsapp_extension", "infotravel_miner", "waesy_copilot_extension"].includes(typeParam)
         ) {
           return Response.json(
             {
               error:
-                "Parâmetro 'type' inválido. Tipos permitidos: 'infotravel_extension', 'whatsapp_extension', 'infotravel_miner'.",
+                "Parâmetro 'type' inválido. Tipos permitidos: 'infotravel_extension', 'whatsapp_extension', 'infotravel_miner', 'waesy_copilot_extension'.",
             },
             { status: 400 }
           );

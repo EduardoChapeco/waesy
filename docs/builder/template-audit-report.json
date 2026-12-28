@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-21T14:45:07.894Z",
+  "generatedAt": "2026-12-26T17:00:23.706Z",
   "summary": {
     "total": 24,
     "passed": 12,
@@ -17,7 +17,7 @@
       "findings": [],
       "metrics": {
         "blockCount": 4,
-        "serializedBytes": 2194,
+        "serializedBytes": 2197,
         "imageReferences": 0,
         "externalImageReferences": 0,
         "assetsWithProvenance": 0
@@ -220,7 +220,7 @@
       "findings": [],
       "metrics": {
         "blockCount": 4,
-        "serializedBytes": 2446,
+        "serializedBytes": 2449,
         "imageReferences": 0,
         "externalImageReferences": 0,
         "assetsWithProvenance": 0

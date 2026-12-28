@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate, Link, isRedirect, useRouter } from "@tans
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ShoppingCart, Search, CreditCard, Banknote, QrCode, MonitorPause, X, Plus, Minus, Receipt, Percent, Utensils, Printer, Barcode, CheckCircle2, Maximize2, Minimize2, ExternalLink, Keyboard, User, Coffee, ShoppingBag, Clock, ArrowUpRight, ArrowDownLeft, Trash2, Layers, Image as ImageIcon, Share2, Loader2, ChefHat, Armchair, Users, FileText, Smartphone, BarChart3 } from "lucide-react";
+import { ShoppingCart, Search, CreditCard, Banknote, QrCode, MonitorPause, X, Plus, Minus, Receipt, Percent, Utensils, Printer, Barcode, CheckCircle2, Maximize2, Minimize2, ExternalLink, Keyboard, User, Coffee, ShoppingBag, Clock, ArrowUpRight, ArrowDownLeft, Trash2, Layers, Image as ImageIcon, Share2, Loader2, ChefHat, Armchair, Users, FileText, Smartphone, BarChart3, MoreHorizontal } from "lucide-react";
 import { WorkspaceCanonicalToolbar } from "@/components/workspace/workspace-canonical-toolbar";
 import { ModuleTourModal, type TourSlide } from "@/components/ui/module-tour-modal";
 import { DigitalCompanionCard, type CompanionCardSectionItem, type CompanionRuleItem, type CompanionContactItem } from "@/components/documents/digital-companion-card";
@@ -42,7 +42,8 @@ import { printThermalReceipt, buildEscPosReceipt, sendBytesToSerialPrinter, type
 import { getActiveRegister, openRegister, processPOSSale, addRegisterEntry } from "@/services/cash.functions";
 import { listAdminProducts } from "@/services/admin-catalog.functions";
 import { listWorkspacePackages, sellPackageOrServiceAtPos } from "@/services/service-packages.functions";
-import { listBookingServices } from "@/services/booking.functions";
+import { listBookingServices, listComandasHistory } from "@/services/booking.functions";
+import { getSalonTablesOverview } from "@/services/order.functions";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/datetime";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
@@ -54,6 +55,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetFooter } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ManagerOverrideDialog } from "@/components/admin/pos/manager-override-dialog";
@@ -63,7 +65,7 @@ import { processPosMultiPayment } from "@/services/pdv.functions";
 import { listPriceTables, type PriceTableDTO } from "@/services/price-tables.functions";
 import { getStoreFloorPlan } from "@/services/reservations.functions";
 import { ensureWorkspaceStoreSettings } from "@/lib/workspace-route-cache";
-import { getNicheSemantics, isFoodDeliveryNiche } from "@/lib/niches/niche-semantics";
+import { getNicheSemantics, isFoodDeliveryNiche, isServicesLikeNiche } from "@/lib/niches/niche-semantics";
 import { resolveStorePaymentPolicy } from "@/lib/pricing/payment-policy";
 import { BarcodeScannerModal, useUSBScanner } from "@/components/scanner/barcode-scanner-modal";
 import { calcWeightedItemPriceCents, parseWeighableEan13 } from "@/lib/pos/weighable-barcode";
@@ -317,6 +319,30 @@ function PdvTerminal() {
           ],
     [semantics],
   );
+
+  const isServiceSalonNiche = Boolean(store && isServicesLikeNiche(store) && !isFoodDeliveryNiche(store));
+  const { data: openComandasCount = 0 } = useQuery({
+    queryKey: ["pdv-open-comandas-count", store?.id, isServiceSalonNiche],
+    queryFn: async () => {
+      if (isServiceSalonNiche) {
+        const today = new Date().toISOString().slice(0, 10);
+        const res = await listComandasHistory({
+          data: {
+            date_from: `${today}T00:00:00.000Z`,
+            date_to: `${today}T23:59:59.999Z`,
+            status: "open",
+            limit: 100,
+          },
+        }).catch(() => null);
+        return Number((res as any)?.summary?.openCount || 0);
+      }
+      const overview = await getSalonTablesOverview().catch(() => null);
+      return Number((overview as any)?.activeComandas?.length || 0);
+    },
+    refetchInterval: 45_000,
+    refetchIntervalInBackground: false,
+    staleTime: 20_000,
+  });
 
   const [activeView, setActiveView] = useState<"terminal" | "dashboard">("terminal");
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -844,7 +870,7 @@ function PdvTerminal() {
  const handlePrintThermal = (paperWidth: "80mm" | "58mm" = "80mm") => {
    if (!lastSaleReceipt) return;
    const receiptData: ThermalReceiptData = {
-     storeName: store?.name || "Waesy Comércio Local",
+     storeName: store?.name || "Comércio Local",
      storeCnpj: store?.cnpj || undefined,
      storeAddress: store?.address || undefined,
      storePhone: store?.phone || undefined,
@@ -884,7 +910,7 @@ function PdvTerminal() {
    setIsPrintingDirectEscPos(true);
    try {
      const receiptData = {
-       storeName: store?.name || "Waesy Comércio Local",
+       storeName: store?.name || "Comércio Local",
        storeCnpj: store?.cnpj || undefined,
        storeAddress: store?.address || undefined,
        orderNumber: lastSaleReceipt.saleId,
@@ -1305,7 +1331,7 @@ function PdvTerminal() {
             <span className="font-mono">{formatMoney(cartSubtotal)}</span>
           </div>
           {discountCents > 0 && (
-            <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 font-bold">
+            <div className="flex items-center justify-between text-success-strong font-bold">
               <span>Desconto</span>
               <span className="font-mono">-{formatMoney(discountCents)}</span>
             </div>
@@ -1371,7 +1397,7 @@ function PdvTerminal() {
    onSearchChange={setSearchQuery}
    searchPlaceholder={semantics.searchItemPlaceholder || "Buscar por nome ou código de barras... [F2]"}
    filterSlot={
-     <div className="flex flex-wrap items-center gap-2">
+     <div className="flex items-center gap-2 flex-nowrap">
        <Button
          type="button"
          variant="outline"
@@ -1385,7 +1411,7 @@ function PdvTerminal() {
        </Button>
 
        {/* Seletor de Modo de Atendimento Dinâmico por Nicho */}
-       <div className="flex items-center gap-2 p-1 bg-muted/40 rounded-lg border border-border/60">
+       <div className="flex items-center gap-1 p-1 bg-muted/40 rounded-lg border border-border/60 shrink-0">
          {availableModes.map((mode: any) => {
            const isSelected = serviceMode === mode.id;
            return (
@@ -1393,10 +1419,10 @@ function PdvTerminal() {
                key={mode.id}
                type="button"
                onClick={() => setServiceMode(mode.id)}
-               className={`px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-colors duration-200 cursor-pointer ${
+               className={`h-9 min-h-9 sm:h-7 sm:min-h-0 px-3 rounded-md text-xs font-semibold flex items-center gap-2 transition-colors duration-200 cursor-pointer border whitespace-nowrap ${
                  isSelected
-                   ? "bg-primary text-primary-foreground shadow-xs"
-                   : "text-muted-foreground hover:text-foreground"
+                   ? "bg-card text-foreground border-border"
+                   : "border-transparent text-muted-foreground hover:text-foreground"
                } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
              >
                <span>{mode.label}</span>
@@ -1410,7 +1436,7 @@ function PdvTerminal() {
          const currentModeObj = availableModes.find((m: any) => m.id === serviceMode);
          if (currentModeObj && currentModeObj.placeholder) {
            return (
-             <div className="w-40">
+             <div className="w-36 shrink-0">
                <Input
                  placeholder={currentModeObj.placeholder}
                  value={tableOrComandaNumber}
@@ -1423,169 +1449,122 @@ function PdvTerminal() {
          return null;
        })()}
 
-       <Button
-         type="button"
-         variant="outline"
-         size="sm"
-         onClick={handleSuspendCurrentCart}
-         disabled={cart.length === 0}
-         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-2 px-3 focus-visible:ring-2"
-         title="Suspender atendimento atual"
-       >
-         <MonitorPause className="size-3.5 text-warning" aria-hidden="true" />
-         <span className="hidden xl:inline">Suspender</span>
-       </Button>
-
        {suspendedSales.length > 0 ? (
          <Button
            type="button"
            variant="outline"
            size="sm"
            onClick={() => setSuspendedModalOpen(true)}
-           className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-2 px-3 border-primary/40 text-primary focus-visible:ring-2"
+           className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold gap-2 px-3 border-primary/40 text-primary shrink-0 focus-visible:ring-2"
          >
            <Clock className="size-3.5" aria-hidden="true" />
            <span>Suspensas ({suspendedSales.length})</span>
          </Button>
        ) : null}
 
-       <Button
-         variant="outline"
-         size="sm"
-         onClick={() => openQuickMovement("sangria")}
-         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3"
-         title="Sangria Rápida [F7]"
-       >
-         <ArrowUpRight className="size-3.5 text-rose-500" />
-         <span className="hidden xl:inline">Sangria (F7)</span>
-       </Button>
-
-       <Button
-         variant="outline"
-         size="sm"
-         onClick={() => openQuickMovement("suprimento")}
-         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3"
-         title="Suprimento Rápido [F8]"
-       >
-         <ArrowDownLeft className="size-3.5 text-emerald-500" />
-         <span className="hidden xl:inline">Suprimento (F8)</span>
-       </Button>
-
-       <Button
-         variant="outline"
-         size="sm"
-         onClick={() => setPosSettingsOpen(true)}
-         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3 border-border/80 text-foreground hover:bg-muted"
-         title="Regras & Governança do PDV"
-       >
-         <Percent className="size-3.5 text-primary" />
-         <span className="hidden xl:inline">Regras PDV</span>
-       </Button>
-
-       <Button
-         variant="outline"
-         size="sm"
-         onClick={handlePrintBlindClosing}
-         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1 px-3 border-border/80 text-foreground hover:bg-muted"
-         title="Fechamento de Turno"
-       >
-         <Printer className="size-3.5 text-primary" />
-         <span className="hidden xl:inline">Conferência Cega</span>
-       </Button>
-
-       <Button
-         variant="ghost"
-         size="icon"
-         onClick={() => setShortcutsModalOpen(true)}
-         className="size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg text-muted-foreground hover:text-foreground"
-         title="Atalhos de Teclado"
-       >
-         <Keyboard className="size-4" />
-       </Button>
-
-       <Button
-         variant="ghost"
-         size="icon"
-         onClick={toggleFullscreen}
-         className="size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg text-muted-foreground hover:text-foreground"
-         title="Alternar Tela Cheia"
-       >
-         {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-       </Button>
-
-       <Button
-         variant="ghost"
-         size="icon"
-         onClick={() => {
-           if (typeof window !== "undefined") {
-             const isStandalone = new URLSearchParams(window.location.search).get("view") === "standalone";
-             const url = new URL(window.location.href);
-             if (isStandalone) {
-               url.searchParams.delete("view");
-               window.location.href = url.toString();
-             } else {
-               url.searchParams.set("view", "standalone");
-               window.open(url.toString(), "_blank");
-             }
-           }
-         }}
-         className="size-11 min-h-11 sm:size-9 sm:min-h-0 rounded-lg text-muted-foreground hover:text-foreground"
-         title="Abrir PDV em Janela Própria Dedicada (Modo PDV Puro)"
-       >
-         <ExternalLink className="size-4" />
-       </Button>
-
-       {isFoodDeliveryNiche(semantics) && (
-         <>
-       <Button
-         asChild
-         variant="outline"
-         size="sm"
-         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
-         title="Cozinha (KDS)"
-       >
-         <Link to="/workspace/pdv/cozinha">
-           <ChefHat className="size-3.5 text-orange-500" />
-           <span className="hidden xl:inline">Cozinha</span>
-         </Link>
-       </Button>
+       <DropdownMenu>
+         <DropdownMenuTrigger asChild>
+           <Button
+             type="button"
+             variant="outline"
+             size="sm"
+             className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold gap-2 px-3 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+             title="Ações operacionais do caixa"
+           >
+             <MoreHorizontal className="size-4" aria-hidden="true" />
+             <span>Ações</span>
+           </Button>
+         </DropdownMenuTrigger>
+         <DropdownMenuContent align="end" className="w-56">
+           <DropdownMenuItem onClick={handleSuspendCurrentCart} disabled={cart.length === 0} className="gap-2 min-h-11 sm:min-h-9">
+             <MonitorPause className="size-4 text-warning" aria-hidden="true" />
+             <span>Suspender atendimento</span>
+           </DropdownMenuItem>
+           <DropdownMenuItem onClick={() => openQuickMovement("sangria")} className="gap-2 min-h-11 sm:min-h-9">
+             <ArrowUpRight className="size-4 text-destructive" aria-hidden="true" />
+             <span>Sangria (F7)</span>
+           </DropdownMenuItem>
+           <DropdownMenuItem onClick={() => openQuickMovement("suprimento")} className="gap-2 min-h-11 sm:min-h-9">
+             <ArrowDownLeft className="size-4 text-success" aria-hidden="true" />
+             <span>Suprimento (F8)</span>
+           </DropdownMenuItem>
+           <DropdownMenuSeparator />
+           <DropdownMenuItem onClick={() => setPosSettingsOpen(true)} className="gap-2 min-h-11 sm:min-h-9">
+             <Percent className="size-4 text-primary" aria-hidden="true" />
+             <span>Regras PDV</span>
+           </DropdownMenuItem>
+           <DropdownMenuItem onClick={handlePrintBlindClosing} className="gap-2 min-h-11 sm:min-h-9">
+             <Printer className="size-4 text-primary" aria-hidden="true" />
+             <span>Conferência Cega</span>
+           </DropdownMenuItem>
+           <DropdownMenuItem onClick={() => setShortcutsModalOpen(true)} className="gap-2 min-h-11 sm:min-h-9">
+             <Keyboard className="size-4 text-muted-foreground" aria-hidden="true" />
+             <span>Atalhos de Teclado</span>
+           </DropdownMenuItem>
+           <DropdownMenuItem onClick={toggleFullscreen} className="gap-2 min-h-11 sm:min-h-9">
+             {isFullscreen ? <Minimize2 className="size-4 text-muted-foreground" aria-hidden="true" /> : <Maximize2 className="size-4 text-muted-foreground" aria-hidden="true" />}
+             <span>{isFullscreen ? "Sair da Tela Cheia" : "Tela Cheia"}</span>
+           </DropdownMenuItem>
+           <DropdownMenuItem
+             onClick={() => {
+               if (typeof window !== "undefined") {
+                 const isStandalone = new URLSearchParams(window.location.search).get("view") === "standalone";
+                 const url = new URL(window.location.href);
+                 if (isStandalone) {
+                   url.searchParams.delete("view");
+                   window.location.href = url.toString();
+                 } else {
+                   url.searchParams.set("view", "standalone");
+                   window.open(url.toString(), "_blank");
+                 }
+               }
+             }}
+             className="gap-2 min-h-11 sm:min-h-9"
+           >
+             <ExternalLink className="size-4 text-muted-foreground" aria-hidden="true" />
+             <span>Janela Dedicada (PDV Puro)</span>
+           </DropdownMenuItem>
+           {isFoodDeliveryNiche(semantics) && (
+             <>
+               <DropdownMenuSeparator />
+               <DropdownMenuItem asChild className="gap-2 min-h-11 sm:min-h-9">
+                 <Link to="/workspace/pdv/cozinha">
+                   <ChefHat className="size-4 text-warning" aria-hidden="true" />
+                   <span>Cozinha (KDS)</span>
+                 </Link>
+               </DropdownMenuItem>
+               <DropdownMenuItem asChild className="gap-2 min-h-11 sm:min-h-9">
+                 <Link to="/workspace/pdv/comandas" className="flex items-center justify-between w-full">
+                   <span className="inline-flex items-center gap-2">
+                     <Utensils className="size-4 text-warning-strong" aria-hidden="true" />
+                     <span>Comandas</span>
+                   </span>
+                   {openComandasCount > 0 && (
+                     <Badge variant="secondary" className="text-2xs font-mono px-2 h-5">
+                       {openComandasCount}
+                     </Badge>
+                   )}
+                 </Link>
+               </DropdownMenuItem>
+               <DropdownMenuItem asChild className="gap-2 min-h-11 sm:min-h-9">
+                 <Link to="/workspace/reservas">
+                   <Armchair className="size-4 text-primary" aria-hidden="true" />
+                   <span>Reservas</span>
+                 </Link>
+               </DropdownMenuItem>
+             </>
+           )}
+         </DropdownMenuContent>
+       </DropdownMenu>
 
        <Button
          asChild
          variant="outline"
          size="sm"
-         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
-         title="Comandas"
-       >
-         <Link to="/workspace/pdv/comandas">
-           <Utensils className="size-3.5 text-warning-strong" />
-           <span className="hidden xl:inline">Comandas</span>
-         </Link>
-       </Button>
-
-       <Button
-         asChild
-         variant="outline"
-         size="sm"
-         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
-         title="Mapa de Reservas do Salão"
-       >
-         <Link to="/workspace/reservas">
-           <Armchair className="size-3.5 text-primary" />
-           <span className="hidden xl:inline">Reservas</span>
-         </Link>
-       </Button>
-         </>
-       )}
-
-       <Button
-         asChild
-         variant="outline"
-         size="sm"
-         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-bold gap-1"
+         className="h-11 min-h-11 sm:h-9 sm:min-h-0 rounded-lg text-xs font-semibold gap-1 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
        >
          <Link to="/workspace/financeiro/caixa">
-           <Clock className="size-3.5 text-emerald-500" />
+           <Clock className="size-3.5 text-success" aria-hidden="true" />
            <span>Turno</span>
          </Link>
        </Button>
@@ -2080,7 +2059,7 @@ function PdvTerminal() {
  <span>{formatMoney(lastSaleReceipt?.subtotal || 0)}</span>
  </div>
  {lastSaleReceipt?.discount > 0 && (
- <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+ <div className="flex justify-between text-success-strong">
  <span>Desconto:</span>
  <span>-{formatMoney(lastSaleReceipt.discount)}</span>
  </div>
@@ -2114,7 +2093,7 @@ function PdvTerminal() {
               type="button"
               onClick={() => setCompanionCardOpen(true)}
               variant="outline"
-              className="w-full h-11 rounded-lg text-xs font-bold gap-2 border-emerald-500/30 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 cursor-pointer shadow-2xs"
+              className="w-full h-11 rounded-lg text-xs font-bold gap-2 border-success/30 text-success-strong hover:bg-success/10 cursor-pointer"
             >
               <Smartphone className="size-4" />
               <span>Enviar Comprovante / Carnê 9:16 (WhatsApp)</span>

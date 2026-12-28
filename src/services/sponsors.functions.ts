@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { getServerClient } from "@/lib/supabase";
-import { getServerIdentity } from "@/lib/server-access";
+import { getServerIdentity, assertStoreAccess } from "@/lib/server-access";
 import {
   calculateSponsorRoiMetrics,
   type SponsorBillingCycle,
@@ -166,11 +166,26 @@ export interface SponsorsSuperPanelSummaryDTO {
   };
 }
 
+const isSafeUrlString = (value: string): boolean => {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+};
+
 const optionalUrlOrEmpty = z
   .string()
   .trim()
   .optional()
   .nullable()
+  .refine((v) => !v || isSafeUrlString(v), {
+    message: "URL inválida — use apenas http://, https:// ou caminho relativo.",
+  })
   .transform((v) => (v && v.length > 0 ? v : null));
 
 const sponsorPayloadSchema = z.object({
@@ -287,6 +302,7 @@ export const getSponsorsSuperPanelFn = createServerFn({ method: "GET" }).handler
         },
       };
     }
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor", "staff"]);
 
     const [sponsorsRes, creativesRes] = await Promise.all([
       supabase
@@ -345,6 +361,7 @@ export const createSponsorFullFn = createServerFn({ method: "POST" })
     const supabase = getServerClient();
     const identity = await getServerIdentity();
     if (!identity.store_id) throw new Error("Acesso negado.");
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
 
     const { data, error } = await supabase
       .from("sponsors")
@@ -401,6 +418,7 @@ export const updateSponsorFullFn = createServerFn({ method: "POST" })
   .handler(async ({ data: { id, ...patch } }): Promise<SponsorFullDTO> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
     if (!identity.store_id) throw new Error("Acesso negado.");
 
     const { data, error } = await supabase
@@ -423,6 +441,7 @@ export const deleteSponsorFullFn = createServerFn({ method: "POST" })
   .handler(async ({ data: { id } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
     if (!identity.store_id) throw new Error("Acesso negado.");
 
     const { error } = await supabase
@@ -440,6 +459,7 @@ export const regenerateSponsorReportTokenFn = createServerFn({ method: "POST" })
   .handler(async ({ data: { id } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
     if (!identity.store_id) throw new Error("Acesso negado.");
 
     const newToken = crypto.randomUUID();
@@ -469,6 +489,7 @@ export const getSponsorDossierFn = createServerFn({ method: "GET" })
   .handler(async ({ data: { sponsorId, days } }): Promise<SponsorDossierDTO | null> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
     if (!identity.store_id) return null;
 
     const sinceIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
@@ -707,7 +728,19 @@ export const createSponsorCreativeFn = createServerFn({ method: "POST" })
   .handler(async ({ data: input }): Promise<SponsorCreativeRecordDTO> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
     if (!identity.store_id) throw new Error("Acesso negado.");
+
+    const { data: parentSponsor, error: sponsorErr } = await supabase
+      .from("sponsors")
+      .select("id")
+      .eq("id", input.sponsor_id)
+      .eq("store_id", identity.store_id)
+      .maybeSingle();
+
+    if (sponsorErr || !parentSponsor) {
+      throw new Error("Patrocinador não encontrado neste espaço de trabalho.");
+    }
 
     const { data, error } = await supabase
       .from("sponsor_creatives")
@@ -749,6 +782,7 @@ export const updateSponsorCreativeFn = createServerFn({ method: "POST" })
   .handler(async ({ data: { id, sponsor_id, ...patch } }): Promise<SponsorCreativeRecordDTO> => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
     if (!identity.store_id) throw new Error("Acesso negado.");
 
     const { data, error } = await supabase
@@ -774,6 +808,7 @@ export const deleteSponsorCreativeFn = createServerFn({ method: "POST" })
   .handler(async ({ data: { id, sponsor_id } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
     if (!identity.store_id) throw new Error("Acesso negado.");
 
     const { error } = await supabase
@@ -794,6 +829,7 @@ export const toggleSponsorActiveFn = createServerFn({ method: "POST" })
   .handler(async ({ data: { id, active } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
     if (!identity.store_id) throw new Error("Acesso negado.");
 
     const { data, error } = await supabase
@@ -817,6 +853,7 @@ export const listArticlesForSponsorLinkingFn = createServerFn({ method: "GET" })
   .handler(async ({ data }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
     if (!identity.store_id) return [];
 
     let q = supabase
@@ -855,6 +892,7 @@ export const toggleSponsorArticleExclusiveFn = createServerFn({ method: "POST" }
   .handler(async ({ data: { sponsorId, articleId, exclusive } }) => {
     const supabase = getServerClient();
     const identity = await getServerIdentity();
+    assertStoreAccess(identity, ["owner", "admin", "manager", "editor"]);
     if (!identity.store_id) throw new Error("Acesso negado.");
 
     const { data: article, error: fetchErr } = await supabase

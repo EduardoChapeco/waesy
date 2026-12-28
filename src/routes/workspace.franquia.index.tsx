@@ -277,6 +277,36 @@ function WorkspaceFranchiseConsolePage() {
         searchValue={search}
         onSearchChange={setSearch}
         searchPlaceholder="Buscar franqueado, código ou cidade..."
+        filters={
+          network
+            ? [
+                {
+                  id: "period",
+                  label: "Período",
+                  value: periodDays,
+                  defaultValue: "30",
+                  options: [
+                    { label: "7 Dias", value: "7" },
+                    { label: "30 Dias", value: "30" },
+                    { label: "90 Dias", value: "90" },
+                  ],
+                  onChange: setPeriodDays,
+                },
+              ]
+            : undefined
+        }
+        secondaryActions={
+          network
+            ? [
+                {
+                  label: "Publicar Catálogo Mestre",
+                  icon: RefreshCw,
+                  disabled: units.length === 0,
+                  onClick: () => setPublishCatalogOpen(true),
+                },
+              ]
+            : undefined
+        }
         primaryAction={
           !network
             ? {
@@ -293,33 +323,6 @@ function WorkspaceFranchiseConsolePage() {
                 icon: Plus,
                 onClick: () => setLinkModalOpen(true),
               }
-        }
-        children={
-          network ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={units.length === 0}
-                onClick={() => setPublishCatalogOpen(true)}
-                className="h-11 sm:h-9 px-3 rounded-xl text-xs font-semibold gap-2 cursor-pointer focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <RefreshCw className="size-4 text-primary" />
-                <span>Publicar Catálogo Mestre</span>
-              </Button>
-              <SegmentedControl
-                options={[
-                  { id: "7", label: "7 Dias" },
-                  { id: "30", label: "30 Dias" },
-                  { id: "90", label: "90 Dias" },
-                ]}
-                value={periodDays}
-                onChange={setPeriodDays}
-                size="sm"
-              />
-            </div>
-          ) : undefined
         }
       />
 
@@ -352,13 +355,14 @@ function WorkspaceFranchiseConsolePage() {
               <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                 <Button
                   type="button"
+                  variant="outline"
                   size="lg"
                   onClick={() => {
                     setNetName(data?.store?.name ? `Rede ${data.store.name}` : "");
                     setNetSlug(data?.store?.slug ? `${data.store.slug}-rede` : "");
                     setSetupOpen(true);
                   }}
-                  className="h-12 px-6 rounded-xl text-sm font-bold gap-2 bg-primary text-primary-foreground cursor-pointer"
+                  className="h-12 px-6 rounded-xl text-sm font-bold gap-2 cursor-pointer"
                 >
                   <Plus className="size-4" />
                   <span>Ativar Rede Franqueadora</span>

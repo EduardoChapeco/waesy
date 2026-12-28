@@ -355,3 +355,12 @@ export const createBusinessProfile = createServerFn({ method: "POST" })
       },
     });
   });
+
+export const getRequestHostFn = createServerFn({ method: "GET" }).handler(async () => {
+  try {
+    const core: any = await import("@tanstack/start-server-core");
+    return String(core?.getRequestHeader?.("host") || "").trim();
+  } catch {
+    return "";
+  }
+});

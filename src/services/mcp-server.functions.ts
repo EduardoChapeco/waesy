@@ -65,6 +65,8 @@ export interface McpToolCallRequest {
   signal?: AbortSignal;
   /** Uso estritamente interno em fluxos server-side (cron / worker sem cookie). Nunca expor em McpToolCallRequestSchema. */
   serverUserId?: string;
+  /** IP verificado do cliente HTTP (injetado exclusivamente pelo handler da rota). */
+  clientIp?: string;
   /** Identifica o tipo de agente interno quando chamado via executeInternalAgentMcpTool */
   internalCallerKind?: "copilot" | "internal_agent";
   /** Escopos explícitos do agente interno (privilégio mínimo) */
@@ -310,6 +312,25 @@ export async function resolveMcpCallerIdentity(
     return null;
   }
 
+  let resolvedRole = "seller";
+  if (apiKeyRow.created_by && apiKeyRow.store_id) {
+    const { data: memberRow } = await supabase
+      .from("workspace_members")
+      .select("role, is_active")
+      .eq("store_id", apiKeyRow.store_id)
+      .eq("profile_id", apiKeyRow.created_by)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (!memberRow) {
+      return null;
+    }
+    const candidateRole = String(memberRow.role || "seller").toLowerCase();
+    // Invariante Zero-Trust: chaves de loja nunca elevam para platform_admin/master
+    resolvedRole = ["platform_admin", "master", "admin_master", "superadmin"].includes(candidateRole)
+      ? "admin"
+      : candidateRole;
+  }
+
   await supabase
     .from("store_mcp_api_keys")
     .update({ last_used_at: new Date().toISOString() })
@@ -318,10 +339,10 @@ export async function resolveMcpCallerIdentity(
 
   return {
     id: apiKeyRow.created_by || apiKeyRow.id,
-    role: "admin",
+    role: resolvedRole,
     store_id: apiKeyRow.store_id,
-    storeRole: "admin",
-    memberships: apiKeyRow.store_id ? [{ store_id: apiKeyRow.store_id, role: "admin" }] : [],
+    storeRole: resolvedRole,
+    memberships: apiKeyRow.store_id ? [{ store_id: apiKeyRow.store_id, role: resolvedRole }] : [],
     isPlatformAdmin: false, // Invariante Zero-Trust: chaves de loja nunca elevam para platform_admin
     mcpScopes: Array.isArray(apiKeyRow.scopes) ? apiKeyRow.scopes : [],
     mcpAudience: "waesy-mcp-tenant",
@@ -649,7 +670,8 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
   // 🛡️ AI-GUARD: ENFORCE DE RATE LIMITING E PROTEÇÃO ANTI-ABUSO CONTRA IAS
   try {
     if (toolEntry.tier === "public") {
-      const callerId = String(data.authToken || "anonymous_public").trim();
+      // Nunca usar token arbitrário não verificado como chave de rate-limit público (anti-bypass)
+      const callerId = String(data.clientIp || "anonymous_public").trim();
       enforceRateLimit(callerId, toolEntry.rateLimitBucket || "webmcp_tool_call_public");
     } else {
       const storeScope = String(data.storeId || data.arguments?.storeId || "staff_anonymous").trim();
@@ -777,6 +799,13 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
         throw new Error(`${statusTag} [${policyDecision.code}]: ${policyDecision.reason}`);
       }
 
+      if (policy.rpmLimit > 0) {
+        enforceRateLimit(`${targetStoreId}:rpm`, "webmcp_tool_call_staff", {
+          maxAllowed: policy.rpmLimit,
+          windowMs: 60 * 1000,
+        });
+      }
+
       void recordStoreMcpUsage({
         storeId: targetStoreId,
         isExternal: callerKind === "oauth_tenant" || callerKind === "mcp_api_key",
@@ -796,9 +825,10 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
         content: [
           {
             type: "text",
-            text: authErr?.message?.includes("429")
-              ? authErr.message
-              : `Acesso negado (403 Forbidden): ${authErr?.message || `Violação de fronteira multi-tenant na loja "${targetStoreId}".`}`,
+            text:
+              authErr?.name === "RateLimitExceededError" || authErr?.message?.includes("429")
+                ? `[429 Too Many Requests] ${authErr.message}`
+                : `Acesso negado (403 Forbidden): ${authErr?.message || `Violação de fronteira multi-tenant na loja "${targetStoreId}".`}`,
           },
         ],
         executionMetrics: {
@@ -814,6 +844,99 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
       targetStoreId,
       data.serverUserId,
     ).catch(() => null);
+
+    // 🛡️ AI-GUARD P0: Ferramentas sensíveis (write, conectores externos, VFS, sandbox remote_exec)
+    // nunca podem ignorar autenticação/escopo/política só por estarem em tier "public".
+    const isSensitivePublicTool =
+      isWriteScopeOrAction((toolEntry as any).requiredScope) ||
+      data.tool.startsWith("connector_") ||
+      data.tool.startsWith("workspace_vfs_") ||
+      (data.tool === "sandbox_compute" && data.arguments?.operation === "remote_exec");
+
+    if (isSensitivePublicTool) {
+      if (!callerIdentity?.id) {
+        const durationMs = Date.now() - startTime;
+        await logMcpAudit(data.tool, targetStoreId, durationMs, toolEntry.tier, false, "error", "Sensitive public tool unauthenticated");
+        return {
+          tool: data.tool,
+          status: "error",
+          content: [
+            {
+              type: "text",
+              text: `Acesso negado (401 Unauthorized): A ferramenta "${data.tool}" exige identidade autenticada.`,
+            },
+          ],
+          executionMetrics: {
+            durationMs,
+            tier: toolEntry.tier,
+            tenantValidated: false,
+          },
+        };
+      }
+
+      const effectiveStoreForPolicy = targetStoreId || callerIdentity.store_id || undefined;
+      if (
+        (callerIdentity.authVia === "oauth_tenant" || callerIdentity.authVia === "mcp_api_key") &&
+        (toolEntry as any).requiredScope &&
+        !verifyMcpScopeMatch(callerIdentity.mcpScopes, (toolEntry as any).requiredScope)
+      ) {
+        const durationMs = Date.now() - startTime;
+        await logMcpAudit(data.tool, effectiveStoreForPolicy, durationMs, toolEntry.tier, false, "error", "Scope denied on sensitive public tool");
+        return {
+          tool: data.tool,
+          status: "error",
+          content: [
+            {
+              type: "text",
+              text: `Acesso negado (403 Forbidden): Escopo "${(toolEntry as any).requiredScope}" obrigatório para "${data.tool}".`,
+            },
+          ],
+          executionMetrics: {
+            durationMs,
+            tier: toolEntry.tier,
+            tenantValidated: false,
+          },
+        };
+      }
+
+      if (effectiveStoreForPolicy && (callerIdentity.authVia === "oauth_tenant" || callerIdentity.authVia === "mcp_api_key")) {
+        const { policy, todayCallsUsed } = await loadEffectiveStoreMcpPolicy(effectiveStoreForPolicy);
+        const isWrite = isWriteScopeOrAction((toolEntry as any).requiredScope);
+        const decision = evaluateMcpToolPolicy({
+          toolName: data.tool,
+          toolModule: toolEntry.module,
+          toolTier: "store_staff",
+          requiredScope: (toolEntry as any).requiredScope,
+          isReadOnly: !isWrite,
+          callerKind: callerIdentity.authVia === "oauth_tenant" ? "oauth_tenant" : "mcp_api_key",
+          callerAudience: callerIdentity.mcpAudience || "waesy-mcp-tenant",
+          callerIsPlatformAdmin: false,
+          callerScopes: callerIdentity.mcpScopes,
+          effectiveStorePolicy: policy,
+          todayCallsUsed,
+          expectedAudience: "waesy-mcp-tenant",
+        });
+        if (!decision.allowed) {
+          const durationMs = Date.now() - startTime;
+          await logMcpAudit(data.tool, effectiveStoreForPolicy, durationMs, toolEntry.tier, false, "error", decision.code);
+          return {
+            tool: data.tool,
+            status: "error",
+            content: [
+              {
+                type: "text",
+                text: `${decision.httpStatus === 429 ? "429 Too Many Requests" : "403 Forbidden"} [${decision.code}]: ${decision.reason}`,
+              },
+            ],
+            executionMetrics: {
+              durationMs,
+              tier: toolEntry.tier,
+              tenantValidated: false,
+            },
+          };
+        }
+      }
+    }
   }
 
   // 🛡️ VALIDAÇÃO DE ENTRADAS COM SCHEMA ZOD DERIVADO
@@ -853,8 +976,7 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
   // Tools EXTERNAL_WRITE / FINANCIAL / IRREVERSIBLE exigem aprovação humana explícita
   // verificada e consumida atomicamente no servidor (`copilot_action_approvals`).
   // O flag `approvedExecution: true` enviado pelo chamador/LLM NUNCA dispensa validação no banco.
-  const selfManagedHitlTools = new Set(["email_send_corporate", "email_forward_to_whatsapp"]);
-  if (!selfManagedHitlTools.has(data.tool)) {
+  {
     const { AI_TOOLS_RISK_REGISTRY } = await import("@/registries/ai-tools-risk-registry");
     const riskDef = AI_TOOLS_RISK_REGISTRY[data.tool];
     if (
@@ -903,7 +1025,8 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
         let approvalQuery = supabaseHitl
           .from("copilot_action_approvals")
           .select("id, status, expires_at, payload_sha256, tool_name, store_id, user_id, actor_id")
-          .eq("id", approvalId);
+          .eq("id", approvalId)
+          .eq("user_id", actorId);
         if (targetStoreId) {
           approvalQuery = approvalQuery.eq("store_id", targetStoreId);
         }
@@ -911,8 +1034,8 @@ export async function executeMcpToolCall(data: McpToolCallRequest): Promise<McpT
 
         const isExpired =
           approvalRow?.expires_at && new Date(approvalRow.expires_at).getTime() <= Date.now();
-        const hashMatches = !approvalRow?.payload_sha256 || approvalRow.payload_sha256 === payloadHash;
-        const toolMatches = !approvalRow?.tool_name || approvalRow.tool_name === data.tool;
+        const hashMatches = Boolean(approvalRow?.payload_sha256) && approvalRow?.payload_sha256 === payloadHash;
+        const toolMatches = Boolean(approvalRow?.tool_name) && approvalRow?.tool_name === data.tool;
 
         if (
           approvalReadErr ||

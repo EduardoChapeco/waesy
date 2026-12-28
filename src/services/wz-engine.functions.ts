@@ -407,17 +407,24 @@ export const chargeAiUsageWz = createServerFn({ method: "POST" })
       );
     }
 
-    // 3. Debitar do primeiro bucket elegível atomicamente
+    // 3. Debitar do primeiro bucket elegível atomicamente (CAS anti-double-spend)
     const targetBucket = eligibleBuckets[0];
     const newBal = Number(targetBucket.available_balance) - costWz;
     const idempotencyKey = `ai_charge_${identity.id}_${Date.now()}_${crypto.randomUUID().replace(/-/g, "").substring(0, 8)}`;
     const seal = `SEAL_AI_${Date.now()}`;
 
-    // Atualiza bucket
-    await db
+    // Atualiza bucket com guarda otimista (>= costWz) para impedir corrida concorrente
+    const { data: debitedBucket, error: debitErr } = await db
       .from("wz_token_buckets")
       .update({ available_balance: newBal, updated_at: new Date().toISOString() })
-      .eq("id", targetBucket.id);
+      .eq("id", targetBucket.id)
+      .gte("available_balance", costWz)
+      .select("id, available_balance")
+      .maybeSingle();
+
+    if (debitErr || !debitedBucket) {
+      throw new Error("Conflito de concorrência ao debitar $WZ Global. Tente novamente.");
+    }
 
     // Grava no ledger
     await db.from("wz_token_ledger").insert({

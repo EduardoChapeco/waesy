@@ -6,12 +6,16 @@ import { WAESY_CANONICAL_ORIGIN } from "@/lib/agentic/agentic-readiness-engine";
 import { getPublicBrandSettings } from "@/services/master.functions";
 
 export const Route = createFileRoute("/_store/contact")({
-  head: () => {
+  head: ({ loaderData }) => {
+    const brand = (loaderData as any)?.brand;
     const title = "Contato e Ouvidoria Oficial (Contact Us) | Waesy";
     const description =
       "Canais oficiais de contato, suporte ao consumidor, atendimento a empresas parceiras, imprensa, DPO (LGPD) e relações com desenvolvedores da Waesy.";
     const canonicalUrl = `${WAESY_CANONICAL_ORIGIN}/contact`;
     const ogImage = `${WAESY_CANONICAL_ORIGIN}/icons/icon-512x512.png`;
+    const supportEmail = brand?.support_email || "suporte@usewaesy.com";
+    const supportPhone = brand?.support_whatsapp || undefined;
+    const hasAddress = Boolean(brand?.address || brand?.city || brand?.state);
 
     const jsonLd = {
       "@context": "https://schema.org",
@@ -22,23 +26,26 @@ export const Route = createFileRoute("/_store/contact")({
       description,
       mainEntity: {
         "@type": "Organization",
-        name: "Waesy",
+        name: brand?.platform_name || "Waesy",
         url: WAESY_CANONICAL_ORIGIN,
-        email: "contato@waesy.com.br",
-        telephone: "+55-49-3321-0000",
-        address: {
-          "@type": "PostalAddress",
-          streetAddress: "Av. Getúlio Vargas, Centro",
-          addressLocality: "Chapecó",
-          addressRegion: "SC",
-          postalCode: "89801-000",
-          addressCountry: "BR",
-        },
+        email: supportEmail,
+        ...(supportPhone ? { telephone: supportPhone } : {}),
+        ...(hasAddress
+          ? {
+              address: {
+                "@type": "PostalAddress",
+                ...(brand?.address ? { streetAddress: brand.address } : {}),
+                ...(brand?.city ? { addressLocality: brand.city } : {}),
+                ...(brand?.state ? { addressRegion: brand.state } : {}),
+                addressCountry: "BR",
+              },
+            }
+          : {}),
         contactPoint: [
           {
             "@type": "ContactPoint",
-            telephone: "+55-49-3321-0000",
-            email: "contato@waesy.com.br",
+            ...(supportPhone ? { telephone: supportPhone } : {}),
+            email: supportEmail,
             contactType: "customer service",
             areaServed: "BR",
             availableLanguage: ["Portuguese", "English"],

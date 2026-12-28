@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -6,8 +6,10 @@ import {
   CheckCircle2,
   CreditCard,
   Plus,
+  Printer,
   QrCode,
   Receipt,
+  Save,
   ShoppingBag,
   Sparkles,
   Ticket,
@@ -37,14 +39,21 @@ import { formatMoney, parseReaisToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
   calculateAppointmentCheckoutTotals,
+  validateComandaPaymentSplits,
   type ComandaExtraItem,
+  type ComandaPaymentSplit,
 } from "@/lib/booking/belasis-booking-rules";
 import {
   listWorkspaceBookingServices,
   listWorkspaceTeamForBooking,
+  saveAppointmentExtraItems,
   updateAppointmentStatus,
 } from "@/services/booking.functions";
+import { getPosSettings } from "@/services/pdv.functions";
 import { listWorkspaceProductsForCombo } from "@/services/service-packages.functions";
+import { ManagerOverrideDialog } from "@/components/admin/pos/manager-override-dialog";
+import { buildComandaThermalReceipt } from "@/lib/comanda-receipt";
+import { printThermalReceipt } from "@/lib/thermal-printer";
 import { playCashRegisterSound } from "@/lib/audio-chimes";
 
 export interface AppointmentCheckoutModalProps {
@@ -76,12 +85,47 @@ export function AppointmentCheckoutModal({
   const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod>(
     hasPass ? "package_credit" : "pix",
   );
-  const [discountReais, setDiscountReais] = useState("");
+  const [discountMode, setDiscountMode] = useState<"brl" | "pct">("brl");
+  const [discountInput, setDiscountInput] = useState("");
+  const [discountReason, setDiscountReason] = useState("");
+  const [customerDoc, setCustomerDoc] = useState("");
+  const [overrideManagerName, setOverrideManagerName] = useState<string | null>(null);
+  const [overrideOpen, setOverrideOpen] = useState(false);
   const [tipReais, setTipReais] = useState("");
   const [extraItems, setExtraItems] = useState<ComandaExtraItem[]>([]);
   const [addKind, setAddKind] = useState<"product" | "service">("product");
   const [selectedRefId, setSelectedRefId] = useState<string>("");
+  const [selectedExtraEmployeeId, setSelectedExtraEmployeeId] = useState<string>("auto");
   const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>("auto");
+  const [assistantEmployeeId, setAssistantEmployeeId] = useState<string>("none");
+  const [assistantSharePct, setAssistantSharePct] = useState<string>("20");
+  const [isSplitMode, setIsSplitMode] = useState(false);
+  const [splitPayments, setSplitPayments] = useState<
+    Array<{ id: string; method: CheckoutPaymentMethod; amountReais: string }>
+  >([]);
+
+  useEffect(() => {
+    if (!isOpen || !appointment) return;
+    setPaymentMethod(appointment.pass_id ? "package_credit" : "pix");
+    setExtraItems(Array.isArray(appointment.extra_items) ? appointment.extra_items : []);
+    setDiscountInput("");
+    setDiscountReason("");
+    setCustomerDoc("");
+    setOverrideManagerName(null);
+    setTipReais("");
+    setAssistantEmployeeId("none");
+    setAssistantSharePct("20");
+    setSelectedExtraEmployeeId("auto");
+    setIsSplitMode(false);
+    setSplitPayments([]);
+  }, [isOpen, appointment?.id]);
+
+  const { data: posSettings } = useQuery({
+    queryKey: ["checkout-pos-settings"],
+    queryFn: () => getPosSettings().catch(() => ({ max_discount_without_pin: 5, require_pin_for_discount: true })),
+    enabled: isOpen,
+    staleTime: 60_000,
+  });
 
   const { data: products = [] } = useQuery({
     queryKey: ["checkout-homecare-products"],
@@ -112,7 +156,29 @@ export function AppointmentCheckoutModal({
     return Number(appointment.booking_services?.price_cents || 0);
   }, [appointment]);
 
-  const discountCents = Math.max(0, parseReaisToCents(discountReais) ?? 0);
+  const travelFeeCents = Math.max(0, Number(appointment?.travel_fee_cents || 0));
+  const discountableSubtotal =
+    (hasPass ? 0 : baseServiceCents) +
+    extraItems.reduce((acc, i) => acc + i.quantity * i.unit_price_cents, 0);
+  const preDiscountSubtotal = discountableSubtotal + travelFeeCents;
+
+  const discountCents = useMemo(() => {
+    if (!discountInput.trim()) return 0;
+    if (discountMode === "pct") {
+      const pct = Number(discountInput.replace(",", "."));
+      if (!Number.isFinite(pct) || pct <= 0) return 0;
+      // Desconto percentual incide exclusivamente sobre serviços/produtos, nunca sobre deslocamento
+      return Math.round((discountableSubtotal * Math.min(100, pct)) / 100);
+    }
+    return Math.min(discountableSubtotal, Math.max(0, parseReaisToCents(discountInput) ?? 0));
+  }, [discountInput, discountMode, discountableSubtotal]);
+
+  const discountPct = discountableSubtotal > 0 ? (discountCents / discountableSubtotal) * 100 : 0;
+  const maxDiscountPctWithoutPin = Number((posSettings as any)?.max_discount_without_pin ?? 5);
+  const requirePinForDiscount = Boolean((posSettings as any)?.require_pin_for_discount ?? true);
+  const needsManagerOverride =
+    requirePinForDiscount && discountPct > maxDiscountPctWithoutPin && !overrideManagerName;
+
   const tipCents = Math.max(0, parseReaisToCents(tipReais) ?? 0);
 
   const totals = useMemo(
@@ -123,17 +189,25 @@ export function AppointmentCheckoutModal({
         extraItems,
         discountCents,
         tipCents,
+        travelFeeCents,
       }),
-    [baseServiceCents, hasPass, extraItems, discountCents, tipCents],
+    [baseServiceCents, hasPass, extraItems, discountCents, tipCents, travelFeeCents],
   );
 
   const handleAddExtraItem = () => {
     if (!selectedRefId) return;
+    const assignedEmployeeId =
+      selectedExtraEmployeeId !== "auto" ? selectedExtraEmployeeId : null;
     if (addKind === "product") {
       const prod = (products as any[]).find((p) => p.id === selectedRefId);
       if (!prod) return;
       setExtraItems((prev) => {
-        const idx = prev.findIndex((i) => i.item_type === "product" && i.reference_id === prod.id);
+        const idx = prev.findIndex(
+          (i) =>
+            i.item_type === "product" &&
+            i.reference_id === prod.id &&
+            (i.employee_id || null) === assignedEmployeeId,
+        );
         if (idx >= 0) {
           return prev.map((it, i) => (i === idx ? { ...it, quantity: it.quantity + 1 } : it));
         }
@@ -146,6 +220,7 @@ export function AppointmentCheckoutModal({
             title: prod.title || "Produto Homecare",
             quantity: 1,
             unit_price_cents: Number(prod.price_cents || 0),
+            employee_id: assignedEmployeeId,
           },
         ];
       });
@@ -161,39 +236,173 @@ export function AppointmentCheckoutModal({
           title: svc.title || "Serviço Adicional",
           quantity: 1,
           unit_price_cents: Number(svc.price_cents || 0),
+          employee_id: assignedEmployeeId,
         },
       ]);
     }
     setSelectedRefId("");
+    setSelectedExtraEmployeeId("auto");
+  };
+
+  const normalizedSplitPayments: ComandaPaymentSplit[] = useMemo(
+    () =>
+      splitPayments.map((sp) => ({
+        method: sp.method,
+        amount_cents: Math.max(0, parseReaisToCents(sp.amountReais) ?? 0),
+      })),
+    [splitPayments],
+  );
+
+  const splitValidation = useMemo(
+    () =>
+      isSplitMode
+        ? validateComandaPaymentSplits({
+            totalCents: totals.netChargeCents,
+            payments: normalizedSplitPayments,
+          })
+        : null,
+    [isSplitMode, totals.netChargeCents, normalizedSplitPayments],
+  );
+
+  const handleToggleSplitMode = () => {
+    if (!isSplitMode) {
+      const half = Math.floor(totals.netChargeCents / 2);
+      const rest = totals.netChargeCents - half;
+      setSplitPayments([
+        {
+          id: `sp_1_${Date.now()}`,
+          method: "pix",
+          amountReais: (half / 100).toFixed(2).replace(".", ","),
+        },
+        {
+          id: `sp_2_${Date.now()}`,
+          method: "credit_card",
+          amountReais: (rest / 100).toFixed(2).replace(".", ","),
+        },
+      ]);
+      setIsSplitMode(true);
+    } else {
+      setIsSplitMode(false);
+    }
   };
 
   const handleRemoveExtraItem = (itemId: string) => {
     setExtraItems((prev) => prev.filter((i) => i.id !== itemId));
   };
 
+  const saveDraftMutation = useMutation({
+    mutationFn: () => {
+      if (!appointment?.id) throw new Error("Agendamento inválido.");
+      return saveAppointmentExtraItems({
+        data: {
+          id: appointment.id,
+          extra_items: extraItems,
+        },
+      });
+    },
+    onSuccess: () => {
+      toast.success("Itens salvos na comanda!");
+      queryClient.invalidateQueries({ queryKey: ["salon-comandas-appointments"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-appointments"] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Erro ao salvar itens."),
+  });
+
+  const printReceipt = (isConference: boolean) => {
+    if (!appointment) return;
+    const svcTitle = appointment.service_title || appointment.booking_services?.title || "Atendimento";
+    const paperWidth: "80mm" | "58mm" =
+      (posSettings as any)?.print_paper_width === "58mm" ? "58mm" : "80mm";
+    const footerMsg = String((posSettings as any)?.print_footer_message || "").trim();
+    const receipt = buildComandaThermalReceipt({
+      kind: "salon_comanda",
+      isConference,
+      storeName: appointment.stores?.name || "Estabelecimento",
+      storePhone: appointment.stores?.phone || undefined,
+      id: appointment.id,
+      code: appointment.comanda_number || undefined,
+      date: appointment.scheduled_at,
+      customerName: appointment.guest_name || "Cliente",
+      customerDoc: customerDoc.trim() || undefined,
+      professionalName: appointment.booking_resources?.name || undefined,
+      hasActivePass: hasPass,
+      items: [
+        { title: svcTitle, qty: 1, unitPriceCents: hasPass ? 0 : baseServiceCents, itemType: "service" },
+        ...extraItems.map((ex) => ({
+          title: ex.title,
+          qty: ex.quantity,
+          unitPriceCents: ex.unit_price_cents,
+          itemType: ex.item_type,
+        })),
+      ],
+      discountCents: totals.discountCents,
+      tipCents: totals.tipCents,
+      totalCents: totals.netChargeCents,
+      paymentMethod: isConference ? undefined : paymentMethod,
+      payments:
+        !isConference && isSplitMode && normalizedSplitPayments.length > 0
+          ? normalizedSplitPayments.map((p) => ({
+              method: p.method,
+              amountCents: p.amount_cents,
+            }))
+          : undefined,
+      notes: footerMsg || undefined,
+    });
+    printThermalReceipt(receipt, paperWidth);
+  };
+
   const checkoutMutation = useMutation({
     mutationFn: () => {
       if (!appointment?.id) throw new Error("Agendamento inválido.");
+      if (isSplitMode && splitValidation && !splitValidation.isValid) {
+        throw new Error(splitValidation.error || "Revise a divisão de pagamento.");
+      }
       return updateAppointmentStatus({
         data: {
           id: appointment.id,
           status: "completed",
-          payment_method: paymentMethod,
+          payment_method: isSplitMode && normalizedSplitPayments[0] ? normalizedSplitPayments[0].method : paymentMethod,
+          payments: isSplitMode ? normalizedSplitPayments : undefined,
+          customer_doc: customerDoc.trim() || null,
           discount_cents: discountCents,
+          discount_reason: discountReason.trim() || null,
+          override_manager_name: overrideManagerName || null,
           tip_cents: tipCents,
           extra_items: extraItems,
           professional_employee_id: selectedEmployeeId !== "auto" ? selectedEmployeeId : null,
+          assistant_employee_id: assistantEmployeeId !== "none" ? assistantEmployeeId : null,
+          assistant_share_pct:
+            assistantEmployeeId !== "none"
+              ? Math.min(50, Math.max(0, Number(assistantSharePct.replace(",", ".")) || 20))
+              : null,
         },
       });
     },
     onSuccess: () => {
       playCashRegisterSound();
-      toast.success("Comanda fechada! Caixa, DRE, insumos e comissão atualizados.");
+      if ((posSettings as any)?.print_auto_on_checkout) {
+        printReceipt(false);
+      }
+      const fiscalAuto = (posSettings as any)?.fiscal_emission_mode === "auto_on_checkout";
+      toast.success(
+        fiscalAuto
+          ? "Comanda fechada! Caixa, DRE, Kardex, Ledger e fila fiscal atualizados."
+          : "Comanda fechada! Caixa, DRE, Kardex, Ledger e comissão atualizados.",
+        {
+          action: {
+            label: "Imprimir",
+            onClick: () => printReceipt(false),
+          },
+        },
+      );
       queryClient.invalidateQueries({ queryKey: ["admin-appointments"] });
       queryClient.invalidateQueries({ queryKey: ["salon-comandas-appointments"] });
       queryClient.invalidateQueries({ queryKey: ["workspace-dashboard-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["pdv-open-comandas-count"] });
       setExtraItems([]);
-      setDiscountReais("");
+      setDiscountInput("");
+      setDiscountReason("");
+      setOverrideManagerName(null);
       setTipReais("");
       onSuccess?.();
       onClose();
@@ -202,6 +411,14 @@ export function AppointmentCheckoutModal({
       toast.error(err?.message || "Erro ao fechar comanda do atendimento.");
     },
   });
+
+  const handleConfirmCheckout = () => {
+    if (needsManagerOverride) {
+      setOverrideOpen(true);
+      return;
+    }
+    checkoutMutation.mutate();
+  };
 
   if (!appointment) return null;
 
@@ -304,6 +521,20 @@ export function AppointmentCheckoutModal({
                 </SelectContent>
               </Select>
 
+              <Select value={selectedExtraEmployeeId} onValueChange={setSelectedExtraEmployeeId}>
+                <SelectTrigger className="h-11 min-h-11 sm:w-44 text-xs focus-visible:ring-2" aria-label="Profissional ou vendedor do item">
+                  <SelectValue placeholder="Comissão" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">Auto (principal)</SelectItem>
+                  {(teamMembers as any[]).map((m) => (
+                    <SelectItem key={m.profile_id} value={m.profile_id}>
+                      {m.full_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
               <Button
                 type="button"
                 variant="outline"
@@ -372,16 +603,49 @@ export function AppointmentCheckoutModal({
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="comanda-discount" className="text-xs font-semibold">
-                Desconto (R$)
-              </Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="comanda-discount" className="text-xs font-semibold">
+                  Desconto ({discountMode === "pct" ? "%" : "R$"})
+                </Label>
+                <div className="inline-flex rounded-lg border border-border overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscountMode("brl");
+                      setOverrideManagerName(null);
+                    }}
+                    className={cn(
+                      "px-2 py-1 text-2xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      discountMode === "brl" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground",
+                    )}
+                  >
+                    R$
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDiscountMode("pct");
+                      setOverrideManagerName(null);
+                    }}
+                    className={cn(
+                      "px-2 py-1 text-2xs font-bold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      discountMode === "pct" ? "bg-primary text-primary-foreground" : "bg-background text-muted-foreground",
+                    )}
+                  >
+                    %
+                  </button>
+                </div>
+              </div>
               <Input
                 id="comanda-discount"
                 type="text"
                 inputMode="decimal"
-                placeholder="0,00"
-                value={discountReais}
-                onChange={(e) => setDiscountReais(e.target.value)}
+                placeholder={discountMode === "pct" ? "0" : "0,00"}
+                value={discountInput}
+                onChange={(e) => {
+                  setDiscountInput(e.target.value);
+                  setOverrideManagerName(null);
+                }}
                 className="h-11 min-h-11 text-sm font-mono focus-visible:ring-2"
               />
             </div>
@@ -403,31 +667,219 @@ export function AppointmentCheckoutModal({
             </div>
           </div>
 
-          {/* Forma de Pagamento */}
-          <div className="space-y-2">
-            <Label className="text-xs font-bold text-foreground">Forma de Recebimento</Label>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {PAYMENT_OPTIONS.map((opt) => {
-                const Icon = opt.icon;
-                const active = paymentMethod === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setPaymentMethod(opt.id)}
-                    className={cn(
-                      "h-11 min-h-11 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      active
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border bg-background text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{opt.label}</span>
-                  </button>
-                );
-              })}
+          {discountCents > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="comanda-discount-reason" className="text-xs font-semibold">
+                  Motivo do Desconto
+                </Label>
+                {needsManagerOverride ? (
+                  <Badge variant="destructive" className="text-2xs">
+                    Requer PIN (acima de {maxDiscountPctWithoutPin}%)
+                  </Badge>
+                ) : overrideManagerName ? (
+                  <Badge variant="secondary" className="text-2xs">
+                    Autorizado: {overrideManagerName}
+                  </Badge>
+                ) : null}
+              </div>
+              <Input
+                id="comanda-discount-reason"
+                type="text"
+                placeholder="Ex: Fidelidade, pacote, cortesia autorizada..."
+                value={discountReason}
+                onChange={(e) => setDiscountReason(e.target.value)}
+                className="h-11 min-h-11 text-xs focus-visible:ring-2"
+              />
             </div>
+          )}
+
+          {(posSettings as any)?.fiscal_prompt_cpf_on_checkout !== false && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="comanda-customer-doc" className="text-xs font-semibold">
+                  CPF/CNPJ na Nota ou Recibo (opcional)
+                </Label>
+                <Badge variant="outline" className="text-2xs">
+                  {(posSettings as any)?.fiscal_emission_mode === "auto_on_checkout"
+                    ? "Fiscal: Automático"
+                    : (posSettings as any)?.fiscal_emission_mode === "disabled"
+                      ? "Não Fiscal"
+                      : "Fiscal: Manual"}
+                </Badge>
+              </div>
+              <Input
+                id="comanda-customer-doc"
+                type="text"
+                placeholder="000.000.000-00"
+                value={customerDoc}
+                onChange={(e) => setCustomerDoc(e.target.value)}
+                className="h-11 min-h-11 text-xs font-mono focus-visible:ring-2"
+              />
+            </div>
+          )}
+
+          {/* Assistente do Serviço Principal (Rateio de Comissão) */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="space-y-2 sm:col-span-2">
+              <Label className="text-xs font-semibold">Assistente no serviço principal (opcional)</Label>
+              <Select value={assistantEmployeeId} onValueChange={setAssistantEmployeeId}>
+                <SelectTrigger className="h-11 min-h-11 text-xs focus-visible:ring-2" aria-label="Assistente do serviço">
+                  <SelectValue placeholder="Sem assistente" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sem assistente (100% principal)</SelectItem>
+                  {(teamMembers as any[]).map((m) => (
+                    <SelectItem key={m.profile_id} value={m.profile_id}>
+                      {m.full_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {assistantEmployeeId !== "none" && (
+              <div className="space-y-2">
+                <Label htmlFor="comanda-assistant-pct" className="text-xs font-semibold">
+                  Cota Assistente (%)
+                </Label>
+                <Input
+                  id="comanda-assistant-pct"
+                  type="text"
+                  inputMode="decimal"
+                  value={assistantSharePct}
+                  onChange={(e) => setAssistantSharePct(e.target.value)}
+                  className="h-11 min-h-11 text-sm font-mono focus-visible:ring-2"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Forma de Pagamento (Única ou Dividida / Split Bill) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <Label className="text-xs font-bold text-foreground">Forma de Recebimento</Label>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleToggleSplitMode}
+                className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 text-xs font-semibold focus-visible:ring-2"
+              >
+                {isSplitMode ? "Pagamento Único" : "Dividir Pagamento"}
+              </Button>
+            </div>
+
+            {!isSplitMode ? (
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {PAYMENT_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = paymentMethod === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setPaymentMethod(opt.id)}
+                      className={cn(
+                        "h-11 min-h-11 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        active
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="space-y-2 rounded-xl bg-muted/30 p-3">
+                {splitPayments.map((sp, idx) => (
+                  <div key={sp.id} className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                    <Select
+                      value={sp.method}
+                      onValueChange={(v) =>
+                        setSplitPayments((prev) =>
+                          prev.map((row) =>
+                            row.id === sp.id ? { ...row, method: v as CheckoutPaymentMethod } : row,
+                          ),
+                        )
+                      }
+                    >
+                      <SelectTrigger className="h-11 min-h-11 sm:w-40 text-xs focus-visible:ring-2" aria-label={`Forma da parcela ${idx + 1}`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PAYMENT_OPTIONS.map((opt) => (
+                          <SelectItem key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label={`Valor da parcela ${idx + 1}`}
+                      value={sp.amountReais}
+                      onChange={(e) =>
+                        setSplitPayments((prev) =>
+                          prev.map((row) =>
+                            row.id === sp.id ? { ...row, amountReais: e.target.value } : row,
+                          ),
+                        )
+                      }
+                      className="h-11 min-h-11 flex-1 text-sm font-mono focus-visible:ring-2"
+                    />
+                    {splitPayments.length > 2 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Remover parcela"
+                        onClick={() =>
+                          setSplitPayments((prev) => prev.filter((row) => row.id !== sp.id))
+                        }
+                        className="size-11 min-h-11 min-w-11 text-muted-foreground hover:text-destructive focus-visible:ring-2"
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                      </Button>
+                    )}
+                  </div>
+                ))}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setSplitPayments((prev) => [
+                        ...prev,
+                        { id: `sp_${Date.now()}`, method: "cash", amountReais: "0,00" },
+                      ])
+                    }
+                    className="h-11 min-h-11 sm:h-9 sm:min-h-0 px-3 text-xs font-semibold gap-1 focus-visible:ring-2"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    <span>Parcela</span>
+                  </Button>
+                  {splitValidation && (
+                    <span
+                      className={cn(
+                        "font-mono font-semibold",
+                        splitValidation.isValid ? "text-primary" : "text-destructive",
+                      )}
+                    >
+                      {splitValidation.isValid
+                        ? splitValidation.changeCents > 0
+                          ? `Troco: ${formatMoney(splitValidation.changeCents)}`
+                          : "Soma exata"
+                        : splitValidation.error}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Resumo Financeiro */}
@@ -436,6 +888,12 @@ export function AppointmentCheckoutModal({
               <span>Subtotal a cobrar</span>
               <span className="font-mono tabular-nums">{formatMoney(totals.subtotalCents)}</span>
             </div>
+            {totals.travelFeeCents > 0 && (
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span>Taxa de deslocamento (In-Loco)</span>
+                <span className="font-mono tabular-nums">+{formatMoney(totals.travelFeeCents)}</span>
+              </div>
+            )}
             {totals.discountCents > 0 && (
               <div className="flex items-center justify-between text-destructive">
                 <span>Desconto</span>
@@ -459,30 +917,63 @@ export function AppointmentCheckoutModal({
           </div>
         </div>
 
-        <DialogFooter className="gap-2 sm:gap-2">
+        <DialogFooter className="gap-2 sm:gap-2 flex-wrap">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => printReceipt(true)}
+            className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 focus-visible:ring-2"
+          >
+            <Printer className="size-4" aria-hidden="true" />
+            <span>Conferência</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={saveDraftMutation.isPending}
+            onClick={() => saveDraftMutation.mutate()}
+            className="h-11 min-h-11 px-3 text-xs font-semibold gap-2 focus-visible:ring-2"
+          >
+            <Save className="size-4" aria-hidden="true" />
+            <span>{saveDraftMutation.isPending ? "Salvando..." : "Salvar Itens"}</span>
+          </Button>
           <Button
             type="button"
             variant="outline"
             onClick={onClose}
             className="h-11 min-h-11 px-4 text-xs font-semibold focus-visible:ring-2"
           >
-            Cancelar
+            Fechar
           </Button>
           <Button
             type="button"
             disabled={checkoutMutation.isPending}
-            onClick={() => checkoutMutation.mutate()}
+            onClick={handleConfirmCheckout}
             className="h-11 min-h-11 px-5 text-xs font-bold gap-2 focus-visible:ring-2"
           >
             <CheckCircle2 className="size-4" aria-hidden="true" />
             <span>
               {checkoutMutation.isPending
                 ? "Fechando..."
-                : `Confirmar Fechamento (${formatMoney(totals.netChargeCents)})`}
+                : needsManagerOverride
+                  ? "Autorizar & Fechar"
+                  : `Confirmar Fechamento (${formatMoney(totals.netChargeCents)})`}
             </span>
           </Button>
         </DialogFooter>
       </DialogContent>
+      <ManagerOverrideDialog
+        isOpen={overrideOpen}
+        onClose={() => setOverrideOpen(false)}
+        actionType="discount"
+        title="Autorizar Desconto na Comanda"
+        description={`Desconto de ${discountPct.toFixed(1)}% excede o limite sem PIN (${maxDiscountPctWithoutPin}%).`}
+        onSuccess={(managerName) => {
+          setOverrideManagerName(managerName || "Gestor");
+          setOverrideOpen(false);
+          checkoutMutation.mutate();
+        }}
+      />
     </Dialog>
   );
 }

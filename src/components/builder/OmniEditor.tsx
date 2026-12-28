@@ -3682,7 +3682,7 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
 
   useEffect(() => {
     let active = true;
-    listPublicArticles({ data: { limit: 20, regionHint: "vale_do_paraiba" } })
+    listPublicArticles({ data: { limit: 20 } })
       .then((rows) => {
         if (active && Array.isArray(rows)) setLiveNewsArticles(rows);
       })
@@ -5248,9 +5248,9 @@ export const OmniEditor: React.FC<OmniEditorProps> = ({
                                   {[
                                     { id: "hero_minimal_split", label: "Hero" },
                                     { id: "cms_collection_grid", label: "Grid CMS" },
-                                    { id: "mosaic_gallery", label: "Galeria" },
+                                    { id: "media_gallery_mosaic", label: "Galeria" },
                                     { id: "bento_asymmetric_grid", label: "Bento" },
-                                    { id: "vitrine_product_cards_shelf", label: "Ofertas" },
+                                    { id: "vitrine_product_shelf", label: "Ofertas" },
                                     { id: "site_header", label: "Header" },
                                     { id: "site_footer", label: "Rodapé" },
                                   ].map((preset) => (

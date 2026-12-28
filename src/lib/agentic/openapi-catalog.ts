@@ -444,7 +444,7 @@ export const WAESY_REST_ROUTE_CATALOG: WaesyRestRouteEntry[] = [
             description: "Identificador do pacote de extensão homologado",
             schema: {
               type: "string",
-              enum: ["infotravel_extension", "whatsapp_extension", "infotravel_miner"],
+              enum: ["infotravel_extension", "whatsapp_extension", "infotravel_miner", "waesy_copilot_extension"],
             },
           },
         ],

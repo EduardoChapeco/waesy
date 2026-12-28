@@ -249,8 +249,6 @@ function AdminPaymentsPage() {
         ]}
         activeTab={activeTab}
         onTabChange={(id) => setActiveTab(id as typeof activeTab)}
-        onOpenDashboard={activeTab !== "dashboard" ? () => setActiveTab("dashboard") : undefined}
-        dashboardLabel="Dashboard"
         searchValue={activeTab === "ledger" ? searchTerm : undefined}
         onSearchChange={activeTab === "ledger" ? setSearchTerm : undefined}
         searchPlaceholder="Buscar por cliente, pedido ou código..."

@@ -918,6 +918,45 @@ function TravelSalesFinancialCompositionPage() {
         searchPlaceholder="Buscar cliente, localizador, código..."
         searchValue={activeTab === "operacoes" ? searchQuery : undefined}
         onSearchChange={activeTab === "operacoes" ? setSearchQuery : undefined}
+        filters={
+          activeTab === "operacoes"
+            ? [
+                {
+                  id: "operator",
+                  label: "Operadora",
+                  value: operatorFilter,
+                  defaultValue: "ALL",
+                  options: [
+                    { label: "Todas as Operadoras", value: "ALL" },
+                    ...CANONICAL_TRAVEL_OPERATORS.map((op) => ({ label: op, value: op })),
+                  ],
+                  onChange: setOperatorFilter,
+                },
+                {
+                  id: "receivable",
+                  label: "Recebimento",
+                  value: receivableFilter,
+                  defaultValue: "ALL",
+                  options: [
+                    { label: "Todos", value: "ALL" },
+                    ...RECEIVABLE_STATUSES.map((st) => ({ label: st.label, value: st.id })),
+                  ],
+                  onChange: setReceivableFilter,
+                },
+                {
+                  id: "invoice",
+                  label: "Nota Fiscal",
+                  value: invoiceFilter,
+                  defaultValue: "ALL",
+                  options: [
+                    { label: "Todos", value: "ALL" },
+                    ...INVOICE_STATUSES.map((nf) => ({ label: nf.label, value: nf.id })),
+                  ],
+                  onChange: setInvoiceFilter,
+                },
+              ]
+            : undefined
+        }
         filterSlot={
           <Input
             type="month"
@@ -1029,186 +1068,6 @@ function TravelSalesFinancialCompositionPage() {
         </TabsContent>
 
         <TabsContent value="operacoes" className="space-y-4">
-
-      {/* ── Barra Enxuta de Filtros Consolidados (Operadora, Recebimento, Nota Fiscal) ── */}
-      {(() => {
-        const activeCommissionFiltersCount =
-          (operatorFilter !== "ALL" ? 1 : 0) +
-          (receivableFilter !== "ALL" ? 1 : 0) +
-          (invoiceFilter !== "ALL" ? 1 : 0);
-        const receivableLabel =
-          RECEIVABLE_STATUSES.find((st) => st.id === receivableFilter)?.label || receivableFilter;
-        const invoiceLabel =
-          INVOICE_STATUSES.find((nf) => nf.id === invoiceFilter)?.label || invoiceFilter;
-        return (
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button
-                    type="button"
-                    variant={activeCommissionFiltersCount > 0 ? "secondary" : "outline"}
-                    size="sm"
-                    className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 rounded-lg text-xs font-medium border-border/70 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <SlidersHorizontal className="size-3.5 text-muted-foreground" />
-                    <span>Filtros</span>
-                    {activeCommissionFiltersCount > 0 && (
-                      <span className="px-1 h-5 min-w-5 inline-flex items-center justify-center rounded-md bg-primary text-primary-foreground text-3xs font-mono font-bold tabular-nums">
-                        {activeCommissionFiltersCount}
-                      </span>
-                    )}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="start" className="w-80 p-4 space-y-3">
-                  <div className="flex items-center justify-between border-b border-border/60 pb-2">
-                    <span className="text-xs font-semibold text-foreground">Filtros</span>
-                    {activeCommissionFiltersCount > 0 && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setOperatorFilter("ALL");
-                          setReceivableFilter("ALL");
-                          setInvoiceFilter("ALL");
-                        }}
-                        className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                      >
-                        Limpar
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="space-y-3">
-                    <div className="space-y-1">
-                      <span className="text-2xs font-medium text-muted-foreground">Operadora</span>
-                      <Select value={operatorFilter} onValueChange={setOperatorFilter}>
-                        <SelectTrigger
-                          aria-label="Filtrar por operadora"
-                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <SelectValue placeholder="Todas as Operadoras" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-lg">
-                          <SelectItem value="ALL" className="text-xs">Todas as Operadoras</SelectItem>
-                          {CANONICAL_TRAVEL_OPERATORS.map((op) => (
-                            <SelectItem key={op} value={op} className="text-xs">
-                              {op}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="space-y-1">
-                      <span className="text-2xs font-medium text-muted-foreground">Recebimento</span>
-                      <Select value={receivableFilter} onValueChange={setReceivableFilter}>
-                        <SelectTrigger
-                          aria-label="Filtrar por status de recebimento"
-                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <SelectValue placeholder="Todos" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-lg">
-                          <SelectItem value="ALL" className="text-xs">Todos</SelectItem>
-                          {RECEIVABLE_STATUSES.map((st) => (
-                            <SelectItem key={st.id} value={st.id} className="text-xs">
-                              {st.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    <div className="space-y-1">
-                      <span className="text-2xs font-medium text-muted-foreground">Nota Fiscal</span>
-                      <Select value={invoiceFilter} onValueChange={setInvoiceFilter}>
-                        <SelectTrigger
-                          aria-label="Filtrar por nota fiscal"
-                          className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        >
-                          <SelectValue placeholder="Todos" />
-                        </SelectTrigger>
-                        <SelectContent className="rounded-lg">
-                          <SelectItem value="ALL" className="text-xs">Todos</SelectItem>
-                          {INVOICE_STATUSES.map((nf) => (
-                            <SelectItem key={nf.id} value={nf.id} className="text-xs">
-                              {nf.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1">
-                      <span className="text-2xs font-medium text-muted-foreground">Competência</span>
-                      <Input
-                        type="month"
-                        aria-label="Filtrar por competência"
-                        value={competenceFilter}
-                        onChange={(e) => setCompetenceFilter(e.target.value)}
-                        className="h-11 min-h-11 sm:h-9 sm:min-h-9 px-3 text-xs rounded-lg bg-card border-border/70 font-mono"
-                      />
-                    </div>
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </div>
-
-            {activeCommissionFiltersCount > 0 && (
-              <div className="flex flex-wrap items-center gap-2 min-w-0">
-                {operatorFilter !== "ALL" && (
-                  <button
-                    type="button"
-                    onClick={() => setOperatorFilter("ALL")}
-                    aria-label={`Remover filtro Operadora: ${operatorFilter}`}
-                    className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span>Operadora: {operatorFilter}</span>
-                    <X className="size-3 text-muted-foreground" />
-                  </button>
-                )}
-                {receivableFilter !== "ALL" && (
-                  <button
-                    type="button"
-                    onClick={() => setReceivableFilter("ALL")}
-                    aria-label={`Remover filtro Recebimento: ${receivableLabel}`}
-                    className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span>Recebimento: {receivableLabel}</span>
-                    <X className="size-3 text-muted-foreground" />
-                  </button>
-                )}
-                {invoiceFilter !== "ALL" && (
-                  <button
-                    type="button"
-                    onClick={() => setInvoiceFilter("ALL")}
-                    aria-label={`Remover filtro NF: ${invoiceLabel}`}
-                    className="inline-flex items-center gap-1 h-11 min-h-11 sm:h-8 sm:min-h-8 px-3 rounded-full border border-border/80 bg-muted/50 hover:bg-muted text-xs font-medium text-foreground transition-colors motion-reduce:transition-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span>NF: {invoiceLabel}</span>
-                    <X className="size-3 text-muted-foreground" />
-                  </button>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setOperatorFilter("ALL");
-                    setReceivableFilter("ALL");
-                    setInvoiceFilter("ALL");
-                  }}
-                  className="h-11 min-h-11 sm:h-8 sm:min-h-8 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
-                >
-                  <X className="size-3.5" />
-                  <span>Limpar filtros</span>
-                </Button>
-              </div>
-            )}
-          </div>
-        );
-      })()}
 
       {/* ── Tabela / Cards de Reservas e Composição Financeira ── */}
       <div className="rounded-lg border border-border/70 bg-card overflow-hidden">

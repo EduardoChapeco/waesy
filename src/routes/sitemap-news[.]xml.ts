@@ -1,22 +1,30 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { escapeXml } from "@/lib/sanitize";
+import { WAESY_CANONICAL_ORIGIN } from "@/lib/seo/universal-seo-head";
 import { fetchNewsSitemapArticles } from "@/services/sitemap-data.server";
 
 import type {} from "@tanstack/react-start";
-const BASE_URL = "https://waesy.com.br";
 
 export const Route = createFileRoute("/sitemap-news.xml")({
   server: {
     handlers: {
-      GET: async () => {
+      GET: async ({ request }) => {
         try {
+          const reqOrigin = (() => {
+            try {
+              const u = new URL(request.url);
+              return u.origin && u.origin !== "null" ? u.origin : WAESY_CANONICAL_ORIGIN;
+            } catch {
+              return WAESY_CANONICAL_ORIGIN;
+            }
+          })();
           const finalArticles = await fetchNewsSitemapArticles();
 
           const itemsXml = (finalArticles || [])
             .map((art) => {
               const pubDate = art.published_at || art.created_at || new Date().toISOString();
               return `  <url>
-    <loc>${BASE_URL}/noticias/${escapeXml(art.slug)}</loc>
+    <loc>${reqOrigin}/noticias/${escapeXml(art.slug)}</loc>
     <news:news>
       <news:publication>
         <news:name>Waesy News</news:name>

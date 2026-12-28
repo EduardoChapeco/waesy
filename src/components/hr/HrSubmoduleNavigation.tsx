@@ -84,7 +84,7 @@ export function HrSubmoduleNavigation({
             className={cn(
               "min-h-11 h-11 px-4 rounded-xl text-xs font-bold inline-flex items-center gap-2 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring select-none",
               isActive
-                ? "bg-primary text-primary-foreground shadow-xs"
+                ? "bg-card text-foreground border border-border"
                 : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
             )}
           >
@@ -95,7 +95,7 @@ export function HrSubmoduleNavigation({
                 className={cn(
                   "ml-1 px-2 py-1 rounded-full text-3xs font-mono font-bold leading-none",
                   isActive
-                    ? "bg-primary-foreground/20 text-primary-foreground"
+                    ? "bg-muted text-foreground"
                     : item.badgeVariant === "destructive"
                       ? "bg-destructive/15 text-destructive font-extrabold"
                       : "bg-muted text-muted-foreground border border-border"

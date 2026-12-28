@@ -19,16 +19,17 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { getUserSession, signOutFn } from "@/services/auth.functions";
 import { getMyStoresList } from "@/services/store.functions";
-import { setTenantContext } from "@/services/identity.functions";
+import { setTenantContext, getRequestHostFn } from "@/services/identity.functions";
 import { setClientContextCookies } from "@/lib/context-auth";
 import { isPlatformAdminSession } from "@/lib/identity-core";
 import { PlatformBrandMark } from "@/components/brand/platform-brand-mark";
+import { resolveSubsystemFromHost } from "@/lib/vertical-subsystems";
 
 export const Route = createFileRoute("/auth/portal-selector")({
   head: () => ({
     meta: [
       {
-        title: "Seletor de Espaço de Trabalho — Waesy",
+        title: "Seletor de Espaço de Trabalho",
       },
       {
         name: "description",
@@ -48,11 +49,14 @@ export const Route = createFileRoute("/auth/portal-selector")({
 
       const isMaster = isPlatformAdminSession(session);
 
-      const stores = await getMyStoresList();
-      return { session, stores, isMaster };
+      const [stores, serverHost] = await Promise.all([
+        getMyStoresList(),
+        getRequestHostFn().catch(() => ""),
+      ]);
+      return { session, stores, isMaster, serverHost };
     } catch (err: unknown) {
       if (isRedirect(err)) throw err;
-      return { session: null, stores: [], isMaster: false };
+      return { session: null, stores: [], isMaster: false, serverHost: "" };
     }
   },
   component: PortalSelectorPage,
@@ -78,10 +82,21 @@ function getRoleLabel(role?: string): string {
 }
 
 function PortalSelectorPage() {
-  const { session, stores, isMaster } = Route.useLoaderData();
+  const { session, stores, isMaster, serverHost } = Route.useLoaderData();
   const navigate = useNavigate();
   const [switchingStoreId, setSwitchingStoreId] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const effectiveHost =
+    typeof window !== "undefined" ? window.location.host : serverHost || "";
+  const activeSubsystem = effectiveHost ? resolveSubsystemFromHost(effectiveHost) : null;
+  const isIsolatedVerticalHost = Boolean(
+    activeSubsystem &&
+      activeSubsystem.id !== "waesy" &&
+      (activeSubsystem.category === "vertical_workspace" ||
+        activeSubsystem.category === "saas_brand" ||
+        activeSubsystem.category === "admin"),
+  );
 
   const handleSelectStore = async (storeId: string) => {
     try {
@@ -136,13 +151,16 @@ function PortalSelectorPage() {
       {/* ── Barra Superior Canônica ── */}
       <header className="border-b border-border/80 bg-card/60 backdrop-blur-md sticky top-0 z-20">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg">
+          <Link
+            to={isIsolatedVerticalHost ? "/auth/portal-selector" : "/"}
+            className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+          >
             <PlatformBrandMark size="md" hideNameOnMobile />
           </Link>
 
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 px-3 py-1 rounded-full border border-border/80 bg-background text-xs font-medium text-muted-foreground">
-              <span className="size-2 rounded-full bg-emerald-500 shrink-0" />
+              <span className="size-2 rounded-full bg-success shrink-0" />
               <span className="truncate max-w-40 sm:max-w-60 font-semibold text-foreground">
                 {userDisplayName}
               </span>
@@ -165,16 +183,14 @@ function PortalSelectorPage() {
 
       {/* ── Conteúdo Central ── */}
       <main className="max-w-xl mx-auto w-full px-4 sm:px-6 py-8 sm:py-12 space-y-6 flex-1">
-        <div className="space-y-2 text-center sm:text-left">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-primary/10 text-primary border border-primary/20">
-            <Layers className="size-3.5" />
-            <span>Painel de Seleção Multi-Empresa</span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight">
+        <div className="space-y-1 text-center sm:text-left">
+          <h1 className="text-xl sm:text-2xl font-bold text-foreground tracking-tight">
             Selecione seu espaço de trabalho
           </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            Escolha qual organização ou painel você deseja gerenciar nesta sessão.
+          <p className="text-xs sm:text-sm text-muted-foreground">
+            {isIsolatedVerticalHost
+              ? `Escolha a organização em ${activeSubsystem?.name || "seu sistema"}.`
+              : "Escolha a empresa que deseja gerenciar nesta sessão."}
           </p>
         </div>
 
@@ -230,7 +246,7 @@ function PortalSelectorPage() {
                           {st.name}
                         </h2>
                         {st.status === "active" ? (
-                          <Badge variant="outline" className="text-2xs font-bold text-emerald-600 border-emerald-500/30 bg-emerald-500/10">
+                          <Badge variant="outline" className="text-2xs font-bold text-success-strong border-success/30 bg-success/10">
                             Ativo
                           </Badge>
                         ) : (
@@ -327,40 +343,45 @@ function PortalSelectorPage() {
           )}
         </div>
 
-        {/* ── Seção Inferior: Acesso ao Portal Civil (Consumidor) ── */}
-        <div className="pt-4 border-t border-border/60">
-          <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="size-10 rounded-xl bg-background border border-border/80 flex items-center justify-center text-muted-foreground shrink-0">
-                <ShoppingBag className="size-5" />
+        {/* ── Seção Inferior: Acesso ao Portal Civil (somente no host principal Waesy) ── */}
+        {!isIsolatedVerticalHost && (
+          <div className="pt-4 border-t border-border/60">
+            <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="size-10 rounded-xl bg-background border border-border/80 flex items-center justify-center text-muted-foreground shrink-0">
+                  <ShoppingBag className="size-5" />
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-xs sm:text-sm font-bold text-foreground">
+                    Acessar como Consumidor
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Navegue pela vitrine da cidade, faça compras e consulte classificados.
+                  </p>
+                </div>
               </div>
-              <div className="space-y-1">
-                <h3 className="text-xs sm:text-sm font-bold text-foreground">
-                  Acessar como Consumidor
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  Navegue pela vitrine da cidade, faça compras e consulte classificados.
-                </p>
-              </div>
-            </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              disabled={switchingStoreId === "civil"}
-              onClick={handleSelectCivil}
-              className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold border-border/80 bg-background text-foreground hover:bg-muted/50 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary w-full sm:w-auto"
-            >
-              <span>{switchingStoreId === "civil" ? "Direcionando..." : "Ir para a Vitrine"}</span>
-              <ArrowRight className="size-3.5" />
-            </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={switchingStoreId === "civil"}
+                onClick={handleSelectCivil}
+                className="h-11 min-h-11 px-4 rounded-lg text-xs font-bold border-border/80 bg-background text-foreground hover:bg-muted/50 gap-2 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary w-full sm:w-auto"
+              >
+                <span>{switchingStoreId === "civil" ? "Direcionando..." : "Ir para a Vitrine"}</span>
+                <ArrowRight className="size-3.5" />
+              </Button>
+            </div>
           </div>
-        </div>
+        )}
       </main>
 
       {/* ── Rodapé ── */}
       <footer className="border-t border-border/60 py-4 text-center text-xs text-muted-foreground">
-        <p>Waesy Platform &copy; {new Date().getFullYear()} — Ecossistema Operacional e Comercial.</p>
+        <p>
+          {isIsolatedVerticalHost ? activeSubsystem?.name : "Waesy Platform"} &copy;{" "}
+          {new Date().getFullYear()}
+        </p>
       </footer>
     </div>
   );

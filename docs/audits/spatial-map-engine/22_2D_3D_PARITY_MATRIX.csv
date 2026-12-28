@@ -1,0 +1,18 @@
+property,domain,shared_2d_3d,2d_only,3d_only,derived_or_visual,persisted,notes
+id,floor_plan,yes,no,no,no,yes,Stable domain identity across views
+label,floor_plan,yes,no,no,no,yes,Shared inspector field
+seats,floor_plan,yes,no,no,no,yes,Shared capacity
+col_row,floor_plan,yes,no,no,no,yes,Discrete grid placement (1-based)
+shape,floor_plan,yes,no,no,no,yes,square/round/wide (rectangle normalized to wide)
+heightM,floor_plan,no,no,yes,optional_visual_default,yes,Marked user_configured vs visual_default
+elevationM,floor_plan,no,no,yes,no,yes,Optional vertical offset in meters
+rotationDeg,floor_plan,no,no,yes,no,yes,Optional rotation 0..360 deg
+floorLevel,floor_plan,yes,no,no,no,yes,Used in overlap bucket key (floorLevel:col:row)
+zone,floor_plan,yes,no,no,no,yes,Optional salon zone label
+materialTone,floor_plan,no,no,yes,no,yes,Optional semantic tone
+yawDeg,floor_plan,no,no,yes,camera_state,no,Transient viewport orbit angle
+deck_r_c,bus_seat,yes,no,no,no,yes,Single matrix drives 2D chassis and 3D exploded decks
+reservation_rbac_mask,bus_seat,yes,no,no,no,yes,Identical seller masking & hold timers in 2D and 3D
+lng_lat,gis,yes,no,no,no,yes,WGS84 unchanged during camera pitch/bearing transitions
+pitch_bearing,gis,no,no,yes,camera_state,no,Transient WebGL camera presets (MAP_CAMERA_PRESETS)
+extrusionHeightM,gis,no,no,yes,derived_visual,no,Derived from radiusKm in buildCatchmentExtrusionFeatures

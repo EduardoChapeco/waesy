@@ -15,6 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CurrencyField } from "@/components/ui/currency-field";
 import { Input } from "@/components/ui/input";
+import { DocumentField } from "@/components/ui/document-field";
 import {
   computeVoucherPartiesCompleteness,
   type ReconcilableContractor,
@@ -261,9 +262,10 @@ export function TripContractorsPanel({
                     <label className="text-xs font-semibold text-muted-foreground block mb-1">
                       CPF / CNPJ
                     </label>
-                    <Input
+                    <DocumentField
+                      mode="dynamic"
                       value={c.cpf || ""}
-                      onChange={(e) => updateRow(idx, { cpf: e.target.value })}
+                      onChange={(masked) => updateRow(idx, { cpf: masked })}
                       placeholder="000.000.000-00"
                       className="text-xs h-11 sm:h-9 font-mono"
                     />

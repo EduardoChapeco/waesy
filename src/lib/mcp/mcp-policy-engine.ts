@@ -331,13 +331,28 @@ export interface EvaluateMcpToolPolicyResult {
   reason?: string;
 }
 
+function normalizeCanonicalMcpScope(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  const stripped = trimmed.startsWith("store:") ? trimmed.slice("store:".length) : trimmed;
+  if (stripped.startsWith("email:")) return `corporate_email:${stripped.slice("email:".length)}`;
+  if (stripped.startsWith("finance:")) return `financial:${stripped.slice("finance:".length)}`;
+  if (stripped.startsWith("pos:")) return `financial:${stripped.slice("pos:".length)}`;
+  if (stripped.startsWith("fiscal:")) return `financial:${stripped.slice("fiscal:".length)}`;
+  if (stripped.startsWith("chat:")) return `crm:${stripped.slice("chat:".length)}`;
+  return stripped;
+}
+
 export function matchMcpScope(grantedScopes: string[] | undefined, requiredScope?: string): boolean {
   if (!requiredScope) return true;
   if (!Array.isArray(grantedScopes) || grantedScopes.length === 0) return false;
   if (grantedScopes.includes("*")) return true;
+  const reqNorm = normalizeCanonicalMcpScope(requiredScope);
   for (const s of grantedScopes) {
     if (s === requiredScope) return true;
+    const gNorm = normalizeCanonicalMcpScope(s);
+    if (gNorm === reqNorm) return true;
     if (s.endsWith(":*") && requiredScope.startsWith(s.slice(0, -1))) return true;
+    if (gNorm.endsWith(":*") && reqNorm.startsWith(gNorm.slice(0, -1))) return true;
   }
   return false;
 }
